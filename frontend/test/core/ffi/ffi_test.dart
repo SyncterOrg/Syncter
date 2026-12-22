@@ -61,7 +61,7 @@ void main() {
   test('BackupRequest normalizes advanced backup payload', () {
     const request = BackupRequest(
       sources: ['/data/docs', '/data/docs', ' /data/photos '],
-      password: 'secret',
+      backupId: 'secret',
       tags: [' nightly ', 'docs'],
       includePatterns: ['**/*.pdf', '**/*.pdf'],
       excludePatterns: ['**/*.tmp'],

@@ -1,13 +1,21 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../folder_sync/application/folder_sync_watcher.dart';
 import '../domain/sync_types.dart';
+
+part 'backup_file_trigger.g.dart';
 
 /// Creates the folder watchers; tests override it so they never touch the
 /// file system.
 final backupFolderWatcherFactoryProvider =
     Provider<FolderSyncWatcher Function()>((ref) => createFolderSyncWatcher);
+
+/// Whether this process runs Dart file watchers for backup sources. Native
+/// platforms let the Go scheduler watch files; the browser keeps them here.
+@Riverpod(keepAlive: true)
+bool backupFileWatchersEnabled(Ref ref) => kIsWeb;
 
 /// Watches the source folders of backup policies set to the "File change"
 /// trigger. The queue calls [reconcile] on each evaluation and enqueues a
@@ -17,11 +25,14 @@ class BackupFileTrigger {
   BackupFileTrigger({
     required void Function(String repositoryId) onChange,
     FolderSyncWatcher Function()? createWatcher,
+    bool? watchFiles,
   }) : _onChange = onChange,
-       _createWatcher = createWatcher ?? createFolderSyncWatcher;
+       _createWatcher = createWatcher ?? createFolderSyncWatcher,
+       _watchFiles = watchFiles ?? kIsWeb;
 
   final void Function(String repositoryId) _onChange;
   final FolderSyncWatcher Function() _createWatcher;
+  final bool _watchFiles;
 
   /// Serialises reconcile and stop: the evaluation timer can fire again
   /// while an earlier call still starts or stops watchers, and overlapping
@@ -59,6 +70,11 @@ class BackupFileTrigger {
 
   Future<void> _reconcile(List<(String, SyncPolicy)> policies) async {
     if (_stopped) return;
+    if (!_watchFiles) {
+      // Native platforms run the watchers in the Go scheduler service.
+      await _stopAll();
+      return;
+    }
     final desired = <(String, String), Duration>{};
     for (final (repositoryId, policy) in policies) {
       if (policy.mode != SyncMode.backup ||

@@ -18,6 +18,8 @@ _SnapshotSummary _$SnapshotSummaryFromJson(Map<String, dynamic> json) =>
       tags:
           (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList() ??
           const [],
+      fileCount: (json['files'] as num?)?.toInt(),
+      totalBytes: (json['size'] as num?)?.toInt(),
     );
 
 Map<String, dynamic> _$SnapshotSummaryToJson(_SnapshotSummary instance) =>
@@ -28,4 +30,6 @@ Map<String, dynamic> _$SnapshotSummaryToJson(_SnapshotSummary instance) =>
       'hostname': instance.hostname,
       'username': instance.username,
       'tags': instance.tags,
+      'files': instance.fileCount,
+      'size': instance.totalBytes,
     };

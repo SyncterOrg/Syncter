@@ -25,7 +25,9 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_steps.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/application/workspace_providers.dart';
 import '../../auth/data/sync_client_service.dart';
+import '../../permissions/presentation/permission_widgets.dart';
 import '../../settings/presentation/tone_form_widgets.dart';
 import '../../setup/presentation/repository_create_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
@@ -48,6 +50,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   _ProviderAttempt? _lastAttempt;
   String? _selectedProvider;
   _ProviderAttempt? _paneAttempt;
+  UiErrorCopy? _paneNetworkNotice;
 
   @override
   void initState() {
@@ -64,7 +67,11 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     });
   }
 
-  void _showProviderSheet(String provider, {_ProviderAttempt? initialAttempt}) {
+  void _showProviderSheet(
+    String provider, {
+    _ProviderAttempt? initialAttempt,
+    UiErrorCopy? networkNotice,
+  }) {
     final isCloudflare = provider == 'cloudflare';
     if (MediaQuery.sizeOf(context).width >= 1200) {
       // Desktop: the provider form replaces the illustration card in the
@@ -72,19 +79,21 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       setState(() {
         _selectedProvider = provider;
         _paneAttempt = initialAttempt;
+        _paneNetworkNotice = networkNotice;
       });
       return;
     }
 
     showToneSheet<void>(
       context,
-      title: _sheetTitleFor(provider),
+      title: _sheetTitleFor(provider, networkNotice: networkNotice),
       showClose: true,
       builder: (ctx) => _ProviderSheet(
         provider: provider,
         isCloudflareGuided: isCloudflare,
         ref: ref,
         initialAttempt: initialAttempt,
+        networkNotice: networkNotice,
         onAttempt: (attempt) => _lastAttempt = attempt,
         onStartFailed: _showStartFailure,
       ),
@@ -94,6 +103,20 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   void _showStartFailure(Object error) {
     if (!mounted) return;
     debugPrint('[ConnectScreen] start failed: $error');
+    final notice = uiErrorCopy(error);
+    final attempt = _lastAttempt;
+    if (notice.code == 'LOCAL_NETWORK_DENIED' && attempt != null) {
+      ref.read(connectControllerProvider.notifier).cancel();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showProviderSheet(
+          attempt.provider,
+          initialAttempt: attempt,
+          networkNotice: localNetworkDeniedCopy(),
+        );
+      });
+      return;
+    }
     showToneToast(
       context,
       message: uiErrorMessage(
@@ -147,6 +170,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       setState(() {
         _selectedProvider = null;
         _paneAttempt = null;
+        _paneNetworkNotice = null;
       });
     }
   }
@@ -174,6 +198,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       if (_handledCompletion) return;
       _handledCompletion = true;
       _lastAttempt = null;
+
+      final detail = next.value?.detail ?? '';
+      showToneToast(
+        context,
+        message: 'Connected!',
+        sub: detail.isEmpty ? null : detail,
+        type: ToneToastType.success,
+      );
 
       final connectionId = next.value?.resultConnectionId;
       // Stay on the navigator this screen was pushed into: setup runs either
@@ -244,6 +276,39 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     );
   }
 
+  /// In a workspace, the storage already in use there comes first. Personal
+  /// connections are never offered in a workspace, and workspace connections
+  /// are never offered in Personal.
+  List<Widget> _workspaceStorageGroups(BuildContext context) {
+    if (ref.watch(activeSpaceProvider).isEmpty) return const [];
+    final connections =
+        ref.watch(workspaceStorageConnectionsProvider).asData?.value ??
+        const [];
+    if (connections.isEmpty) return const [];
+    return [
+      ToneGroup(
+        label: 'In this workspace',
+        children: [
+          for (final connection in connections)
+            ToneListRow(
+              key: AppTestKeys.workspaceStorage(connection.id),
+              title: connection.displayName,
+              leading: const ToneTile(icon: 'cloud', role: ToneRole.cloud),
+              minHeight: 48,
+              verticalPadding: 4,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      RepositoryCreateScreen(connection: connection),
+                ),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 24),
+    ];
+  }
+
   Widget _buildBody(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 1200;
     final groups = Column(
@@ -254,8 +319,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           title: 'Use cloud storage',
           subtitle: 'Connect a provider you already use.',
           onBack: () => Navigator.maybePop(context),
+          wideTitleSize: 32,
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: wide ? 60 : 21),
+        ..._workspaceStorageGroups(context),
         ToneGroup(
           label: 'Cloud',
           children: [
@@ -293,7 +360,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
             _providerRow(
               provider: 's3',
               title: 'S3 compatible',
-              leading: const ToneTile(provider: 's3'),
+              leading: const ToneTile(provider: 'amazon-s3'),
             ),
           ],
         ),
@@ -355,7 +422,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      _sheetTitleFor(selectedProvider),
+                      _sheetTitleFor(
+                        selectedProvider,
+                        networkNotice: _paneNetworkNotice,
+                      ),
                       style: context.toneSheetTitle,
                     ),
                   ),
@@ -364,6 +434,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                     onPressed: () => setState(() {
                       _selectedProvider = null;
                       _paneAttempt = null;
+                      _paneNetworkNotice = null;
                     }),
                     icon: QuietGlyph('x', size: 18, color: context.mono.muted),
                   ),
@@ -382,6 +453,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   isCloudflareGuided: selectedProvider == 'cloudflare',
                   ref: ref,
                   initialAttempt: attempt,
+                  networkNotice: _paneNetworkNotice,
                   embedded: true,
                   onAttempt: (attempt) => _lastAttempt = attempt,
                   onStartFailed: _showStartFailure,
@@ -400,7 +472,12 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
         children: [
           SizedBox(width: 460, child: groups),
           const SizedBox(width: 60),
-          Expanded(child: right),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 92),
+              child: right,
+            ),
+          ),
         ],
       ),
     );
@@ -457,13 +534,16 @@ class _ProviderAttempt {
     this.domain = '',
     this.url = '',
     this.webdavVendor = 'other',
-    this.s3Provider = 'Other',
+    this.s3Provider = 'AWS',
     this.region = '',
     this.sftpKeyFile = '',
   });
 }
 
-String _sheetTitleFor(String provider) {
+String _sheetTitleFor(String provider, {UiErrorCopy? networkNotice}) {
+  if (networkNotice != null && provider == 'sftp') {
+    return 'Connect SFTP server';
+  }
   switch (provider) {
     case 'google':
       return 'Connect Google Drive';
@@ -495,6 +575,7 @@ class _ProviderSheet extends StatefulWidget {
   final bool isCloudflareGuided;
   final WidgetRef ref;
   final _ProviderAttempt? initialAttempt;
+  final UiErrorCopy? networkNotice;
   final ValueChanged<_ProviderAttempt>? onAttempt;
   final ValueChanged<Object>? onStartFailed;
   final bool embedded;
@@ -505,6 +586,7 @@ class _ProviderSheet extends StatefulWidget {
     required this.isCloudflareGuided,
     required this.ref,
     this.initialAttempt,
+    this.networkNotice,
     this.onAttempt,
     this.onStartFailed,
     this.embedded = false,
@@ -533,8 +615,9 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   final _sftpKeyPassphraseCtrl = TextEditingController();
 
   bool _isLoading = false;
+  UiErrorCopy? get _localNetworkNotice => widget.networkNotice;
   bool _useCustomProviderCredentials = false;
-  String _s3Provider = 'Other';
+  String _s3Provider = 'AWS';
   String _webdavVendor = 'other';
   final Set<String> _revealed = <String>{};
 
@@ -542,25 +625,33 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   void initState() {
     super.initState();
     final attempt = widget.initialAttempt;
-    if (attempt == null) {
-      return;
+    if (attempt != null) {
+      _useCustomProviderCredentials = attempt.useCustomProviderCredentials;
+      _customClientIdCtrl.text = attempt.customClientId;
+      _hostCtrl.text = attempt.host;
+      _portCtrl.text = attempt.port;
+      _usernameCtrl.text = attempt.username;
+      if (attempt.domain.isNotEmpty) {
+        _domainCtrl.text = attempt.domain;
+      }
+      _urlCtrl.text = attempt.url;
+      _webdavVendor = attempt.webdavVendor;
+      _s3Provider = attempt.s3Provider;
+      if (attempt.region.isNotEmpty) {
+        _regionCtrl.text = attempt.region;
+      }
+      _sftpKeyFileCtrl.text = attempt.sftpKeyFile;
     }
+    _applyDefaultPort();
+  }
 
-    _useCustomProviderCredentials = attempt.useCustomProviderCredentials;
-    _customClientIdCtrl.text = attempt.customClientId;
-    _hostCtrl.text = attempt.host;
-    _portCtrl.text = attempt.port;
-    _usernameCtrl.text = attempt.username;
-    if (attempt.domain.isNotEmpty) {
-      _domainCtrl.text = attempt.domain;
+  void _applyDefaultPort() {
+    if (_portCtrl.text.isNotEmpty) return;
+    if (widget.provider == 'sftp') {
+      _portCtrl.text = '22';
+    } else if (widget.provider == 'smb') {
+      _portCtrl.text = '445';
     }
-    _urlCtrl.text = attempt.url;
-    _webdavVendor = attempt.webdavVendor;
-    _s3Provider = attempt.s3Provider;
-    if (attempt.region.isNotEmpty) {
-      _regionCtrl.text = attempt.region;
-    }
-    _sftpKeyFileCtrl.text = attempt.sftpKeyFile;
   }
 
   @override
@@ -608,7 +699,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         children: [
           if (_isOAuthProvider) ...[
             const ToneSectionLabel('OAuth app'),
-            const SizedBox(height: 8),
             ToneSelectField<String>(
               value: _useCustomProviderCredentials ? 'custom' : 'server',
               options: const [
@@ -622,13 +712,13 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                     }),
             ),
             if (_useCustomProviderCredentials) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               _field(
                 _customClientIdCtrl,
                 'Custom OAuth client ID',
                 hint: 'Paste the client ID',
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               _secretField(
                 _customClientSecretCtrl,
                 'Custom OAuth client secret',
@@ -639,7 +729,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           ],
           if (widget.isCloudflareGuided) ...[
             const ToneSectionLabel('Cloudflare'),
-            const SizedBox(height: 8),
             _secretField(
               _cfApiTokenCtrl,
               'API token',
@@ -650,17 +739,30 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           ],
           if (_isStaticProvider) ...[
             const ToneSectionLabel('Storage details'),
-            const SizedBox(height: 8),
             ..._buildStaticFields(),
+            if (_localNetworkNotice != null) ...[
+              const SizedBox(height: 16),
+              ToneBanner(
+                role: ToneRole.amber,
+                icon: 'wifi-off',
+                title: _localNetworkNotice!.title!,
+                body: _localNetworkNotice!.message,
+                actionLabel: _localNetworkNotice!.actionLabel,
+                onAction: () => unawaited(openLocalNetworkSettings()),
+              ),
+            ],
             const SizedBox(height: 24),
           ],
           ToneButton(
             key: AppTestKeys.connectionSubmit,
             label: widget.isCloudflareGuided
                 ? 'Fetch buckets'
+                : _localNetworkNotice != null
+                ? 'Try again'
                 : _isStaticProvider
                 ? 'Save connection'
                 : 'Sign in',
+            icon: _localNetworkNotice != null ? 'refresh-cw' : null,
             loading: _isLoading,
             expand: true,
             onPressed: _onConnect,
@@ -691,14 +793,9 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       enabled: !_isLoading,
       trailing: onToggleObscure == null
           ? null
-          : IconButton(
-              tooltip: obscure ? 'Show password' : 'Hide password',
+          : ToneEyeButton(
+              obscured: obscure,
               onPressed: _isLoading ? null : onToggleObscure,
-              icon: QuietGlyph(
-                obscure ? 'eye' : 'eye-off',
-                size: 18,
-                color: context.mono.muted,
-              ),
             ),
     );
   }
@@ -777,7 +874,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             ],
             onChanged: _isLoading
                 ? null
-                : (value) => setState(() => _s3Provider = value ?? 'Other'),
+                : (value) => setState(() => _s3Provider = value ?? 'AWS'),
           ),
         );
         addField(
@@ -801,7 +898,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         addField(_b2KeyCtrl, 'key', 'Application key', secret: true);
         break;
       case 'sftp':
-        _portCtrl.text = _portCtrl.text.isEmpty ? '22' : _portCtrl.text;
         addField(_hostCtrl, 'host', 'SSH host', hint: 'sftp.example.com');
         addField(_portCtrl, 'port', 'Port', keyboardType: TextInputType.number);
         addField(_usernameCtrl, 'username', 'SSH username');
@@ -826,7 +922,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         );
         break;
       case 'smb':
-        _portCtrl.text = _portCtrl.text.isEmpty ? '445' : _portCtrl.text;
         addField(_hostCtrl, 'host', 'SMB host', hint: 'fileserver.local');
         addField(_portCtrl, 'port', 'Port', keyboardType: TextInputType.number);
         addField(_usernameCtrl, 'username', 'SMB username');
@@ -843,7 +938,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
           _urlCtrl,
           'url',
           'WebDAV URL',
-          hint: 'https://example.com/remote.php/dav/files/user/',
+          helper: 'https://example.com/remote.php/dav/files/user/',
           keyboardType: TextInputType.url,
         );
         if (fields.isNotEmpty) fields.add(const SizedBox(height: 16));
@@ -1031,44 +1126,46 @@ class _ConnectOverlay extends StatelessWidget {
     final mono = context.mono;
     final content = error != null
         ? _errorContent(context)
+        : status.step == ConnectStep.done
+        ? const ToneEmptyState(
+            subject: ToneIllustrationSubject.done,
+            title: 'Connected!',
+            body:
+                'The connection succeeded and the backup is available to use.',
+          )
         : status.step == ConnectStep.selectBucket
         ? _bucketContent(context)
         : _progressContent(context);
+    final topPad = error != null
+        ? 186.0
+        : status.step == ConnectStep.done
+        ? 206.0
+        : 0.0;
     return ColoredBox(
       color: mono.canvas,
       child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: EdgeInsets.only(top: topPad),
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: (constraints.maxHeight - 64).clamp(
-                    0,
-                    double.infinity,
-                  ),
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: content,
-                  ),
-                ),
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: content,
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
   }
 
   Widget _progressContent(BuildContext context) {
-    final stages = _connectStagesFor(
-      provider.isEmpty ? status.provider : provider,
-    );
-    final current = status.currentStage < 1
-        ? 1
-        : status.currentStage.clamp(1, stages.length);
+    final stageProvider = provider.isEmpty ? status.provider : provider;
+    final stages = _connectStagesFor(stageProvider);
+    final stage = _connectStageFor(status.step, stageProvider);
+    final current = stage < 1 ? 1 : stage.clamp(1, stages.length);
     final active = (current - 1).clamp(0, stages.length - 1);
     final fraction = current / stages.length;
     return AccessibleStatus(
@@ -1082,13 +1179,13 @@ class _ConnectOverlay extends StatelessWidget {
           const Center(
             child: ToneIllustration(ToneIllustrationSubject.connect, size: 200),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           Text(
             status.title,
             textAlign: TextAlign.center,
             style: context.toneSheetTitle,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 34),
           Text(
             status.detail,
             textAlign: TextAlign.center,
@@ -1101,13 +1198,14 @@ class _ConnectOverlay extends StatelessWidget {
               icon: 'circle-alert',
               title: status.actionError!,
             ),
-          ],
-          const SizedBox(height: 20),
+            const SizedBox(height: 20),
+          ] else
+            const SizedBox(height: 36),
           ToneProgressBar(
             value: fraction.clamp(0.0, 1.0),
             role: ToneRole.cloud,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Text(
             'Step $current of ${stages.length}',
             style: context.toneCaption.copyWith(
@@ -1121,13 +1219,17 @@ class _ConnectOverlay extends StatelessWidget {
             current: current,
             role: ToneRole.cloud,
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
           if (onClose != null)
             Center(
-              child: ToneButton(
-                label: 'Cancel',
-                kind: ToneButtonKind.quiet,
-                onPressed: onClose,
+              child: SizedBox(
+                width: 160,
+                child: ToneButton(
+                  label: 'Cancel',
+                  kind: ToneButtonKind.quiet,
+                  expand: true,
+                  onPressed: onClose,
+                ),
               ),
             ),
         ],
@@ -1151,7 +1253,7 @@ class _ConnectOverlay extends StatelessWidget {
           textAlign: TextAlign.center,
           style: context.toneSheetTitle,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           'Choose the bucket to use as the backup destination.',
           textAlign: TextAlign.center,
@@ -1164,8 +1266,9 @@ class _ConnectOverlay extends StatelessWidget {
             icon: 'circle-alert',
             title: status.actionError!,
           ),
-        ],
-        const SizedBox(height: 28),
+          const SizedBox(height: 16),
+        ] else
+          const SizedBox(height: 40),
         ToneGroup(
           children: [
             for (final bucket in buckets)
@@ -1183,10 +1286,14 @@ class _ConnectOverlay extends StatelessWidget {
         const SizedBox(height: 24),
         if (onClose != null)
           Center(
-            child: ToneButton(
-              label: 'Cancel',
-              kind: ToneButtonKind.quiet,
-              onPressed: onClose,
+            child: SizedBox(
+              width: 160,
+              child: ToneButton(
+                label: 'Cancel',
+                kind: ToneButtonKind.quiet,
+                expand: true,
+                onPressed: onClose,
+              ),
             ),
           ),
       ],
@@ -1194,101 +1301,62 @@ class _ConnectOverlay extends StatelessWidget {
   }
 
   Widget _errorContent(BuildContext context) {
-    final friendlyMessage = uiErrorMessage(
-      error!,
-      fallback: 'The provider did not accept the connection. Check the details and try again.',
+    final copy = connectErrorCopy(
+      error,
+      providerLabel: _connectProviderLabel(provider),
     );
-    final providerLabel = _connectProviderLabel(provider);
-    final title = providerLabel == null
-        ? "Couldn't connect"
-        : "Couldn't connect to $providerLabel";
     return AccessibleStatus(
-      message: '$title. $friendlyMessage',
+      message: '${copy.title}. ${copy.body}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Center(
-            child: ToneIllustration(ToneIllustrationSubject.error, size: 220),
+          ToneEmptyState(
+            subject: ToneIllustrationSubject.error,
+            title: copy.title,
+            body: copy.body,
+            actionLabel: onRetry == null ? null : 'Try Again',
+            actionIcon: onRetry == null ? null : 'refresh-cw',
+            onAction: onRetry,
           ),
-          const SizedBox(height: 16),
-          Semantics(
-            header: true,
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: context.toneSheetTitle,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            friendlyMessage,
-            textAlign: TextAlign.center,
-            style: context.toneBody,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Nothing was saved or changed. Your details are kept, so you can try again.',
-            textAlign: TextAlign.center,
-            style: context.toneCaption.copyWith(fontSize: 12),
-          ),
-          const SizedBox(height: 20),
-          if (onRetry != null) ...[
-            ToneButton(
-              label: 'Try again',
-              icon: 'refresh-cw',
-              expand: true,
-              onPressed: onRetry,
-            ),
-            const SizedBox(height: 8),
-          ],
           if (onUseThisDevice != null) ...[
+            const SizedBox(height: 12),
             ToneButton(
               label: 'Use this device instead',
               kind: ToneButtonKind.secondary,
               expand: true,
               onPressed: onUseThisDevice,
             ),
-            const SizedBox(height: 8),
           ],
           if (onClose != null) ...[
+            const SizedBox(height: 8),
             ToneButton(
               label: 'Close',
               kind: ToneButtonKind.quiet,
               expand: true,
               onPressed: onClose,
             ),
-            const SizedBox(height: 8),
           ],
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              title: Text(
-                'Details',
-                style: context.toneCaption.copyWith(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(top: 4, bottom: 8),
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SelectableText(
-                  error.toString(),
-                  style: context.toneCaption.copyWith(
-                    fontFamily: 'JetBrains Mono',
-                    fontSize: 11,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
   }
+}
+
+/// One-based stage for the timeline, matching `_connectStagesFor`.
+int _connectStageFor(ConnectStep step, String provider) {
+  final cloudflare = provider == 'cloudflare';
+  final total = cloudflare ? 7 : 9;
+  return switch (step) {
+    ConnectStep.idle || ConnectStep.error => 0,
+    ConnectStep.connecting || ConnectStep.launching => 1,
+    ConnectStep.waitingForBrowser => 2,
+    ConnectStep.receivingCallback || ConnectStep.exchangingToken => 3,
+    ConnectStep.fetchingCloudMetadata => 4,
+    ConnectStep.creatingRemoteConfig ||
+    ConnectStep.selectBucket => cloudflare ? 4 : 5,
+    ConnectStep.savingConnection || ConnectStep.done => total,
+  };
 }
 
 List<String> _connectStagesFor(String provider) {

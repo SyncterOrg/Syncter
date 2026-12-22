@@ -4,8 +4,45 @@
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
+#include <string.h>
 
 #include "flutter/generated_plugin_registrant.h"
+
+// Whether the desktop session asks GTK for its dark theme.
+static gboolean system_prefers_dark() {
+  GtkSettings* settings = gtk_settings_get_default();
+  if (settings == nullptr) {
+    return FALSE;
+  }
+  gboolean prefer_dark = FALSE;
+  g_object_get(settings, "gtk-application-prefer-dark-theme", &prefer_dark,
+               nullptr);
+  if (prefer_dark) {
+    return TRUE;
+  }
+  g_autofree gchar* theme_name = nullptr;
+  g_object_get(settings, "gtk-theme-name", &theme_name, nullptr);
+  if (theme_name != nullptr) {
+    g_autofree gchar* lower = g_ascii_strdown(theme_name, -1);
+    if (strstr(lower, "dark") != nullptr) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+static void set_window_icon(GtkWindow* window) {
+  g_autofree gchar* exe_path = g_file_read_link("/proc/self/exe", nullptr);
+  if (exe_path == nullptr) {
+    return;
+  }
+  g_autofree gchar* exe_dir = g_path_get_dirname(exe_path);
+  g_autofree gchar* icon_path =
+      g_build_filename(exe_dir, "data", "app_icon.png", nullptr);
+  if (g_file_test(icon_path, G_FILE_TEST_IS_REGULAR)) {
+    gtk_window_set_icon_from_file(window, icon_path, nullptr);
+  }
+}
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -53,6 +90,7 @@ static void my_application_activate(GApplication* application) {
   }
 
   gtk_window_set_default_size(window, 1280, 720);
+  set_window_icon(window);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -60,9 +98,10 @@ static void my_application_activate(GApplication* application) {
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
+  // The launch canvas follows the system theme: black in dark mode, white in
+  // light mode, so the first frame never flashes the wrong canvas.
+  gdk_rgba_parse(&background_color,
+                 system_prefers_dark() ? "#000000" : "#FFFFFF");
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));

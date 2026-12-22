@@ -12,5 +12,18 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    FolderAccessChannel.shared.register(with: messenger)
+    let deviceNameChannel = FlutterMethodChannel(
+      name: "org.syncter/device_name",
+      binaryMessenger: messenger
+    )
+    deviceNameChannel.setMethodCallHandler { call, result in
+      guard call.method == "deviceName" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      result(UIDevice.current.name)
+    }
   }
 }

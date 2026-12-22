@@ -27,7 +27,6 @@ class SyncPreferences {
   final bool syncOnConfigurationChange;
   final bool periodicSyncEnabled;
   final int periodicIntervalMinutes;
-  final bool requireConflictReview;
 
   const SyncPreferences({
     required this.syncOnLaunch,
@@ -36,7 +35,6 @@ class SyncPreferences {
     required this.syncOnConfigurationChange,
     required this.periodicSyncEnabled,
     required this.periodicIntervalMinutes,
-    required this.requireConflictReview,
   });
 
   static const defaults = SyncPreferences(
@@ -46,7 +44,6 @@ class SyncPreferences {
     syncOnConfigurationChange: true,
     periodicSyncEnabled: false,
     periodicIntervalMinutes: 15,
-    requireConflictReview: true,
   );
 
   SyncPreferences copyWith({
@@ -56,7 +53,6 @@ class SyncPreferences {
     bool? syncOnConfigurationChange,
     bool? periodicSyncEnabled,
     int? periodicIntervalMinutes,
-    bool? requireConflictReview,
   }) {
     return SyncPreferences(
       syncOnLaunch: syncOnLaunch ?? this.syncOnLaunch,
@@ -68,8 +64,6 @@ class SyncPreferences {
       periodicIntervalMinutes: _normalizeInterval(
         periodicIntervalMinutes ?? this.periodicIntervalMinutes,
       ),
-      requireConflictReview:
-          requireConflictReview ?? this.requireConflictReview,
     );
   }
 
@@ -81,7 +75,6 @@ class SyncPreferences {
       'syncOnConfigurationChange': syncOnConfigurationChange,
       'periodicSyncEnabled': periodicSyncEnabled,
       'periodicIntervalMinutes': _normalizeInterval(periodicIntervalMinutes),
-      'requireConflictReview': requireConflictReview,
     };
   }
 
@@ -100,9 +93,6 @@ class SyncPreferences {
         json['periodicIntervalMinutes'] as int? ??
             defaults.periodicIntervalMinutes,
       ),
-      requireConflictReview:
-          json['requireConflictReview'] as bool? ??
-          defaults.requireConflictReview,
     );
   }
 

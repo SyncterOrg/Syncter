@@ -6,7 +6,7 @@ import 'tone/tone_tokens.dart';
 
 /// Registers [task] as an activity job while it runs, and returns a Cancel
 /// handle that calls [onCancel]. The operation is non-modal: the job appears
-/// in the N1 pill, the N1+ list and the Activity screen, and the user keeps
+/// in the job pill, the job list and the Activity screen, and the user keeps
 /// using the app while it runs.
 ///
 /// Completes with [task]'s result or error (a cancelled engine call fails

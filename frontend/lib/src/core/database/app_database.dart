@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/runtime_config.dart';
+import '../ffi/storage_login.dart';
 import 'app_database_connection.dart';
 
 part 'app_database.g.dart';
@@ -17,6 +18,7 @@ class Repositories extends Table {
   TextColumn get remoteName => text().withDefault(const Constant(''))();
   TextColumn get defaultCompression => text().withDefault(const Constant(''))();
   TextColumn get connectionId => text().nullable()();
+  TextColumn get excludeJson => text().withDefault(const Constant('{}'))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -144,6 +146,7 @@ class SyncJobs extends Table {
   IntColumn get startedAt => integer().nullable()();
   IntColumn get finishedAt => integer().nullable()();
   IntColumn get createdAt => integer()();
+  TextColumn get skippedJson => text().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -188,6 +191,7 @@ class SyncPairs extends Table {
   TextColumn get lastRunId => text().nullable()();
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();
+  TextColumn get excludeJson => text().withDefault(const Constant('{}'))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -265,12 +269,16 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.test(super.e);
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) async {
       await migrator.createAll();
+      // Not Drift tables: the Go store owns their rows (see onUpgrade, 14).
+      for (final statement in _filesStoreTables) {
+        await customStatement(_oneLine(statement));
+      }
       await into(syncSessions).insert(
         SyncSessionsCompanion.insert(
           id: const Value(1),
@@ -378,8 +386,80 @@ class AppDatabase extends _$AppDatabase {
       if (from < 11) {
         await migrator.createTable(syncPairTombstones);
       }
+      if (from < 12) {
+        final jobColumns = await _getColumnNames('sync_jobs');
+        if (!jobColumns.contains('skipped_json')) {
+          await migrator.addColumn(syncJobs, syncJobs.skippedJson);
+        }
+      }
+      if (from < 13) {
+        final tableNames = await _getTableNames();
+        if (tableNames.contains('repositories')) {
+          final repositoryColumns = await _getColumnNames('repositories');
+          if (!repositoryColumns.contains('exclude_json')) {
+            await migrator.addColumn(repositories, repositories.excludeJson);
+          }
+        }
+        if (tableNames.contains('sync_pairs')) {
+          final pairColumns = await _getColumnNames('sync_pairs');
+          if (!pairColumns.contains('exclude_json')) {
+            await migrator.addColumn(syncPairs, syncPairs.excludeJson);
+          }
+        }
+      }
+      if (from < 14) {
+        // Same DDL as go/internal/store/files.go, which keeps creating them
+        // on first write when a database has not reached this version.
+        for (final statement in _filesStoreTables) {
+          await customStatement(_oneLine(statement));
+        }
+      }
+    },
+    beforeOpen: (details) async {
+      await purgeStoredStorageSecrets();
     },
   );
+
+  /// Removes storage secrets from rows written before logins moved into the
+  /// engine's key store: every config key outside the display allow list, and
+  /// the stored OAuth refresh token. Idempotent, so it runs on every open.
+  /// The schema version stays put: the Go store owns it.
+  @visibleForTesting
+  Future<void> purgeStoredStorageSecrets() async {
+    final tables = await _getTableNames();
+    if (tables.contains('connections')) {
+      final rows = await customSelect(
+        'SELECT id, rclone_config, refresh_token FROM connections',
+      ).get();
+      for (final row in rows) {
+        final raw = row.read<String>('rclone_config');
+        final purged = purgedStoredLoginConfig(raw);
+        final hasRefresh = row.read<String?>('refresh_token') != null;
+        if (purged == raw && !hasRefresh) continue;
+        await customStatement(
+          'UPDATE connections SET rclone_config = ?, refresh_token = NULL '
+          'WHERE id = ?',
+          [purged, row.read<String>('id')],
+        );
+      }
+    }
+    if (tables.contains('repositories')) {
+      final rows = await customSelect(
+        'SELECT id, rclone_config, password FROM repositories',
+      ).get();
+      for (final row in rows) {
+        final raw = row.read<String?>('rclone_config');
+        final purged = raw == null ? null : purgedStoredLoginConfig(raw);
+        final hasPassword = row.read<String>('password') != '';
+        if (purged == raw && !hasPassword) continue;
+        await customStatement(
+          "UPDATE repositories SET rclone_config = ?, password = '' "
+          'WHERE id = ?',
+          [purged, row.read<String>('id')],
+        );
+      }
+    }
+  }
 
   Future<Set<String>> _getColumnNames(String tableName) async {
     final rows = await customSelect('PRAGMA table_info("$tableName")').get();
@@ -393,6 +473,45 @@ class AppDatabase extends _$AppDatabase {
     return rows.map((row) => row.data['name']).whereType<String>().toSet();
   }
 }
+
+/// The Files engine's tables. Kept in step with the Go store:
+/// the same names, columns and types.
+// One line per statement, so the schema dump in go/internal/store/schema.sql
+// keeps its one-statement-per-line form.
+String _oneLine(String statement) => statement
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .replaceAll('( ', '(')
+    .replaceAll(' )', ')');
+
+const _filesStoreTables = [
+  '''CREATE TABLE IF NOT EXISTS files_local_folders (
+	id        TEXT PRIMARY KEY,
+	path      TEXT NOT NULL UNIQUE,
+	added_at  TEXT NOT NULL
+)''',
+  '''CREATE TABLE IF NOT EXISTS files_transfer_jobs (
+	seq           INTEGER PRIMARY KEY AUTOINCREMENT,
+	id            TEXT NOT NULL UNIQUE,
+	kind          TEXT NOT NULL,
+	source        TEXT NOT NULL,
+	dest          TEXT NOT NULL,
+	state         TEXT NOT NULL,
+	mode          TEXT NOT NULL DEFAULT '',
+	bytes_done    INTEGER NOT NULL DEFAULT 0,
+	bytes_total   INTEGER NOT NULL DEFAULT 0,
+	items_done    INTEGER NOT NULL DEFAULT 0,
+	items_total   INTEGER NOT NULL DEFAULT 0,
+	current       TEXT NOT NULL DEFAULT '',
+	cursor        TEXT NOT NULL DEFAULT '',
+	policy        TEXT NOT NULL DEFAULT '',
+	answer        TEXT NOT NULL DEFAULT '',
+	clash_json    TEXT NOT NULL DEFAULT '',
+	error_code    TEXT NOT NULL DEFAULT '',
+	error_message TEXT NOT NULL DEFAULT '',
+	created_at    TEXT NOT NULL,
+	updated_at    TEXT NOT NULL
+)''',
+];
 
 QueryExecutor _openConnection() {
   return openAppDatabaseConnection();

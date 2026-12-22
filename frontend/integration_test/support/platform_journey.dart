@@ -1,11 +1,16 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/widgets.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:syncter/src/app.dart';
 import 'package:syncter/src/core/platform/app_runtime.dart';
 import 'package:syncter/src/core/widgets/app_test_keys.dart';
+import 'package:syncter/src/core/widgets/three_tab_shell.dart';
+
+import 'temp_app_data.dart';
+import 'vault_bootstrap.dart';
 
 /// The platforms which have a first-class integration runner in this repo.
 enum MatrixPlatform { web, android, ios, linux, macos, windows }
@@ -90,6 +95,7 @@ void runPlatformJourney({required MatrixPlatform expectedPlatform}) {
                 '${expectedPlatform.name}, not ${actualPlatform.name}.',
           );
 
+          await useTemporaryAppData();
           await _launch(tester);
           await _authenticateWithRealServer(tester);
 
@@ -136,6 +142,7 @@ void runPlatformJourney({required MatrixPlatform expectedPlatform}) {
             return;
           }
 
+          await useTemporaryAppData();
           await _launch(tester);
           await _authenticateWithRealServer(tester);
           await _openProvider(tester, 's3');
@@ -237,23 +244,61 @@ Future<void> _withDiagnostics(
 
 Future<void> _launch(WidgetTester tester) async {
   await tester.pumpWidget(const ProviderScope(child: MyApp()));
+  await _waitForAny(
+    tester,
+    [
+      find.byType(ThreeTabShell),
+      find.text('Set up your first backup'),
+    ],
+    timeout: const Duration(seconds: 30),
+  );
+}
+
+Finder _tab(String label) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Semantics &&
+      widget.properties.button == true &&
+      widget.properties.label == label,
+  description: '$label tab',
+);
+
+/// Fresh-device first run: Welcome → Set up → Create → Skip for now.
+Future<void> _createLocalBackupAndSkipPlan(WidgetTester tester) async {
+  if (find.text('Set up your first backup').evaluate().isEmpty) return;
+  await _tap(tester, find.text('Set up'));
+  await _waitFor(tester, find.text('Create backup location'));
+  final directory = await getApplicationDocumentsDirectory();
+  final suffix = DateTime.now().microsecondsSinceEpoch;
+  await enterTextReliably(
+    tester,
+    find.byType(TextField).first,
+    '${directory.path}/integration-repo-$suffix',
+  );
+  await _tap(tester, find.text('CREATE'));
   await _waitFor(
     tester,
-    find.byKey(AppTestKeys.account),
-    timeout: const Duration(seconds: 30),
-    allowExisting: find.text('Backup'),
+    find.text('What should we back up?'),
+    timeout: const Duration(minutes: 3),
   );
+  await _waitFor(tester, find.text('Skip for now'));
+  await _tap(tester, find.text('Skip for now'));
+  await _waitFor(tester, _tab('Settings'));
 }
 
 Future<void> _authenticateWithRealServer(WidgetTester tester) async {
   // A runner uses a fresh profile by default. If a developer intentionally
   // reuses a profile, retaining an existing session is valid and avoids
   // creating a duplicate account on every local invocation.
-  if (find.text('Backup').evaluate().isNotEmpty) return;
-
-  final account = find.byKey(AppTestKeys.account);
-  await _waitFor(tester, account);
-  await _tap(tester, account);
+  await _createLocalBackupAndSkipPlan(tester);
+  await _tap(tester, _tab('Settings'));
+  await _waitForAny(
+    tester,
+    [find.byKey(AppTestKeys.account), find.text('Sign out')],
+    timeout: const Duration(seconds: 30),
+  );
+  if (find.byKey(AppTestKeys.account).evaluate().isEmpty) return;
+  await _tap(tester, find.byKey(AppTestKeys.account));
+  await _waitFor(tester, find.byKey(AppTestKeys.loginSubmit));
   await _waitFor(tester, find.text('Sign in'));
 
   await _tap(tester, find.byKey(AppTestKeys.loginToggleMode));
@@ -272,7 +317,7 @@ Future<void> _authenticateWithRealServer(WidgetTester tester) async {
   await _tap(tester, find.byKey(AppTestKeys.loginSubmit));
   await _waitFor(
     tester,
-    find.text('Backup'),
+    find.text('Sign out'),
     timeout: const Duration(seconds: 45),
   );
 
@@ -286,7 +331,19 @@ Future<void> _authenticateWithRealServer(WidgetTester tester) async {
 }
 
 Future<void> _openProvider(WidgetTester tester, String provider) async {
-  await _tap(tester, find.byKey(AppTestKeys.addRepository));
+  final backupTab = _tab('Backup');
+  if (backupTab.evaluate().isNotEmpty) await _tap(tester, backupTab);
+  final plusNew = find.text('+ New');
+  if (plusNew.evaluate().isNotEmpty) {
+    await _tap(tester, plusNew);
+  } else if (find.byKey(AppTestKeys.addRepository).evaluate().isNotEmpty) {
+    await _tap(tester, find.byKey(AppTestKeys.addRepository));
+  } else {
+    await _tap(tester, find.byTooltip('More'));
+    await _tap(tester, find.text('Add location'));
+  }
+  await _waitFor(tester, find.text('Cloud or remote storage'));
+  await _tap(tester, find.text('Cloud or remote storage'));
   await _waitFor(tester, find.byKey(AppTestKeys.provider(provider)));
   await _tap(tester, find.byKey(AppTestKeys.provider(provider)));
 }
@@ -319,6 +376,29 @@ Finder _activeMatch(Finder finder) {
   // outgoing and incoming route mounted. The last onstage match belongs to
   // the incoming route and avoids WidgetTester.enterText's `.single` crash.
   return finder.evaluate().length == 1 ? finder : finder.last;
+}
+
+Future<void> _waitForAny(
+  WidgetTester tester,
+  List<Finder> finders, {
+  required Duration timeout,
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    if (finders.any((finder) => finder.evaluate().isNotEmpty)) return;
+    final frameworkError = tester.takeException();
+    if (frameworkError != null) {
+      throw TestFailure(
+        'Flutter reported an exception while waiting for the first screen: '
+        '$frameworkError. Visible UI: ${_visibleTextSnapshot()}',
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  fail(
+    'Timed out waiting for the first screen. '
+    'Visible UI: ${_visibleTextSnapshot()}',
+  );
 }
 
 Future<void> _waitFor(

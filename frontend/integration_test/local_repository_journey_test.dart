@@ -4,8 +4,10 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:syncter/main.dart' as app;
 import 'package:syncter/src/core/widgets/quiet_ui.dart';
+import 'package:syncter/src/core/widgets/three_tab_shell.dart';
 import 'package:syncter/src/features/dashboard/presentation/dashboard_screen.dart';
 
+import 'support/temp_app_data.dart';
 import 'support/vault_bootstrap.dart';
 
 /// Manual end-to-end verification: creates a real local repository through the
@@ -13,14 +15,15 @@ import 'support/vault_bootstrap.dart';
 ///
 ///   flutter test integration_test/local_repository_journey_test.dart -d `device-id`
 ///
-/// This intentionally writes a repository into the app's sandbox; use a test
-/// device or clear app data afterwards.
+/// The app data and repository live in a temporary folder created for the
+/// run, so the person's real app data is not touched.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('create a local repository and visit every destination', (
     tester,
   ) async {
+    await useTemporaryAppData();
     final directory = await getApplicationDocumentsDirectory();
     final repoPath = '${directory.path}/verify-repo';
 
@@ -30,16 +33,8 @@ void main() {
 
     // A rerun on the same device finds verify-repo already set up and opens
     // on the Backup tab (no versions yet).
-    final firstRun = find.text('Set up your first backup.');
-    await _waitFor(
-      tester,
-      find.byWidgetPredicate(
-        (w) =>
-            w is Text &&
-            (w.data == 'Add location' || w.data == 'Set up your first backup.'),
-        description: 'Backup tab or first-run setup',
-      ),
-    );
+    final firstRun = find.text('Set up your first backup');
+    await _waitForAny(tester, [firstRun, find.byType(ThreeTabShell)]);
     if (firstRun.evaluate().isNotEmpty) {
       await tester.tap(find.text('Set up'));
       await tester.pumpAndSettle(const Duration(milliseconds: 600));
@@ -67,7 +62,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
-      await _waitFor(tester, find.text('Add location'));
+      await _waitFor(tester, find.byType(ThreeTabShell));
     }
 
     // Before the first backup, Files points back to the Backup tab.
@@ -79,8 +74,15 @@ void main() {
     expect(find.text('PASSWORD & RECOVERY').hitTestable(), findsOneWidget);
 
     await _openTab(tester, 'Backup');
-    // The status card also names the location; the list row is the last one.
-    final repositoryRow = find.text('verify-repo').last;
+    // The status card, the list row and the selected-backup pane all name the
+    // location; the tappable row announces itself as "Open verify-repo, …".
+    final repositoryRow = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.button == true &&
+          (widget.properties.label ?? '').startsWith('Open verify-repo'),
+      description: 'verify-repo row',
+    );
     await tester.scrollUntilVisible(
       repositoryRow,
       200,
@@ -151,4 +153,20 @@ Future<void> _waitFor(
       .take(30)
       .join(' | ');
   fail('Timed out waiting for $finder. Visible: $visible');
+}
+
+Future<void> _waitForAny(WidgetTester tester, List<Finder> finders) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 60));
+  while (DateTime.now().isBefore(deadline)) {
+    await tester.pump(const Duration(milliseconds: 250));
+    if (finders.any((finder) => finder.evaluate().isNotEmpty)) return;
+  }
+  final visible = find
+      .byType(Text)
+      .evaluate()
+      .map((element) => (element.widget as Text).data)
+      .whereType<String>()
+      .take(30)
+      .join(' | ');
+  fail('Timed out waiting for ${finders.join(' or ')}. Visible: $visible');
 }

@@ -2,6 +2,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import 'app_page_transitions.dart';
 import 'app_tokens.dart';
 
 enum AppThemePresetId { syncterMono }
@@ -27,7 +28,7 @@ class AppTypographyProfile {
         ? ThemeData.dark(useMaterial3: true).textTheme
         : ThemeData.light(useMaterial3: true).textTheme;
 
-    // DESIGN.md v3 body weight is 400 for body copy in both themes.
+    // DESIGN.md body weight is 400 for body copy in both themes.
     final bodyWeight = FontWeight.w400;
 
     // The branding profile is a legacy opt-in variant. The default preset
@@ -378,10 +379,10 @@ class MonoTokens extends ThemeExtension<MonoTokens> {
   final Color dangerSurface;
 
   // ---------------------------------------------------------------------------
-  // Screen tone (DESIGN.md revamp · the Screen tone design system)
+  // Screen tone (DESIGN.md, the Screen tone design system)
   // ---------------------------------------------------------------------------
   //
-  // The values below come from `design/figcraft/revamp_quiet.py` (DARK/LIGHT)
+  // The values below come from the Screen tone design tables (DARK/LIGHT)
   // and are built per brightness in [AppThemeBuilder._buildMonoTokens]. They
   // extend, not replace, the monochrome tokens above: where a value already
   // exists one-to-one (`ink`, `danger`) the Screen tone reuses it.
@@ -918,48 +919,6 @@ class AppThemeCatalog {
 /// single builder so routes feel identical on desktop, mobile, and web. When
 /// the platform requests reduced motion the builder returns the child
 /// unchanged — no fade, no slide, no delay.
-class AppPageTransitionsBuilder extends PageTransitionsBuilder {
-  const AppPageTransitionsBuilder();
-
-  @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return child;
-    }
-
-    final incoming = CurvedAnimation(
-      parent: animation,
-      curve: AppMotion.standardCurve,
-      reverseCurve: AppMotion.standardCurve,
-    );
-    final outgoing = CurvedAnimation(
-      parent: secondaryAnimation,
-      curve: AppMotion.standardCurve,
-    );
-
-    return FadeTransition(
-      opacity: incoming,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 0.012),
-          end: Offset.zero,
-        ).animate(incoming),
-        // Fade the outgoing route under the incoming one.
-        child: FadeTransition(
-          opacity: Tween<double>(begin: 1, end: 0).animate(outgoing),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
 const PageTransitionsTheme _appPageTransitions = PageTransitionsTheme(
   builders: <TargetPlatform, PageTransitionsBuilder>{
     TargetPlatform.android: AppPageTransitionsBuilder(),
@@ -1307,7 +1266,7 @@ class AppThemeBuilder {
     ColorScheme colorScheme,
   ) {
     final isDark = palette.brightness == Brightness.dark;
-    // Screen tone values, verbatim from design/figcraft/revamp_quiet.py
+    // Screen tone values, verbatim from the Screen tone design tables
     // (DARK / LIGHT). Each mode carries its own set; only `ink` and `danger`
     // already match the palette one-to-one and come from the scheme.
     return MonoTokens(
@@ -1322,7 +1281,7 @@ class AppThemeBuilder {
       accentSoft: colorScheme.primary.withValues(alpha: 0.10),
       danger: colorScheme.error,
       dangerSurface: colorScheme.error.withValues(alpha: 0.10),
-      // Screen tone additions (revamp_quiet.DARK / LIGHT).
+      // Screen tone additions (DARK / LIGHT).
       canvas: isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
       surface: isDark ? const Color(0xFF0A0A0A) : const Color(0xFFFAFAFA),
       raised: isDark ? const Color(0xFF151515) : const Color(0xFFF2F2F2),

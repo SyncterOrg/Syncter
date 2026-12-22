@@ -8,9 +8,21 @@ import 'package:syncter/src/features/dashboard/application/repository_browser_co
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
+import 'package:syncter/src/features/files/application/backup_places.dart';
+import 'package:syncter/src/features/files/application/files_providers.dart';
+import 'package:syncter/src/features/files/application/place_sections.dart';
+import 'package:syncter/src/features/files/data/backup_versions_service.dart';
+import 'package:syncter/src/features/files/data/locations_service.dart';
+import 'package:syncter/src/features/files/domain/places.dart';
 import 'package:syncter/src/features/snapshot_browser/presentation/files_screen.dart';
 
+import '../files/files_test_support.dart';
+
 class _FakeFfiRepository implements FFIRepository {
+  // No backup is in a workspace here; the copy-out approval check reads this.
+  @override
+  Future<List<Map<String, dynamic>>> listBackupSettings() async => const [];
+
   @override
   bool isConnectedTo(String remote, String path) => true;
 
@@ -52,31 +64,60 @@ void main() {
     id: 'laptop',
     name: 'MacBook Pro',
     path: '/backups/laptop',
-    password: 'test-password',
   );
   const phone = RepositoryConfig(
     id: 'phone',
     name: 'Pixel',
     path: '/backups/phone',
-    password: 'test-password',
   );
 
-  testWidgets('the version sheet switches to another backup', (tester) async {
+  testWidgets('a backup place in Files opens that backup', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final database = AppDatabase.test(NativeDatabase.memory());
     addTearDown(database.close);
-    final service = _FakeRepositoryConfigService();
-
+    // The engine answers the backup's token and its newest version's listing.
+    final engine = FakeEngine({
+      'backupToken': (_) => okEnvelope({'token': 'tok0123456789abc'}),
+      'listStart': (_) => okEnvelope({'listing_id': 'listing-1'}),
+      'listNext': (_) => okEnvelope({
+        'items': [entryJson('return-2025.pdf', size: 1200000)],
+        'done': true,
+      }),
+    });
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(database),
+          locationsServiceProvider.overrideWithValue(
+            LocationsService(engine.invoke),
+          ),
+          backupVersionsServiceProvider.overrideWithValue(
+            BackupVersionsService(engine.invoke),
+          ),
           ffiRepositoryProvider.overrideWithValue(_FakeFfiRepository()),
-          repositoryConfigServiceProvider.overrideWithValue(service),
+          repositoryConfigServiceProvider.overrideWithValue(
+            _FakeRepositoryConfigService(),
+          ),
+          placeSectionsProvider.overrideWith(
+            (ref) async => groupPlaces({
+              PlaceGroup.backups: [
+                PlaceItem(
+                  key: laptop.id,
+                  title: laptop.name,
+                  target: BackupTarget(laptop),
+                ),
+                PlaceItem(
+                  key: phone.id,
+                  title: phone.name,
+                  target: BackupTarget(phone),
+                ),
+              ],
+            }),
+          ),
           repositoriesProvider.overrideWith(
             (ref) async => const [laptop, phone],
-          ),
-          selectedRepositoryIdProvider.overrideWith(
-            () => _SelectedIdNotifier(laptop.id),
           ),
           repositorySnapshotsProvider(laptop).overrideWith(
             (ref) async => [
@@ -101,23 +142,95 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.text('Files'), findsOneWidget);
-    expect(find.text('MacBook Pro · Latest version'), findsOneWidget);
+    expect(find.text('BACKUPS'), findsOneWidget);
+    await tester.tap(find.text('Pixel').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.text('Change version or backup'));
-    await tester.pumpAndSettle();
+    // The backup opens in Files at its newest version, not in the browser.
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Pixel · Latest version'), findsNothing);
+    expect(
+      find.textContaining('Read-only. Showing the backup from'),
+      findsOneWidget,
+    );
+    expect(find.text('return-2025.pdf'), findsOneWidget);
 
-    expect(find.text('Choose a backup or version'), findsOneWidget);
-    expect(find.text('MacBook Pro'), findsOneWidget);
-    expect(find.text('Pixel'), findsOneWidget);
-    expect(find.text('Current'), findsOneWidget);
-
-    await tester.tap(find.text('Pixel'));
-    await tester.pumpAndSettle();
-
-    expect(service.selectedId, phone.id);
-    expect(find.text('Pixel · Latest version'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets(
+    'an engine error opening a backup shows a toast, not the browser',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final database = AppDatabase.test(NativeDatabase.memory());
+      addTearDown(database.close);
+      // The engine cannot answer the backup's token, so Files has nothing to open.
+      final engine = FakeEngine({
+        'backupToken': (_) => failEnvelope('NOT_FOUND'),
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(database),
+            locationsServiceProvider.overrideWithValue(
+              LocationsService(engine.invoke),
+            ),
+            backupVersionsServiceProvider.overrideWithValue(
+              BackupVersionsService(engine.invoke),
+            ),
+            ffiRepositoryProvider.overrideWithValue(_FakeFfiRepository()),
+            repositoryConfigServiceProvider.overrideWithValue(
+              _FakeRepositoryConfigService(),
+            ),
+            placeSectionsProvider.overrideWith(
+              (ref) async => groupPlaces({
+                PlaceGroup.backups: [
+                  PlaceItem(
+                    key: laptop.id,
+                    title: laptop.name,
+                    target: BackupTarget(laptop),
+                  ),
+                ],
+              }),
+            ),
+            repositoriesProvider.overrideWith((ref) async => const [laptop]),
+            repositorySnapshotsProvider(laptop).overrideWith(
+              (ref) async => [
+                SnapshotSummary(
+                  id: 'aaaaaaa1111111',
+                  time: DateTime(2025, 11, 21, 21, 14),
+                ),
+              ],
+            ),
+          ],
+          child: const MaterialApp(home: FilesScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      await tester.tap(find.text('MacBook Pro').first);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.text("That item isn't there any more."), findsOneWidget);
+      expect(
+        find.textContaining('Read-only. Showing the backup from'),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
 
   testWidgets('older versions are labelled by date, not hex id', (
     tester,
@@ -150,7 +263,7 @@ void main() {
             ],
           ),
         ],
-        child: const MaterialApp(home: FilesScreen()),
+        child: MaterialApp(home: BackupFilesScreen(repository: laptop)),
       ),
     );
     await tester.pump();
@@ -192,7 +305,7 @@ void main() {
             ],
           ),
         ],
-        child: const MaterialApp(home: FilesScreen()),
+        child: MaterialApp(home: BackupFilesScreen(repository: laptop)),
       ),
     );
     await tester.pump();

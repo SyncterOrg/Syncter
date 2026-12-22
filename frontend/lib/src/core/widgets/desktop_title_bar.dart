@@ -8,6 +8,9 @@ import 'app_icons.dart';
 /// Height of the custom desktop title bar (DS-5: hairline at y 44).
 const double kDesktopTitleBarHeight = 45.0;
 
+/// The app's one window. Null when no native window exists, as in widget tests.
+Window? _currentWindow() => WindowManager.instance.getCurrent();
+
 /// Custom desktop title bar with Screen tone chrome — canvas, one hairline,
 /// the Syncter mark + tracked wordmark, the ⌘P palette hint and
 /// platform-aware window controls.
@@ -27,45 +30,42 @@ class DesktopTitleBar extends StatefulWidget {
   State<DesktopTitleBar> createState() => _DesktopTitleBarState();
 }
 
-class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
+class _DesktopTitleBarState extends State<DesktopTitleBar> {
   bool _isMaximized = false;
+  Window? _window;
+  ListenerId? _listenerId;
 
   @override
   void initState() {
     super.initState();
-    windowManager.addListener(this);
-    _syncWindowState();
+    _window = _currentWindow();
+    _listenerId = _window?.addListener(_onWindowEvent);
+    _isMaximized = _window?.isMaximized ?? false;
   }
 
   @override
   void dispose() {
-    windowManager.removeListener(this);
+    final listenerId = _listenerId;
+    if (listenerId != null) _window?.removeListener(listenerId);
     super.dispose();
   }
 
-  @override
-  void onWindowMaximize() {
+  // Restore covers unmaximize, so the state is read back from the window.
+  void _onWindowEvent(WindowEvent event) {
+    if (event is! WindowMaximizedEvent && event is! WindowRestoredEvent) {
+      return;
+    }
     if (!mounted) return;
-    setState(() => _isMaximized = true);
+    setState(() => _isMaximized = _window?.isMaximized ?? false);
   }
 
-  @override
-  void onWindowUnmaximize() {
-    if (!mounted) return;
-    setState(() => _isMaximized = false);
-  }
-
-  Future<void> _syncWindowState() async {
-    final isMaximized = await windowManager.isMaximized();
-    if (!mounted) return;
-    setState(() => _isMaximized = isMaximized);
-  }
-
-  Future<void> _toggleMaximize() async {
+  void _toggleMaximize() {
+    final window = _window;
+    if (window == null) return;
     if (_isMaximized) {
-      await windowManager.unmaximize();
+      window.unmaximize();
     } else {
-      await windowManager.maximize();
+      window.maximize();
     }
   }
 
@@ -118,12 +118,12 @@ class _MacTitleBarLayout extends StatelessWidget {
         _MacDot(
           label: 'Close window',
           color: faint,
-          onPressed: () => windowManager.close(),
+          onPressed: () => _currentWindow()?.close(),
         ),
         _MacDot(
           label: 'Minimize window',
           color: faint,
-          onPressed: () => windowManager.minimize(),
+          onPressed: () => _currentWindow()?.minimize(),
         ),
         _MacDot(
           label: isMaximized ? 'Restore window' : 'Maximize window',
@@ -133,7 +133,6 @@ class _MacTitleBarLayout extends StatelessWidget {
         // Branding — drag-to-move.
         Expanded(child: _DragBranding(onDoubleTap: onToggleMaximize)),
         const _CommandPaletteHint(),
-        const SizedBox(width: 10),
       ],
     );
   }
@@ -163,7 +162,7 @@ class _WinTitleBarLayout extends StatelessWidget {
         _WinButton(
           label: 'Minimize window',
           glyph: 'minus',
-          onPressed: () => windowManager.minimize(),
+          onPressed: () => _currentWindow()?.minimize(),
         ),
         _WinButton(
           label: isMaximized ? 'Restore window' : 'Maximize window',
@@ -173,7 +172,7 @@ class _WinTitleBarLayout extends StatelessWidget {
         _WinButton(
           label: 'Close window',
           glyph: 'x',
-          onPressed: () => windowManager.close(),
+          onPressed: () => _currentWindow()?.close(),
           isClose: true,
         ),
       ],
@@ -292,6 +291,10 @@ class _DragBranding extends StatelessWidget {
                 'assets/brand/syncter-logo.svg',
                 width: 13,
                 height: 13,
+                colorFilter: ColorFilter.mode(
+                  context.mono.ink,
+                  BlendMode.srcIn,
+                ),
               ),
               const SizedBox(width: 9),
               Text(
@@ -300,8 +303,8 @@ class _DragBranding extends StatelessWidget {
                   fontFamily: 'JetBrains Mono',
                   fontSize: 10,
                   height: 14 / 10,
-                  letterSpacing: 2.4,
-                  fontWeight: FontWeight.w500,
+                  letterSpacing: 1.4,
+                  fontWeight: FontWeight.w400,
                   color: mono.muted,
                 ),
               ),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
@@ -7,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/vault/secure_storage.dart';
 import '../../auth/data/sync_client_service.dart';
 
 part 'sharing_service.g.dart';
@@ -19,9 +21,13 @@ class SharingException implements Exception {
 }
 
 class SharingService {
-  SharingService(this.sync, {FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage(),
-      _aead = AesGcm.with256bits();
+  SharingService(
+    this.sync, {
+    FlutterSecureStorage? storage,
+    Future<File> Function()? file,
+    bool? linux,
+  }) : _storage = storage ?? createSecureStorage(file: file, linux: linux),
+       _aead = AesGcm.with256bits();
 
   static const _privateKey = 'syncter_share_identity_private';
   static const _publicKey = 'syncter_share_identity_public';
@@ -30,14 +36,62 @@ class SharingService {
   final FlutterSecureStorage _storage;
   final AesGcm _aead;
 
+  /// The identity's public key.
+  ///
+  /// A pair is generated only when the store answered that the identity is
+  /// missing. A store that could not be read — a private file that is
+  /// unreadable or damaged, a keyring error — fails with [SharingException]
+  /// instead of generating anything: a new key would break every existing
+  /// share, and only a record that was read and holds no identity counts as
+  /// missing. The private key is written first and the public key last, and
+  /// a private key whose public key never landed (a crash between the two
+  /// writes) is still one identity — its public key is derived from it — so
+  /// a mixed pair never grows into a second identity.
   Future<String> ensureIdentity() async {
-    final existing = await _storage.read(key: _publicKey);
-    if (existing != null && existing.isNotEmpty) return existing;
+    final existingPublic = await _readIdentityValue(_publicKey);
+    if (existingPublic != null && existingPublic.isNotEmpty) {
+      return existingPublic;
+    }
+    final existingPrivate = await _readIdentityValue(_privateKey);
+    if (existingPrivate != null && existingPrivate.isNotEmpty) {
+      final derived = await _publicKeyFromPrivate(existingPrivate);
+      await _storage.write(key: _publicKey, value: derived);
+      return derived;
+    }
     final pair = await X25519().newKeyPair();
     final privateBytes = await pair.extractPrivateKeyBytes();
     final public = await pair.extractPublicKey();
+    final encodedPublic = base64Encode(public.bytes);
     await _storage.write(key: _privateKey, value: base64Encode(privateBytes));
-    await _storage.write(key: _publicKey, value: base64Encode(public.bytes));
+    await _storage.write(key: _publicKey, value: encodedPublic);
+    return encodedPublic;
+  }
+
+  /// The identity's private key. A read that fails and a missing identity
+  /// both fail with the same message instead of surfacing a platform error.
+  Future<String> _readPrivateKey() async {
+    final value = await _readIdentityValue(_privateKey);
+    if (value == null || value.isEmpty) {
+      throw const SharingException('Identity missing');
+    }
+    return value;
+  }
+
+  /// Reads one identity key. A store that did not answer must not read as a
+  /// missing value: nothing is generated or overwritten then.
+  Future<String?> _readIdentityValue(String key) async {
+    try {
+      return await _storage.read(key: key);
+    } on Object {
+      throw const SharingException('Identity missing');
+    }
+  }
+
+  /// The public half of an X25519 private key, for a private key whose
+  /// public key write never landed.
+  Future<String> _publicKeyFromPrivate(String private) async {
+    final pair = await X25519().newKeyPairFromSeed(base64Decode(private));
+    final public = await pair.extractPublicKey();
     return base64Encode(public.bytes);
   }
 
@@ -92,8 +146,7 @@ class SharingService {
     List<int> contentKey,
     String recipientPublicKey,
   ) async {
-    final private = await _storage.read(key: _privateKey);
-    if (private == null) throw const SharingException('Identity missing');
+    final private = await _readPrivateKey();
     final local = SimpleKeyPairData(
       base64Decode(private),
       publicKey: SimplePublicKey(
@@ -126,8 +179,7 @@ class SharingService {
     String wrapped,
     String senderPublicKey,
   ) async {
-    final private = await _storage.read(key: _privateKey);
-    if (private == null) throw const SharingException('Identity missing');
+    final private = await _readPrivateKey();
     final local = SimpleKeyPairData(
       base64Decode(private),
       publicKey: SimplePublicKey(
@@ -319,4 +371,27 @@ String sharingErrorMessage(
     if (known.contains(error.message)) return error.message;
   }
   return uiErrorMessage(error, fallback: fallback);
+}
+
+/// Maps a sharing failure, checking the key file first.
+///
+/// Only an 'Identity missing' failure can be the private key file refusing
+/// to answer, so only that one is re-probed through [damaged]. When the
+/// probe confirms damage it returns null and the caller shows the damage
+/// banner instead of any text. Every other failure maps exactly as
+/// [sharingErrorMessage] does, so every other case keeps its text.
+Future<String?> sharingErrorMessageChecked(
+  Object error, {
+  required Future<bool> Function() damaged,
+  String fallback =
+      'Sharing could not be completed. Check your connection and try again.',
+}) async {
+  if (error is SharingException && error.message == 'Identity missing') {
+    try {
+      if (await damaged()) return null;
+    } on Object {
+      // A probe that cannot answer leaves the ordinary message in place.
+    }
+  }
+  return sharingErrorMessage(error, fallback: fallback);
 }

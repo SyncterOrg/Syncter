@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,8 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/database/external_change_monitor.dart';
+import 'core/ffi/scheduler_lifecycle.dart';
 import 'core/notifications/local_notification_service.dart';
-import 'core/platform/browser_url.dart';
+import 'core/notifications/root_navigator_key.dart';
 import 'core/platform/folder_access.dart';
 import 'core/platform_detection.dart';
 import 'core/theme/app_theme.dart';
@@ -22,42 +24,45 @@ import 'core/widgets/three_tab_shell.dart';
 import 'core/widgets/tone/tone_button.dart';
 import 'core/widgets/tone/tone_illustration.dart';
 import 'core/widgets/tone/tone_progress.dart';
+import 'core/widgets/tone/tone_tap_target.dart';
 import 'core/widgets/tone/tone_toast.dart';
 import 'core/widgets/tone/tone_tokens.dart';
+import 'features/account/presentation/new_backup_palette.dart';
+import 'features/account/application/account_pass_runner.dart';
+import 'features/account/application/account_status_provider.dart';
+import 'features/account/presentation/approval_watcher.dart';
+import 'features/account/presentation/team_join_screens.dart';
 import 'features/account/presentation/vault_gate.dart';
-import 'features/auth/application/auth_controller.dart';
-import 'features/auth/domain/user.dart';
+import 'features/app_lock/presentation/app_lock_screens.dart';
+import 'features/activity/application/settings_sync_job.dart';
 import 'features/backup/application/backup_queue_controller.dart';
+import 'features/backup/data/backup_settings_writer.dart';
 import 'features/backup/presentation/backup_plan_screen.dart';
 import 'features/backup/presentation/backup_screen.dart';
 import 'features/connections/application/connect_controller.dart';
 import 'features/connections/presentation/connect_screen.dart';
 import 'features/dashboard/application/repository_browser_controller.dart';
+import 'features/dashboard/application/snapshot_version_controller.dart';
 import 'features/dashboard/data/repository_config_service.dart';
 import 'features/dashboard/data/repository_metadata_cache_service.dart';
 import 'features/dashboard/domain/repository_config.dart';
 import 'features/dashboard/presentation/activity_screen.dart';
+import 'features/folder_sync/application/folder_sync_conflicts.dart';
 import 'features/folder_sync/application/folder_sync_scheduler.dart';
 import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
-import 'features/recovery/data/recovery_providers.dart';
+import 'features/restore/application/restore_controller.dart';
 import 'features/restore/presentation/restore_screen.dart';
 import 'features/settings/application/pending_sign_out_provider.dart';
 import 'features/settings/data/backup_defaults_service.dart';
 import 'features/settings/data/sync_preferences_service.dart';
 import 'features/settings/presentation/repository_settings_screen.dart';
 import 'features/setup/data/pending_oauth_session_service.dart';
-import 'features/sharing/data/sharing_service.dart';
 import 'features/sync/application/sync_job_queue.dart';
-import 'features/sync/data/mirrored_repository_sync_service.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
 import 'features/sync/presentation/sync_conflicts_screen.dart';
 import 'features/welcome/presentation/welcome_screen.dart';
 
 // ---------------------------------------------------------------------------
-
-/// Root navigator key so the command palette and shortcuts keep working on
-/// routes pushed after Home.
-final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
 
 class MyApp extends ConsumerWidget {
   const MyApp({super.key});
@@ -75,7 +80,7 @@ class MyApp extends ConsumerWidget {
     return MaterialApp(
       title: 'Syncter',
       debugShowCheckedModeBanner: false,
-      navigatorKey: _rootNavigatorKey,
+      navigatorKey: rootNavigatorKey,
       theme: AppThemeBuilder.build(
         preset: preset,
         brightness: Brightness.light,
@@ -91,40 +96,72 @@ class MyApp extends ConsumerWidget {
         // Host the shortcut layer above the Navigator so shortcuts and the
         // command palette work on every route, not just Home.
         final app = _CommandPaletteHost(
-          navigatorKey: _rootNavigatorKey,
+          navigatorKey: rootNavigatorKey,
           child: content,
         );
 
+        Widget root;
         if (!isDesktopPlatform()) {
           // Phones: tapping outside a field puts the keyboard away, so it
           // never hides the button the user is reaching for.
-          return GestureDetector(
+          root = GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
             child: app,
           );
+        } else {
+          // Wrap every page with the custom title bar on desktop.
+          Widget framed = _DesktopWindowChrome(child: app);
+
+          if (usesVirtualWindowFrame()) {
+            framed = VirtualWindowFrame(child: framed);
+          } else if (usesLinuxResizeFrame()) {
+            framed = DragToResizeArea(child: framed);
+          }
+
+          // The builder sits above the Navigator, which owns the app's Overlay.
+          // Widgets built here (like the [DesktopTitleBar]) therefore have no
+          // Overlay ancestor, and its [Tooltip]s would throw
+          // "No Overlay widget found". Host the framed tree inside a dedicated
+          // full-screen [Overlay] so those tooltips have one to render into —
+          // layout is unchanged because the entry fills the window.
+          root = _OverlayHost(child: framed);
         }
 
-        // Wrap every page with the custom title bar on desktop.
-        Widget framed = _DesktopWindowChrome(child: app);
+        // The approval sheet and the optional lock sit above every route; the
+        // lock covers the screens, not the background work.
+        root = AppLockGate(child: AccountApprovalWatcher(child: root));
 
-        if (usesVirtualWindowFrame()) {
-          framed = VirtualWindowFrame(child: framed);
-        } else if (usesLinuxResizeFrame()) {
-          framed = DragToResizeArea(child: framed);
-        }
-
-        // The builder sits above the Navigator, which owns the app's Overlay.
-        // Widgets built here (like the [DesktopTitleBar]) therefore have no
-        // Overlay ancestor, and its [Tooltip]s would throw
-        // "No Overlay widget found". Host the framed tree inside a dedicated
-        // full-screen [Overlay] so those tooltips have one to render into —
-        // layout is unchanged because the entry fills the window.
-        return _OverlayHost(child: framed);
+        // One system-bar style at the app root. Theme.of resolves the saved
+        // theme mode (dark, light or system) here, so the setting wins over the
+        // system appearance on every screen and every route.
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: _systemUiOverlayStyle(Theme.of(context).brightness),
+          child: root,
+        );
       },
       home: const AppRoot(),
     );
   }
+}
+
+/// Transparent status bar and a navigation bar in the canvas colour, with icons
+/// that contrast with [brightness].
+SystemUiOverlayStyle _systemUiOverlayStyle(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final icons = dark ? Brightness.light : Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: icons,
+    statusBarBrightness: brightness,
+    systemStatusBarContrastEnforced: false,
+    systemNavigationBarColor: dark
+        ? const Color(0xFF000000)
+        : const Color(0xFFFFFFFF),
+    systemNavigationBarIconBrightness: icons,
+    systemNavigationBarDividerColor: Colors.transparent,
+    systemNavigationBarContrastEnforced: false,
+  );
 }
 
 /// Wraps a child widget with the custom [DesktopTitleBar] above it.
@@ -200,11 +237,14 @@ class _CommandPaletteHost extends ConsumerStatefulWidget {
 
 class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
   bool _paletteOpen = false;
-  bool _syncInFlight = false;
 
   NavigatorState? get _navigator => widget.navigatorKey.currentState;
 
   BuildContext? get _navigatorContext => _navigator?.overlay?.context;
+
+  /// Context under the root navigator's overlay for toasts and undo flows.
+  BuildContext? get _toastContext =>
+      rootToastAnchorKey.currentContext ?? _navigatorContext;
 
   void _openCommandPalette() {
     final navigator = _navigator;
@@ -237,7 +277,8 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
   }
 
   List<PaletteCommand> _buildCommands() {
-    final signedIn = ref.read(authControllerProvider).value != null;
+    final signedIn =
+        ref.read(engineAccountStatusProvider).asData?.value.signedIn ?? false;
 
     return [
       PaletteCommand(
@@ -250,12 +291,8 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
         onInvoke: () =>
             _afterPaletteDismiss(() => _openDestination(AppDestination.backup)),
       ),
-      PaletteCommand(
-        id: 'add-repository',
-        label: 'New backup',
-        category: 'Backups',
-        glyph: 'circle-plus',
-        keywords: ['add', 'new', 'create', 'backup'],
+      ...newBackupPaletteCommands(
+        ref,
         onInvoke: () =>
             _afterPaletteDismiss(() => _pushInBackup(const ConnectScreen())),
       ),
@@ -469,64 +506,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
   }
 
   Future<void> _syncNow() async {
-    if (_syncInFlight) {
-      _showMessage('Sync is already running.');
-      return;
-    }
-
-    _syncInFlight = true;
-    _showMessage('Syncing…');
-    try {
-      final settingsResult = await ref
-          .read(syncedSettingsSyncServiceProvider)
-          .syncDocuments();
-      final repositoriesResult = await ref
-          .read(mirroredRepositorySyncServiceProvider)
-          .syncFromServer();
-      await ref.read(folderSyncMetadataSyncServiceProvider).sync();
-      try {
-        await ref.read(sharingServiceProvider).publishIdentity();
-      } catch (_) {
-        // Sharing is optional until the server is upgraded.
-      }
-
-      ref.invalidate(mirroredRepositoryConflictsProvider);
-      ref.invalidate(mirroredRepositoryConflictCountProvider);
-      ref.invalidate(syncedSettingsConflictsProvider);
-      ref.invalidate(syncedSettingsConflictCountProvider);
-      ref.invalidate(totalSyncConflictCountProvider);
-      ref.invalidate(repositoriesProvider);
-
-      if (settingsResult.skipped && repositoriesResult.skipped) {
-        _showMessage(
-          'Log in to the sync backend before syncing.',
-          type: ToneToastType.warning,
-        );
-        return;
-      }
-
-      final conflictCount =
-          settingsResult.conflictCount + repositoriesResult.conflictCount;
-      if (conflictCount == 0) {
-        _showMessage('Sync complete.', type: ToneToastType.success);
-      } else {
-        // HO-4: the conflicts variant of "Sync complete" is info.
-        _showMessage(
-          'Sync complete: $conflictCount conflict'
-          '${conflictCount == 1 ? '' : 's'} ready for review.',
-          type: ToneToastType.info,
-        );
-      }
-    } catch (error) {
-      debugPrint('[CommandPalette] sync failed: $error');
-      if (!mounted) return;
-      final context = _navigatorContext;
-      if (context != null && context.mounted) {
-        showSyncFailedToast(context, onRetry: () => unawaited(_syncNow()));
-      }
-    } finally {
-      _syncInFlight = false;
-    }
+    await ref.read(settingsSyncJobProvider.notifier).run();
   }
 
   Future<void> _setThemeMode(ThemeMode mode) async {
@@ -543,10 +523,10 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     }
   }
 
-  /// D-02 / HO-4 #9: sign out is an A3 undo action. The session stays signed
+  /// Sign out is an undo action. The session stays signed
   /// in until the undo toast expires; Undo keeps it.
   void _logOut() {
-    final context = _navigatorContext;
+    final context = _toastContext;
     if (context == null) return;
     startPendingSignOut(
       context,
@@ -566,7 +546,7 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     String? sub,
   }) {
     if (!mounted) return;
-    final context = _navigatorContext;
+    final context = _toastContext;
     if (context == null) return;
     showToneToast(context, message: message, sub: sub, type: type);
   }
@@ -645,11 +625,9 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   ProviderSubscription<AsyncValue<SyncPreferences>>?
   _syncPreferencesSubscription;
   ProviderSubscription<VaultGateState>? _vaultGateSubscription;
-  ProviderSubscription<AsyncValue<User?>>? _authSubscription;
   ProviderSubscription<AsyncValue<List<RepositoryConfig>>>?
   _repositoriesSubscription;
   bool _servicesStarted = false;
-  DateTime? _pausedAt;
   bool _syncInFlight = false;
 
   @override
@@ -657,6 +635,17 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _configureSyncListeners();
+    final inviteToken = kIsWeb ? inviteTokenOf(Uri.base) : null;
+    if (inviteToken != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => JoinInviteScreen(token: inviteToken),
+          ),
+        );
+      });
+    }
     _repositoriesSubscription = ref.listenManual(repositoriesProvider, (
       previous,
       next,
@@ -666,14 +655,6 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       final hasRepos = repositories.isNotEmpty;
       if (_hasRepos != hasRepos && mounted) {
         setState(() => _setHasRepos(hasRepos));
-      }
-    });
-    _authSubscription = ref.listenManual(authControllerProvider, (
-      previous,
-      next,
-    ) {
-      if (next.hasValue && next.value != null) {
-        unawaited(_syncVaultToServer());
       }
     });
     if (!vaultGateBlocksApp(ref)) {
@@ -691,6 +672,8 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   void _startServicesOnce() {
     if (_servicesStarted) return;
     _servicesStarted = true;
+    unawaited(ref.read(accountPassRunnerProvider).run());
+    unawaited(ref.read(backupSettingsWriterProvider).writeAllSaved());
     unawaited(_initializeServices());
   }
 
@@ -707,7 +690,6 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     _startupTimeoutCompleter = null;
     _syncPreferencesSubscription?.close();
     _vaultGateSubscription?.close();
-    _authSubscription?.close();
     _repositoriesSubscription?.close();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -716,24 +698,32 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      _pausedAt = DateTime.now();
-      ref.read(folderSyncSchedulerProvider).stop();
+      if (kIsWeb) ref.read(folderSyncSchedulerProvider).stop();
       return;
     }
     if (state == AppLifecycleState.resumed) {
-      final pausedAt = _pausedAt;
-      _pausedAt = null;
-      if (pausedAt != null &&
-          DateTime.now().difference(pausedAt) >= const Duration(minutes: 5) &&
-          ref.read(vaultGateControllerProvider) == VaultGateState.unlocked) {
-        ref.read(vaultGateControllerProvider.notifier).lock();
-        return;
+      // Native platforms run scheduled work in the Go scheduler service; the
+      // browser keeps the Dart timers.
+      if (kIsWeb) {
+        ref.read(folderSyncSchedulerProvider).start();
+        ref.read(syncJobQueueProvider).startPeriodicEvaluation();
+        unawaited(ref.read(folderSyncSchedulerProvider).runDue());
       }
-      ref.read(folderSyncSchedulerProvider).start();
-      ref.read(syncJobQueueProvider).startPeriodicEvaluation();
-      unawaited(ref.read(folderSyncSchedulerProvider).runDue());
+      if (_servicesStarted) {
+        unawaited(ref.read(accountPassRunnerProvider).run());
+      }
       unawaited(_runSyncOnResumeIfNeeded());
     }
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    try {
+      await ref.read(schedulerLifecycleProvider).stop(reason: 'quit');
+    } on Object catch (error) {
+      debugPrint('[AppRoot] scheduler stop skipped: ${error.runtimeType}');
+    }
+    return AppExitResponse.exit;
   }
 
   Future<void> _initializeServices() async {
@@ -789,35 +779,8 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     } on Object catch (error) {
       debugPrint('[AppRoot] folder access restore skipped: $error');
     }
-    if (kIsWeb && Uri.base.queryParameters.containsKey('token')) {
-      try {
-        await ref
-            .read(authControllerProvider.notifier)
-            .completeSocialSignIn(Uri.base);
-      } on Object catch (error) {
-        debugPrint('[AppRoot] web social callback failed: $error');
-      } finally {
-        clearBrowserAuthQuery();
-      }
-    }
     await _resumePendingWebOAuthIfNeeded();
     await _checkRepos();
-    await _syncVaultToServer();
-  }
-
-  /// Uploads the encrypted vault so a new device can fetch it. This is a
-  /// best-effort background sync; the local vault remains authoritative.
-  Future<void> _syncVaultToServer() async {
-    final vault = ref.read(vaultServiceProvider);
-    final record = vault.currentRecord;
-    if (!vault.isUnlocked || record == null) return;
-    final user = ref.read(authControllerProvider).asData?.value;
-    if (user == null) return;
-    try {
-      await ref.read(vaultSyncServiceProvider).upload(record);
-    } on Object catch (error) {
-      debugPrint('[AppRoot] vault sync skipped: $error');
-    }
   }
 
   void _retryStartup() {
@@ -837,15 +800,19 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
           .read(syncPreferencesServiceProvider)
           .getSettings();
       _configurePeriodicSync(preferences);
-      ref.read(folderSyncSchedulerProvider).start();
+      if (kIsWeb) ref.read(folderSyncSchedulerProvider).start();
       // Backups cut short when the app last quit or crashed carry on.
       unawaited(
         ref.read(backupQueueControllerProvider.notifier).resumeInterrupted(),
       );
-      if (!kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.macOS ||
-              defaultTargetPlatform == TargetPlatform.linux ||
-              defaultTargetPlatform == TargetPlatform.windows)) {
+      // Paused restores and downloads resume on the next app launch.
+      unawaited(ref.read(restoreControllerProvider.notifier).resumePending());
+      unawaited(
+        ref.read(extractProgressControllerProvider.notifier).resumePending(),
+      );
+      if (!kIsWeb) {
+        // Go writes the vault and SQLite from another connection too; phones
+        // watch for those changes while the app is alive.
         ref.read(externalChangeMonitorProvider).start();
       }
       if (!_showSetupForOAuthResume) {
@@ -943,12 +910,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     _syncInFlight = true;
     try {
       await ref.read(syncedSettingsSyncServiceProvider).syncDocuments();
-      await ref.read(mirroredRepositorySyncServiceProvider).syncFromServer();
       await ref.read(folderSyncMetadataSyncServiceProvider).sync();
-      ref.invalidate(mirroredRepositoryConflictsProvider);
-      ref.invalidate(mirroredRepositoryConflictCountProvider);
-      ref.invalidate(syncedSettingsConflictsProvider);
-      ref.invalidate(syncedSettingsConflictCountProvider);
       ref.invalidate(totalSyncConflictCountProvider);
       ref.invalidate(syncPreferencesControllerProvider);
       ref.invalidate(appearanceSettingsControllerProvider);
@@ -1035,16 +997,19 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     // The account password guards the whole foreground app. AppRoot itself
     // stays mounted so background services are not torn down on lock/unlock;
     // only the visible subtree changes.
-    return VaultGate(child: _buildAppContent());
+    return KeyedSubtree(
+      key: rootToastAnchorKey,
+      child: VaultGate(child: _buildAppContent()),
+    );
   }
 
   Widget _buildAppContent() {
     if (_startupError != null) {
-      return _StartupErrorView(error: _startupError!, onRetry: _retryStartup);
+      return StartupErrorView(error: _startupError!, onRetry: _retryStartup);
     }
 
     if (_starting || _hasRepos == null) {
-      return const _StartupLoadingView();
+      return const StartupLoadingView();
     }
 
     if (_showSetupForOAuthResume) {
@@ -1074,7 +1039,7 @@ class _FirstBackupPlan extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final repository = ref.watch(selectedRepositoryProvider).asData?.value;
-    if (repository == null) return const _StartupLoadingView();
+    if (repository == null) return const StartupLoadingView();
     return Navigator(
       onGenerateRoute: (_) => MaterialPageRoute<void>(
         builder: (_) => BackupPlanScreen(
@@ -1087,7 +1052,7 @@ class _FirstBackupPlan extends ConsumerWidget {
   }
 }
 
-/// HO-4 #7: the sync failure toast carries its Retry action.
+/// The sync failure toast carries its Retry action.
 @visibleForTesting
 void showSyncFailedToast(
   BuildContext context, {
@@ -1102,7 +1067,7 @@ void showSyncFailedToast(
   );
 }
 
-/// Pre-shell gate layout shared by S-07 and S-08: H3 art on the left half and
+/// Pre-shell gate layout shared by the two startup screens: art on the left half and
 /// the message in the right column on desktop; centred art above the message
 /// on phones.
 class _StartupGate extends StatelessWidget {
@@ -1180,44 +1145,55 @@ class _StartupGate extends StatelessWidget {
             final leftWidth = constraints.maxWidth / 2;
             final artWidth = (leftWidth - 80).clamp(160.0, 520.0);
             return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 60),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                    child: Center(
-                      child: ToneIllustration(subject, size: artWidth),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 40),
+                      child: Center(
+                        child: ToneIllustration(subject, size: artWidth),
+                      ),
                     ),
                   ),
                   Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: Semantics(
-                          liveRegion: true,
-                          container: true,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                title,
-                                style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 30,
-                                  height: 35 / 30,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -1.2,
-                                  color: mono.ink,
+                    // The design centres the gate block between the title bar
+                    // and the bottom edge (y 140–860 on a 900 px window).
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 55),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: Semantics(
+                            liveRegion: true,
+                            container: true,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  title,
+                                  style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 30,
+                                    height: 35 / 30,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -1.2,
+                                    color: mono.ink,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                body,
-                                style: context.toneBody.copyWith(fontSize: 14),
-                              ),
-                              const SizedBox(height: 30),
-                              content(true),
-                            ],
+                                const SizedBox(height: 10),
+                                Text(
+                                  body,
+                                  style: context.toneBody.copyWith(
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 30),
+                                content(true),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -1233,10 +1209,10 @@ class _StartupGate extends StatelessWidget {
   }
 }
 
-/// S-07: full-screen startup loading, labelled so a slow first launch never
+/// Full-screen startup loading, labelled so a slow first launch never
 /// looks like a frozen blank spinner.
-class _StartupLoadingView extends StatelessWidget {
-  const _StartupLoadingView();
+class StartupLoadingView extends StatelessWidget {
+  const StartupLoadingView({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -1256,19 +1232,23 @@ class _StartupLoadingView extends StatelessWidget {
   }
 }
 
-/// S-08: startup failure or the 20-second timeout, with Try again and the
+/// Startup failure or the 20-second timeout, with Try again and the
 /// Details disclosure.
-class _StartupErrorView extends StatefulWidget {
-  const _StartupErrorView({required this.error, required this.onRetry});
+class StartupErrorView extends StatefulWidget {
+  const StartupErrorView({
+    super.key,
+    required this.error,
+    required this.onRetry,
+  });
 
   final Object error;
   final VoidCallback onRetry;
 
   @override
-  State<_StartupErrorView> createState() => _StartupErrorViewState();
+  State<StartupErrorView> createState() => StartupErrorViewState();
 }
 
-class _StartupErrorViewState extends State<_StartupErrorView> {
+class StartupErrorViewState extends State<StartupErrorView> {
   bool _showDetails = false;
 
   @override
@@ -1299,23 +1279,32 @@ class _StartupErrorViewState extends State<_StartupErrorView> {
               ),
             ),
             const SizedBox(height: 16),
-            TextButton(
-              onPressed: () => setState(() => _showDetails = !_showDetails),
-              style: TextButton.styleFrom(
-                foregroundColor: context.mono.muted,
-                textStyle: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 13.5,
-                  height: 20 / 13.5,
-                  fontWeight: FontWeight.w600,
-                ),
-                minimumSize: const Size(48, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+            Semantics(
+              button: true,
+              label: _showDetails ? 'Hide details' : 'Details',
+              excludeSemantics: true,
+              onTap: () => setState(() => _showDetails = !_showDetails),
+              child: ToneTapTarget(
+                minSize: 44,
+                layoutHeight: 20,
+                child: InkWell(
+                  onTap: () => setState(() => _showDetails = !_showDetails),
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    height: 20,
+                    child: Text(
+                      _showDetails ? 'Hide details' : 'Details',
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 13.5,
+                        height: 20 / 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: context.mono.muted,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              child: Text(_showDetails ? 'Hide details' : 'Details'),
             ),
             if (_showDetails && details.isNotEmpty) ...[
               const SizedBox(height: 8),

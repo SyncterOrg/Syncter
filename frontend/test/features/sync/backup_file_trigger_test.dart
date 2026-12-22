@@ -54,6 +54,7 @@ void main() {
     fired = [];
     trigger = BackupFileTrigger(
       onChange: fired.add,
+      watchFiles: true,
       createWatcher: () {
         final watcher = _FakeWatcher();
         created.add(watcher);
@@ -63,6 +64,22 @@ void main() {
   });
 
   tearDown(() => trigger.stop());
+
+  test('native platforms start no Dart watcher', () async {
+    final nativeCreated = <_FakeWatcher>[];
+    final native = BackupFileTrigger(
+      onChange: fired.add,
+      watchFiles: false,
+      createWatcher: () {
+        final watcher = _FakeWatcher();
+        nativeCreated.add(watcher);
+        return watcher;
+      },
+    );
+    await native.reconcile([('repo-1', _policy())]);
+    expect(nativeCreated, isEmpty);
+    await native.stop();
+  });
 
   test(
     'a backup policy with onFileChange starts one watcher per source',

@@ -1,0 +1,257 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
+import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/vault/engine_vault.dart';
+import 'package:syncter/src/core/vault/vault_providers.dart';
+import 'package:syncter/src/features/account/application/account_pass_runner.dart';
+import 'package:syncter/src/features/account/application/account_session_ended.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
+import 'package:syncter/src/features/account/presentation/vault_gate.dart';
+
+/// A fake engine whose [failing] exports answer with [code]. The vault is open,
+/// so the gate starts unlocked.
+class _Engine {
+  _Engine({this.failing = const {}, this.code = 'session_ended'});
+
+  final Set<String> failing;
+  final String code;
+
+  Future<Map<String, dynamic>> call(
+    String export,
+    Map<String, dynamic> input,
+  ) async {
+    if (export == 'VaultStatus') {
+      return {
+        'success': true,
+        'data': {
+          'exists': true,
+          'kind': 'passwordless',
+          'open': true,
+          'deviceKeyPresent': true,
+        },
+      };
+    }
+    if (failing.contains(export)) {
+      return {'success': false, 'code': code, 'error': 'engine refused'};
+    }
+    calls.add(export);
+    if (export == 'VaultRenewRecoveryKey') {
+      return {
+        'success': true,
+        'data': {
+          'recoveryKey': 'RECOVERY-TEST',
+          'recoveryKeyUnconfirmed': true,
+        },
+      };
+    }
+    return {'success': true, 'data': <String, dynamic>{}};
+  }
+
+  final List<String> calls = [];
+}
+
+class _MemorySecureStorage extends FlutterSecureStorage {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => values[key];
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+  }
+}
+
+ProviderContainer _container(_Engine engine) {
+  final container = ProviderContainer(
+    retry: (_, _) => null,
+    overrides: [
+      engineVaultProvider.overrideWith(
+        (ref) => EngineVault(
+          storage: _MemorySecureStorage(),
+          deviceKey: true,
+          call: engine.call,
+        ),
+      ),
+      engineAccountProvider.overrideWith(
+        (ref) => EngineAccount(
+          serverUrl: () async => 'https://server.test',
+          platform: 'macos',
+          call: engine.call,
+        ),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  // The notifier listens for the answers for as long as the container lives.
+  container.read(accountSessionEndedProvider);
+  return container;
+}
+
+/// Stream answers reach the notifier a turn after the call throws.
+Future<void> _flush() => Future<void>.delayed(Duration.zero);
+
+void main() {
+  test('session_ended from a screen call routes to first run once', () async {
+    final engine = _Engine(failing: {'AccountTwoStepStatus', 'AccountPass'});
+    final container = _container(engine);
+    await container.read(vaultGateControllerProvider.notifier).start();
+    expect(
+      container.read(vaultGateControllerProvider),
+      VaultGateState.unlocked,
+    );
+
+    final notices = <bool>[];
+    container.listen(
+      accountSessionEndedProvider,
+      (_, next) => notices.add(next),
+    );
+
+    final account = container.read(engineAccountProvider);
+    await expectLater(
+      account.twoStepStatus(),
+      throwsA(
+        isA<FfiException>().having((e) => e.code, 'code', 'session_ended'),
+      ),
+    );
+    await _flush();
+
+    expect(
+      container.read(vaultGateControllerProvider),
+      VaultGateState.uninitialized,
+    );
+    expect(container.read(accountSessionEndedProvider), isTrue);
+
+    // A second answer while the app is already on first run shows nothing more.
+    await expectLater(account.pass(), throwsA(isA<FfiException>()));
+    await _flush();
+    expect(notices, [true]);
+  });
+
+  test(
+    'device_wipe_required from the account pass routes to first run',
+    () async {
+      final engine = _Engine(
+        failing: {'AccountPass'},
+        code: 'device_wipe_required',
+      );
+      final container = _container(engine);
+      await container.read(vaultGateControllerProvider.notifier).start();
+
+      final ran = await container.read(accountPassRunnerProvider).run();
+      await _flush();
+
+      expect(ran, isTrue);
+      expect(
+        container.read(vaultGateControllerProvider),
+        VaultGateState.uninitialized,
+      );
+      expect(container.read(accountSessionEndedProvider), isTrue);
+    },
+  );
+
+  test('using the app without an account after the session ended keeps the '
+      'vault and gives it a new recovery key', () async {
+    final engine = _Engine(failing: {'AccountTwoStepStatus'});
+    final container = _container(engine);
+    final gate = container.read(vaultGateControllerProvider.notifier);
+    await gate.start();
+    await expectLater(
+      container.read(engineAccountProvider).twoStepStatus(),
+      throwsA(isA<FfiException>()),
+    );
+    await _flush();
+    expect(
+      container.read(vaultGateControllerProvider),
+      VaultGateState.uninitialized,
+    );
+
+    await gate.createVault();
+
+    expect(engine.calls, contains('VaultRenewRecoveryKey'));
+    expect(engine.calls, isNot(contains('VaultCreateLocal')));
+    expect(gate.pendingRecoveryKey, 'RECOVERY-TEST');
+    expect(
+      container.read(vaultGateControllerProvider),
+      VaultGateState.recoveryKey,
+    );
+  });
+
+  test('other refusals do not route to first run', () async {
+    final engine = _Engine(
+      failing: {'AccountTwoStepStatus'},
+      code: 'rate_limited',
+    );
+    final container = _container(engine);
+    await container.read(vaultGateControllerProvider.notifier).start();
+
+    await expectLater(
+      container.read(engineAccountProvider).twoStepStatus(),
+      throwsA(isA<FfiException>()),
+    );
+    await _flush();
+
+    expect(
+      container.read(vaultGateControllerProvider),
+      VaultGateState.unlocked,
+    );
+    expect(container.read(accountSessionEndedProvider), isFalse);
+  });
+
+  testWidgets('first run shows the session notice once', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final engine = _Engine(failing: {'AccountTwoStepStatus'});
+    final container = _container(engine);
+    await container.read(vaultGateControllerProvider.notifier).start();
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppThemeBuilder.build(
+            preset: AppThemeCatalog.presets.first,
+            brightness: Brightness.dark,
+          ),
+          home: const VaultGate(child: SizedBox.shrink()),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('This session ended. Sign in again.'), findsNothing);
+
+    await expectLater(
+      container.read(engineAccountProvider).twoStepStatus(),
+      throwsA(isA<FfiException>()),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('This session ended. Sign in again.'), findsOneWidget);
+  });
+}

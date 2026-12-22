@@ -25,9 +25,10 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Syncter">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
   <!-- Favicon -->
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="icon" type="image/png" href="favicon.png" />
 
   <!-- Browser chrome follows the system light/dark preference. -->
@@ -35,7 +36,7 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
   <meta name="color-scheme" content="light dark">
 
-  <title>Syncter</title>
+  <title>Syncter — Private backup</title>
   <link rel="manifest" href="manifest.json">
 
   <style>
@@ -53,6 +54,8 @@
       --color-accent: #ffffff;
       --color-accent-soft: rgba(255, 255, 255, 0.10);
       --color-danger: #b94545;
+      --loader-track: rgba(255, 255, 255, 0.12);
+      --loader-progress: #7db2ff;
     }
 
     /* System light: white canvas, black ink. Applied before first paint. */
@@ -71,6 +74,8 @@
         --color-accent: #000000;
         --color-accent-soft: rgba(0, 0, 0, 0.10);
         --color-danger: #b94545;
+        --loader-track: rgba(10, 10, 10, 0.08);
+        --loader-progress: #3468e8;
       }
     }
 
@@ -90,10 +95,89 @@
     flutter-view, flt-glass-pane {
       background: var(--color-canvas) !important;
     }
+
+    /* First-frame loader: the launch canvas matching S-07, removed when the
+       engine reports its first frame. */
+    #syncter-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding-bottom: 26px;
+      box-sizing: border-box;
+      background: var(--color-canvas);
+      color: var(--color-ink);
+      text-align: center;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    #syncter-loader .syncter-loader-mark {
+      display: block;
+      width: 126px;
+      height: 126px;
+      border-radius: 22.37%;
+      margin-bottom: 30px;
+    }
+
+    #syncter-loader .syncter-loader-title {
+      margin: 0;
+      font-size: 20px;
+      line-height: 26px;
+      font-weight: 600;
+      letter-spacing: -0.4px;
+    }
+
+    #syncter-loader .syncter-loader-sub {
+      margin: 8px 0 0;
+      font-size: 13.5px;
+      line-height: 18px;
+      color: var(--color-ink-muted);
+    }
+
+    #syncter-loader .syncter-loader-bar {
+      position: relative;
+      width: 200px;
+      height: 4px;
+      margin-top: 24px;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--loader-track);
+    }
+
+    #syncter-loader .syncter-loader-bar::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 42%;
+      border-radius: 2px;
+      background: linear-gradient(90deg, var(--loader-progress) 0%, var(--loader-progress) 78%, transparent 100%);
+    }
+
+    #syncter-loader .syncter-loader-bar::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 36%;
+      width: 9%;
+      background-image: radial-gradient(circle, var(--loader-progress) 0.85px, transparent 1.1px);
+      background-size: 4px 4px;
+    }
   </style>
 </head>
 
 <body>
+  <div id="syncter-loader" role="status" aria-live="polite">
+    <img class="syncter-loader-mark" src="icons/Icon-192.png" width="126" height="126" alt="">
+    <p class="syncter-loader-title">Opening Syncter…</p>
+    <p class="syncter-loader-sub">Checking your backups and settings.</p>
+    <div class="syncter-loader-bar" aria-hidden="true"></div>
+  </div>
+
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

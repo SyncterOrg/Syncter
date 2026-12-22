@@ -1,20 +1,22 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/bridge_platform.dart';
-import '../../../core/vault/background_vault_store.dart';
-import '../../../core/vault/vault_service.dart';
-import '../../../core/vault/vault_store_platform.dart';
+import '../../../core/notifications/local_notification_service.dart';
+import '../../../core/vault/engine_vault.dart';
+import '../../../core/vault/secure_storage.dart';
+import '../../account/data/engine_account.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../connections/data/connection_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../data/folder_sync_metadata_sync_service.dart';
 import '../data/sync_pair_service.dart';
+import '../domain/sync_enums.dart';
 import 'folder_sync_runner.dart';
 import 'folder_sync_scheduler.dart';
+import 'folder_sync_stop_watcher.dart';
 
 const folderSyncMetadataTask = 'syncter.folderSyncMetadata';
 const _folderSyncNextTask = 'syncter.folderSyncNext';
@@ -28,15 +30,13 @@ void folderSyncBackgroundDispatcher() {
     await FFIBridge.configure();
     final db = acquireAppDatabase();
     try {
-      final vault = VaultService(
-        store: await openVaultStore(),
-        backgroundStore: BackgroundVaultStore(),
-      );
-      await vault.init();
-      if (!await vault.unlockFromBackground()) {
-        // A locked/unconfigured background vault is a normal state, not a
-        // transient failure. The 15-minute one-off chain retries; returning
-        // false here would add a WorkManager retry storm on top of it.
+      try {
+        await EngineVault().open();
+      } on Object catch (error) {
+        // A locked or unconfigured vault is a normal state, not a transient
+        // failure. The 15-minute one-off chain retries; returning false here
+        // would add a WorkManager retry storm on top of it.
+        debugPrint('[FolderSyncBackground] vault not open: $error');
         return true;
       }
       final syncClient = SyncClientService(database: db);
@@ -44,11 +44,15 @@ void folderSyncBackgroundDispatcher() {
       final connections = ConnectionService(db);
       final repositories = RepositoryConfigService(
         db,
-        const FlutterSecureStorage(),
-        vault,
+        // The factory hands this isolate the private file on
+        // Linux, so a background run never touches the system keyring.
+        createSecureStorage(),
       );
       await FolderSyncMetadataSyncService(
-        syncClient,
+        EngineAccount(
+          serverUrl: syncClient.getServerUrl,
+          platform: accountPlatformName(),
+        ),
         pairs,
         connections,
         repositories,
@@ -57,9 +61,23 @@ void folderSyncBackgroundDispatcher() {
         pairs: pairs,
         connections: connections,
         repositories: repositories,
-        vault: vault,
       );
-      await FolderSyncScheduler(pairs: pairs, runner: runner).runDue();
+      // A background run stopped by folder access notifies,
+      // for as long as this background task holds the pairs.
+      final stopWatcher = startFolderSyncStopWatcher(
+        database: db,
+        pairs: pairs,
+        notifications: LocalNotificationService(),
+      );
+      try {
+        await FolderSyncScheduler(pairs: pairs, runner: runner).runDue();
+        // The runner polls a started run in this isolate; staying alive until
+        // no run has a fresh heartbeat is what lets the watcher see the run
+        // finish and post the stop notification.
+        await _awaitRunningPairs(pairs);
+      } finally {
+        stopWatcher();
+      }
       return true;
     } finally {
       await releaseAppDatabase();
@@ -76,6 +94,33 @@ Future<void> _scheduleNextFolderSync() async {
     initialDelay: const Duration(minutes: 15),
     constraints: Constraints(networkType: NetworkType.connected),
   );
+}
+
+/// Waits while any pair has a run with a fresh heartbeat, so this background
+/// task outlives the runs it started. Bounded by the WorkManager task limit.
+Future<void> _awaitRunningPairs(SyncPairService pairs) async {
+  final deadline = DateTime.now().add(const Duration(minutes: 9));
+  while (DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    var active = false;
+    try {
+      for (final pair in await pairs.all()) {
+        final run = await pairs.latestRun(pair.id);
+        if (run == null || run.status != SyncRunStatus.running) continue;
+        final heartbeat = run.heartbeatAt ?? run.startedAt;
+        if (heartbeat.isAfter(
+          DateTime.now().subtract(const Duration(seconds: 30)),
+        )) {
+          active = true;
+          break;
+        }
+      }
+    } on Object catch (error) {
+      debugPrint('[FolderSyncBackground] run wait failed: $error');
+      return;
+    }
+    if (!active) return;
+  }
 }
 
 Future<void> initializeFolderSyncBackground() async {

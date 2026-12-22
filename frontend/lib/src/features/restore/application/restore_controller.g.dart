@@ -8,6 +8,63 @@ part of 'restore_controller.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
+/// The paused restore or archive download, or null when none is paused.
+
+@ProviderFor(RestorePaused)
+final restorePausedProvider = RestorePausedProvider._();
+
+/// The paused restore or archive download, or null when none is paused.
+final class RestorePausedProvider
+    extends $NotifierProvider<RestorePaused, TransferRequest?> {
+  /// The paused restore or archive download, or null when none is paused.
+  RestorePausedProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'restorePausedProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$restorePausedHash();
+
+  @$internal
+  @override
+  RestorePaused create() => RestorePaused();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(TransferRequest? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<TransferRequest?>(value),
+    );
+  }
+}
+
+String _$restorePausedHash() => r'1c3f734bd9cc1e8f5c36be5ec68fb8c5090c5241';
+
+/// The paused restore or archive download, or null when none is paused.
+
+abstract class _$RestorePaused extends $Notifier<TransferRequest?> {
+  TransferRequest? build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<TransferRequest?, TransferRequest?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<TransferRequest?, TransferRequest?>,
+              TransferRequest?,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
 
 @ProviderFor(RestoreController)
 final restoreControllerProvider = RestoreControllerProvider._();
@@ -20,7 +77,7 @@ final class RestoreControllerProvider
         argument: null,
         retry: null,
         name: r'restoreControllerProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -33,7 +90,7 @@ final class RestoreControllerProvider
   RestoreController create() => RestoreController();
 }
 
-String _$restoreControllerHash() => r'a41207d3f0500db2750093a1e189935c5a8debb5';
+String _$restoreControllerHash() => r'bc79c17782b0da9a285651e7dc7cfc0b0da763bb';
 
 abstract class _$RestoreController extends $AsyncNotifier<void> {
   FutureOr<void> build();

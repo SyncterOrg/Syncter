@@ -16,6 +16,9 @@ abstract final class AppTestKeys {
   static ValueKey<String> provider(String provider) =>
       ValueKey('connection.provider.$provider');
 
+  static ValueKey<String> workspaceStorage(String connectionId) =>
+      ValueKey('connection.workspace.$connectionId');
+
   static ValueKey<String> connectionField(String field) =>
       ValueKey('connection.field.$field');
 

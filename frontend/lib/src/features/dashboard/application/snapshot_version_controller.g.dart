@@ -175,7 +175,7 @@ final class SnapshotDiffProvider
   }
 }
 
-String _$snapshotDiffHash() => r'6fffd8ba0378a384cf9896989f7d22597c88b882';
+String _$snapshotDiffHash() => r'72123d85b323a005f95d6a1623f8626444464951';
 
 /// Computes the diff between two snapshot versions.
 
@@ -217,6 +217,64 @@ final class SnapshotDiffFamily extends $Family
   String toString() => r'snapshotDiffProvider';
 }
 
+/// The paused file download (extract selection), or null when none is paused.
+
+@ProviderFor(ExtractPaused)
+final extractPausedProvider = ExtractPausedProvider._();
+
+/// The paused file download (extract selection), or null when none is paused.
+final class ExtractPausedProvider
+    extends $NotifierProvider<ExtractPaused, TransferRequest?> {
+  /// The paused file download (extract selection), or null when none is paused.
+  ExtractPausedProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'extractPausedProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$extractPausedHash();
+
+  @$internal
+  @override
+  ExtractPaused create() => ExtractPaused();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(TransferRequest? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<TransferRequest?>(value),
+    );
+  }
+}
+
+String _$extractPausedHash() => r'83a7837daad4e77063ea44bdbc88fc318c4ddb9e';
+
+/// The paused file download (extract selection), or null when none is paused.
+
+abstract class _$ExtractPaused extends $Notifier<TransferRequest?> {
+  TransferRequest? build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<TransferRequest?, TransferRequest?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<TransferRequest?, TransferRequest?>,
+              TransferRequest?,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
 /// Controller for extract/restore progress polling.
 
 @ProviderFor(ExtractProgressController)
@@ -232,7 +290,7 @@ final class ExtractProgressControllerProvider
         argument: null,
         retry: null,
         name: r'extractProgressControllerProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -254,7 +312,7 @@ final class ExtractProgressControllerProvider
 }
 
 String _$extractProgressControllerHash() =>
-    r'f4ca5b701b1f01156a56501f2eff6807fc0a5029';
+    r'e18a7eb55c142d1c26ef330b8a03ed5af90a622f';
 
 /// Controller for extract/restore progress polling.
 

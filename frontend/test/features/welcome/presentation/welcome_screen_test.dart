@@ -25,7 +25,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Set up your first backup.'), findsOneWidget);
+    expect(find.text('Set up your first backup'), findsOneWidget);
     expect(
       find.text('Step 1 of 3 · Choose where your backups are kept.'),
       findsOneWidget,

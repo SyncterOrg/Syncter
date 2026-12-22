@@ -7,6 +7,7 @@ import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../settings/application/pending_repository_removal_provider.dart';
+import '../../account/application/space_repositories_provider.dart';
 import '../data/repository_config_service.dart';
 import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
@@ -82,7 +83,7 @@ class SelectedRepositoryIdNotifier extends Notifier<String?> {
 final selectedRepositoryProvider = Provider<AsyncValue<RepositoryConfig?>>((
   ref,
 ) {
-  final repositoriesAsync = ref.watch(repositoriesProvider);
+  final repositoriesAsync = ref.watch(spaceRepositoriesProvider);
   final selectedId = ref.watch(selectedRepositoryIdProvider);
 
   return repositoriesAsync.whenData((repositories) {
@@ -161,11 +162,11 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
       return storedData.summaries;
     }
 
-    await ffi.prepareRepository(repository.password);
+    await ffi.prepareRepository(repository.id);
 
     final rawSummaries = await ffi.getSnapshotSummariesBatch(
       snapshotIds,
-      repository.password,
+      repository.id,
     );
     final summaries = <SnapshotSummary>[];
     for (final entry in rawSummaries) {
@@ -215,12 +216,14 @@ final repositoryStatsProvider =
             .inDays;
       }
 
+      final lastBackupTime = snapshots.isEmpty ? null : snapshots.first.time;
       // Try the cached stats first — if already computed, return immediately.
       final cachedStats = await store.getRepositoryStats(repository.id);
       if (cachedStats != null && cachedStats.statsLoaded) {
         return cachedStats.copyWith(
           totalSnapshots: snapshots.length,
           daysSinceLastBackup: daysSinceLastBackup,
+          lastBackupTime: lastBackupTime,
         );
       }
 
@@ -232,7 +235,7 @@ final repositoryStatsProvider =
             .read(selectedRepositorySessionFacadeProvider)
             .connectRepository(repository);
         final ffi = session.ffiRepository;
-        final raw = await ffi.getRepoStats(repository.password);
+        final raw = await ffi.getRepoStats(repository.id);
         if (raw['error'] == null) {
           await store.upsertRepositoryStats(repository.id, raw);
           final totalSizeBytes =
@@ -251,6 +254,7 @@ final repositoryStatsProvider =
             totalSnapshots: snapshots.length,
             totalSizeBytes: totalSizeBytes,
             daysSinceLastBackup: daysSinceLastBackup,
+            lastBackupTime: lastBackupTime,
             totalFileCount: totalFileCount,
             compressionSpaceSaving: compressionSpaceSaving,
             compressionRatio: compressionRatio,
@@ -267,6 +271,7 @@ final repositoryStatsProvider =
       return DashboardStats(
         totalSnapshots: snapshots.length,
         daysSinceLastBackup: daysSinceLastBackup,
+        lastBackupTime: lastBackupTime,
       );
     });
 

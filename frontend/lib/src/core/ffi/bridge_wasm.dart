@@ -8,6 +8,7 @@ import 'dart:js_interop_unsafe';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 import '../platform/browser_upload_registry.dart';
+import 'wasm_account_method.dart';
 
 @JS('globalThis')
 external JSObject get _globalThis;
@@ -58,9 +59,11 @@ class FFIBridge {
     return _unsupported('folder sync');
   }
 
+  /// Calls one web method. A null [timeout] waits without a limit.
   static Future<Map<String, dynamic>> _invoke(
     String method, [
     Map<String, dynamic>? payload,
+    Duration? timeout = _invokeTimeout,
   ]) async {
     final apiValue = _globalThis['syncterWasm'];
     if (apiValue == null) {
@@ -73,10 +76,12 @@ class FFIBridge {
 
     try {
       final api = apiValue as _SyncterWasm;
-      final rawResult = await api
+      final pending = api
           .call(method.toJS, (payload == null ? '' : jsonEncode(payload)).toJS)
-          .toDart
-          .timeout(_invokeTimeout);
+          .toDart;
+      final rawResult = timeout == null
+          ? await pending
+          : await pending.timeout(timeout);
       final decoded = jsonDecode(rawResult.toDart);
       return (decoded as Map).cast<String, dynamic>();
     } on TimeoutException {
@@ -84,7 +89,7 @@ class FFIBridge {
         'success': false,
         'error':
             'Web FFI operation "$method" timed out after '
-            '${_invokeTimeout.inSeconds}s. Check the target endpoint and browser network access.',
+            '${timeout?.inSeconds ?? 0}s. Check the target endpoint and browser network access.',
         'code': 'WASM_TIMEOUT',
       };
     } catch (error) {
@@ -104,17 +109,17 @@ class FFIBridge {
     return _invoke('listSnapshots');
   }
 
-  static Future<Map<String, dynamic>> prepareRepository(String password) {
-    return _invoke('prepareRepository', {'password': password});
+  static Future<Map<String, dynamic>> prepareRepository(String backupId) {
+    return _invoke('prepareRepository', {'backupId': backupId});
   }
 
   static Future<Map<String, dynamic>> getSnapshotSummariesBatch(
     List<String> snapshotIDs,
-    String password,
+    String backupId,
   ) {
     return _invoke('getSnapshotSummariesBatch', {
       'snapshotIDs': snapshotIDs,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
@@ -140,11 +145,11 @@ class FFIBridge {
 
   static Future<Map<String, dynamic>> getSnapshot(
     String snapshotID,
-    String password,
+    String backupId,
   ) {
     return _invoke('getSnapshot', {
       'snapshotID': snapshotID,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
@@ -162,10 +167,18 @@ class FFIBridge {
     return _invoke('getBackupProgress');
   }
 
+  /// Presence check for `.gitignore` / `.stignore` / `.syncterignore` from
+  /// the uploaded file list (`{"files": [...]}`).
+  static Future<Map<String, dynamic>> detectIgnoreFiles(
+    Map<String, dynamic> request,
+  ) {
+    return _invoke('detectIgnoreFiles', request);
+  }
+
   static Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password,
+    String backupId,
   ) async {
     return _unsupported('restores');
   }
@@ -173,12 +186,14 @@ class FFIBridge {
   static Future<Map<String, dynamic>> restoreAdvanced({
     required String snapshotID,
     required String dest,
-    required String password,
+    required String backupId,
     String overwrite = 'if-changed',
     bool dryRun = false,
     bool delete = false,
     bool confirmDelete = false,
     bool sparse = false,
+    List<String> includePaths = const [],
+    String resumeFile = '',
   }) async {
     return _unsupported('advanced restores');
   }
@@ -197,6 +212,12 @@ class FFIBridge {
   static Future<Map<String, dynamic>> cancelOperation(String kind) =>
       _invoke('cancelOperation', {'kind': kind});
 
+  /// Bytes of a file on a connection, up to `max_bytes` (0 means the 1 GB
+  /// cap). Stopped with [cancelOperation] and kind `local-copy`.
+  static Future<Map<String, dynamic>> locationsReadFile(
+    Map<String, dynamic> request,
+  ) => _invoke('locationsReadFile', request);
+
   /// No scheduler lock in the browser; scheduling is a desktop concern.
   static Future<bool> holdSchedulerLock() async => true;
 
@@ -205,10 +226,10 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> upgradeRepositoryLayout({
-    required String password,
+    required String backupId,
   }) {
     return _invoke('upgradeRepositoryLayout', {
-      'password': password,
+      'backupId': backupId,
       'confirm': true,
     });
   }
@@ -222,22 +243,22 @@ class FFIBridge {
     };
   }
 
-  static Future<Map<String, dynamic>> check(String password) {
-    return _invoke('check', {'password': password});
+  static Future<Map<String, dynamic>> check(String backupId) {
+    return _invoke('check', {'backupId': backupId});
   }
 
   static Future<Map<String, dynamic>> prune(
-    String password,
+    String backupId,
     String unusedPercent,
   ) {
     return _invoke('prune', {
-      'password': password,
+      'backupId': backupId,
       'unusedPercent': unusedPercent,
     });
   }
 
   static Future<Map<String, dynamic>> pruneAdvanced({
-    required String password,
+    required String backupId,
     String unusedPercent = '5',
     bool dryRun = false,
     bool repackCacheableOnly = false,
@@ -246,7 +267,7 @@ class FFIBridge {
     int smallPackBytes = 0,
   }) {
     return _invoke('pruneAdvanced', {
-      'password': password,
+      'backupId': backupId,
       'unusedPercent': unusedPercent,
       'dryRun': dryRun,
       'repackCacheableOnly': repackCacheableOnly,
@@ -257,13 +278,13 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> listRepositoryKeys(
-    String password,
+    String backupId,
   ) async {
     return _unsupported('repository keys');
   }
 
   static Future<Map<String, dynamic>> addRepositoryKey({
-    required String password,
+    required String backupId,
     required String newPassword,
     String username = '',
     String hostname = '',
@@ -272,7 +293,7 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> removeRepositoryKey({
-    required String password,
+    required String backupId,
     required String id,
   }) async {
     return _unsupported('repository keys');
@@ -287,7 +308,7 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> checkAdvanced({
-    required String password,
+    required String backupId,
     bool readData = false,
   }) async {
     return _unsupported('deep repository checks');
@@ -311,7 +332,7 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> repairSnapshots({
-    required String password,
+    required String backupId,
     List<String> snapshotIds = const [],
     bool dryRun = true,
     bool forget = false,
@@ -321,7 +342,7 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> repairRepositoryIndex({
-    required String password,
+    required String backupId,
     bool readAllPacks = false,
     bool confirm = false,
   }) async {
@@ -329,20 +350,24 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> unlockRepository({
-    required String password,
+    required String backupId,
     bool removeAll = false,
     bool confirm = false,
-  }) async {
-    return _unsupported('repository unlock');
+  }) {
+    return _invoke('unlockRepository', {
+      'backupId': backupId,
+      'remove_all': removeAll,
+      'confirm': confirm,
+    });
   }
 
   static Future<Map<String, dynamic>> copySnapshots({
     required String sourceRemote,
     required String sourcePath,
-    required String sourcePassword,
+    required String sourceBackupId,
     required String destinationRemote,
     required String destinationPath,
-    required String destinationPassword,
+    required String destinationBackupId,
     List<String> snapshotIds = const [],
     String host = '',
     String path = '',
@@ -373,82 +398,193 @@ class FFIBridge {
     throw UnsupportedError('Folder sync is not available in this runtime.');
   }
 
+  static Map<String, dynamic> loadFolderSyncReview(String stateDir) {
+    throw UnsupportedError('Folder sync is not available in this runtime.');
+  }
+
+  /// The web build keeps its keys in memory; it has no engine vault.
+  static Future<Map<String, dynamic>> vaultCall(
+    String export,
+    Map<String, dynamic> input,
+  ) async {
+    return {
+      'success': false,
+      'error': 'The vault is not available in the web build.',
+      'code': 'UNSUPPORTED_PLATFORM',
+    };
+  }
+
+  /// An account export on the web build. The engine's web twin has the same
+  /// name with a lower-case first letter. `AccountDelete` has no limit: it can
+  /// run for as long as the backups take to delete.
+  static Future<Map<String, dynamic>> accountCall(
+    String export,
+    Map<String, dynamic> input,
+  ) {
+    return _invoke(
+      wasmAccountMethod(export),
+      input,
+      wasmAccountTimeout(export),
+    );
+  }
+
+  static Future<Map<String, dynamic>> keyStoreConnectWithRecoveryKey({
+    required String backupId,
+    required String recoveryKey,
+    required String remote,
+    required String path,
+  }) async {
+    return {
+      'success': false,
+      'error': 'Recovery keys are not available in the web build.',
+      'code': 'UNSUPPORTED_PLATFORM',
+    };
+  }
+
+  static Future<Map<String, dynamic>> keyStoreConnectBackup(
+    String backupId,
+    String password,
+  ) {
+    return _invoke('keyStoreConnectBackup', {
+      'backupId': backupId,
+      'password': password,
+    });
+  }
+
+  static Future<Map<String, dynamic>> keyStoreForgetLogin(String token) {
+    return _invoke('keyStoreForgetLogin', {'token': token});
+  }
+
   static Future<Map<String, dynamic>> registerRemote(
     String remoteName,
-    Map<String, String> config,
-  ) {
-    return _invoke('registerRemote', {
+    Map<String, String> config, {
+    String workspaceId = '',
+  }) {
+    return _invoke('keyStoreRegisterLogin', {
       'remoteName': remoteName,
       'config': config,
+      if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
+    });
+  }
+
+  static Future<Map<String, dynamic>> keyStoreLoginDisplay(String token) {
+    return _invoke('keyStoreLoginDisplay', {'token': token});
+  }
+
+  static Future<Map<String, dynamic>> keyStoreLoginUpdate(
+    String token,
+    Map<String, String> changed,
+  ) {
+    return _invoke('keyStoreLoginUpdate', {'token': token, 'config': changed});
+  }
+
+  static Future<Map<String, dynamic>> keyStoreBackupSettingsPut(
+    String backupId,
+    Map<String, dynamic> settings,
+  ) {
+    return _invoke('keyStoreBackupSettingsPut', {
+      'backupId': backupId,
+      'settings': settings,
+    });
+  }
+
+  static Future<Map<String, dynamic>> keyStoreBackupSettingsDelete(
+    String backupId, {
+    required bool forgetKey,
+  }) {
+    return _invoke('keyStoreBackupSettingsDelete', {
+      'backupId': backupId,
+      'forgetKey': forgetKey,
+    });
+  }
+
+  static Future<Map<String, dynamic>> keyStoreBackupsList() {
+    return _invoke('keyStoreBackupsList');
+  }
+
+  /// The web key store holds only this browser's backups; no other device's
+  /// backup can open here.
+  static Future<Map<String, dynamic>> keyStoreOpenBackup(String backupId) {
+    return _invoke('keyStoreOpenBackup', {'backupId': backupId});
+  }
+
+  /// Re-registers a login the web key store holds (memory only).
+  static Future<Map<String, dynamic>> registerRemoteByLogin(
+    String remoteName, {
+    String workspaceId = '',
+  }) {
+    return _invoke('rcloneRegisterRemoteByLogin', {
+      'remoteName': remoteName,
+      if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
     });
   }
 
   static Future<Map<String, dynamic>> initRepository(
     String remote,
     String path,
-    String password,
+    String backupId,
   ) {
     return _invoke('initRepository', {
       'remote': remote,
       'path': path,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
   static Future<Map<String, dynamic>> listDir(
     String snapshotID,
     String browseDir,
-    String password,
+    String backupId,
   ) {
     return _invoke('listDir', {
       'snapshotID': snapshotID,
       'browseDir': browseDir,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
   static Future<Map<String, dynamic>> extractFile(
     String snapshotID,
     String filePath,
-    String password,
+    String backupId,
   ) {
     return _invoke('extractFile', {
       'snapshotID': snapshotID,
       'filePath': filePath,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
   static Future<Map<String, dynamic>> diffSnapshots({
     required String snapshotId1,
     required String snapshotId2,
-    required String password,
+    required String backupId,
   }) {
     return _invoke('diffSnapshots', {
       'snapshotId1': snapshotId1,
       'snapshotId2': snapshotId2,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
   static Future<Map<String, dynamic>> forgetSnapshots({
     required List<String> snapshotIds,
-    required String password,
+    required String backupId,
   }) {
     return _invoke('forgetSnapshots', {
       'snapshotIds': snapshotIds,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
   static Future<Map<String, dynamic>> forgetByPolicy({
-    required String password,
+    required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
     bool dryRun = false,
   }) {
     return _invoke('forgetByPolicy', {
-      'password': password,
+      'backupId': backupId,
       'policy': policy,
       'groupBy': groupBy ?? {'host': true, 'path': true, 'tag': false},
       'dryRun': dryRun,
@@ -458,25 +594,25 @@ class FFIBridge {
   static Future<Map<String, dynamic>> rewriteSnapshot({
     required String snapshotId,
     required List<String> excludePaths,
-    required String password,
+    required String backupId,
   }) {
     return _invoke('rewriteSnapshot', {
       'snapshotId': snapshotId,
       'excludePaths': excludePaths,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
   static Future<Map<String, dynamic>> extractFileWithProgress({
     required String snapshotId,
     required String filePath,
-    required String password,
+    required String backupId,
     String? parentTreeId,
   }) {
     return _invoke('extractFileWithProgress', {
       'snapshotID': snapshotId,
       'filePath': filePath,
-      'password': password,
+      'backupId': backupId,
       if (parentTreeId != null) 'parentTreeId': parentTreeId,
     });
   }
@@ -488,30 +624,30 @@ class FFIBridge {
   static Future<Map<String, dynamic>> extractSelection({
     required String snapshotId,
     required List<String> paths,
-    required String password,
+    required String backupId,
     String? destPath,
   }) {
     return _invoke('extractSelection', {
       'snapshotID': snapshotId,
       'paths': paths,
-      'password': password,
+      'backupId': backupId,
       if (destPath != null) 'destPath': destPath,
     });
   }
 
   static Future<Map<String, dynamic>> extractSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
   }) {
     return _invoke('extractSnapshotArchive', {
       'snapshotID': snapshotId,
-      'password': password,
+      'backupId': backupId,
     });
   }
 
   static Future<Map<String, dynamic>> exportSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String outputPath,
   }) {
     return Future.value({
@@ -524,20 +660,20 @@ class FFIBridge {
 
   static Future<Map<String, dynamic>> restoreSnapshotToDirectory({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String directoryHandleToken,
     String? destPath,
   }) {
     return _invoke('restoreSnapshotToDirectory', {
       'snapshotID': snapshotId,
-      'password': password,
+      'backupId': backupId,
       'directoryHandleToken': directoryHandleToken,
       if (destPath != null) 'destPath': destPath,
     });
   }
 
-  static Future<Map<String, dynamic>> getRepoStats(String password) {
-    return _invoke('getRepoStats', {'password': password});
+  static Future<Map<String, dynamic>> getRepoStats(String backupId) {
+    return _invoke('getRepoStats', {'backupId': backupId});
   }
 
   static Future<Map<String, dynamic>> updateOptimizationSettings({

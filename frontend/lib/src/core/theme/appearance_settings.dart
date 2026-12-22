@@ -15,7 +15,7 @@ class AppearanceSettings {
 
   static const defaults = AppearanceSettings(
     presetId: AppThemePresetId.syncterMono,
-    themeMode: ThemeMode.dark,
+    themeMode: ThemeMode.system,
   );
 
   AppearanceSettings copyWith({

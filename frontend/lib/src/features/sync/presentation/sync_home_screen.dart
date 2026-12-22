@@ -9,19 +9,21 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../activity/presentation/desktop_sidebar.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/presentation/folder_sync_screen.dart';
-import '../data/synced_settings_sync_service.dart';
+import '../../folder_sync/application/folder_sync_conflicts.dart';
 import 'sync_activity_section.dart';
 import 'sync_conflicts_screen.dart';
 import 'sync_policy_screen.dart';
 import 'sync_settings_screen.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
 
 class SyncHomeScreen extends ConsumerWidget {
-  const SyncHomeScreen({super.key, required this.repository});
+  const SyncHomeScreen({super.key, this.repository});
 
-  final RepositoryConfig repository;
+  final RepositoryConfig? repository;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final repository = this.repository;
     final conflictCount =
         ref.watch(totalSyncConflictCountProvider).asData?.value ?? 0;
     final wide = MediaQuery.sizeOf(context).width >= 760;
@@ -29,12 +31,14 @@ class SyncHomeScreen extends ConsumerWidget {
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        QuietHeader(
+        TonePushedHeader(
           title: 'Sync',
-          subtitle: repository.name,
+          subtitle: repository?.name,
           onBack: () => Navigator.of(context).maybePop(),
+          wideEdgeOutset: 80,
+          wideSubtitleGap: 4,
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: wide ? 28 : 21),
         ToneGroupCard(
           children: [
             ToneListRow(
@@ -51,11 +55,14 @@ class SyncHomeScreen extends ConsumerWidget {
               title: 'Sync rules',
               subtitle: 'Advanced: mode, direction and retention',
               showChevron: true,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => SyncPolicyScreen(repositoryId: repository.id),
-                ),
-              ),
+              onTap: repository == null
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            SyncPolicyScreen(repositoryId: repository.id),
+                      ),
+                    ),
             ),
             ToneListRow(
               title: 'Conflicts',
@@ -66,6 +73,7 @@ class SyncHomeScreen extends ConsumerWidget {
                       borderColor: context.mono.surface,
                     )
                   : null,
+              trailingGap: 14,
               showChevron: true,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -94,6 +102,13 @@ class SyncHomeScreen extends ConsumerWidget {
     );
 
     if (!wide) return QuietPage(maxWidth: 760, child: main);
+
+    if (repository == null) {
+      return QuietPage(
+        maxWidth: 1200,
+        child: Align(alignment: Alignment.topLeft, child: main),
+      );
+    }
 
     return QuietPage(
       maxWidth: 1200,

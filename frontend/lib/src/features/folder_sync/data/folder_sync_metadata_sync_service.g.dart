@@ -58,4 +58,4 @@ final class FolderSyncMetadataSyncServiceProvider
 }
 
 String _$folderSyncMetadataSyncServiceHash() =>
-    r'ac0b738b08e25f184d08f335c787b603a7de9dde';
+    r'bac7ae1af0e56b15b6b2f7aca884cf4099876282';

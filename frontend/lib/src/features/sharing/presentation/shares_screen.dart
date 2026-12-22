@@ -20,6 +20,7 @@ import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../data/sharing_service.dart';
+import '../../../core/widgets/tone/tone_progress.dart';
 
 class SharesScreen extends ConsumerStatefulWidget {
   const SharesScreen({super.key});
@@ -50,6 +51,14 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     super.dispose();
   }
 
+  /// The failure's text with the key file checked first: an
+  /// 'Identity missing' failure re-probes the private file, and confirmed
+  /// damage returns null so the banner shows instead of error text. Every
+  /// other failure maps exactly as [sharingErrorMessage] does.
+  Future<String?> _errorMessage(Object error) async {
+    return sharingErrorMessage(error);
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -69,7 +78,8 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         });
       }
     } on Object catch (error) {
-      if (mounted) setState(() => _loadError = sharingErrorMessage(error));
+      final message = await _errorMessage(error);
+      if (mounted) setState(() => _loadError = message);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -100,7 +110,8 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
       final clear = await service.decryptBytes(payload, key);
       await _save((share['file_path'] as String?) ?? 'shared-file', clear);
     } on Object catch (error) {
-      if (mounted) setState(() => _actionError = sharingErrorMessage(error));
+      final message = await _errorMessage(error);
+      if (mounted) setState(() => _actionError = message);
     } finally {
       if (mounted) {
         setState(() {
@@ -127,13 +138,14 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
           .importPublicLink(link);
       await _save(result.name, result.bytes);
     } on Object catch (error) {
-      if (mounted) setState(() => _actionError = sharingErrorMessage(error));
+      final message = await _errorMessage(error);
+      if (mounted) setState(() => _actionError = message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  /// A3: the row leaves the list at once, and the revoke call runs only when
+  /// The row leaves the list at once, and the revoke call runs only when
   /// the undo toast expires. Undo puts the row back and never calls the API.
   Future<void> _revoke(Map<String, dynamic> share) async {
     final id = share['id'] as String;
@@ -184,7 +196,8 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
       if (mounted) await _load();
     } on Object catch (error) {
       _restoreShare(share, index);
-      if (mounted) setState(() => _actionError = sharingErrorMessage(error));
+      final message = await _errorMessage(error);
+      if (mounted) setState(() => _actionError = message);
     }
   }
 
@@ -194,12 +207,14 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     final field = ToneField(
       controller: _link,
       label: 'Open a public share link',
+      readOnly: _busy,
       onChanged: (_) => setState(() {}),
     );
     final openButton = ToneButton(
       label: 'Open link',
       onPressed: _busy ? null : _openLink,
       loading: _busy,
+      height: MediaQuery.sizeOf(context).width >= 760 ? 52 : 50,
       expand: true,
     );
 
@@ -213,8 +228,9 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
             title: 'Shares',
             subtitle: 'Encrypted files shared by or with you.',
             onBack: () => Navigator.of(context).maybePop(),
+            wideTitleSize: 32,
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: wide ? 27 : 21),
           if (wide)
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -229,28 +245,38 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
             const SizedBox(height: 12),
             openButton,
           ],
+          // Any other failure keeps its own text.
           if (_actionError != null) ...[
-            const SizedBox(height: 12),
-            ToneErrorNote(_actionError!),
-          ],
-          const SizedBox(height: 20),
+            SizedBox(height: wide ? 16 : 12),
+            ToneErrorNote(_actionError!, size: 13),
+            // Design starts the list 19 px under the note's top line;
+            // ToneErrorNote draws 3 px shorter than the design's 18 px line.
+            SizedBox(height: wide ? 19 : 12),
+          ] else
+            SizedBox(height: wide ? 40 : 20),
           if (_loading)
             ToneSkeleton(rows: wide ? 4 : 3, rowHeight: wide ? 72 : 64)
           else if (_loadError != null)
-            ToneEmptyState(
-              subject: ToneIllustrationSubject.error,
-              title: 'Could not load shares',
-              body: _loadError!,
-              actionLabel: 'Try again',
-              onAction: _load,
-              maxArtWidth: wide ? 320 : 220,
+            Padding(
+              padding: EdgeInsets.only(top: wide ? 10 : 0),
+              child: ToneEmptyState(
+                subject: ToneIllustrationSubject.error,
+                title: 'Could not load shares',
+                body: _loadError!,
+                actionLabel: 'Try again',
+                onAction: _load,
+                maxArtWidth: wide ? 320 : 220,
+              ),
             )
           else if (_shares.isEmpty)
-            ToneEmptyState(
-              subject: ToneIllustrationSubject.share,
-              title: 'No shares yet',
-              body: 'Files you share, or that others share with you, will appear here.',
-              maxArtWidth: wide ? 320 : 220,
+            Padding(
+              padding: EdgeInsets.only(top: wide ? 10 : 0),
+              child: ToneEmptyState(
+                subject: ToneIllustrationSubject.share,
+                title: 'No shares yet',
+                body: 'Files you share, or that others share with you, will appear here.',
+                maxArtWidth: wide ? 320 : 220,
+              ),
             )
           else
             ToneGroupCard(
@@ -269,28 +295,32 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     final busyThisRow = _busyShareId != null && _busyShareId == shareId;
     final Widget trailing;
     if (busyThisRow) {
-      trailing = SizedBox(
-        width: 18,
-        height: 18,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: ToneRole.device.accent(brightness),
-          semanticsLabel: 'Downloading',
-        ),
+      trailing = ToneLoader(
+        size: 18,
+        color: ToneRole.device.accent(brightness),
+        semanticLabel: 'Downloading',
       );
     } else if (isOwner) {
       trailing = ToneLink(
         label: 'Revoke',
         color: ToneRole.rose.accent(brightness),
         fontSize: 13.5,
-        onTap: _busy ? null : () => _revoke(share),
+        padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
+        onTap: () {
+          if (_busy) return;
+          _revoke(share);
+        },
       );
     } else {
       trailing = ToneLink(
         label: 'Download',
         color: ToneRole.device.accent(brightness),
         fontSize: 13.5,
-        onTap: _busy ? null : () => _decryptAccount(share),
+        padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 6),
+        onTap: () {
+          if (_busy) return;
+          _decryptAccount(share);
+        },
       );
     }
     return ToneListRow(

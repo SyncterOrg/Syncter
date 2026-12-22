@@ -7,30 +7,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/dashboard/application/repository_browser_controller.dart';
 import '../../features/settings/data/backup_defaults_service.dart';
 import '../../features/settings/data/sync_preferences_service.dart';
-import '../vault/vault_providers.dart';
-import '../vault/vault_service.dart';
 import 'app_database.dart';
 
 /// Notices writes by another process (the syncter CLI or daemon) and makes
 /// the UI re-read. SQLite bumps `PRAGMA data_version` only for commits made
 /// by other connections, so the app's own writes never trigger a refresh.
-/// The vault file is re-read on the same tick.
 class ExternalChangeMonitor {
   ExternalChangeMonitor({
     required AppDatabase database,
     required void Function() onDatabaseChanged,
-    VaultService? vault,
-    void Function()? onVaultChanged,
     this.interval = const Duration(seconds: 2),
   }) : _database = database,
-       _onDatabaseChanged = onDatabaseChanged,
-       _vault = vault,
-       _onVaultChanged = onVaultChanged;
+       _onDatabaseChanged = onDatabaseChanged;
 
   final AppDatabase _database;
   final void Function() _onDatabaseChanged;
-  final VaultService? _vault;
-  final void Function()? _onVaultChanged;
   final Duration interval;
 
   Timer? _timer;
@@ -56,10 +47,6 @@ class ExternalChangeMonitor {
     if (_checking) return false;
     _checking = true;
     try {
-      final vault = _vault;
-      if (vault != null && await vault.reloadFromDisk()) {
-        _onVaultChanged?.call();
-      }
       final row = await _database
           .customSelect('PRAGMA data_version')
           .getSingle();
@@ -92,12 +79,6 @@ final externalChangeMonitorProvider = Provider<ExternalChangeMonitor>((ref) {
       ref.invalidate(storedSelectedRepositoryIdProvider);
       ref.invalidate(globalBackupDefaultsProvider);
       ref.invalidate(syncPreferencesControllerProvider);
-    },
-    vault: ref.watch(vaultServiceProvider),
-    onVaultChanged: () {
-      // A new or replaced vault changes the lock state; keys feed repositories.
-      ref.read(vaultGateControllerProvider.notifier).refresh();
-      ref.invalidate(repositoriesProvider);
     },
   );
   ref.onDispose(monitor.stop);

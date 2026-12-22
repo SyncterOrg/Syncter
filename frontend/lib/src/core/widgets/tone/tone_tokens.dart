@@ -5,7 +5,7 @@ import '../../theme/app_theme.dart';
 /// The seven Screen tone roles, as start→end gradients.
 ///
 /// Roles carry meaning, not decoration: a colour always says the same thing on
-/// every screen (see `design/figcraft/revamp.py` `ROLE`). [start] is the dark
+/// every screen (see the design source's `ROLE` table). [start] is the dark
 /// canvas value, [end] the light one — the same `acc()` rule the design uses.
 enum ToneRole {
   device('#7DB2FF', '#3468E8'),
@@ -80,7 +80,7 @@ abstract final class ToneSpace {
   static const double s8 = 48;
 }
 
-/// Screen tone type scale (`TYPE_SCALE` in `design/figcraft/build_design.py`).
+/// Screen tone type scale (`TYPE_SCALE` in the design source).
 extension ToneText on BuildContext {
   TextStyle _base({
     required double size,
@@ -117,10 +117,10 @@ extension ToneText on BuildContext {
     color: mono.ink,
   );
 
-  /// 22 / 600 / 28 / −0.5 — status and empty-state card titles.
+  /// 22 / 600 / 27 / −0.5 — status and empty-state card titles.
   TextStyle get toneCardTitle => _base(
     size: 22,
-    height: 28,
+    height: 27,
     weight: FontWeight.w600,
     tracking: -0.5,
     color: mono.ink,
@@ -162,13 +162,13 @@ extension ToneText on BuildContext {
     color: mono.muted,
   );
 
-  /// Caps 10.5 mono section label (JetBrains Mono, +1.6 tracking).
+  /// Caps 10 mono section label (JetBrains Mono, +1.4 tracking).
   TextStyle get toneSectionLabel => TextStyle(
     fontFamily: 'JetBrains Mono',
-    fontSize: 10.5,
-    height: 14 / 10.5,
-    fontWeight: FontWeight.w500,
-    letterSpacing: 1.6,
+    fontSize: 10,
+    height: 14 / 10,
+    fontWeight: FontWeight.w400,
+    letterSpacing: 1.4,
     color: mono.subtle,
   );
 
@@ -177,7 +177,7 @@ extension ToneText on BuildContext {
     fontFamily: 'JetBrains Mono',
     fontSize: 11.5,
     height: 16 / 11.5,
-    fontWeight: FontWeight.w500,
+    fontWeight: FontWeight.w400,
     letterSpacing: 1.4,
   );
 }

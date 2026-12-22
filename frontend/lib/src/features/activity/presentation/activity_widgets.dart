@@ -5,18 +5,17 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
-import '../../../core/widgets/tone/tone_icon_button.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../application/activity_jobs.dart';
 
-/// Key of the N1 activity pill.
+/// Key of the job pill.
 const activityPillKey = ValueKey<String>('activity.pill');
 
-/// Key of the N1+ floating activity list.
+/// Key of the floating job list.
 const activityListKey = ValueKey<String>('activity.list');
 
-/// The floating-surface treatment shared by the N1 pill and the N1+ list:
+/// The floating-surface treatment shared by the job pill and the job list:
 /// tab fill, hairline edge, 30 px blur behind and the floating shadow.
 class ToneFloatingSurface extends StatelessWidget {
   const ToneFloatingSurface({
@@ -50,8 +49,8 @@ class ToneFloatingSurface extends StatelessWidget {
   }
 }
 
-/// N1: running jobs collapse into a pill above the tab bar (phone) or at the
-/// bottom-right of the content (desktop). Tap opens the N1+ list.
+/// Running jobs collapse into a pill above the tab bar (phone) or at the
+/// bottom-right of the content (desktop). Tap opens the job list.
 class ActivityPill extends StatelessWidget {
   const ActivityPill({super.key, required this.jobs, required this.onTap});
 
@@ -68,11 +67,17 @@ class ActivityPill extends StatelessWidget {
         ? null
         : '${(fraction.clamp(0.0, 1.0) * 100).round()}%';
     final extra = jobs.length - 1;
+    final paused = job.paused;
     final label = [
       job.title,
-      if (percent != null) percent,
+      if (paused) 'Paused' else if (percent != null) percent,
       if (extra > 0) '$extra more',
     ].join(', ');
+    final statusText = paused
+        ? ' · Paused'
+        : percent != null
+        ? ' · $percent'
+        : '';
 
     return Semantics(
       button: true,
@@ -113,9 +118,9 @@ class ActivityPill extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (percent != null)
+                              if (statusText.isNotEmpty)
                                 Text(
-                                  ' · $percent',
+                                  statusText,
                                   style: TextStyle(
                                     fontFamily: 'Inter',
                                     fontSize: 14,
@@ -177,31 +182,65 @@ class ActivityPill extends StatelessWidget {
   }
 }
 
-/// One N1+ activity row: tile, title, subtitle, optional N2 bar and the
-/// pause / cancel buttons the job supports.
-class ActivityJobRow extends StatelessWidget {
+/// One job list row: tile, title, subtitle, optional progress bar and the
+/// pause / resume / cancel buttons the job supports.
+class ActivityJobRow extends StatefulWidget {
   const ActivityJobRow({
     super.key,
     required this.job,
     this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    this.tileSize = 38,
+    this.tileGap = 12,
+    this.actionGap = 8,
   });
 
   final ActivityJob job;
   final EdgeInsetsGeometry padding;
+  final double tileSize;
+  final double tileGap;
+
+  /// Drawn distance between two action circles; each circle's hit slot takes
+  /// half of it on either side so neighbours never overlap.
+  final double actionGap;
+
+  @override
+  State<ActivityJobRow> createState() => _ActivityJobRowState();
+}
+
+class _ActivityJobRowState extends State<ActivityJobRow> {
+  String? _busyAction;
+
+  Future<void> _run(String action, Future<void> Function()? callback) async {
+    if (callback == null || _busyAction != null) return;
+    setState(() => _busyAction = action);
+    try {
+      await callback();
+    } on Object catch (error) {
+      debugPrint('[ActivityJobRow] $action failed: $error');
+    } finally {
+      if (mounted) setState(() => _busyAction = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
+    final job = widget.job;
     final fraction = job.fraction;
+    final paused = job.paused;
+    final busy = _busyAction != null;
+    final showResume = paused && job.canResume;
+    final showPause = !paused && job.canPause;
+    final slotWidth = 30.0 + widget.actionGap;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 76),
       child: Padding(
-        padding: padding,
+        padding: widget.padding,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            ToneTile(icon: job.icon, role: job.role, size: 38),
-            const SizedBox(width: 12),
+            ToneTile(icon: job.icon, role: job.role, size: widget.tileSize),
+            SizedBox(width: widget.tileGap),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -209,7 +248,7 @@ class ActivityJobRow extends StatelessWidget {
                 children: [
                   Text(
                     job.title,
-                    maxLines: 1,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: 'Inter',
@@ -221,10 +260,15 @@ class ActivityJobRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 1),
                   Text(
-                    job.subtitle,
-                    maxLines: 1,
+                    paused ? 'Paused' : job.subtitle,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: context.toneCaption.copyWith(fontSize: 11.5),
+                    style: context.toneCaption.copyWith(
+                      fontSize: 11.5,
+                      color: paused
+                          ? ToneRole.amber.accent(Theme.of(context).brightness)
+                          : null,
+                    ),
                   ),
                   if (fraction != null) ...[
                     const SizedBox(height: 6),
@@ -238,26 +282,30 @@ class ActivityJobRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (job.running && job.canPause) ...[
-              const SizedBox(width: 8),
-              ToneIconButton(
+            if (showResume)
+              _ActivityIconAction(
+                icon: 'play',
+                tooltip: 'Resume ${job.title}',
+                slotWidth: slotWidth,
+                loading: _busyAction == 'resume',
+                onPressed: busy ? null : () => _run('resume', job.onResume),
+              )
+            else if (showPause)
+              _ActivityIconAction(
                 icon: 'pause',
                 tooltip: 'Pause ${job.title}',
-                size: 30,
-                iconSize: 14,
-                onPressed: () => job.onPause?.call(),
+                slotWidth: slotWidth,
+                loading: _busyAction == 'pause',
+                onPressed: busy ? null : () => _run('pause', job.onPause),
               ),
-            ],
-            if (job.canCancel) ...[
-              const SizedBox(width: 8),
-              ToneIconButton(
+            if (job.canCancel)
+              _ActivityIconAction(
                 icon: 'x',
                 tooltip: 'Cancel ${job.title}',
-                size: 30,
-                iconSize: 14,
-                onPressed: () => job.onCancel?.call(),
+                slotWidth: slotWidth,
+                loading: _busyAction == 'cancel',
+                onPressed: busy ? null : () => _run('cancel', job.onCancel),
               ),
-            ],
           ],
         ),
       ),
@@ -265,9 +313,75 @@ class ActivityJobRow extends StatelessWidget {
   }
 }
 
-/// N1+: the pill opened. A floating list, no scrim; pause or cancel each job
+/// 30 px circular action in a 44 px high slot that stops at the middle of
+/// the gap to its neighbour. Shows a small loader while its action runs and
+/// ignores taps while busy.
+class _ActivityIconAction extends StatelessWidget {
+  const _ActivityIconAction({
+    required this.icon,
+    required this.tooltip,
+    required this.slotWidth,
+    required this.loading,
+    required this.onPressed,
+  });
+
+  final String icon;
+  final String tooltip;
+  final double slotWidth;
+  final bool loading;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    final enabled = onPressed != null && !loading;
+    return Tooltip(
+      message: tooltip,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: tooltip,
+        onTap: enabled ? onPressed : null,
+        excludeSemantics: true,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: enabled ? onPressed : null,
+            customBorder: const StadiumBorder(),
+            child: SizedBox(
+              width: slotWidth,
+              height: 44,
+              child: Center(
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: mono.tab,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: mono.line),
+                  ),
+                  child: loading
+                      ? ToneLoader(size: 14, color: mono.muted)
+                      : QuietGlyph(
+                          icon,
+                          size: 14,
+                          color: enabled ? mono.muted : mono.faint,
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The job list opens from the pill. A floating list, no scrim; pause or cancel each job
 /// and open the Activity screen from the footer.
-class ActivityListPanel extends StatelessWidget {
+class ActivityListPanel extends StatefulWidget {
   const ActivityListPanel({
     super.key,
     required this.jobs,
@@ -277,19 +391,37 @@ class ActivityListPanel extends StatelessWidget {
   final List<ActivityJob> jobs;
   final VoidCallback onOpenActivity;
 
+  @override
+  State<ActivityListPanel> createState() => _ActivityListPanelState();
+}
+
+class _ActivityListPanelState extends State<ActivityListPanel> {
+  bool _pausingAll = false;
+
   Future<void> _pauseAll() async {
-    for (final job in jobs) {
-      if (job.running && job.canPause) {
-        await job.onPause?.call();
+    if (_pausingAll) return;
+    setState(() => _pausingAll = true);
+    try {
+      for (final job in widget.jobs) {
+        if (!job.paused && job.canPause) {
+          try {
+            await job.onPause?.call();
+          } on Object catch (error) {
+            debugPrint('[ActivityListPanel] pause ${job.id} failed: $error');
+          }
+        }
       }
+    } finally {
+      if (mounted) setState(() => _pausingAll = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final jobs = widget.jobs;
     if (jobs.isEmpty) return const SizedBox.shrink();
     final mono = context.mono;
-    final canPauseAny = jobs.any((job) => job.running && job.canPause);
+    final canPauseAny = jobs.any((job) => !job.paused && job.canPause);
     final screenHeight = MediaQuery.sizeOf(context).height;
 
     return ToneFloatingSurface(
@@ -320,22 +452,36 @@ class ActivityListPanel extends StatelessWidget {
                     if (canPauseAny)
                       Semantics(
                         button: true,
+                        enabled: !_pausingAll,
                         label: 'Pause all',
-                        onTap: _pauseAll,
+                        onTap: _pausingAll ? null : _pauseAll,
                         excludeSemantics: true,
                         child: InkWell(
-                          onTap: _pauseAll,
+                          onTap: _pausingAll ? null : _pauseAll,
                           borderRadius: BorderRadius.circular(6),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 8,
-                            ),
-                            child: Text(
-                              'PAUSE ALL',
-                              style: context.toneSectionLabel.copyWith(
-                                fontSize: 10.5,
-                                color: mono.muted,
+                          child: SizedBox(
+                            height: 44,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'PAUSE ALL',
+                                    style: context.toneSectionLabel.copyWith(
+                                      fontSize: 10.5,
+                                      color: _pausingAll
+                                          ? mono.faint
+                                          : mono.muted,
+                                    ),
+                                  ),
+                                  if (_pausingAll) ...[
+                                    const SizedBox(width: 6),
+                                    ToneLoader(size: 12, color: mono.muted),
+                                  ],
+                                ],
                               ),
                             ),
                           ),
@@ -360,7 +506,7 @@ class ActivityListPanel extends StatelessWidget {
                       ),
                       ActivityJobRow(
                         job: job,
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                        padding: const EdgeInsets.fromLTRB(16, 14, 18, 12),
                       ),
                     ],
                   ],
@@ -377,10 +523,10 @@ class ActivityListPanel extends StatelessWidget {
             Semantics(
               button: true,
               label: 'Open Activity',
-              onTap: onOpenActivity,
+              onTap: widget.onOpenActivity,
               excludeSemantics: true,
               child: InkWell(
-                onTap: onOpenActivity,
+                onTap: widget.onOpenActivity,
                 child: SizedBox(
                   height: 46,
                   child: Padding(

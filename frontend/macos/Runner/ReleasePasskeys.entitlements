@@ -14,7 +14,7 @@
 	<true/>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>webcredentials:syncter.app</string>
+		<string>webcredentials:syncter.com</string>
 	</array>
 </dict>
 </plist>

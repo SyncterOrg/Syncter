@@ -7,9 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:syncter/src/core/database/app_database.dart';
-import 'package:syncter/src/core/vault/vault_models.dart';
-import 'package:syncter/src/core/vault/vault_service.dart';
-import 'package:syncter/src/core/vault/vault_store.dart';
+import 'package:syncter/src/core/ignore/exclude_rules.dart';
+import 'package:syncter/src/core/vault/secure_storage.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 
@@ -19,7 +18,6 @@ void main() {
   late Directory tempDir;
   late PathProviderPlatform previousPathProvider;
   late AppDatabase database;
-  late VaultService vault;
   late _MemorySecureStorage storage;
   late RepositoryConfigService service;
 
@@ -41,159 +39,54 @@ void main() {
     await database.delete(database.repositories).go();
     await database.delete(database.appPreferences).go();
 
-    vault = VaultService(
-      store: MemoryVaultStore(),
-      params: VaultKdfParams.test,
-    );
-    await vault.init();
-    await vault.create(password: 'correct horse battery staple');
-
     storage = _MemorySecureStorage();
-    service = RepositoryConfigService(database, storage, vault);
+    service = RepositoryConfigService(database, storage);
   });
 
   tearDown(() async {
     await database.close();
   });
 
-  test(
-    'saving stores the key in the vault and leaves the DB column empty',
-    () async {
-      const repository = RepositoryConfig(
-        id: 'repo-1',
-        name: 'Personal archive',
-        path: '/tmp/personal',
-        password: 'legacy-plaintext',
-      );
+  test('saving keeps no backup key in the database', () async {
+    const repository = RepositoryConfig(
+      id: 'repo-1',
+      name: 'Personal archive',
+      path: '/tmp/personal',
+    );
 
-      await service.addRepository(repository);
+    await service.addRepository(repository);
 
-      final row = await database.select(database.repositories).getSingle();
-      expect(row.password, isEmpty);
-      expect(vault.backupKey('repo-1'), 'legacy-plaintext');
-
-      final loaded = await service.getRepositories();
-      expect(loaded.single.password, 'legacy-plaintext');
-      expect(service.lastVaultError, isNull);
-    },
-  );
-
-  test('loading a legacy row migrates it and clears plaintext', () async {
-    await database
-        .into(database.repositories)
-        .insert(
-          RepositoriesCompanion.insert(
-            id: 'repo-legacy',
-            name: 'Old backup',
-            path: '/tmp/old',
-            password: 'old-secret',
-          ),
-        );
-
-    final loaded = await service.getRepositories();
-
-    expect(loaded.single.password, 'old-secret');
-    expect(vault.backupKey('repo-legacy'), 'old-secret');
     final row = await database.select(database.repositories).getSingle();
     expect(row.password, isEmpty);
+    final loaded = await service.getRepositories();
+    expect(loaded.single.id, 'repo-1');
   });
 
   test(
-    'explicit migration is idempotent and clears every legacy row',
-    () async {
-      for (final id in ['repo-a', 'repo-b']) {
-        await database
-            .into(database.repositories)
-            .insert(
-              RepositoriesCompanion.insert(
-                id: id,
-                name: id,
-                path: '/tmp/$id',
-                password: 'secret-$id',
-              ),
-            );
-      }
-
-      expect(await service.migrateLegacyPasswords(), 2);
-      expect(vault.backupKey('repo-a'), 'secret-repo-a');
-      expect(vault.backupKey('repo-b'), 'secret-repo-b');
-
-      final rows = await database.select(database.repositories).get();
-      expect(rows.every((row) => row.password.isEmpty), isTrue);
-      expect(await service.migrateLegacyPasswords(), 0);
-    },
-  );
-
-  test(
-    'locked vault returns empty passwords and preserves the legacy row',
+    'a legacy password column never reaches the loaded repository',
     () async {
       await database
           .into(database.repositories)
           .insert(
             RepositoriesCompanion.insert(
-              id: 'repo-locked',
-              name: 'Locked backup',
-              path: '/tmp/locked',
-              password: 'still-in-sqlite',
+              id: 'repo-legacy',
+              name: 'Old backup',
+              path: '/tmp/old',
+              password: 'old-secret',
             ),
           );
 
-      vault.lock();
       final loaded = await service.getRepositories();
 
-      expect(loaded.single.password, isEmpty);
-      expect(service.lastVaultError?.code, 'vault_locked');
+      expect(loaded.single.id, 'repo-legacy');
 
+      await service.saveExcludeRules('repo-legacy', ExcludeRules.empty());
       final row = await database.select(database.repositories).getSingle();
-      expect(row.password, 'still-in-sqlite');
-
-      expect(
-        () => service.migrateLegacyPasswords(),
-        throwsA(isA<VaultException>()),
-      );
+      expect(row.password, isEmpty);
     },
   );
 
-  test('locked vault refuses to save a key or plaintext row', () async {
-    vault.lock();
-
-    await expectLater(
-      service.addRepository(
-        const RepositoryConfig(
-          id: 'repo-locked-write',
-          name: 'Locked write',
-          path: '/tmp/locked-write',
-          password: 'must-not-be-persisted',
-        ),
-      ),
-      throwsA(isA<VaultException>()),
-    );
-
-    expect(await database.select(database.repositories).get(), isEmpty);
-    expect(service.lastVaultError?.code, 'vault_locked');
-  });
-
-  test('the vault value wins over a stale plaintext copy', () async {
-    await vault.setBackupKey('repo-authoritative', 'vault-key');
-    await database
-        .into(database.repositories)
-        .insert(
-          RepositoriesCompanion.insert(
-            id: 'repo-authoritative',
-            name: 'Authoritative',
-            path: '/tmp/authoritative',
-            password: 'stale-plaintext',
-          ),
-        );
-
-    final loaded = await service.getRepositories();
-
-    expect(loaded.single.password, 'vault-key');
-    final row = await database.select(database.repositories).getSingle();
-    expect(row.password, isEmpty);
-  });
-
-  test('legacy secure-storage JSON is migrated into the vault', () async {
+  test('legacy secure-storage JSON is migrated without its password', () async {
     storage.values['syncter_repositories'] = jsonEncode([
       {
         'id': 'repo-json',
@@ -205,8 +98,7 @@ void main() {
 
     final loaded = await service.getRepositories();
 
-    expect(loaded.single.password, 'json-secret');
-    expect(vault.backupKey('repo-json'), 'json-secret');
+    expect(loaded.single.id, 'repo-json');
     final row = await database.select(database.repositories).getSingle();
     expect(row.password, isEmpty);
     expect(storage.values, isEmpty);
@@ -221,21 +113,106 @@ void main() {
     expect(storage.values, contains('syncter_repositories'));
   });
 
-  test('removing a repository also removes its vault key', () async {
+  test('removing a repository deletes its row', () async {
     const repository = RepositoryConfig(
       id: 'repo-remove',
       name: 'Remove me',
       path: '/tmp/remove',
-      password: 'remove-secret',
       type: 's3',
     );
     await service.addRepository(repository);
-    expect(vault.backupKey('repo-remove'), 'remove-secret');
 
     await service.removeRepository('repo-remove');
 
-    expect(vault.backupKey('repo-remove'), isNull);
     expect(await database.select(database.repositories).get(), isEmpty);
+  });
+
+  test('exclude rules are stored in exclude_json and loaded back', () async {
+    const repository = RepositoryConfig(
+      id: 'repo-rules',
+      name: 'Rules backup',
+      path: '/tmp/rules',
+    );
+    await service.addRepository(repository);
+    const rules = ExcludeRules(
+      entries: [
+        ExcludeEntry.path('/tmp/rules/Videos/raw'),
+        ExcludeEntry.pattern('*.tmp'),
+      ],
+      followGitignore: true,
+      followStignore: false,
+    );
+    await service.saveExcludeRules('repo-rules', rules);
+
+    final row = await database.select(database.repositories).getSingle();
+    expect(row.excludeJson, rules.toJsonString());
+    final loaded = await service.getRepositories();
+    expect(loaded.single.excludeRules, rules);
+
+    final reset = rules.withFollowGitignore(null).withFollowStignore(null);
+    await service.saveExcludeRules('repo-rules', reset);
+    expect(
+      (await service.getRepositories()).single.excludeRules,
+      const ExcludeRules(
+        entries: [
+          ExcludeEntry.path('/tmp/rules/Videos/raw'),
+          ExcludeEntry.pattern('*.tmp'),
+        ],
+      ),
+    );
+  });
+
+  test('on Linux the legacy pick-up reads the private file and finds '
+      'nothing', () async {
+    final file = File('${tempDir.path}/syncter-background-key.json');
+    final linuxStorage = createSecureStorage(
+      linux: true,
+      keyring: _FailsIfCalled(),
+      file: () async => file,
+    );
+    final linuxService = RepositoryConfigService(database, linuxStorage);
+
+    final loaded = await linuxService.getRepositories();
+
+    expect(loaded, isEmpty);
+    // The legacy values only ever lived in the keyring, which Linux never
+    // reads: the pick-up finds nothing, writes nothing
+    // and deletes nothing.
+    expect(file.existsSync(), isFalse);
+  });
+
+  test('a damaged private file does not fail the repository list', () async {
+    final file = File('${tempDir.path}/syncter-background-key.json');
+    await file.writeAsString('not json at all');
+    final keyring = _FailsIfCalled();
+    final linuxService = RepositoryConfigService(
+      database,
+      createSecureStorage(
+        linux: true,
+        keyring: keyring,
+        file: () async => file,
+      ),
+    );
+    await database
+        .into(database.repositories)
+        .insert(
+          RepositoriesCompanion.insert(
+            id: 'repo-damaged',
+            name: 'Readable list',
+            path: '/tmp/damaged',
+            password: '',
+          ),
+        );
+
+    final loaded = await linuxService.getRepositories();
+
+    expect(loaded.single.id, 'repo-damaged');
+    expect(keyring.calls, 0, reason: 'no keyring call at all');
+    expect(
+      await file.readAsString(),
+      'not json at all',
+      reason: 'a damaged record must never be replaced',
+    );
   });
 }
 
@@ -304,4 +281,49 @@ class _MemorySecureStorage extends FlutterSecureStorage {
   }) async {
     values.remove(key);
   }
+}
+
+/// A keyring that fails the test the moment anything calls it: on Linux the
+/// legacy pick-up must never reach the system keyring.
+class _FailsIfCalled extends FlutterSecureStorage {
+  int calls = 0;
+
+  Never _called(String method) {
+    calls += 1;
+    return fail('the keyring must not be called on Linux ($method)');
+  }
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _called('read');
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _called('write');
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _called('delete');
 }

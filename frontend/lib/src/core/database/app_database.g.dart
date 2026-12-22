@@ -103,6 +103,18 @@ class $RepositoriesTable extends Repositories
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _excludeJsonMeta = const VerificationMeta(
+    'excludeJson',
+  );
+  @override
+  late final GeneratedColumn<String> excludeJson = GeneratedColumn<String>(
+    'exclude_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -114,6 +126,7 @@ class $RepositoriesTable extends Repositories
     remoteName,
     defaultCompression,
     connectionId,
+    excludeJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -195,6 +208,15 @@ class $RepositoriesTable extends Repositories
         ),
       );
     }
+    if (data.containsKey('exclude_json')) {
+      context.handle(
+        _excludeJsonMeta,
+        excludeJson.isAcceptableOrUnknown(
+          data['exclude_json']!,
+          _excludeJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -240,6 +262,10 @@ class $RepositoriesTable extends Repositories
         DriftSqlType.string,
         data['${effectivePrefix}connection_id'],
       ),
+      excludeJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}exclude_json'],
+      )!,
     );
   }
 
@@ -259,6 +285,7 @@ class Repository extends DataClass implements Insertable<Repository> {
   final String remoteName;
   final String defaultCompression;
   final String? connectionId;
+  final String excludeJson;
   const Repository({
     required this.id,
     required this.name,
@@ -269,6 +296,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     required this.remoteName,
     required this.defaultCompression,
     this.connectionId,
+    required this.excludeJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -286,6 +314,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     if (!nullToAbsent || connectionId != null) {
       map['connection_id'] = Variable<String>(connectionId);
     }
+    map['exclude_json'] = Variable<String>(excludeJson);
     return map;
   }
 
@@ -304,6 +333,7 @@ class Repository extends DataClass implements Insertable<Repository> {
       connectionId: connectionId == null && nullToAbsent
           ? const Value.absent()
           : Value(connectionId),
+      excludeJson: Value(excludeJson),
     );
   }
 
@@ -324,6 +354,7 @@ class Repository extends DataClass implements Insertable<Repository> {
         json['defaultCompression'],
       ),
       connectionId: serializer.fromJson<String?>(json['connectionId']),
+      excludeJson: serializer.fromJson<String>(json['excludeJson']),
     );
   }
   @override
@@ -339,6 +370,7 @@ class Repository extends DataClass implements Insertable<Repository> {
       'remoteName': serializer.toJson<String>(remoteName),
       'defaultCompression': serializer.toJson<String>(defaultCompression),
       'connectionId': serializer.toJson<String?>(connectionId),
+      'excludeJson': serializer.toJson<String>(excludeJson),
     };
   }
 
@@ -352,6 +384,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     String? remoteName,
     String? defaultCompression,
     Value<String?> connectionId = const Value.absent(),
+    String? excludeJson,
   }) => Repository(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -362,6 +395,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     remoteName: remoteName ?? this.remoteName,
     defaultCompression: defaultCompression ?? this.defaultCompression,
     connectionId: connectionId.present ? connectionId.value : this.connectionId,
+    excludeJson: excludeJson ?? this.excludeJson,
   );
   Repository copyWithCompanion(RepositoriesCompanion data) {
     return Repository(
@@ -382,6 +416,9 @@ class Repository extends DataClass implements Insertable<Repository> {
       connectionId: data.connectionId.present
           ? data.connectionId.value
           : this.connectionId,
+      excludeJson: data.excludeJson.present
+          ? data.excludeJson.value
+          : this.excludeJson,
     );
   }
 
@@ -396,7 +433,8 @@ class Repository extends DataClass implements Insertable<Repository> {
           ..write('type: $type, ')
           ..write('remoteName: $remoteName, ')
           ..write('defaultCompression: $defaultCompression, ')
-          ..write('connectionId: $connectionId')
+          ..write('connectionId: $connectionId, ')
+          ..write('excludeJson: $excludeJson')
           ..write(')'))
         .toString();
   }
@@ -412,6 +450,7 @@ class Repository extends DataClass implements Insertable<Repository> {
     remoteName,
     defaultCompression,
     connectionId,
+    excludeJson,
   );
   @override
   bool operator ==(Object other) =>
@@ -425,7 +464,8 @@ class Repository extends DataClass implements Insertable<Repository> {
           other.type == this.type &&
           other.remoteName == this.remoteName &&
           other.defaultCompression == this.defaultCompression &&
-          other.connectionId == this.connectionId);
+          other.connectionId == this.connectionId &&
+          other.excludeJson == this.excludeJson);
 }
 
 class RepositoriesCompanion extends UpdateCompanion<Repository> {
@@ -438,6 +478,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
   final Value<String> remoteName;
   final Value<String> defaultCompression;
   final Value<String?> connectionId;
+  final Value<String> excludeJson;
   final Value<int> rowid;
   const RepositoriesCompanion({
     this.id = const Value.absent(),
@@ -449,6 +490,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     this.remoteName = const Value.absent(),
     this.defaultCompression = const Value.absent(),
     this.connectionId = const Value.absent(),
+    this.excludeJson = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RepositoriesCompanion.insert({
@@ -461,6 +503,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     this.remoteName = const Value.absent(),
     this.defaultCompression = const Value.absent(),
     this.connectionId = const Value.absent(),
+    this.excludeJson = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -476,6 +519,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     Expression<String>? remoteName,
     Expression<String>? defaultCompression,
     Expression<String>? connectionId,
+    Expression<String>? excludeJson,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -488,6 +532,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
       if (remoteName != null) 'remote_name': remoteName,
       if (defaultCompression != null) 'default_compression': defaultCompression,
       if (connectionId != null) 'connection_id': connectionId,
+      if (excludeJson != null) 'exclude_json': excludeJson,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -502,6 +547,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     Value<String>? remoteName,
     Value<String>? defaultCompression,
     Value<String?>? connectionId,
+    Value<String>? excludeJson,
     Value<int>? rowid,
   }) {
     return RepositoriesCompanion(
@@ -514,6 +560,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
       remoteName: remoteName ?? this.remoteName,
       defaultCompression: defaultCompression ?? this.defaultCompression,
       connectionId: connectionId ?? this.connectionId,
+      excludeJson: excludeJson ?? this.excludeJson,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -548,6 +595,9 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
     if (connectionId.present) {
       map['connection_id'] = Variable<String>(connectionId.value);
     }
+    if (excludeJson.present) {
+      map['exclude_json'] = Variable<String>(excludeJson.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -566,6 +616,7 @@ class RepositoriesCompanion extends UpdateCompanion<Repository> {
           ..write('remoteName: $remoteName, ')
           ..write('defaultCompression: $defaultCompression, ')
           ..write('connectionId: $connectionId, ')
+          ..write('excludeJson: $excludeJson, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3205,6 +3256,17 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _skippedJsonMeta = const VerificationMeta(
+    'skippedJson',
+  );
+  @override
+  late final GeneratedColumn<String> skippedJson = GeneratedColumn<String>(
+    'skipped_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3222,6 +3284,7 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
     startedAt,
     finishedAt,
     createdAt,
+    skippedJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3346,6 +3409,15 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('skipped_json')) {
+      context.handle(
+        _skippedJsonMeta,
+        skippedJson.isAcceptableOrUnknown(
+          data['skipped_json']!,
+          _skippedJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3415,6 +3487,10 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
       )!,
+      skippedJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}skipped_json'],
+      ),
     );
   }
 
@@ -3440,6 +3516,7 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
   final int? startedAt;
   final int? finishedAt;
   final int createdAt;
+  final String? skippedJson;
   const SyncJob({
     required this.id,
     required this.repositoryId,
@@ -3456,6 +3533,7 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     this.startedAt,
     this.finishedAt,
     required this.createdAt,
+    this.skippedJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3483,6 +3561,9 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
       map['finished_at'] = Variable<int>(finishedAt);
     }
     map['created_at'] = Variable<int>(createdAt);
+    if (!nullToAbsent || skippedJson != null) {
+      map['skipped_json'] = Variable<String>(skippedJson);
+    }
     return map;
   }
 
@@ -3511,6 +3592,9 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
           ? const Value.absent()
           : Value(finishedAt),
       createdAt: Value(createdAt),
+      skippedJson: skippedJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(skippedJson),
     );
   }
 
@@ -3535,6 +3619,7 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
       startedAt: serializer.fromJson<int?>(json['startedAt']),
       finishedAt: serializer.fromJson<int?>(json['finishedAt']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
+      skippedJson: serializer.fromJson<String?>(json['skippedJson']),
     );
   }
   @override
@@ -3556,6 +3641,7 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
       'startedAt': serializer.toJson<int?>(startedAt),
       'finishedAt': serializer.toJson<int?>(finishedAt),
       'createdAt': serializer.toJson<int>(createdAt),
+      'skippedJson': serializer.toJson<String?>(skippedJson),
     };
   }
 
@@ -3575,6 +3661,7 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     Value<int?> startedAt = const Value.absent(),
     Value<int?> finishedAt = const Value.absent(),
     int? createdAt,
+    Value<String?> skippedJson = const Value.absent(),
   }) => SyncJob(
     id: id ?? this.id,
     repositoryId: repositoryId ?? this.repositoryId,
@@ -3591,6 +3678,7 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     startedAt: startedAt.present ? startedAt.value : this.startedAt,
     finishedAt: finishedAt.present ? finishedAt.value : this.finishedAt,
     createdAt: createdAt ?? this.createdAt,
+    skippedJson: skippedJson.present ? skippedJson.value : this.skippedJson,
   );
   SyncJob copyWithCompanion(SyncJobsCompanion data) {
     return SyncJob(
@@ -3627,6 +3715,9 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
           ? data.finishedAt.value
           : this.finishedAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      skippedJson: data.skippedJson.present
+          ? data.skippedJson.value
+          : this.skippedJson,
     );
   }
 
@@ -3647,7 +3738,8 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
           ..write('retryCount: $retryCount, ')
           ..write('startedAt: $startedAt, ')
           ..write('finishedAt: $finishedAt, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('skippedJson: $skippedJson')
           ..write(')'))
         .toString();
   }
@@ -3669,6 +3761,7 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     startedAt,
     finishedAt,
     createdAt,
+    skippedJson,
   );
   @override
   bool operator ==(Object other) =>
@@ -3688,7 +3781,8 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
           other.retryCount == this.retryCount &&
           other.startedAt == this.startedAt &&
           other.finishedAt == this.finishedAt &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.skippedJson == this.skippedJson);
 }
 
 class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
@@ -3707,6 +3801,7 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
   final Value<int?> startedAt;
   final Value<int?> finishedAt;
   final Value<int> createdAt;
+  final Value<String?> skippedJson;
   final Value<int> rowid;
   const SyncJobsCompanion({
     this.id = const Value.absent(),
@@ -3724,6 +3819,7 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     this.startedAt = const Value.absent(),
     this.finishedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.skippedJson = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SyncJobsCompanion.insert({
@@ -3742,6 +3838,7 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     this.startedAt = const Value.absent(),
     this.finishedAt = const Value.absent(),
     required int createdAt,
+    this.skippedJson = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        repositoryId = Value(repositoryId),
@@ -3762,6 +3859,7 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     Expression<int>? startedAt,
     Expression<int>? finishedAt,
     Expression<int>? createdAt,
+    Expression<String>? skippedJson,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3780,6 +3878,7 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
       if (startedAt != null) 'started_at': startedAt,
       if (finishedAt != null) 'finished_at': finishedAt,
       if (createdAt != null) 'created_at': createdAt,
+      if (skippedJson != null) 'skipped_json': skippedJson,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3800,6 +3899,7 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     Value<int?>? startedAt,
     Value<int?>? finishedAt,
     Value<int>? createdAt,
+    Value<String?>? skippedJson,
     Value<int>? rowid,
   }) {
     return SyncJobsCompanion(
@@ -3818,6 +3918,7 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
       startedAt: startedAt ?? this.startedAt,
       finishedAt: finishedAt ?? this.finishedAt,
       createdAt: createdAt ?? this.createdAt,
+      skippedJson: skippedJson ?? this.skippedJson,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3870,6 +3971,9 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
     }
+    if (skippedJson.present) {
+      map['skipped_json'] = Variable<String>(skippedJson.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3894,6 +3998,7 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
           ..write('startedAt: $startedAt, ')
           ..write('finishedAt: $finishedAt, ')
           ..write('createdAt: $createdAt, ')
+          ..write('skippedJson: $skippedJson, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4805,6 +4910,18 @@ class $SyncPairsTable extends SyncPairs
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _excludeJsonMeta = const VerificationMeta(
+    'excludeJson',
+  );
+  @override
+  late final GeneratedColumn<String> excludeJson = GeneratedColumn<String>(
+    'exclude_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4837,6 +4954,7 @@ class $SyncPairsTable extends SyncPairs
     lastRunId,
     createdAt,
     updatedAt,
+    excludeJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5100,6 +5218,15 @@ class $SyncPairsTable extends SyncPairs
     } else if (isInserting) {
       context.missing(_updatedAtMeta);
     }
+    if (data.containsKey('exclude_json')) {
+      context.handle(
+        _excludeJsonMeta,
+        excludeJson.isAcceptableOrUnknown(
+          data['exclude_json']!,
+          _excludeJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -5229,6 +5356,10 @@ class $SyncPairsTable extends SyncPairs
         DriftSqlType.int,
         data['${effectivePrefix}updated_at'],
       )!,
+      excludeJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}exclude_json'],
+      )!,
     );
   }
 
@@ -5269,6 +5400,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
   final String? lastRunId;
   final int createdAt;
   final int updatedAt;
+  final String excludeJson;
   const SyncPairRecord({
     required this.id,
     required this.repositoryId,
@@ -5300,6 +5432,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     this.lastRunId,
     required this.createdAt,
     required this.updatedAt,
+    required this.excludeJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5338,6 +5471,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     }
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
+    map['exclude_json'] = Variable<String>(excludeJson);
     return map;
   }
 
@@ -5377,6 +5511,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
           : Value(lastRunId),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
+      excludeJson: Value(excludeJson),
     );
   }
 
@@ -5418,6 +5553,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       lastRunId: serializer.fromJson<String?>(json['lastRunId']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      excludeJson: serializer.fromJson<String>(json['excludeJson']),
     );
   }
   @override
@@ -5454,6 +5590,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       'lastRunId': serializer.toJson<String?>(lastRunId),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
+      'excludeJson': serializer.toJson<String>(excludeJson),
     };
   }
 
@@ -5488,6 +5625,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     Value<String?> lastRunId = const Value.absent(),
     int? createdAt,
     int? updatedAt,
+    String? excludeJson,
   }) => SyncPairRecord(
     id: id ?? this.id,
     repositoryId: repositoryId ?? this.repositoryId,
@@ -5519,6 +5657,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     lastRunId: lastRunId.present ? lastRunId.value : this.lastRunId,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
+    excludeJson: excludeJson ?? this.excludeJson,
   );
   SyncPairRecord copyWithCompanion(SyncPairsCompanion data) {
     return SyncPairRecord(
@@ -5594,6 +5733,9 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       lastRunId: data.lastRunId.present ? data.lastRunId.value : this.lastRunId,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      excludeJson: data.excludeJson.present
+          ? data.excludeJson.value
+          : this.excludeJson,
     );
   }
 
@@ -5629,7 +5771,8 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
           ..write('needsResync: $needsResync, ')
           ..write('lastRunId: $lastRunId, ')
           ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('excludeJson: $excludeJson')
           ..write(')'))
         .toString();
   }
@@ -5666,6 +5809,7 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     lastRunId,
     createdAt,
     updatedAt,
+    excludeJson,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -5700,7 +5844,8 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
           other.needsResync == this.needsResync &&
           other.lastRunId == this.lastRunId &&
           other.createdAt == this.createdAt &&
-          other.updatedAt == this.updatedAt);
+          other.updatedAt == this.updatedAt &&
+          other.excludeJson == this.excludeJson);
 }
 
 class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
@@ -5734,6 +5879,7 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
   final Value<String?> lastRunId;
   final Value<int> createdAt;
   final Value<int> updatedAt;
+  final Value<String> excludeJson;
   final Value<int> rowid;
   const SyncPairsCompanion({
     this.id = const Value.absent(),
@@ -5766,6 +5912,7 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     this.lastRunId = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.excludeJson = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SyncPairsCompanion.insert({
@@ -5799,6 +5946,7 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     this.lastRunId = const Value.absent(),
     required int createdAt,
     required int updatedAt,
+    this.excludeJson = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        repositoryId = Value(repositoryId),
@@ -5836,6 +5984,7 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     Expression<String>? lastRunId,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
+    Expression<String>? excludeJson,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5871,6 +6020,7 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
       if (lastRunId != null) 'last_run_id': lastRunId,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
+      if (excludeJson != null) 'exclude_json': excludeJson,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5906,6 +6056,7 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     Value<String?>? lastRunId,
     Value<int>? createdAt,
     Value<int>? updatedAt,
+    Value<String>? excludeJson,
     Value<int>? rowid,
   }) {
     return SyncPairsCompanion(
@@ -5939,6 +6090,7 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
       lastRunId: lastRunId ?? this.lastRunId,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      excludeJson: excludeJson ?? this.excludeJson,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6036,6 +6188,9 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     if (updatedAt.present) {
       map['updated_at'] = Variable<int>(updatedAt.value);
     }
+    if (excludeJson.present) {
+      map['exclude_json'] = Variable<String>(excludeJson.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -6075,6 +6230,7 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
           ..write('lastRunId: $lastRunId, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('excludeJson: $excludeJson, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7639,6 +7795,7 @@ typedef $$RepositoriesTableCreateCompanionBuilder =
       Value<String> remoteName,
       Value<String> defaultCompression,
       Value<String?> connectionId,
+      Value<String> excludeJson,
       Value<int> rowid,
     });
 typedef $$RepositoriesTableUpdateCompanionBuilder =
@@ -7652,6 +7809,7 @@ typedef $$RepositoriesTableUpdateCompanionBuilder =
       Value<String> remoteName,
       Value<String> defaultCompression,
       Value<String?> connectionId,
+      Value<String> excludeJson,
       Value<int> rowid,
     });
 
@@ -7706,6 +7864,11 @@ class $$RepositoriesTableFilterComposer
 
   ColumnFilters<String> get connectionId => $composableBuilder(
     column: $table.connectionId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get excludeJson => $composableBuilder(
+    column: $table.excludeJson,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -7763,6 +7926,11 @@ class $$RepositoriesTableOrderingComposer
     column: $table.connectionId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get excludeJson => $composableBuilder(
+    column: $table.excludeJson,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RepositoriesTableAnnotationComposer
@@ -7808,6 +7976,11 @@ class $$RepositoriesTableAnnotationComposer
     column: $table.connectionId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get excludeJson => $composableBuilder(
+    column: $table.excludeJson,
+    builder: (column) => column,
+  );
 }
 
 class $$RepositoriesTableTableManager
@@ -7850,6 +8023,7 @@ class $$RepositoriesTableTableManager
                 Value<String> remoteName = const Value.absent(),
                 Value<String> defaultCompression = const Value.absent(),
                 Value<String?> connectionId = const Value.absent(),
+                Value<String> excludeJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RepositoriesCompanion(
                 id: id,
@@ -7861,6 +8035,7 @@ class $$RepositoriesTableTableManager
                 remoteName: remoteName,
                 defaultCompression: defaultCompression,
                 connectionId: connectionId,
+                excludeJson: excludeJson,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7874,6 +8049,7 @@ class $$RepositoriesTableTableManager
                 Value<String> remoteName = const Value.absent(),
                 Value<String> defaultCompression = const Value.absent(),
                 Value<String?> connectionId = const Value.absent(),
+                Value<String> excludeJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RepositoriesCompanion.insert(
                 id: id,
@@ -7885,6 +8061,7 @@ class $$RepositoriesTableTableManager
                 remoteName: remoteName,
                 defaultCompression: defaultCompression,
                 connectionId: connectionId,
+                excludeJson: excludeJson,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -9367,6 +9544,7 @@ typedef $$SyncJobsTableCreateCompanionBuilder = SyncJobsCompanion Function({
   Value<int?> startedAt,
   Value<int?> finishedAt,
   required int createdAt,
+  Value<String?> skippedJson,
   Value<int> rowid,
 });
 typedef $$SyncJobsTableUpdateCompanionBuilder = SyncJobsCompanion Function({
@@ -9385,6 +9563,7 @@ typedef $$SyncJobsTableUpdateCompanionBuilder = SyncJobsCompanion Function({
   Value<int?> startedAt,
   Value<int?> finishedAt,
   Value<int> createdAt,
+  Value<String?> skippedJson,
   Value<int> rowid,
 });
 
@@ -9469,6 +9648,11 @@ class $$SyncJobsTableFilterComposer
 
   ColumnFilters<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get skippedJson => $composableBuilder(
+    column: $table.skippedJson,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -9556,6 +9740,11 @@ class $$SyncJobsTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get skippedJson => $composableBuilder(
+    column: $table.skippedJson,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SyncJobsTableAnnotationComposer
@@ -9629,6 +9818,11 @@ class $$SyncJobsTableAnnotationComposer
 
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get skippedJson => $composableBuilder(
+    column: $table.skippedJson,
+    builder: (column) => column,
+  );
 }
 
 class $$SyncJobsTableTableManager
@@ -9674,6 +9868,7 @@ class $$SyncJobsTableTableManager
                 Value<int?> startedAt = const Value.absent(),
                 Value<int?> finishedAt = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
+                Value<String?> skippedJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SyncJobsCompanion(
                 id: id,
@@ -9691,6 +9886,7 @@ class $$SyncJobsTableTableManager
                 startedAt: startedAt,
                 finishedAt: finishedAt,
                 createdAt: createdAt,
+                skippedJson: skippedJson,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -9710,6 +9906,7 @@ class $$SyncJobsTableTableManager
                 Value<int?> startedAt = const Value.absent(),
                 Value<int?> finishedAt = const Value.absent(),
                 required int createdAt,
+                Value<String?> skippedJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SyncJobsCompanion.insert(
                 id: id,
@@ -9727,6 +9924,7 @@ class $$SyncJobsTableTableManager
                 startedAt: startedAt,
                 finishedAt: finishedAt,
                 createdAt: createdAt,
+                skippedJson: skippedJson,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -10065,6 +10263,7 @@ typedef $$SyncPairsTableCreateCompanionBuilder = SyncPairsCompanion Function({
   Value<String?> lastRunId,
   required int createdAt,
   required int updatedAt,
+  Value<String> excludeJson,
   Value<int> rowid,
 });
 typedef $$SyncPairsTableUpdateCompanionBuilder = SyncPairsCompanion Function({
@@ -10098,6 +10297,7 @@ typedef $$SyncPairsTableUpdateCompanionBuilder = SyncPairsCompanion Function({
   Value<String?> lastRunId,
   Value<int> createdAt,
   Value<int> updatedAt,
+  Value<String> excludeJson,
   Value<int> rowid,
 });
 
@@ -10257,6 +10457,11 @@ class $$SyncPairsTableFilterComposer
 
   ColumnFilters<int> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get excludeJson => $composableBuilder(
+    column: $table.excludeJson,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -10419,6 +10624,11 @@ class $$SyncPairsTableOrderingComposer
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get excludeJson => $composableBuilder(
+    column: $table.excludeJson,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SyncPairsTableAnnotationComposer
@@ -10561,6 +10771,11 @@ class $$SyncPairsTableAnnotationComposer
 
   GeneratedColumn<int> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get excludeJson => $composableBuilder(
+    column: $table.excludeJson,
+    builder: (column) => column,
+  );
 }
 
 class $$SyncPairsTableTableManager
@@ -10624,6 +10839,7 @@ class $$SyncPairsTableTableManager
                 Value<String?> lastRunId = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
+                Value<String> excludeJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SyncPairsCompanion(
                 id: id,
@@ -10656,6 +10872,7 @@ class $$SyncPairsTableTableManager
                 lastRunId: lastRunId,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
+                excludeJson: excludeJson,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -10690,6 +10907,7 @@ class $$SyncPairsTableTableManager
                 Value<String?> lastRunId = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
+                Value<String> excludeJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SyncPairsCompanion.insert(
                 id: id,
@@ -10722,6 +10940,7 @@ class $$SyncPairsTableTableManager
                 lastRunId: lastRunId,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
+                excludeJson: excludeJson,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

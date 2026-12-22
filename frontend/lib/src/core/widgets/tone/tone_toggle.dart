@@ -25,8 +25,9 @@ class ToneToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final mono = context.mono;
     final enabled = onChanged != null;
+    final reduced = MediaQuery.disableAnimationsOf(context);
     final body = AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
+      duration: reduced ? Duration.zero : const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
       width: 44,
       height: 26,
@@ -60,7 +61,7 @@ class ToneToggle extends StatelessWidget {
       enabled: enabled,
       onTap: enabled ? () => onChanged!(!value) : null,
       excludeSemantics: true,
-      child: Opacity(opacity: enabled ? 1 : 0.45, child: toggle),
+      child: toggle,
     );
   }
 }

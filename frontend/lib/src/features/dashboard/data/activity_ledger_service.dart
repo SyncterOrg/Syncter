@@ -3,7 +3,12 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/ffi/repository.dart';
+import '../../../core/ignore/ignore_problem.dart';
 
+/// One finished run in the activity ledger. Backups record their skipped
+/// files and ignore-file problems here, so the amber line and the skipped
+/// card survive an app restart.
 class ActivityLedgerEntry {
   const ActivityLedgerEntry({
     required this.id,
@@ -13,6 +18,12 @@ class ActivityLedgerEntry {
     required this.title,
     required this.detail,
     required this.occurredAt,
+    this.runComplete = false,
+    this.ignoreProblems = const [],
+    this.ignoreProblemsCount,
+    this.skippedCount = 0,
+    this.skipped = const [],
+    this.emptySources = const [],
   });
 
   final String id;
@@ -23,6 +34,19 @@ class ActivityLedgerEntry {
   final String detail;
   final DateTime occurredAt;
 
+  /// True only for an entry that reports a finished backup run. Pause, cancel
+  /// and interruption notices are activity entries too, but they are not a run
+  /// that found no problem.
+  final bool runComplete;
+  final List<IgnoreProblem> ignoreProblems;
+
+  /// Exact total of [ignoreProblems] when the engine capped the list
+  /// (ledger key `ignoreProblemsCount`, contract section 5).
+  final int? ignoreProblemsCount;
+  final int skippedCount;
+  final List<BackupPathIssue> skipped;
+  final List<String> emptySources;
+
   Map<String, Object?> toJson() => {
     'id': id,
     'repositoryId': repositoryId,
@@ -31,6 +55,24 @@ class ActivityLedgerEntry {
     'title': title,
     'detail': detail,
     'occurredAt': occurredAt.toIso8601String(),
+    if (runComplete) 'runComplete': true,
+    if (ignoreProblems.isNotEmpty)
+      'ignoreProblems': ignoreProblems
+          .map(
+            (problem) => {
+              'file': problem.file,
+              'kind': problem.kind.wireValue,
+              if (problem.line > 0) 'line': problem.line,
+              if (problem.include.isNotEmpty) 'include': problem.include,
+            },
+          )
+          .toList(growable: false),
+    if (ignoreProblemsCount != null) 'ignoreProblemsCount': ignoreProblemsCount,
+    if (skippedCount > 0 || skipped.isNotEmpty || emptySources.isNotEmpty)
+      'skippedCount': skippedCount,
+    if (skipped.isNotEmpty)
+      'skipped': skipped.map((entry) => entry.toJson()).toList(growable: false),
+    if (emptySources.isNotEmpty) 'emptySources': emptySources,
   };
 
   factory ActivityLedgerEntry.fromJson(Map<String, Object?> json) =>
@@ -44,7 +86,31 @@ class ActivityLedgerEntry {
         occurredAt:
             DateTime.tryParse(json['occurredAt'] as String? ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
+        runComplete: json['runComplete'] == true,
+        ignoreProblems: IgnoreProblem.listFromJson(json['ignoreProblems']),
+        ignoreProblemsCount: json['ignoreProblemsCount'] is num
+            ? (json['ignoreProblemsCount'] as num).toInt()
+            : null,
+        skippedCount: _count(json['skippedCount'], json['skipped']),
+        skipped: _skipped(json['skipped']),
+        emptySources: _strings(json['emptySources']),
       );
+
+  static int _count(Object? raw, Object? skipped) {
+    if (raw is num) return raw.toInt();
+    final parsed = int.tryParse('${raw ?? ''}');
+    return parsed ?? _skipped(skipped).length;
+  }
+
+  static List<BackupPathIssue> _skipped(Object? raw) {
+    if (raw is! List) return const [];
+    return raw.map(BackupPathIssue.fromMap).toList(growable: false);
+  }
+
+  static List<String> _strings(Object? raw) {
+    if (raw is! List) return const [];
+    return raw.map((entry) => entry.toString()).toList(growable: false);
+  }
 }
 
 class ActivityLedgerService {
@@ -55,6 +121,17 @@ class ActivityLedgerService {
   static const _maxEntries = 200;
 
   Future<List<ActivityLedgerEntry>> recent(String repositoryId) async {
+    final all = await allEntries();
+    final entries =
+        all
+            .where((entry) => entry.repositoryId == repositoryId)
+            .toList(growable: false)
+          ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+    return entries;
+  }
+
+  /// Every ledger entry, newest first.
+  Future<List<ActivityLedgerEntry>> allEntries() async {
     final rows = await (_database.select(
       _database.appPreferences,
     )..where((table) => table.key.equals(_preferenceKey))).get();
@@ -69,7 +146,6 @@ class ActivityLedgerService {
               item.map((key, value) => MapEntry(key.toString(), value)),
             ),
           )
-          .where((entry) => entry.repositoryId == repositoryId)
           .toList(growable: false)
         ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
     } on Object {
@@ -83,6 +159,12 @@ class ActivityLedgerService {
     required String status,
     required String title,
     required String detail,
+    bool runComplete = false,
+    List<IgnoreProblem> ignoreProblems = const [],
+    int? ignoreProblemsCount,
+    int skippedCount = 0,
+    List<BackupPathIssue> skipped = const [],
+    List<String> emptySources = const [],
   }) async {
     final rows = await (_database.select(
       _database.appPreferences,
@@ -113,6 +195,12 @@ class ActivityLedgerService {
         title: title,
         detail: detail,
         occurredAt: DateTime.now(),
+        runComplete: runComplete,
+        ignoreProblems: ignoreProblems,
+        ignoreProblemsCount: ignoreProblemsCount,
+        skippedCount: skippedCount,
+        skipped: skipped,
+        emptySources: emptySources,
       ).toJson(),
     );
     final trimmed = entries.take(_maxEntries).toList(growable: false);

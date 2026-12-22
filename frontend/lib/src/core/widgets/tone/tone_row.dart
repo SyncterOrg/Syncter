@@ -7,7 +7,7 @@ import 'tone_progress.dart';
 import 'tone_tokens.dart';
 
 /// One list row (`list_row` in the design): title, subtitle, optional
-/// leading tile/glyph, trailing widget or value, chevron and inline N2
+/// leading tile/glyph, trailing widget or value, chevron and inline progress
 /// progress.
 class ToneListRow extends StatelessWidget {
   const ToneListRow({
@@ -20,7 +20,7 @@ class ToneListRow extends StatelessWidget {
     this.minHeight = 64,
     this.height,
     this.padding,
-    this.verticalPadding = 11,
+    this.verticalPadding = 9,
     this.danger = false,
     this.showChevron,
     this.trailingChevron = true,
@@ -28,14 +28,16 @@ class ToneListRow extends StatelessWidget {
     this.progressIndeterminate = false,
     this.progressRole = ToneRole.device,
     this.progressHeight = 4,
+    this.progressWidth,
     this.selected = false,
     this.toggled,
     this.semanticLabel,
     this.titleStyle,
+    this.subtitleStyle,
     this.titleWeight,
     this.titleColor,
-    this.titleMaxLines = 1,
-    this.subtitleMaxLines = 2,
+    this.titleMaxLines = 2,
+    this.subtitleMaxLines = 3,
     this.value,
     this.onValueTap,
     this.valueSemanticsLabel,
@@ -58,10 +60,15 @@ class ToneListRow extends StatelessWidget {
   final bool progressIndeterminate;
   final ToneRole progressRole;
   final double progressHeight;
+
+  /// Explicit drawn bar width from a design that fixes it (desktop 310);
+  /// when null the bar fills the space left of the trailing slot.
+  final double? progressWidth;
   final bool selected;
   final bool? toggled;
   final String? semanticLabel;
   final TextStyle? titleStyle;
+  final TextStyle? subtitleStyle;
   final FontWeight? titleWeight;
   final Color? titleColor;
   final int titleMaxLines;
@@ -76,6 +83,7 @@ class ToneListRow extends StatelessWidget {
     final mono = context.mono;
     final brightness = Theme.of(context).brightness;
     final hasLeading = leading != null;
+    final tileLeading = leading is ToneTile;
     final chevron =
         showChevron ??
         (onTap != null && trailing == null && value == null && trailingChevron);
@@ -84,10 +92,13 @@ class ToneListRow extends StatelessWidget {
     final resolvedTitleWeight =
         titleWeight ??
         (leading is ToneTile ? FontWeight.w600 : FontWeight.w500);
+    final resolvedSubtitleStyle =
+        subtitleStyle ??
+        context.toneBody.copyWith(fontSize: 12.5, height: 17 / 12.5);
     final effectivePadding =
         padding ??
         EdgeInsets.fromLTRB(
-          hasLeading ? 14 : 16,
+          hasLeading ? (tileLeading ? 14 : 12) : 16,
           verticalPadding,
           16,
           verticalPadding,
@@ -129,75 +140,176 @@ class ToneListRow extends StatelessWidget {
             ),
           );
 
-    final row = Container(
-      constraints: BoxConstraints(minHeight: height ?? minHeight),
-      padding: effectivePadding,
-      color: selected ? mono.raised : null,
-      child: Row(
-        crossAxisAlignment: subtitle != null
-            ? CrossAxisAlignment.center
-            : CrossAxisAlignment.center,
-        children: [
-          if (hasLeading) ...[
-            SizedBox(width: 40, height: 40, child: Center(child: leading!)),
-            const SizedBox(width: 14),
-          ],
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: titleMaxLines,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      titleStyle ??
-                      context.toneRowTitle.copyWith(
-                        fontWeight: resolvedTitleWeight,
-                        color: resolvedTitleColor,
-                      ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    subtitle!,
-                    maxLines: subtitleMaxLines,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.toneBody.copyWith(
-                      fontSize: 12.5,
-                      height: 17 / 12.5,
-                    ),
-                  ),
-                ],
-                if (progress != null || progressIndeterminate) ...[
-                  const SizedBox(height: 8),
-                  ToneProgressBar(
-                    value: progress ?? 0,
-                    indeterminate: progressIndeterminate,
-                    role: progressRole,
-                    height: progressHeight,
-                    backgroundColor: mono.surface,
-                  ),
-                ],
-              ],
-            ),
+    Widget titleColumn() => Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: titleMaxLines,
+          overflow: TextOverflow.ellipsis,
+          style:
+              titleStyle ??
+              context.toneRowTitle.copyWith(
+                fontWeight: resolvedTitleWeight,
+                color: resolvedTitleColor,
+              ),
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 1),
+          Text(
+            subtitle!,
+            maxLines: subtitleMaxLines,
+            overflow: TextOverflow.ellipsis,
+            style: resolvedSubtitleStyle,
           ),
-          if (trailing != null) ...[
-            SizedBox(width: trailingGap == 8 ? 8 : trailingGap),
-            trailing!,
-          ] else if (valueWidget != null) ...[
-            const SizedBox(width: 12),
-            valueWidget,
-          ],
-          if (chevron) ...[
-            const SizedBox(width: 8),
-            QuietGlyph('chevron-right', size: 16, color: mono.faint),
-          ],
         ],
-      ),
+      ],
     );
+
+    final hasProgress = progress != null || progressIndeterminate;
+    final Widget row;
+    if (hasProgress) {
+      final targetHeight = height ?? minHeight;
+      final hasTrailingSlot =
+          trailing != null || valueWidget != null || chevron;
+      final inset = effectivePadding.resolve(Directionality.of(context));
+      row = SizedBox(
+        height: targetHeight,
+        child: Container(
+          color: selected ? mono.raised : null,
+          padding: EdgeInsets.fromLTRB(inset.left, 0, inset.right, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasLeading) ...[
+                Center(
+                  widthFactor: 1,
+                  child: SizedBox(
+                    width: tileLeading ? 40 : 36,
+                    height: tileLeading ? 40 : 36,
+                    child: Center(child: leading!),
+                  ),
+                ),
+                SizedBox(width: tileLeading ? 14 : 8),
+              ],
+              Expanded(
+                child: Stack(
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: titleColumn(),
+                    ),
+                    if (progressWidth != null)
+                      Positioned(
+                        left: 0,
+                        bottom: 5,
+                        width: progressWidth,
+                        child: ToneProgressBar(
+                          value: progress ?? 0,
+                          indeterminate: progressIndeterminate,
+                          role: progressRole,
+                          height: progressHeight,
+                          backgroundColor: mono.surface,
+                        ),
+                      )
+                    else
+                      Positioned(
+                        left: 0,
+                        right: hasTrailingSlot ? 0 : 60,
+                        bottom: 5,
+                        child: ToneProgressBar(
+                          value: progress ?? 0,
+                          indeterminate: progressIndeterminate,
+                          role: progressRole,
+                          height: progressHeight,
+                          backgroundColor: mono.surface,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[
+                SizedBox(width: trailingGap),
+                Center(widthFactor: 1, child: trailing!),
+              ] else if (valueWidget != null) ...[
+                const SizedBox(width: 12),
+                Center(widthFactor: 1, child: valueWidget),
+              ],
+              if (chevron) ...[
+                const SizedBox(width: 8),
+                Center(
+                  widthFactor: 1,
+                  child: QuietGlyph(
+                    'chevron-right',
+                    size: 16,
+                    color: mono.faint,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    } else {
+      row = Container(
+        constraints: BoxConstraints(minHeight: height ?? minHeight),
+        alignment: Alignment.center,
+        padding: effectivePadding,
+        color: selected ? mono.raised : null,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (hasLeading) ...[
+              SizedBox(
+                width: tileLeading ? 40 : 36,
+                height: tileLeading ? 40 : 36,
+                child: Center(child: leading!),
+              ),
+              SizedBox(width: tileLeading ? 14 : 8),
+            ],
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  var subtitleWraps = false;
+                  if (subtitle != null) {
+                    final painter = TextPainter(
+                      text: TextSpan(
+                        text: subtitle,
+                        style: resolvedSubtitleStyle,
+                      ),
+                      textDirection: TextDirection.ltr,
+                      textScaler: MediaQuery.textScalerOf(context),
+                      maxLines: subtitleMaxLines,
+                    )..layout(maxWidth: constraints.maxWidth);
+                    subtitleWraps = painter.computeLineMetrics().length > 1;
+                    painter.dispose();
+                  }
+                  // Shift only the title column: keeps the title at the
+                  // design's +13 top without adding 4 px to the row height.
+                  return Transform.translate(
+                    offset: Offset(0, subtitleWraps ? 4 : 0),
+                    child: titleColumn(),
+                  );
+                },
+              ),
+            ),
+            if (trailing != null) ...[
+              SizedBox(width: trailingGap),
+              trailing!,
+            ] else if (valueWidget != null) ...[
+              const SizedBox(width: 12),
+              valueWidget,
+            ],
+            if (chevron) ...[
+              const SizedBox(width: 8),
+              QuietGlyph('chevron-right', size: 16, color: mono.faint),
+            ],
+          ],
+        ),
+      );
+    }
 
     if (onTap == null) {
       if (selected && semanticLabel != null) {
@@ -285,7 +397,7 @@ class ToneValueRow extends StatelessWidget {
   }
 }
 
-/// Bare I3 icon for a row: ink glyph over a role-coloured dot spot.
+/// Bare dot-spot icon for a row: ink glyph over a role-coloured dot spot.
 class ToneRowGlyph extends StatelessWidget {
   const ToneRowGlyph(
     this.name, {
@@ -436,7 +548,12 @@ class ToneChoiceRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: height),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              description != null ? 12 : (height - 20) / 2,
+              16,
+              description != null ? 6 : (height - 20) / 2,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -444,12 +561,7 @@ class ToneChoiceRow extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        style: context.toneRowTitle.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                      Text(title, style: context.toneRowTitle),
                       if (description != null) ...[
                         const SizedBox(height: 1),
                         Text(

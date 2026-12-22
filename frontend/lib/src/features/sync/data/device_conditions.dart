@@ -18,7 +18,8 @@ class DeviceConditions {
   final Battery _battery;
   final Connectivity _connectivity;
 
-  /// The charge below which a battery-aware automatic run waits.
+  /// The charge below which a battery-aware or charging-only automatic run
+  /// waits. With more charge, a run goes ahead without a charger.
   static const lowBatteryPercent = 20;
 
   /// Returns null when an automatic run may go, else a short reason.
@@ -31,10 +32,7 @@ class DeviceConditions {
   }) async {
     // Nothing is read when no rule is on.
     if (batteryAware || chargingOnly) {
-      final reason = await _batteryBlockedReason(
-        batteryAware: batteryAware,
-        chargingOnly: chargingOnly,
-      );
+      final reason = await _batteryBlockedReason();
       if (reason != null) return reason;
     }
     if (network != NetworkConstraint.any) {
@@ -46,10 +44,7 @@ class DeviceConditions {
     return null;
   }
 
-  Future<String?> _batteryBlockedReason({
-    required bool batteryAware,
-    required bool chargingOnly,
-  }) async {
+  Future<String?> _batteryBlockedReason() async {
     try {
       final state = await _battery.batteryState;
       // unknown -> treat as no battery -> no battery block.
@@ -58,8 +53,7 @@ class DeviceConditions {
           state == BatteryState.charging ||
           state == BatteryState.full ||
           state == BatteryState.connectedNotCharging;
-      if (chargingOnly && !onPower) return 'waiting for a charger';
-      if (batteryAware && !onPower) {
+      if (!onPower) {
         final level = await _battery.batteryLevel;
         if (level < lowBatteryPercent) return 'battery below 20%';
       }

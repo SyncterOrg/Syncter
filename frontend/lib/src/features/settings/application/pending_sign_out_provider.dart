@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/widgets/tone/tone_toast.dart';
-import '../../auth/application/auth_controller.dart';
+import '../../account/application/account_status_provider.dart';
+import '../../account/data/engine_account.dart';
 
 part 'pending_sign_out_provider.g.dart';
 
@@ -28,7 +29,7 @@ class PendingSignOut extends _$PendingSignOut {
   }
 }
 
-/// Starts the shared A3 sign-out: the UI shows the signed-out state at once,
+/// Starts the shared sign-out: the UI shows the signed-out state at once,
 /// `logout()` runs once when the five-second Undo toast expires, and Undo
 /// restores the signed-in view without calling `logout()`.
 ///
@@ -43,9 +44,9 @@ bool startPendingSignOut(
   if (container.read(pendingSignOutProvider)) return false;
   pending.markPending();
 
-  // Keep the auth notifier alive past the screen that triggered sign-out so
+  // Keep the account status alive past the screen that triggered sign-out so
   // the commit still runs if the user leaves during the undo window.
-  final keepAlive = container.listen(authControllerProvider, (_, _) {});
+  final keepAlive = container.listen(engineAccountStatusProvider, (_, _) {});
   var released = false;
   void release() {
     if (released) return;
@@ -62,7 +63,8 @@ bool startPendingSignOut(
       onCommit: () => unawaited(() async {
         try {
           if (container.read(pendingSignOutProvider)) {
-            await container.read(authControllerProvider.notifier).logout();
+            await container.read(engineAccountProvider).signOutThisDevice();
+            container.invalidate(engineAccountStatusProvider);
           }
         } on Object catch (error) {
           pending.clear();

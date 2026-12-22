@@ -6,8 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
-import 'package:syncter/src/core/vault/vault_service.dart';
-import 'package:syncter/src/core/vault/vault_store.dart';
+import 'package:syncter/src/core/widgets/tone/tone_button.dart';
+import 'package:syncter/src/core/widgets/tone/tone_card.dart';
 import 'package:syncter/src/core/widgets/tone/tone_sheet.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
@@ -25,12 +25,15 @@ import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_d
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_edit_screen.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_screen.dart';
 
+import '../../../support/text_fit.dart';
+
 class _UnusedConnections implements ConnectionService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _UnusedRepositories implements RepositoryConfigService {
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -49,7 +52,6 @@ class _RecordingRunner extends FolderSyncRunner {
     : super(
         connections: _UnusedConnections(),
         repositories: _UnusedRepositories(),
-        vault: VaultService(store: MemoryVaultStore()),
       );
 
   final List<({String pairId, bool dryRun, bool resync, String resyncMode})>
@@ -62,6 +64,7 @@ class _RecordingRunner extends FolderSyncRunner {
     String trigger = 'manual',
     bool resync = false,
     String resyncMode = 'newer',
+    String? confirmReviewId,
   }) async {
     starts.add((
       pairId: pairId,
@@ -84,7 +87,6 @@ const _repository = RepositoryConfig(
   id: 'repo-1',
   name: 'Work files',
   path: '/backup/workfiles',
-  password: 'test-password',
 );
 
 SyncPair _pair({
@@ -131,12 +133,17 @@ Future<void> _waitFor(
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
-    await tester.pump();
+    // Advance the fake clock so route and toast animations can finish.
+    await tester.pump(const Duration(milliseconds: 16));
   }
   expect(condition(), isTrue);
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await loadToneTestFonts();
+  });
   late AppDatabase database;
   late SyncPairService pairs;
 
@@ -355,6 +362,7 @@ void main() {
 
     await tester.tap(find.text('UNDO'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.text('Pair deleted'), findsNothing);
     expect(find.text('Photo edits'), findsOneWidget);
 
@@ -420,7 +428,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   });
 
-  testWidgets('deleting a second pair during the window commits both', (
+  testWidgets('deleting a second pair replaces the toast and commits both', (
     tester,
   ) async {
     final first = _pair();
@@ -463,7 +471,8 @@ void main() {
     await tester.tap(find.text('Delete pair'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Pair deleted'), findsNWidgets(2));
+    // A newer toast replaces the first; the first delete commits at once.
+    expect(find.text('Pair deleted'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));
     for (var i = 0; i < 100; i++) {
@@ -601,6 +610,126 @@ void main() {
     expect(runner.starts.single.resyncMode, 'path1');
     expect(runner.starts.single.dryRun, isFalse);
 
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('actions fit 320 px at 1.3x text scale', (tester) async {
+    final pair = _pair();
+    await tester.runAsync(() => pairs.save(pair));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 700);
+    addTearDown(tester.view.reset);
+    final runner = _RecordingRunner(pairs: pairs);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          syncPairServiceProvider.overrideWithValue(pairs),
+          folderSyncRunnerProvider.overrideWithValue(runner),
+          folderSyncSchedulerProvider.overrideWithValue(
+            FolderSyncScheduler(pairs: pairs, runner: runner),
+          ),
+          folderSyncMetadataSyncServiceProvider.overrideWithValue(
+            _NoopMetadata(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: _theme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await tester.pump();
+    await _waitFor(tester, () => find.text('RUN NOW').evaluate().isNotEmpty);
+    expect(tester.takeException(), isNull);
+    expectLabelNotEllipsized(tester, 'RUN NOW');
+    expectLabelNotEllipsized(tester, 'DRY RUN');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('desktop gaps, centred facts and button pair widths', (
+    tester,
+  ) async {
+    final pair = _pair();
+    await tester.runAsync(() => pairs.save(pair));
+    await tester.runAsync(
+      () => pairs.saveRun(
+        SyncRun(
+          id: 'run-1',
+          pairId: pair.id,
+          mode: SyncMode.twoWay,
+          status: SyncRunStatus.success,
+          startedAt: DateTime.now(),
+          finishedAt: DateTime.now(),
+          statsJson: '{"filesDone":1240,"bytesDone":432013312}',
+        ),
+      ),
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.reset);
+    final runner = _RecordingRunner(pairs: pairs);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          syncPairServiceProvider.overrideWithValue(pairs),
+          folderSyncRunnerProvider.overrideWithValue(runner),
+          folderSyncSchedulerProvider.overrideWithValue(
+            FolderSyncScheduler(pairs: pairs, runner: runner),
+          ),
+          folderSyncMetadataSyncServiceProvider.overrideWithValue(
+            _NoopMetadata(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: _theme(),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await tester.pump();
+    await _waitFor(tester, () => find.text('Edit pair').evaluate().isNotEmpty);
+    await _waitFor(
+      tester,
+      () => find.text('Last run · Succeeded').evaluate().isNotEmpty,
+    );
+    final facts = tester.getRect(
+      find.ancestor(of: find.text('Source'), matching: find.byType(ToneCard)),
+    );
+    final value = tester.getRect(find.text(pair.sources.first.localPath!));
+    final label = tester.getRect(find.text('Source'));
+    expect(facts.right - value.right, 16);
+    expect(label.left - facts.left, 16);
+    final lastRun = tester.getRect(
+      find.byKey(const ValueKey('pair-last-run-card')),
+    );
+    expect(lastRun.height, 64);
+    expect(lastRun.top - facts.bottom, 24);
+    final buttons = find.byType(ToneButton);
+    final first = tester.getRect(buttons.at(0));
+    final second = tester.getRect(buttons.at(1));
+    expect(first.width, 250);
+    expect(second.width, 250);
+    expect(second.left - first.right, 20);
+    expect(first.top - lastRun.bottom, 24);
+    final edit = tester.getRect(
+      find.ancestor(
+        of: find.text('Edit pair'),
+        matching: find.byType(ToneGroupCard),
+      ),
+    );
+    expect(edit.top - first.bottom, 16);
+    expect(edit.height, 112);
+    final recent = tester.getRect(find.text('RECENT RUNS'));
+    expect(recent.top - edit.bottom, 24);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });

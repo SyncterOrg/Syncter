@@ -55,4 +55,4 @@ final class FolderSyncSchedulerProvider
 }
 
 String _$folderSyncSchedulerHash() =>
-    r'81b95f8a4d6af316e8abb4750403238dc8edc056';
+    r'60efd8018cde96f7adb138aedf1bd5fdf048fe2e';

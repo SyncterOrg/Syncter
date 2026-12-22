@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:syncter/src/features/backup/domain/backup_plan.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
 
@@ -78,6 +79,62 @@ void main() {
           backupType: 'local',
         ),
         ['/data/Backups'],
+      );
+    });
+
+    test('stores a Windows path in slash form', () {
+      expect(
+        excludeBackupLocation(
+          const [],
+          backupPath: r'C:\Data\Backups\',
+          backupType: 'local',
+          context: p.windows,
+        ),
+        ['C:/Data/Backups'],
+      );
+    });
+
+    test('leaves a POSIX path unchanged', () {
+      expect(
+        excludeBackupLocation(
+          const [],
+          backupPath: '/data/Backups',
+          backupType: 'local',
+          context: p.posix,
+        ),
+        ['/data/Backups'],
+      );
+      expect(
+        excludeBackupLocation(
+          const [r'C:\Data\Backups'],
+          backupPath: r'C:\Data\Backups',
+          backupType: 'local',
+          context: p.windows,
+        ),
+        [r'C:\Data\Backups'],
+        reason: 'a slash-form path added again under its Windows form is '
+            'not appended twice',
+      );
+    });
+
+    test('adds a mixed-slash Windows path only once', () {
+      expect(
+        excludeBackupLocation(
+          const [r'C:\Data\Backups'],
+          backupPath: 'C:/Data/Backups',
+          backupType: 'local',
+          context: p.windows,
+        ),
+        [r'C:\Data\Backups'],
+      );
+      expect(
+        excludeBackupLocation(
+          const ['C:/Data/Backups'],
+          backupPath: r'C:\Data\Backups',
+          backupType: 'local',
+          context: p.windows,
+        ),
+        ['C:/Data/Backups'],
       );
     });
 

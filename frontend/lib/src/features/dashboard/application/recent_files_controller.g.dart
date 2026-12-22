@@ -83,7 +83,7 @@ final class RecentFilesProvider
   }
 }
 
-String _$recentFilesHash() => r'd9675cd3bd163efb73ac02b0674f1f16828c8abb';
+String _$recentFilesHash() => r'10e83702151e12be7b5bf2bf6e56c8d599f3f2e2';
 
 /// Reads the first three files from the selected backup's latest version.
 ///

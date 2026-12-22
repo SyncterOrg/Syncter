@@ -5,9 +5,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/database/external_change_monitor.dart';
-import 'package:syncter/src/core/vault/vault_models.dart';
-import 'package:syncter/src/core/vault/vault_service.dart';
-import 'package:syncter/src/core/vault/vault_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -83,28 +80,5 @@ void main() {
     monitor.stop();
     monitor.stop(); // no-op
     expect(changes, 0);
-  });
-
-  test('a vault written by another process is reloaded', () async {
-    final store = MemoryVaultStore();
-    final appVault = VaultService(store: store, params: VaultKdfParams.test);
-    await appVault.create(password: 'correct horse battery staple');
-    final cliVault = VaultService(store: store, params: VaultKdfParams.test);
-    await cliVault.init();
-    await cliVault.unlock('correct horse battery staple');
-    var vaultChanges = 0;
-    final withVault = ExternalChangeMonitor(
-      database: database,
-      onDatabaseChanged: () {},
-      vault: appVault,
-      onVaultChanged: () => vaultChanges++,
-    );
-
-    await withVault.check();
-    expect(vaultChanges, 0);
-    await cliVault.setBackupKey('repo', 'key');
-    await withVault.check();
-    expect(vaultChanges, 1);
-    expect(appVault.backupKey('repo'), 'key');
   });
 }

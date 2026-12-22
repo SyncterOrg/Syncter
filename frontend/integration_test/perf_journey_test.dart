@@ -28,6 +28,7 @@ import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_edit_screen.dart';
 import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 
+import 'support/temp_app_data.dart';
 import 'support/vault_bootstrap.dart';
 
 /// App-driven performance journey against a real remote.
@@ -79,6 +80,7 @@ void main() {
       return;
     }
     final runId = 'perf-app-${DateTime.now().millisecondsSinceEpoch}';
+    await useTemporaryAppData();
     final temp = await getTemporaryDirectory();
     // The sandboxed macOS app can only read its own container, so the
     // dataset lives there; the fake folder dialog hands it to the app.
@@ -135,16 +137,18 @@ void main() {
         );
         await _waitFor(tester, find.byKey(AppTestKeys.repositoryPath));
       } else {
-        if (find.text('Set up your first backup.').evaluate().isNotEmpty) {
+        if (find.text('Set up your first backup').evaluate().isNotEmpty) {
           await _tap(tester, find.text('Connect'));
         } else {
           await _openTab(tester, 'Backup'); // the app reopens the last tab
-          // Phones show a "+" button, wide layouts an "Add location" link.
+          // The Backup header keeps Add location in its ⋯ menu.
           final add = find.byKey(AppTestKeys.addRepository);
-          await _tap(
-            tester,
-            add.evaluate().isNotEmpty ? add : find.text('Add location'),
-          );
+          if (add.evaluate().isNotEmpty) {
+            await _tap(tester, add);
+          } else {
+            await _tap(tester, find.byTooltip('More'));
+            await _tap(tester, find.text('Add location'));
+          }
           await _tap(tester, find.text('Cloud or remote storage'));
         }
         await _tap(tester, find.byKey(AppTestKeys.provider(_target)));
@@ -253,7 +257,10 @@ void main() {
           find.descendant(of: detail, matching: find.byType(QuietBackRow)),
         );
         await _waitFor(tester, detail, gone: true);
-        await _tap(tester, find.text('CHOOSE WHAT TO BACK UP'));
+        await _tap(
+          tester,
+          find.text('CHOOSE WHAT TO BACK UP'),
+        );
       }
       await _tap(tester, find.text('ADD A FOLDER'));
       await _waitFor(tester, find.textContaining(runId));
@@ -339,7 +346,7 @@ void main() {
       final label = (selected.evaluate().first.widget as Text).data!;
       await measure('files: download $label (tap to ready)', () async {
         await _tap(tester, find.text('DOWNLOAD'));
-        // HO-4 #93: the prepared download is a tone success toast now.
+        // The prepared download is a tone success toast now.
         await _waitFor(
           tester,
           find.text('Prepared download for $label'),
@@ -381,7 +388,7 @@ void main() {
       await _waitFor(tester, find.textContaining('/$runId/Data'));
       await _enterField(
         tester,
-        'Destination path',
+        'mirrors/documents',
         cloudDrive
             ? '$runId-sync'
             : _target == 's3'

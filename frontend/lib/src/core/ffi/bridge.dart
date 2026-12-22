@@ -118,24 +118,6 @@ typedef RcloneConnect = Pointer<Utf8> Function(
 typedef RcloneListSnapshotsFunc = Pointer<Utf8> Function();
 typedef RcloneListSnapshots = Pointer<Utf8> Function();
 
-typedef RcloneGetSnapshotFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> snapshotID,
-  Pointer<Utf8> password,
-);
-typedef RcloneGetSnapshot = Pointer<Utf8> Function(
-  Pointer<Utf8> snapshotID,
-  Pointer<Utf8> password,
-);
-
-typedef RcloneBackupFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> source,
-  Pointer<Utf8> password,
-);
-typedef RcloneBackup = Pointer<Utf8> Function(
-  Pointer<Utf8> source,
-  Pointer<Utf8> password,
-);
-
 typedef RcloneBackupAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef RcloneBackupAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
 
@@ -145,37 +127,26 @@ typedef RcloneGetBackupProgress = Pointer<Utf8> Function();
 typedef RcloneRestoreFunc = Pointer<Utf8> Function(
   Pointer<Utf8> snapshotID,
   Pointer<Utf8> dest,
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
 );
 typedef RcloneRestore = Pointer<Utf8> Function(
   Pointer<Utf8> snapshotID,
   Pointer<Utf8> dest,
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
 );
 
 typedef RcloneRestoreAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef RcloneRestoreAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
 
-typedef RcloneInitFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> remote,
-  Pointer<Utf8> path,
-  Pointer<Utf8> password,
-);
-typedef RcloneInit = Pointer<Utf8> Function(
-  Pointer<Utf8> remote,
-  Pointer<Utf8> path,
-  Pointer<Utf8> password,
-);
-
-typedef ResticCheckFunc = Pointer<Utf8> Function(Pointer<Utf8> password);
-typedef ResticCheck = Pointer<Utf8> Function(Pointer<Utf8> password);
+typedef ResticCheckFunc = Pointer<Utf8> Function(Pointer<Utf8> backupId);
+typedef ResticCheck = Pointer<Utf8> Function(Pointer<Utf8> backupId);
 
 typedef ResticPruneFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
   Pointer<Utf8> unusedPercent,
 );
 typedef ResticPrune = Pointer<Utf8> Function(
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
   Pointer<Utf8> unusedPercent,
 );
 
@@ -184,11 +155,6 @@ typedef ResticPruneAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
 
 typedef RcloneDisconnectFunc = Pointer<Utf8> Function();
 typedef RcloneDisconnect = Pointer<Utf8> Function();
-
-typedef RcloneRegisterRemoteFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> inputJSON,
-);
-typedef RcloneRegisterRemote = Pointer<Utf8> Function(Pointer<Utf8> inputJSON);
 
 typedef RcloneUpdateOptimizationSettingsFunc = Pointer<Utf8> Function(
   Pointer<Utf8> inputJSON,
@@ -200,30 +166,30 @@ typedef RcloneUpdateOptimizationSettings = Pointer<Utf8> Function(
 typedef RcloneListDirFunc = Pointer<Utf8> Function(
   Pointer<Utf8> snapshotID,
   Pointer<Utf8> browseDir,
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
 );
 typedef RcloneListDir = Pointer<Utf8> Function(
   Pointer<Utf8> snapshotID,
   Pointer<Utf8> browseDir,
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
 );
 
 typedef RcloneExtractFileFunc = Pointer<Utf8> Function(
   Pointer<Utf8> snapshotID,
   Pointer<Utf8> filePath,
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
 );
 typedef RcloneExtractFile = Pointer<Utf8> Function(
   Pointer<Utf8> snapshotID,
   Pointer<Utf8> filePath,
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
 );
 
 typedef RclonePrepareRepositoryFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
 );
 typedef RclonePrepareRepository = Pointer<Utf8> Function(
-  Pointer<Utf8> password,
+  Pointer<Utf8> backupId,
 );
 
 typedef RcloneGetSnapshotSummariesBatchFunc = Pointer<Utf8> Function(
@@ -327,7 +293,9 @@ Map<String, dynamic> _decodeJsonResponse(Pointer<Utf8> resultPtr) {
 Map<String, dynamic> _runAdvancedBackupInBackground(String inputJson) {
   final lib = loadLibrary();
   final backup = lib
-      .lookup<NativeFunction<RcloneBackupAdvancedFunc>>('RcloneBackupAdvanced')
+      .lookup<NativeFunction<RcloneBackupAdvancedFunc>>(
+        'RcloneBackupAdvancedByBackup',
+      )
       .asFunction<RcloneBackupAdvanced>();
   final inputPtr = inputJson.toNativeUtf8();
   try {
@@ -375,17 +343,17 @@ void encodeTreeByPathForStorage(Map<String, dynamic> data) {
 Map<String, dynamic> _runRestoreInBackground(Map<String, String> args) {
   final lib = loadLibrary();
   final restore = lib
-      .lookup<NativeFunction<RcloneRestoreFunc>>('RcloneRestore')
+      .lookup<NativeFunction<RcloneRestoreFunc>>('RcloneRestoreByBackup')
       .asFunction<RcloneRestore>();
   final idPtr = args['snapshotID']!.toNativeUtf8();
   final destPtr = args['dest']!.toNativeUtf8();
-  final pwdPtr = args['password']!.toNativeUtf8();
+  final backupIdPtr = args['backupId']!.toNativeUtf8();
   try {
-    return _decodeJsonResponse(restore(idPtr, destPtr, pwdPtr));
+    return _decodeJsonResponse(restore(idPtr, destPtr, backupIdPtr));
   } finally {
     malloc.free(idPtr);
     malloc.free(destPtr);
-    malloc.free(pwdPtr);
+    malloc.free(backupIdPtr);
   }
 }
 
@@ -393,7 +361,7 @@ Map<String, dynamic> _runRestoreAdvancedInBackground(String inputJson) {
   final lib = loadLibrary();
   final restore = lib
       .lookup<NativeFunction<RcloneRestoreAdvancedFunc>>(
-        'RcloneRestoreAdvanced',
+        'RcloneRestoreAdvancedByBackup',
       )
       .asFunction<RcloneRestoreAdvanced>();
   final inputPtr = inputJson.toNativeUtf8();
@@ -404,23 +372,25 @@ Map<String, dynamic> _runRestoreAdvancedInBackground(String inputJson) {
   }
 }
 
-Map<String, dynamic> _runCheckInBackground(String password) {
+Map<String, dynamic> _runCheckInBackground(String backupId) {
   final lib = loadLibrary();
   final check = lib
-      .lookup<NativeFunction<ResticCheckFunc>>('ResticCheck')
+      .lookup<NativeFunction<ResticCheckFunc>>('ResticCheckByBackup')
       .asFunction<ResticCheck>();
-  final pwdPtr = password.toNativeUtf8();
+  final backupIdPtr = backupId.toNativeUtf8();
   try {
-    return _decodeJsonResponse(check(pwdPtr));
+    return _decodeJsonResponse(check(backupIdPtr));
   } finally {
-    malloc.free(pwdPtr);
+    malloc.free(backupIdPtr);
   }
 }
 
 Map<String, dynamic> _runPruneAdvancedInBackground(String inputJson) {
   final lib = loadLibrary();
   final prune = lib
-      .lookup<NativeFunction<ResticPruneAdvancedFunc>>('ResticPruneAdvanced')
+      .lookup<NativeFunction<ResticPruneAdvancedFunc>>(
+        'ResticPruneAdvancedByBackup',
+      )
       .asFunction<ResticPruneAdvanced>();
   final inputPtr = inputJson.toNativeUtf8();
   try {
@@ -433,14 +403,14 @@ Map<String, dynamic> _runPruneAdvancedInBackground(String inputJson) {
 Map<String, dynamic> _runPruneInBackground(Map<String, String> args) {
   final lib = loadLibrary();
   final prune = lib
-      .lookup<NativeFunction<ResticPruneFunc>>('ResticPrune')
+      .lookup<NativeFunction<ResticPruneFunc>>('ResticPruneByBackup')
       .asFunction<ResticPrune>();
-  final pwdPtr = args['password']!.toNativeUtf8();
+  final backupIdPtr = args['backupId']!.toNativeUtf8();
   final percentPtr = args['unusedPercent']!.toNativeUtf8();
   try {
-    return _decodeJsonResponse(prune(pwdPtr, percentPtr));
+    return _decodeJsonResponse(prune(backupIdPtr, percentPtr));
   } finally {
-    malloc.free(pwdPtr);
+    malloc.free(backupIdPtr);
     malloc.free(percentPtr);
   }
 }
@@ -448,17 +418,17 @@ Map<String, dynamic> _runPruneInBackground(Map<String, String> args) {
 Map<String, dynamic> _runListDirInBackground(Map<String, String> args) {
   final lib = loadLibrary();
   final listDir = lib
-      .lookup<NativeFunction<RcloneListDirFunc>>('RcloneListDir')
+      .lookup<NativeFunction<RcloneListDirFunc>>('RcloneListDirByBackup')
       .asFunction<RcloneListDir>();
   final idPtr = args['snapshotID']!.toNativeUtf8();
   final dirPtr = args['browseDir']!.toNativeUtf8();
-  final pwdPtr = args['password']!.toNativeUtf8();
+  final backupIdPtr = args['backupId']!.toNativeUtf8();
   try {
-    return _decodeJsonResponse(listDir(idPtr, dirPtr, pwdPtr));
+    return _decodeJsonResponse(listDir(idPtr, dirPtr, backupIdPtr));
   } finally {
     malloc.free(idPtr);
     malloc.free(dirPtr);
-    malloc.free(pwdPtr);
+    malloc.free(backupIdPtr);
   }
 }
 
@@ -468,7 +438,7 @@ Map<String, dynamic> _runGetSnapshotSummariesBatchInBackground(
   final lib = loadLibrary();
   final getSnapshotSummariesBatch = lib
       .lookup<NativeFunction<RcloneGetSnapshotSummariesBatchFunc>>(
-        'RcloneGetSnapshotSummariesBatch',
+        'RcloneGetSnapshotSummariesBatchByBackup',
       )
       .asFunction<RcloneGetSnapshotSummariesBatch>();
   final inputPtr = inputJson.toNativeUtf8();
@@ -482,24 +452,28 @@ Map<String, dynamic> _runGetSnapshotSummariesBatchInBackground(
 Map<String, dynamic> _runExtractFileInBackground(Map<String, String> args) {
   final lib = loadLibrary();
   final extractFile = lib
-      .lookup<NativeFunction<RcloneExtractFileFunc>>('RcloneExtractFile')
+      .lookup<NativeFunction<RcloneExtractFileFunc>>(
+        'RcloneExtractFileByBackup',
+      )
       .asFunction<RcloneExtractFile>();
   final idPtr = args['snapshotID']!.toNativeUtf8();
   final pathPtr = args['filePath']!.toNativeUtf8();
-  final pwdPtr = args['password']!.toNativeUtf8();
+  final backupIdPtr = args['backupId']!.toNativeUtf8();
   try {
-    return _decodeJsonResponse(extractFile(idPtr, pathPtr, pwdPtr));
+    return _decodeJsonResponse(extractFile(idPtr, pathPtr, backupIdPtr));
   } finally {
     malloc.free(idPtr);
     malloc.free(pathPtr);
-    malloc.free(pwdPtr);
+    malloc.free(backupIdPtr);
   }
 }
 
 Map<String, dynamic> _runGetRepoStatsInBackground(String inputJson) {
   final lib = loadLibrary();
   final fn = lib
-      .lookup<NativeFunction<RcloneGetRepoStatsFunc>>('RcloneGetRepoStats')
+      .lookup<NativeFunction<RcloneGetRepoStatsFunc>>(
+        'RcloneGetRepoStatsByBackup',
+      )
       .asFunction<RcloneGetRepoStats>();
   final inputPtr = inputJson.toNativeUtf8();
   try {
@@ -509,18 +483,18 @@ Map<String, dynamic> _runGetRepoStatsInBackground(String inputJson) {
   }
 }
 
-Map<String, dynamic> _runPrepareRepositoryInBackground(String password) {
+Map<String, dynamic> _runPrepareRepositoryInBackground(String backupId) {
   final lib = loadLibrary();
   final fn = lib
       .lookup<NativeFunction<RclonePrepareRepositoryFunc>>(
-        'RclonePrepareRepository',
+        'RclonePrepareRepositoryByBackup',
       )
       .asFunction<RclonePrepareRepository>();
-  final pwdPtr = password.toNativeUtf8();
+  final backupIdPtr = backupId.toNativeUtf8();
   try {
-    return _decodeJsonResponse(fn(pwdPtr));
+    return _decodeJsonResponse(fn(backupIdPtr));
   } finally {
-    malloc.free(pwdPtr);
+    malloc.free(backupIdPtr);
   }
 }
 
@@ -529,7 +503,9 @@ Map<String, dynamic> _runPrepareRepositoryInBackground(String password) {
 Map<String, dynamic> _runDiffSnapshotsInBackground(String inputJson) {
   final lib = loadLibrary();
   final fn = lib
-      .lookup<NativeFunction<RcloneDiffSnapshotsFunc>>('RcloneDiffSnapshots')
+      .lookup<NativeFunction<RcloneDiffSnapshotsFunc>>(
+        'RcloneDiffSnapshotsByBackup',
+      )
       .asFunction<RcloneDiffSnapshots>();
   final inputPtr = inputJson.toNativeUtf8();
   try {
@@ -543,7 +519,7 @@ Map<String, dynamic> _runForgetSnapshotsInBackground(String inputJson) {
   final lib = loadLibrary();
   final fn = lib
       .lookup<NativeFunction<RcloneForgetSnapshotsFunc>>(
-        'RcloneForgetSnapshots',
+        'RcloneForgetSnapshotsByBackup',
       )
       .asFunction<RcloneForgetSnapshotsDart>();
   final inputPtr = inputJson.toNativeUtf8();
@@ -557,7 +533,9 @@ Map<String, dynamic> _runForgetSnapshotsInBackground(String inputJson) {
 Map<String, dynamic> _runForgetByPolicyInBackground(String inputJson) {
   final lib = loadLibrary();
   final fn = lib
-      .lookup<NativeFunction<RcloneForgetByPolicyFunc>>('RcloneForgetByPolicy')
+      .lookup<NativeFunction<RcloneForgetByPolicyFunc>>(
+        'RcloneForgetByPolicyByBackup',
+      )
       .asFunction<RcloneForgetByPolicyDart>();
   final inputPtr = inputJson.toNativeUtf8();
   try {
@@ -571,7 +549,7 @@ Map<String, dynamic> _runRewriteSnapshotInBackground(String inputJson) {
   final lib = loadLibrary();
   final fn = lib
       .lookup<NativeFunction<RcloneRewriteSnapshotFunc>>(
-        'RcloneRewriteSnapshot',
+        'RcloneRewriteSnapshotByBackup',
       )
       .asFunction<RcloneRewriteSnapshotDart>();
   final inputPtr = inputJson.toNativeUtf8();
@@ -586,7 +564,7 @@ Map<String, dynamic> _runExtractFileWithProgressInBackground(String inputJson) {
   final lib = loadLibrary();
   final fn = lib
       .lookup<NativeFunction<RcloneExtractFileWithProgressFunc>>(
-        'RcloneExtractFileWithProgress',
+        'RcloneExtractFileWithProgressByBackup',
       )
       .asFunction<RcloneExtractFileWithProgressDart>();
   final inputPtr = inputJson.toNativeUtf8();
@@ -601,7 +579,7 @@ Map<String, dynamic> _runExtractSelectionInBackground(String inputJson) {
   final lib = loadLibrary();
   final fn = lib
       .lookup<NativeFunction<RcloneExtractSelectionFunc>>(
-        'RcloneExtractSelection',
+        'RcloneExtractSelectionByBackup',
       )
       .asFunction<RcloneExtractSelectionDart>();
   final inputPtr = inputJson.toNativeUtf8();
@@ -616,7 +594,7 @@ Map<String, dynamic> _runExportSnapshotArchiveInBackground(String inputJson) {
   final lib = loadLibrary();
   final fn = lib
       .lookup<NativeFunction<RcloneExportSnapshotArchiveFunc>>(
-        'RcloneExportSnapshotArchive',
+        'RcloneExportSnapshotArchiveByBackup',
       )
       .asFunction<RcloneExportSnapshotArchiveDart>();
   final inputPtr = inputJson.toNativeUtf8();
@@ -723,10 +701,6 @@ class FFIBridge {
       .lookup<NativeFunction<RcloneDisconnectFunc>>('RcloneDisconnect')
       .asFunction<RcloneDisconnect>();
 
-  static final RcloneRegisterRemote _rcloneRegisterRemote = _lib
-      .lookup<NativeFunction<RcloneRegisterRemoteFunc>>('RcloneRegisterRemote')
-      .asFunction<RcloneRegisterRemote>();
-
   static final RcloneUpdateOptimizationSettings
   _rcloneUpdateOptimizationSettings = _lib
       .lookup<NativeFunction<RcloneUpdateOptimizationSettingsFunc>>(
@@ -746,79 +720,79 @@ class FFIBridge {
   static Future<Map<String, dynamic>> diffSnapshots({
     required String snapshotId1,
     required String snapshotId2,
-    required String password,
+    required String backupId,
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneDiffSnapshots', {
+    _ffiLogCall('RcloneDiffSnapshotsByBackup', {
       'snapshot_id_1': snapshotId1,
       'snapshot_id_2': snapshotId2,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
       'snapshot_id_1': snapshotId1,
       'snapshot_id_2': snapshotId2,
-      'password': password,
+      'backupId': backupId,
     });
     try {
       final result = await compute(_runDiffSnapshotsInBackground, requestJson);
-      _ffiLogResult('RcloneDiffSnapshots', result, stopwatch);
+      _ffiLogResult('RcloneDiffSnapshotsByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneDiffSnapshots', e, st, stopwatch);
+      _ffiLogError('RcloneDiffSnapshotsByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
   static Future<Map<String, dynamic>> forgetSnapshots({
     required List<String> snapshotIds,
-    required String password,
+    required String backupId,
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneForgetSnapshots', {
+    _ffiLogCall('RcloneForgetSnapshotsByBackup', {
       'count': snapshotIds.length,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
       'snapshot_ids': snapshotIds,
-      'password': password,
+      'backupId': backupId,
     });
     try {
       final result = await compute(
         _runForgetSnapshotsInBackground,
         requestJson,
       );
-      _ffiLogResult('RcloneForgetSnapshots', result, stopwatch);
+      _ffiLogResult('RcloneForgetSnapshotsByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneForgetSnapshots', e, st, stopwatch);
+      _ffiLogError('RcloneForgetSnapshotsByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
   static Future<Map<String, dynamic>> forgetByPolicy({
-    required String password,
+    required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
     bool dryRun = false,
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneForgetByPolicy', {
+    _ffiLogCall('RcloneForgetByPolicyByBackup', {
       'policy': policy,
       'dry_run': dryRun,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
-      'password': password,
+      'backupId': backupId,
       'policy': policy,
       'group_by': groupBy ?? {'host': true, 'path': true, 'tag': false},
       'dry_run': dryRun,
     });
     try {
       final result = await compute(_runForgetByPolicyInBackground, requestJson);
-      _ffiLogResult('RcloneForgetByPolicy', result, stopwatch);
+      _ffiLogResult('RcloneForgetByPolicyByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneForgetByPolicy', e, st, stopwatch);
+      _ffiLogError('RcloneForgetByPolicyByBackup', e, st, stopwatch);
       rethrow;
     }
   }
@@ -826,28 +800,28 @@ class FFIBridge {
   static Future<Map<String, dynamic>> rewriteSnapshot({
     required String snapshotId,
     required List<String> excludePaths,
-    required String password,
+    required String backupId,
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneRewriteSnapshot', {
+    _ffiLogCall('RcloneRewriteSnapshotByBackup', {
       'snapshot_id': snapshotId,
       'exclude_count': excludePaths.length,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
       'snapshot_id': snapshotId,
       'exclude_paths': excludePaths,
-      'password': password,
+      'backupId': backupId,
     });
     try {
       final result = await compute(
         _runRewriteSnapshotInBackground,
         requestJson,
       );
-      _ffiLogResult('RcloneRewriteSnapshot', result, stopwatch);
+      _ffiLogResult('RcloneRewriteSnapshotByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneRewriteSnapshot', e, st, stopwatch);
+      _ffiLogError('RcloneRewriteSnapshotByBackup', e, st, stopwatch);
       rethrow;
     }
   }
@@ -855,23 +829,23 @@ class FFIBridge {
   static Future<Map<String, dynamic>> extractFileWithProgress({
     required String snapshotId,
     required String filePath,
-    required String password,
+    required String backupId,
     String? parentTreeId,
   }) async {
     final stopwatch = Stopwatch()..start();
     final request = {
       'snapshot_id': snapshotId,
       'file_path': filePath,
-      'password': password,
+      'backupId': backupId,
       if (parentTreeId != null && parentTreeId.trim().isNotEmpty)
         'parent_tree_id': parentTreeId,
     };
-    _ffiLogCall('RcloneExtractFileWithProgress', {
+    _ffiLogCall('RcloneExtractFileWithProgressByBackup', {
       'snapshotID': snapshotId,
       'file': filePath,
       if (parentTreeId != null && parentTreeId.trim().isNotEmpty)
         'parentTreeID': parentTreeId,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson(request);
     try {
@@ -879,10 +853,10 @@ class FFIBridge {
         _runExtractFileWithProgressInBackground,
         requestJson,
       );
-      _ffiLogResult('RcloneExtractFileWithProgress', result, stopwatch);
+      _ffiLogResult('RcloneExtractFileWithProgressByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneExtractFileWithProgress', e, st, stopwatch);
+      _ffiLogError('RcloneExtractFileWithProgressByBackup', e, st, stopwatch);
       rethrow;
     }
   }
@@ -900,19 +874,19 @@ class FFIBridge {
   static Future<Map<String, dynamic>> extractSelection({
     required String snapshotId,
     required List<String> paths,
-    required String password,
+    required String backupId,
     String? destPath,
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneExtractSelection', {
+    _ffiLogCall('RcloneExtractSelectionByBackup', {
       'snapshotID': snapshotId,
       'pathCount': paths.length,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
       'snapshot_id': snapshotId,
       'paths': paths,
-      'password': password,
+      'backupId': backupId,
       if (destPath != null) 'dest_path': destPath,
     });
     try {
@@ -920,17 +894,17 @@ class FFIBridge {
         _runExtractSelectionInBackground,
         requestJson,
       );
-      _ffiLogResult('RcloneExtractSelection', result, stopwatch);
+      _ffiLogResult('RcloneExtractSelectionByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneExtractSelection', e, st, stopwatch);
+      _ffiLogError('RcloneExtractSelectionByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
   static Future<Map<String, dynamic>> extractSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
   }) async {
     return {
       'success': false,
@@ -951,18 +925,18 @@ class FFIBridge {
 
   static Future<Map<String, dynamic>> exportSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String outputPath,
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneExportSnapshotArchive', {
+    _ffiLogCall('RcloneExportSnapshotArchiveByBackup', {
       'snapshot_id': snapshotId,
       'output_path': outputPath,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
       'snapshot_id': snapshotId,
-      'password': password,
+      'backupId': backupId,
       'output_path': outputPath,
     });
     try {
@@ -970,17 +944,17 @@ class FFIBridge {
         _runExportSnapshotArchiveInBackground,
         requestJson,
       );
-      _ffiLogResult('RcloneExportSnapshotArchive', result, stopwatch);
+      _ffiLogResult('RcloneExportSnapshotArchiveByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneExportSnapshotArchive', e, st, stopwatch);
+      _ffiLogError('RcloneExportSnapshotArchiveByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
   static Future<Map<String, dynamic>> restoreSnapshotToDirectory({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String directoryHandleToken,
     String? destPath,
   }) async {
@@ -1028,79 +1002,83 @@ class FFIBridge {
     }
   }
 
-  static Future<Map<String, dynamic>> prepareRepository(String password) async {
+  static Future<Map<String, dynamic>> prepareRepository(String backupId) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RclonePrepareRepository', {'password': '***'});
+    _ffiLogCall('RclonePrepareRepositoryByBackup', {'backupId': backupId});
     try {
-      final result = await compute(_runPrepareRepositoryInBackground, password);
-      _ffiLogResult('RclonePrepareRepository', result, stopwatch);
+      final result = await compute(_runPrepareRepositoryInBackground, backupId);
+      _ffiLogResult('RclonePrepareRepositoryByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RclonePrepareRepository', e, st, stopwatch);
+      _ffiLogError('RclonePrepareRepositoryByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
-  static Future<Map<String, dynamic>> getRepoStats(String password) async {
+  static Future<Map<String, dynamic>> getRepoStats(String backupId) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneGetRepoStats', {'password': '***'});
-    final requestJson = _targetedJson({'password': password});
+    _ffiLogCall('RcloneGetRepoStatsByBackup', {'backupId': backupId});
+    final requestJson = _targetedJson({'backupId': backupId});
     try {
       final result = await compute(_runGetRepoStatsInBackground, requestJson);
-      _ffiLogResult('RcloneGetRepoStats', result, stopwatch);
+      _ffiLogResult('RcloneGetRepoStatsByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneGetRepoStats', e, st, stopwatch);
+      _ffiLogError('RcloneGetRepoStatsByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
   static Future<Map<String, dynamic>> getSnapshotSummariesBatch(
     List<String> snapshotIDs,
-    String password,
+    String backupId,
   ) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneGetSnapshotSummariesBatch', {
+    _ffiLogCall('RcloneGetSnapshotSummariesBatchByBackup', {
       'snapshotCount': snapshotIDs.length,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
       'snapshotIDs': snapshotIDs,
-      'password': password,
+      'backupId': backupId,
     });
     try {
       final result = await compute(
         _runGetSnapshotSummariesBatchInBackground,
         requestJson,
       );
-      _ffiLogResult('RcloneGetSnapshotSummariesBatch', result, stopwatch);
+      _ffiLogResult(
+        'RcloneGetSnapshotSummariesBatchByBackup',
+        result,
+        stopwatch,
+      );
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneGetSnapshotSummariesBatch', e, st, stopwatch);
+      _ffiLogError('RcloneGetSnapshotSummariesBatchByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
   static Future<Map<String, dynamic>> getSnapshot(
     String snapshotID,
-    String password,
+    String backupId,
   ) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneGetSnapshot', {
+    _ffiLogCall('RcloneGetSnapshotByBackup', {
       'snapshotID': snapshotID,
-      'password': '***',
+      'backupId': backupId,
     });
     try {
       // May open the repository (key derivation) and load the snapshot.
       final result = await compute(_runStringFunctionInBackground, [
-        'RcloneGetSnapshot',
+        'RcloneGetSnapshotByBackup',
         snapshotID,
-        password,
+        backupId,
       ]);
-      _ffiLogResult('RcloneGetSnapshot', result, stopwatch);
+      _ffiLogResult('RcloneGetSnapshotByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneGetSnapshot', e, st, stopwatch);
+      _ffiLogError('RcloneGetSnapshotByBackup', e, st, stopwatch);
       rethrow;
     }
   }
@@ -1108,7 +1086,7 @@ class FFIBridge {
   static Future<Map<String, dynamic>> backup(
     Map<String, dynamic> request,
   ) async {
-    _ffiLogCall('RcloneBackup', request);
+    _ffiLogCall('RcloneBackupAdvancedByBackup', request);
     final configJson = jsonEncode(request);
     return compute(_runAdvancedBackupInBackground, configJson);
   }
@@ -1148,24 +1126,24 @@ class FFIBridge {
   static Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password,
+    String backupId,
   ) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneRestore', {
+    _ffiLogCall('RcloneRestoreByBackup', {
       'snapshotID': snapshotID,
       'dest': dest,
-      'password': '***',
+      'backupId': backupId,
     });
     try {
       final result = await compute(_runRestoreInBackground, {
         'snapshotID': snapshotID,
         'dest': dest,
-        'password': password,
+        'backupId': backupId,
       });
-      _ffiLogResult('RcloneRestore', result, stopwatch);
+      _ffiLogResult('RcloneRestoreByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneRestore', e, st, stopwatch);
+      _ffiLogError('RcloneRestoreByBackup', e, st, stopwatch);
       rethrow;
     }
   }
@@ -1173,42 +1151,47 @@ class FFIBridge {
   static Future<Map<String, dynamic>> restoreAdvanced({
     required String snapshotID,
     required String dest,
-    required String password,
+    required String backupId,
     String overwrite = 'if-changed',
     bool dryRun = false,
     bool delete = false,
     bool confirmDelete = false,
     bool sparse = false,
+    List<String> includePaths = const [],
+    String resumeFile = '',
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneRestoreAdvanced', {
+    _ffiLogCall('RcloneRestoreAdvancedByBackup', {
       'snapshotID': snapshotID,
       'dest': dest,
       'overwrite': overwrite,
       'dry_run': dryRun,
       'delete': delete,
       'sparse': sparse,
-      'password': '***',
+      'includePaths': includePaths.length,
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
       'snapshot_id': snapshotID,
       'destination': dest,
-      'password': password,
+      'backupId': backupId,
       'overwrite': overwrite,
       'dry_run': dryRun,
       'delete': delete,
       'confirm_delete': confirmDelete,
       'sparse': sparse,
+      if (includePaths.isNotEmpty) 'include_paths': includePaths,
+      if (resumeFile.isNotEmpty) 'resume_file': resumeFile,
     });
     try {
       final result = await compute(
         _runRestoreAdvancedInBackground,
         requestJson,
       );
-      _ffiLogResult('RcloneRestoreAdvanced', result, stopwatch);
+      _ffiLogResult('RcloneRestoreAdvancedByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneRestoreAdvanced', e, st, stopwatch);
+      _ffiLogError('RcloneRestoreAdvancedByBackup', e, st, stopwatch);
       rethrow;
     }
   }
@@ -1216,25 +1199,25 @@ class FFIBridge {
   static Future<Map<String, dynamic>> initRepository(
     String remote,
     String path,
-    String password,
+    String backupId,
   ) async {
-    _ffiLogCall('RcloneInit', {
+    _ffiLogCall('RcloneInitForBackup', {
       'remote': remote,
       'path': path,
-      'password': '***',
+      'backupId': backupId,
     });
     try {
       // Calibrates and runs the key derivation (seconds of CPU) and uploads.
       final result = await compute(_runStringFunctionInBackground, [
-        'RcloneInit',
+        'RcloneInitForBackup',
         remote,
         path,
-        password,
+        backupId,
       ]);
-      _ffiLogResult('RcloneInit', result);
+      _ffiLogResult('RcloneInitForBackup', result);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneInit', e, st);
+      _ffiLogError('RcloneInitForBackup', e, st);
       rethrow;
     }
   }
@@ -1316,10 +1299,10 @@ class FFIBridge {
   /// Moves a legacy Syncter repository to the standard restic layout so the
   /// restic CLI can open it. Poll [upgradeRepositoryLayoutProgress] meanwhile.
   static Future<Map<String, dynamic>> upgradeRepositoryLayout({
-    required String password,
+    required String backupId,
   }) {
-    return _callJsonFunctionAsync('ResticUpgradeRepositoryLayout', {
-      'password': password,
+    return _callJsonFunctionAsync('ResticUpgradeRepositoryLayoutByBackup', {
+      'backupId': backupId,
       'confirm': true,
     });
   }
@@ -1329,43 +1312,43 @@ class FFIBridge {
     return _runNoArgFunction('ResticUpgradeRepositoryLayoutProgress');
   }
 
-  static Future<Map<String, dynamic>> check(String password) async {
+  static Future<Map<String, dynamic>> check(String backupId) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('ResticCheck', {'password': '***'});
+    _ffiLogCall('ResticCheckByBackup', {'backupId': backupId});
     try {
-      final result = await compute(_runCheckInBackground, password);
-      _ffiLogResult('ResticCheck', result, stopwatch);
+      final result = await compute(_runCheckInBackground, backupId);
+      _ffiLogResult('ResticCheckByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('ResticCheck', e, st, stopwatch);
+      _ffiLogError('ResticCheckByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
   static Future<Map<String, dynamic>> prune(
-    String password,
+    String backupId,
     String unusedPercent,
   ) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('ResticPrune', {
-      'password': '***',
+    _ffiLogCall('ResticPruneByBackup', {
+      'backupId': backupId,
       'unusedPercent': unusedPercent,
     });
     try {
       final result = await compute(_runPruneInBackground, {
-        'password': password,
+        'backupId': backupId,
         'unusedPercent': unusedPercent,
       });
-      _ffiLogResult('ResticPrune', result, stopwatch);
+      _ffiLogResult('ResticPruneByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('ResticPrune', e, st, stopwatch);
+      _ffiLogError('ResticPruneByBackup', e, st, stopwatch);
       rethrow;
     }
   }
 
   static Future<Map<String, dynamic>> pruneAdvanced({
-    required String password,
+    required String backupId,
     String unusedPercent = '5',
     bool dryRun = false,
     bool repackCacheableOnly = false,
@@ -1374,15 +1357,15 @@ class FFIBridge {
     int smallPackBytes = 0,
   }) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('ResticPruneAdvanced', {
+    _ffiLogCall('ResticPruneAdvancedByBackup', {
       'unusedPercent': unusedPercent,
       'dryRun': dryRun,
       'repackCacheableOnly': repackCacheableOnly,
       'repackUncompressed': repackUncompressed,
-      'password': '***',
+      'backupId': backupId,
     });
     final requestJson = _targetedJson({
-      'password': password,
+      'backupId': backupId,
       'unused_percent': unusedPercent,
       'dry_run': dryRun,
       'repack_cacheable_only': repackCacheableOnly,
@@ -1392,10 +1375,10 @@ class FFIBridge {
     });
     try {
       final result = await compute(_runPruneAdvancedInBackground, requestJson);
-      _ffiLogResult('ResticPruneAdvanced', result, stopwatch);
+      _ffiLogResult('ResticPruneAdvancedByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('ResticPruneAdvanced', e, st, stopwatch);
+      _ffiLogError('ResticPruneAdvancedByBackup', e, st, stopwatch);
       rethrow;
     }
   }
@@ -1414,18 +1397,29 @@ class FFIBridge {
   static String _targetedJson(Map<String, dynamic> request) =>
       jsonEncode(withRepositoryTarget(request));
 
-  static Future<Map<String, dynamic>> listRepositoryKeys(String password) {
-    return _callJsonFunctionAsync('ResticListKeys', {'password': password});
+  /// Presence check for `.gitignore` / `.stignore` / `.syncterignore`
+  /// Local paths on native; the wasm build passes uploaded
+  /// relative file names instead.
+  static Future<Map<String, dynamic>> detectIgnoreFiles(
+    Map<String, dynamic> request,
+  ) {
+    return _callJsonFunctionAsync('RcloneDetectIgnoreFiles', request);
+  }
+
+  static Future<Map<String, dynamic>> listRepositoryKeys(String backupId) {
+    return _callJsonFunctionAsync('ResticListKeysByBackup', {
+      'backupId': backupId,
+    });
   }
 
   static Future<Map<String, dynamic>> addRepositoryKey({
-    required String password,
+    required String backupId,
     required String newPassword,
     String username = '',
     String hostname = '',
   }) {
-    return _callJsonFunctionAsync('ResticAddKey', {
-      'password': password,
+    return _callJsonFunctionAsync('ResticAddKeyByBackup', {
+      'backupId': backupId,
       'new_password': newPassword,
       'username': username,
       'hostname': hostname,
@@ -1433,11 +1427,11 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> removeRepositoryKey({
-    required String password,
+    required String backupId,
     required String id,
   }) {
-    return _callJsonFunctionAsync('ResticRemoveKey', {
-      'password': password,
+    return _callJsonFunctionAsync('ResticRemoveKeyByBackup', {
+      'backupId': backupId,
       'id': id,
     });
   }
@@ -1453,11 +1447,11 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> checkAdvanced({
-    required String password,
+    required String backupId,
     bool readData = false,
   }) {
-    return _callJsonFunctionAsync('ResticCheckAdvanced', {
-      'password': password,
+    return _callJsonFunctionAsync('ResticCheckAdvancedByBackup', {
+      'backupId': backupId,
       'read_data': readData,
     });
   }
@@ -1485,14 +1479,14 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> repairSnapshots({
-    required String password,
+    required String backupId,
     List<String> snapshotIds = const [],
     bool dryRun = true,
     bool forget = false,
     bool confirm = false,
   }) {
-    return _callJsonFunctionAsync('ResticRepairSnapshots', {
-      'password': password,
+    return _callJsonFunctionAsync('ResticRepairSnapshotsByBackup', {
+      'backupId': backupId,
       'snapshot_ids': snapshotIds,
       'dry_run': dryRun,
       'forget': forget,
@@ -1501,24 +1495,24 @@ class FFIBridge {
   }
 
   static Future<Map<String, dynamic>> repairRepositoryIndex({
-    required String password,
+    required String backupId,
     bool readAllPacks = false,
     bool confirm = false,
   }) {
-    return _callJsonFunctionAsync('ResticRepairIndex', {
-      'password': password,
+    return _callJsonFunctionAsync('ResticRepairIndexByBackup', {
+      'backupId': backupId,
       'read_all_packs': readAllPacks,
       'confirm': confirm,
     });
   }
 
   static Future<Map<String, dynamic>> unlockRepository({
-    required String password,
+    required String backupId,
     bool removeAll = false,
     bool confirm = false,
   }) {
-    return _callJsonFunctionAsync('ResticUnlock', {
-      'password': password,
+    return _callJsonFunctionAsync('ResticUnlockByBackup', {
+      'backupId': backupId,
       'remove_all': removeAll,
       'confirm': confirm,
     });
@@ -1527,22 +1521,22 @@ class FFIBridge {
   static Future<Map<String, dynamic>> copySnapshots({
     required String sourceRemote,
     required String sourcePath,
-    required String sourcePassword,
+    required String sourceBackupId,
     required String destinationRemote,
     required String destinationPath,
-    required String destinationPassword,
+    required String destinationBackupId,
     List<String> snapshotIds = const [],
     String host = '',
     String path = '',
     List<String> tags = const [],
   }) {
-    return _callJsonFunctionAsync('ResticCopy', {
+    return _callJsonFunctionAsync('ResticCopyByBackups', {
       'source_remote': sourceRemote,
       'source_path': sourcePath,
-      'source_password': sourcePassword,
+      'sourceBackupId': sourceBackupId,
       'destination_remote': destinationRemote,
       'destination_path': destinationPath,
-      'destination_password': destinationPassword,
+      'destinationBackupId': destinationBackupId,
       'snapshot_ids': snapshotIds,
       'host': host,
       'path': path,
@@ -1563,72 +1557,248 @@ class FFIBridge {
     }
   }
 
+  /// Runs a vault export (`VaultStatus`, `VaultCreateLocal`, ...) with its
+  /// JSON input. Vault exports hold the key inside the engine.
+  static Future<Map<String, dynamic>> vaultCall(
+    String export,
+    Map<String, dynamic> input,
+  ) {
+    return _callInBackground(export, jsonEncode(input));
+  }
+
+  /// Calls an account export. Inputs carry passwords and codes, so this never
+  /// logs them.
+  static Future<Map<String, dynamic>> accountCall(
+    String export,
+    Map<String, dynamic> input,
+  ) {
+    return _callInBackground(export, jsonEncode(input));
+  }
+
+  /// Stores the access key of an existing backup from its recovery key. The
+  /// engine checks the key against the backup before it keeps anything.
+  static Future<Map<String, dynamic>> keyStoreConnectWithRecoveryKey({
+    required String backupId,
+    required String recoveryKey,
+    required String remote,
+    required String path,
+  }) async {
+    _ffiLogCall('KeyStoreConnectWithRecoveryKey', {
+      'backupId': backupId,
+      'recoveryKey': '***',
+    });
+    final result = _callSyncFFI(
+      'KeyStoreConnectWithRecoveryKey',
+      jsonEncode({
+        'backupId': backupId,
+        'recoveryKey': recoveryKey,
+        'remote': remote,
+        'path': path,
+      }),
+    );
+    _ffiLogResult('KeyStoreConnectWithRecoveryKey', result);
+    return result;
+  }
+
+  /// Stores the access key of an existing backup, typed once by the person.
+  /// The key is never returned.
+  static Future<Map<String, dynamic>> keyStoreConnectBackup(
+    String backupId,
+    String password,
+  ) async {
+    _ffiLogCall('KeyStoreConnectBackup', {
+      'backupId': backupId,
+      'password': '***',
+    });
+    final result = _callSyncFFI(
+      'KeyStoreConnectBackup',
+      jsonEncode({'backupId': backupId, 'password': password}),
+    );
+    _ffiLogResult('KeyStoreConnectBackup', result);
+    return result;
+  }
+
+  /// Drops a storage login no backup uses. A login a backup uses answers
+  /// `LOGIN_IN_USE`.
+  static Future<Map<String, dynamic>> keyStoreForgetLogin(String token) async {
+    _ffiLogCall('KeyStoreForgetLogin', {'token': '***'});
+    final result = _callSyncFFI(
+      'KeyStoreForgetLogin',
+      jsonEncode({'token': token}),
+    );
+    _ffiLogResult('KeyStoreForgetLogin', result);
+    return result;
+  }
+
+  /// Stores a storage login in the key store once, under the connection
+  /// token, and registers the remote. Later connects use
+  /// [registerRemoteByLogin], so the app never sends the login again.
   static Future<Map<String, dynamic>> registerRemote(
     String remoteName,
-    Map<String, String> config,
-  ) async {
-    _ffiLogCall('RcloneRegisterRemote', {
+    Map<String, String> config, {
+    String workspaceId = '',
+  }) async {
+    _ffiLogCall('KeyStoreRegisterLogin', {
       'remote': remoteName,
       // Remote configs contain passwords, API keys, and OAuth tokens. Only
       // log the shape of the config, never its values.
       'configKeys': config.keys.toList()..sort(),
     });
-    final configJson = jsonEncode({'remoteName': remoteName, 'config': config});
-    final configPtr = configJson.toNativeUtf8();
-    try {
-      final resultPtr = _rcloneRegisterRemote(configPtr);
-      final result = _decodeJsonResponse(resultPtr);
-      _ffiLogResult('RcloneRegisterRemote', result);
-      return result;
-    } catch (e, st) {
-      _ffiLogError('RcloneRegisterRemote', e, st);
-      rethrow;
-    } finally {
-      malloc.free(configPtr);
-    }
+    final configJson = jsonEncode({
+      'remoteName': remoteName,
+      'config': config,
+      // Empty for Personal; a workspace login is kept in that workspace only.
+      if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
+    });
+    final result = _callSyncFFI('KeyStoreRegisterLogin', configJson);
+    _ffiLogResult('KeyStoreRegisterLogin', result);
+    return result;
+  }
+
+  /// Registers [remoteName] from the login the key store holds for it.
+  static Future<Map<String, dynamic>> registerRemoteByLogin(
+    String remoteName, {
+    String workspaceId = '',
+  }) async {
+    _ffiLogCall('RcloneRegisterRemoteByLogin', {'remote': remoteName});
+    final result = _callSyncFFI(
+      'RcloneRegisterRemoteByLogin',
+      jsonEncode({
+        'remoteName': remoteName,
+        if (workspaceId.isNotEmpty) 'workspaceId': workspaceId,
+      }),
+    );
+    _ffiLogResult('RcloneRegisterRemoteByLogin', result);
+    return result;
+  }
+
+  /// Reads the non-secret fields of the login under [token]. No key,
+  /// password or token comes back.
+  static Future<Map<String, dynamic>> keyStoreLoginDisplay(String token) async {
+    _ffiLogCall('KeyStoreLoginDisplay', {'token': token});
+    final result = _callSyncFFI(
+      'KeyStoreLoginDisplay',
+      jsonEncode({'token': token}),
+    );
+    _ffiLogResult('KeyStoreLoginDisplay', result);
+    return result;
+  }
+
+  /// Sends only the changed fields of the login under [token]. An empty value
+  /// removes its field; a field left out keeps its secret.
+  static Future<Map<String, dynamic>> keyStoreLoginUpdate(
+    String token,
+    Map<String, String> changed,
+  ) async {
+    // Values are secrets: log the keys only.
+    _ffiLogCall('KeyStoreLoginUpdate', {
+      'token': token,
+      'configKeys': changed.keys.toList()..sort(),
+    });
+    final result = _callSyncFFI(
+      'KeyStoreLoginUpdate',
+      jsonEncode({'token': token, 'config': changed}),
+    );
+    _ffiLogResult('KeyStoreLoginUpdate', result);
+    return result;
+  }
+
+  /// Writes the settings of the backup [backupId]. The engine refuses a change
+  /// made by another device with NOT_OWNER.
+  static Future<Map<String, dynamic>> keyStoreBackupSettingsPut(
+    String backupId,
+    Map<String, dynamic> settings,
+  ) async {
+    _ffiLogCall('KeyStoreBackupSettingsPut', {'backupId': backupId});
+    final result = _callSyncFFI(
+      'KeyStoreBackupSettingsPut',
+      jsonEncode({'backupId': backupId, 'settings': settings}),
+    );
+    _ffiLogResult('KeyStoreBackupSettingsPut', result);
+    return result;
+  }
+
+  /// Removes the settings of [backupId]. [forgetKey] also removes its access
+  /// key, so only a backup whose storage data was deleted too sets it.
+  static Future<Map<String, dynamic>> keyStoreBackupSettingsDelete(
+    String backupId, {
+    required bool forgetKey,
+  }) async {
+    _ffiLogCall('KeyStoreBackupSettingsDelete', {
+      'backupId': backupId,
+      'forgetKey': forgetKey,
+    });
+    final result = _callSyncFFI(
+      'KeyStoreBackupSettingsDelete',
+      jsonEncode({'backupId': backupId, 'forgetKey': forgetKey}),
+    );
+    _ffiLogResult('KeyStoreBackupSettingsDelete', result);
+    return result;
+  }
+
+  /// Lists the backups with settings, this device's and other devices'.
+  static Future<Map<String, dynamic>> keyStoreBackupsList() async {
+    _ffiLogCall('KeyStoreBackupsList', const {});
+    final result = _callSyncFFI('KeyStoreBackupsList', '{}');
+    _ffiLogResult('KeyStoreBackupsList', result);
+    return result;
+  }
+
+  /// Where another device's backup is stored: `{remote, path, thisDevice}`.
+  /// Fails with BACKUP_ON_OTHER_DEVICE when that device keeps it on its disk.
+  static Future<Map<String, dynamic>> keyStoreOpenBackup(
+    String backupId,
+  ) async {
+    _ffiLogCall('KeyStoreOpenBackup', {'backupId': backupId});
+    final result = await _callInBackground(
+      'KeyStoreOpenBackup',
+      jsonEncode({'backupId': backupId}),
+    );
+    _ffiLogResult('KeyStoreOpenBackup', result);
+    return result;
   }
 
   static Future<Map<String, dynamic>> listDir(
     String snapshotID,
     String browseDir,
-    String password,
+    String backupId,
   ) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneListDir', {
+    _ffiLogCall('RcloneListDirByBackup', {
       'snapshotID': snapshotID,
       'dir': browseDir,
-      'password': '***',
+      'backupId': backupId,
     });
     final result = await compute(_runListDirInBackground, {
       'snapshotID': snapshotID,
       'browseDir': browseDir,
-      'password': password,
+      'backupId': backupId,
     });
-    _ffiLogResult('RcloneListDir', result, stopwatch);
+    _ffiLogResult('RcloneListDirByBackup', result, stopwatch);
     return result;
   }
 
   static Future<Map<String, dynamic>> extractFile(
     String snapshotID,
     String filePath,
-    String password,
+    String backupId,
   ) async {
     final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneExtractFile', {
+    _ffiLogCall('RcloneExtractFileByBackup', {
       'snapshotID': snapshotID,
       'file': filePath,
-      'password': '***',
+      'backupId': backupId,
     });
     try {
       final result = await compute(_runExtractFileInBackground, {
         'snapshotID': snapshotID,
         'filePath': filePath,
-        'password': password,
+        'backupId': backupId,
       });
-      _ffiLogResult('RcloneExtractFile', result, stopwatch);
+      _ffiLogResult('RcloneExtractFileByBackup', result, stopwatch);
       return result;
     } catch (e, st) {
-      _ffiLogError('RcloneExtractFile', e, st);
+      _ffiLogError('RcloneExtractFileByBackup', e, st);
       rethrow;
     }
   }
@@ -1746,6 +1916,13 @@ class FFIBridge {
     return _callSyncFFI('SyncResolveConflict', jsonEncode(request));
   }
 
+  /// Reads the saved empty-side review of a pair's state dir, so a stop the
+  /// app did not run itself (daemon or scheduled run) can still be confirmed
+  /// (contract section 9). Answers `REVIEW_NOT_FOUND` when there is none.
+  static Map<String, dynamic> loadFolderSyncReview(String stateDir) {
+    return _callSyncFFI('SyncLoadReview', jsonEncode({'stateDir': stateDir}));
+  }
+
   /// [_callSyncFFI] for exports that run a whole transfer: in a background
   /// isolate, so the UI (and progress polling) keeps running meanwhile.
   static Future<Map<String, dynamic>> _callInBackground(
@@ -1763,10 +1940,17 @@ class FFIBridge {
     }
   }
 
+  /// Test seam: answers a synchronous engine call without the native library.
+  @visibleForTesting
+  static Map<String, dynamic> Function(String functionName, String inputJson)?
+  debugSyncCallOverride;
+
   static Map<String, dynamic> _callSyncFFI(
     String functionName,
     String inputJson,
   ) {
+    final override = debugSyncCallOverride;
+    if (override != null) return override(functionName, inputJson);
     try {
       final lib = loadLibrary();
       final fn = lib

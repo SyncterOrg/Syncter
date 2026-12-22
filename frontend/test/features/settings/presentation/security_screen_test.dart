@@ -1,390 +1,318 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:syncter/src/core/database/app_database.dart';
-import 'package:syncter/src/core/widgets/tone/tone_button.dart';
+import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/widgets/tone/tone_toast.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/settings/presentation/security_screen.dart';
+import 'package:syncter/src/features/settings/presentation/two_step_screen.dart';
 
-import '../../auth/auth_test_environment.dart';
+const _sizes = [Size(360, 800), Size(1280, 800)];
 
-void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+/// A fake engine: answers the account exports the two-step screens use. Each
+/// export named in [failures] answers with that error code instead.
+class _TwoStepEngine {
+  _TwoStepEngine({this.totp = false, this.failures = const {}});
 
-  late AuthTestEnvironment environment;
-  late AppDatabase database;
+  bool totp;
+  bool email = false;
+  bool device = false;
+  final Map<String, String> failures;
+  final List<(String, Map<String, dynamic>)> calls = [];
+  final List<String> codes = ['ABCDE-12345', 'FGHIJ-67890'];
 
-  setUpAll(() async {
-    environment = await AuthTestEnvironment.create();
-  });
+  List<String> exports() => [for (final call in calls) call.$1];
 
-  tearDownAll(() async {
-    await environment.dispose();
-  });
-
-  setUp(() async {
-    database = await environment.openDatabase();
-  });
-
-  tearDown(() async {
-    await database.close();
-  });
-
-  http.Response jsonResponse(Object body, int status) {
-    return http.Response(
-      jsonEncode(body),
-      status,
-      headers: {'content-type': 'application/json'},
-    );
+  Map<String, dynamic>? input(String export) {
+    for (final call in calls.reversed) {
+      if (call.$1 == export) return call.$2;
+    }
+    return null;
   }
 
-  const statusOff = {
-    'enabled': false,
-    'methods': <String>[],
-    'totpEnabled': false,
-    'emailEnabled': false,
-    'recoveryCodesRemaining': 0,
-  };
+  Future<Map<String, dynamic>> call(
+    String export,
+    Map<String, dynamic> input,
+  ) async {
+    calls.add((export, Map<String, dynamic>.of(input)));
+    final failure = failures[export];
+    if (failure != null) {
+      return {'success': false, 'code': failure, 'error': 'engine refused'};
+    }
+    final data = switch (export) {
+      'AccountStatus' => {
+        'vaultOpen': true,
+        'signedIn': true,
+        'email': 'alex@example.test',
+        'emailVerified': true,
+        'bundleOpen': true,
+        'setupPending': false,
+        'mfaPending': false,
+        'recoveryKeyUnconfirmed': false,
+        'hasPassword': true,
+      },
+      'AccountTwoStepStatus' => {
+        'enabled': totp || email || device,
+        'methods': [if (totp) 'totp', if (email) 'email', if (device) 'device'],
+        'totpEnabled': totp,
+        'emailEnabled': email,
+        'deviceEnabled': device,
+        'recoveryCodesRemaining': 0,
+      },
+      'AccountTwoStepAppSetup' => {
+        'secret': 'JBSWY3DPEHPK3PXP',
+        'otpauthUrl': 'otpauth://totp/Syncter:alex?secret=JBSWY3DPEHPK3PXP',
+        'issuer': 'Syncter',
+        'account': 'alex',
+      },
+      'AccountTwoStepAppEnable' => _set(() => totp = true),
+      'AccountTwoStepAppDisable' => _set(() => totp = false),
+      'AccountTwoStepEmailSend' => {'expiresIn': 600},
+      'AccountTwoStepEmailEnable' => _set(() => email = true),
+      'AccountTwoStepEmailDisable' => _set(() => email = false),
+      'AccountTwoStepDeviceEnable' => _set(() => device = true),
+      'AccountTwoStepDeviceDisable' => _set(() => device = false),
+      'AccountTwoStepBackupCodes' => {
+        'recoveryCodes': codes,
+        'count': codes.length,
+      },
+      _ => <String, dynamic>{},
+    };
+    return {'success': true, 'data': data};
+  }
 
-  const statusTotpOn = {
-    'enabled': true,
-    'methods': ['totp', 'recovery_code'],
-    'totpEnabled': true,
-    'emailEnabled': false,
-    'recoveryCodesRemaining': 0,
-  };
+  Map<String, dynamic> _set(void Function() change) {
+    change();
+    return <String, dynamic>{};
+  }
+}
 
-  for (final size in authTestSizes) {
+Future<void> _pump(
+  WidgetTester tester,
+  _TwoStepEngine engine,
+  Widget home, {
+  Size size = const Size(390, 844),
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  final container = ProviderContainer(
+    retry: (_, _) => null,
+    overrides: [
+      engineAccountProvider.overrideWith(
+        (ref) => EngineAccount(
+          serverUrl: () async => 'https://server.test',
+          platform: 'macos',
+          call: engine.call,
+        ),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: ToneToastScope(tabBar: false, pillVisible: false, child: home),
+      ),
+    ),
+  );
+  await _settle(tester);
+}
+
+/// Pumps until [finder] finds something, for at most about two seconds.
+Future<void> _until(WidgetTester tester, Finder finder) async {
+  for (var i = 0; i < 40; i++) {
+    if (finder.evaluate().isNotEmpty) return;
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(finder, findsWidgets);
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+Future<void> _tapKey(WidgetTester tester, Key key) async {
+  await tester.ensureVisible(find.byKey(key));
+  await tester.tap(find.byKey(key));
+  await _settle(tester);
+}
+
+Future<void> _enterCode(WidgetTester tester, String code) async {
+  await tester.enterText(find.byKey(TwoStepKeys.code), code);
+  await _settle(tester);
+}
+
+void main() {
+  for (final size in _sizes) {
     final label = '${size.width.toInt()}x${size.height.toInt()}';
 
     group('SecurityScreen $label', () {
+      testWidgets('two-factor row says Off, then On, and opens two-step', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine();
+        await _pump(tester, engine, const SecurityScreen(), size: size);
+        await _until(tester, find.text('Off'));
+        expect(find.text('Two-factor authentication'), findsOneWidget);
+
+        await _tapKey(tester, SecurityKeys.twoStep);
+        await _until(tester, find.byKey(TwoStepKeys.authenticatorToggle));
+        expect(find.text('Two-step verification'), findsOneWidget);
+      });
+
+      testWidgets('the row says On once a method is on', (tester) async {
+        final engine = _TwoStepEngine(totp: true);
+        await _pump(tester, engine, const SecurityScreen(), size: size);
+        await _until(tester, find.text('On'));
+        expect(find.text('Off'), findsNothing);
+      });
+    });
+
+    group('TwoStepScreen $label', () {
+      testWidgets('turns on the authenticator app: key once, then the code', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine();
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.authenticatorToggle));
+        expect(find.text('Tap on another device'), findsOneWidget);
+        expect(find.text('Passkey or security key'), findsOneWidget);
+        expect(find.text("Syncter doesn't send codes by SMS."), findsOneWidget);
+
+        await _tapKey(tester, TwoStepKeys.authenticatorToggle);
+        await _until(tester, find.byKey(TwoStepKeys.setupKey));
+        expect(find.text('JBSWY3DPEHPK3PXP'), findsOneWidget);
+        expect(engine.input('AccountTwoStepAppSetup'), isNotNull);
+
+        await _enterCode(tester, '123456');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Authenticator app is on.'));
+        expect(engine.input('AccountTwoStepAppEnable'), {'code': '123456'});
+        expect(engine.totp, isTrue);
+      });
+
       testWidgets(
-        'loads status, sets up TOTP and clears the secret on success',
+        'a wrong app code keeps the sheet open with the engine text',
         (tester) async {
-          final requests = <http.Request>[];
-          final client = MockClient((request) async {
-            requests.add(request);
-            expect(request.headers['Authorization'], 'Bearer seed-token');
-            switch (request.url.path) {
-              case '/api/v1/auth/mfa':
-                return jsonResponse(statusOff, 200);
-              case '/api/v1/auth/mfa/totp/setup':
-                return jsonResponse({
-                  'secret': 'JBSWY3DPEHPK3PXP',
-                  'otpauthUrl': 'otpauth://totp/Syncter:user@example.com?secret=JBSWY3DPEHPK3PXP',
-                  'issuer': 'Syncter',
-                  'account': 'user@example.com',
-                }, 200);
-              case '/api/v1/auth/mfa/totp/enable':
-                expect(jsonDecode(request.body), {'code': '123456'});
-                return jsonResponse(statusTotpOn, 200);
-            }
-            return jsonResponse({'error': 'not found'}, 404);
-          });
-          final service = authTestService(
-            database,
-            client,
-            sessionStore: seededAuthSessionStore(),
+          final engine = _TwoStepEngine(
+            failures: {'AccountTwoStepAppEnable': 'invalid_code'},
           );
+          await _pump(tester, engine, const TwoStepScreen(), size: size);
+          await _until(tester, find.byKey(TwoStepKeys.authenticatorToggle));
+          await _tapKey(tester, TwoStepKeys.authenticatorToggle);
+          await _until(tester, find.byKey(TwoStepKeys.setupKey));
 
-          await pumpAuthScreen(
+          await _enterCode(tester, '000000');
+          await _tapKey(tester, TwoStepKeys.submit);
+          await _until(
             tester,
-            screen: const SecurityScreen(),
-            size: size,
-            service: service,
+            find.text(
+              'The code could not be verified. Check it and try again.',
+            ),
           );
-          await pumpUntil(
-            tester,
-            () => find
-                .textContaining('Off. Add an authenticator app')
-                .evaluate()
-                .isNotEmpty,
-            reason: 'The security status did not load.',
-          );
-
-          await tapAuthKey(tester, SecurityKeys.totpSetup);
-          await pumpUntil(
-            tester,
-            () => find.byKey(SecurityKeys.totpSecret).evaluate().isNotEmpty,
-            reason: 'The authenticator key was not shown.',
-          );
-          expect(find.text('JBSWY3DPEHPK3PXP'), findsOneWidget);
-
-          await enterAuthText(tester, SecurityKeys.totpCode, '123456');
-          await tapAuthKey(tester, SecurityKeys.totpEnable);
-          await pumpUntil(
-            tester,
-            () => find
-                .textContaining('Authenticator app is on')
-                .evaluate()
-                .isNotEmpty,
-            reason: 'TOTP was not enabled.',
-          );
-
-          expect(tester.takeException(), isNull);
-          expect(find.text('JBSWY3DPEHPK3PXP'), findsNothing);
-          expect(
-            find.textContaining('On. At sign-in: authenticator app'),
-            findsOneWidget,
-          );
+          expect(find.byKey(TwoStepKeys.setupKey), findsOneWidget);
         },
       );
 
-      testWidgets('shows recovery codes once and dismisses them', (
+      testWidgets('turns on the email code after the code is sent', (
         tester,
       ) async {
-        final client = MockClient((request) async {
-          expect(request.headers['Authorization'], 'Bearer seed-token');
-          switch (request.url.path) {
-            case '/api/v1/auth/mfa':
-              return jsonResponse(statusTotpOn, 200);
-            case '/api/v1/auth/mfa/recovery-codes/regenerate':
-              return jsonResponse({
-                'recoveryCodes': ['ABCDE-12345', 'FGHIJ-67890'],
-                'count': 2,
-              }, 200);
-          }
-          return jsonResponse({'error': 'not found'}, 404);
-        });
-        final service = authTestService(
-          database,
-          client,
-          sessionStore: seededAuthSessionStore(),
-        );
-
-        await pumpAuthScreen(
+        final engine = _TwoStepEngine();
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.emailToggle));
+        await _tapKey(tester, TwoStepKeys.emailToggle);
+        await _until(
           tester,
-          screen: const SecurityScreen(),
-          size: size,
-          service: service,
+          find.text('A code is on its way. It can take a moment to arrive.'),
         );
-        await pumpUntil(
-          tester,
-          () => find.byKey(SecurityKeys.regenerate).evaluate().isNotEmpty,
-          reason: 'The recovery-code action did not load.',
-        );
+        expect(engine.exports(), contains('AccountTwoStepEmailSend'));
 
-        await tapAuthKey(tester, SecurityKeys.regenerate);
-        await pumpUntil(
-          tester,
-          () => find.byKey(SecurityKeys.recoveryCodes).evaluate().isNotEmpty,
-          reason: 'Recovery codes were not shown.',
-        );
+        await _enterCode(tester, '12345678');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Email code is on.'));
+        expect(engine.input('AccountTwoStepEmailEnable'), {'code': '12345678'});
+      });
 
+      testWidgets('tap on another device needs a second signed-in device', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine(
+          failures: {'AccountTwoStepDeviceEnable': 'second_device_required'},
+        );
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.deviceToggle));
+        await _tapKey(tester, TwoStepKeys.deviceToggle);
+        await _until(tester, find.text('Sign in on another device first.'));
+        expect(engine.device, isFalse);
+      });
+
+      testWidgets('tap on another device turns on with no code', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine();
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.deviceToggle));
+        await _tapKey(tester, TwoStepKeys.deviceToggle);
+        await _until(tester, find.text('Tap on another device is on.'));
+        expect(engine.device, isTrue);
+        expect(engine.input('AccountTwoStepDeviceEnable'), isEmpty);
+      });
+
+      testWidgets('turning off the authenticator app sends its code', (
+        tester,
+      ) async {
+        final engine = _TwoStepEngine(totp: true);
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.authenticatorToggle));
+        await _tapKey(tester, TwoStepKeys.authenticatorToggle);
+        await _until(tester, find.byKey(TwoStepKeys.code));
+
+        await _enterCode(tester, '654321');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.text('Authenticator app is off.'));
+        expect(engine.input('AccountTwoStepAppDisable'), {'code': '654321'});
+        expect(engine.totp, isFalse);
+      });
+
+      testWidgets('backup codes are shown once and dismissed', (tester) async {
+        final engine = _TwoStepEngine(totp: true);
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(tester, find.byKey(TwoStepKeys.backupCodes));
+        await _tapKey(tester, TwoStepKeys.backupCodes);
+        await _until(tester, find.byKey(TwoStepKeys.code));
+
+        await _enterCode(tester, '123456');
+        await _tapKey(tester, TwoStepKeys.submit);
+        await _until(tester, find.byKey(TwoStepKeys.recoveryCodes));
         expect(find.textContaining('ABCDE-12345'), findsOneWidget);
-        expect(find.textContaining('FGHIJ-67890'), findsOneWidget);
-        expect(find.textContaining('2 codes remaining'), findsOneWidget);
-        expect(tester.takeException(), isNull);
+        expect(engine.input('AccountTwoStepBackupCodes'), {'code': '123456'});
 
-        await tapAuthKey(tester, SecurityKeys.recoveryDone);
-        await tester.pump();
-        expect(find.byKey(SecurityKeys.recoveryCodes), findsNothing);
+        await _tapKey(tester, TwoStepKeys.codesSaved);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byKey(TwoStepKeys.recoveryCodes), findsNothing);
         expect(find.textContaining('ABCDE-12345'), findsNothing);
       });
 
-      testWidgets('sends and verifies an email verification code', (
+      testWidgets('a status that will not load shows its error and retries', (
         tester,
       ) async {
-        final client = MockClient((request) async {
-          expect(request.headers['Authorization'], 'Bearer seed-token');
-          switch (request.url.path) {
-            case '/api/v1/auth/mfa':
-              return jsonResponse(statusOff, 200);
-            case '/api/v1/auth/email/verify/send':
-              return jsonResponse({'success': true, 'expiresIn': 600}, 200);
-            case '/api/v1/auth/email/verify':
-              expect(jsonDecode(request.body), {'code': '87654321'});
-              return jsonResponse({
-                'success': true,
-                'verified': true,
-                'email': 'user@example.com',
-              }, 200);
-          }
-          return jsonResponse({'error': 'not found'}, 404);
-        });
-        final service = authTestService(
-          database,
-          client,
-          sessionStore: seededAuthSessionStore(),
+        final engine = _TwoStepEngine(
+          failures: {'AccountTwoStepStatus': 'rate_limited'},
         );
-
-        await pumpAuthScreen(
+        await _pump(tester, engine, const TwoStepScreen(), size: size);
+        await _until(
           tester,
-          screen: const SecurityScreen(),
-          size: size,
-          service: service,
+          find.text('Too many tries. Wait a moment and try again.'),
         );
-        await pumpUntil(
-          tester,
-          () => find.byKey(SecurityKeys.emailVerifySend).evaluate().isNotEmpty,
-          reason: 'The email verification action did not load.',
-        );
-
-        await tapAuthKey(tester, SecurityKeys.emailVerifySend);
-        await pumpUntil(
-          tester,
-          () => find.byKey(SecurityKeys.emailVerifyCode).evaluate().isNotEmpty,
-          reason: 'The email verification form did not open.',
-        );
-        await enterAuthText(tester, SecurityKeys.emailVerifyCode, '87654321');
-        await tapAuthKey(tester, SecurityKeys.emailVerifySubmit);
-        await pumpUntil(
-          tester,
-          () => find.text('Email verified.').evaluate().isNotEmpty,
-          reason: 'The email was not verified.',
-        );
-
-        expect(find.text('Verified.'), findsOneWidget);
-        expect(find.byKey(SecurityKeys.emailVerifySend), findsNothing);
-        expect(tester.takeException(), isNull);
+        expect(find.byKey(TwoStepKeys.retry), findsOneWidget);
       });
     });
   }
-
-  testWidgets('enables email two-factor with a code', (tester) async {
-    final client = MockClient((request) async {
-      expect(request.headers['Authorization'], 'Bearer seed-token');
-      switch (request.url.path) {
-        case '/api/v1/auth/mfa':
-          return jsonResponse(statusOff, 200);
-        case '/api/v1/auth/mfa/email/send':
-          return jsonResponse({'success': true, 'expiresIn': 600}, 200);
-        case '/api/v1/auth/mfa/email/enable':
-          expect(jsonDecode(request.body), {'code': '12345678'});
-          return jsonResponse({
-            'enabled': true,
-            'methods': ['email'],
-            'totpEnabled': false,
-            'emailEnabled': true,
-            'recoveryCodesRemaining': 0,
-          }, 200);
-      }
-      return jsonResponse({'error': 'not found'}, 404);
-    });
-    final service = authTestService(
-      database,
-      client,
-      sessionStore: seededAuthSessionStore(),
-    );
-
-    await pumpAuthScreen(
-      tester,
-      screen: const SecurityScreen(),
-      size: authTestSizes.first,
-      service: service,
-    );
-    await pumpUntil(
-      tester,
-      () => find.byKey(SecurityKeys.emailMfaSend).evaluate().isNotEmpty,
-      reason: 'The email two-factor action did not load.',
-    );
-
-    await tapAuthKey(tester, SecurityKeys.emailMfaSend);
-    await pumpUntil(
-      tester,
-      () => find.byKey(SecurityKeys.emailMfaCode).evaluate().isNotEmpty,
-      reason: 'The email two-factor form did not open.',
-    );
-    await enterAuthText(tester, SecurityKeys.emailMfaCode, '12345678');
-    await tapAuthKey(tester, SecurityKeys.emailMfaEnable);
-    await pumpUntil(
-      tester,
-      () => find.text('Email two-factor is on.').evaluate().isNotEmpty,
-      reason: 'Email two-factor was not enabled.',
-    );
-
-    expect(find.textContaining('At sign-in: email code'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-    'turn-off email sheet code input handles paste, backspace and semantics',
-    (tester) async {
-      const statusEmailOnly = {
-        'enabled': true,
-        'methods': ['email'],
-        'totpEnabled': false,
-        'emailEnabled': true,
-        'recoveryCodesRemaining': 0,
-      };
-      final client = MockClient((request) async {
-        switch (request.url.path) {
-          case '/api/v1/auth/mfa':
-            return jsonResponse(statusEmailOnly, 200);
-          case '/api/v1/auth/email':
-            return jsonResponse({'verified': false}, 200);
-          case '/api/v1/auth/mfa/email/send':
-            return jsonResponse({'success': true, 'expiresIn': 600}, 200);
-          case '/api/v1/auth/mfa/email/disable':
-            expect(jsonDecode(request.body), {'code': '12345678'});
-            return jsonResponse(statusOff, 200);
-        }
-        return jsonResponse({'error': 'not found'}, 404);
-      });
-      final service = authTestService(
-        database,
-        client,
-        sessionStore: seededAuthSessionStore(),
-      );
-      final semantics = tester.ensureSemantics();
-
-      await pumpAuthScreen(
-        tester,
-        screen: const SecurityScreen(),
-        size: authTestSizes.first,
-        service: service,
-      );
-      await pumpUntil(
-        tester,
-        () => find.text('Turn off email two-factor').evaluate().isNotEmpty,
-        reason: 'The email two-factor state did not load.',
-      );
-
-      await tester.ensureVisible(find.text('Turn off email two-factor'));
-      await tester.pump();
-      await tester.tap(find.text('Turn off email two-factor'));
-      await pumpUntil(
-        tester,
-        () =>
-            find.byKey(SecurityKeys.emailMfaDisableCode).evaluate().isNotEmpty,
-        reason: 'The turn-off email sheet did not open.',
-      );
-
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('8-digit email code'), findsWidgets);
-      final codeField = find.byKey(SecurityKeys.emailMfaDisableCode);
-      final submit = find.widgetWithText(ToneButton, 'TURN OFF');
-      expect(tester.widget<ToneButton>(submit).onPressed, isNull);
-
-      // Paste of a full code fills all eight boxes and enables Turn off.
-      await tester.enterText(codeField, '12345678');
-      await tester.pump();
-      expect(tester.widget<TextField>(codeField).controller!.text, '12345678');
-      expect(tester.widget<ToneButton>(submit).onPressed, isNotNull);
-
-      // Backspace drops one digit and disables Turn off again.
-      tester.testTextInput.updateEditingValue(
-        const TextEditingValue(
-          text: '1234567',
-          selection: TextSelection.collapsed(offset: 7),
-        ),
-      );
-      await tester.pump();
-      expect(tester.widget<TextField>(codeField).controller!.text, '1234567');
-      expect(tester.widget<ToneButton>(submit).onPressed, isNull);
-
-      await tester.enterText(codeField, '12345678');
-      await tester.pump();
-      await tester.tap(submit);
-      await pumpUntil(
-        tester,
-        () => find.text('Email two-factor is off.').evaluate().isNotEmpty,
-        reason: 'Email two-factor was not turned off.',
-      );
-      expect(tester.takeException(), isNull);
-      semantics.dispose();
-    },
-  );
 }

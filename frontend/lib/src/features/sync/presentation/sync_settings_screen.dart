@@ -10,6 +10,7 @@ import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../activity/presentation/desktop_sidebar.dart';
 import 'sync_activity_section.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
 
 /// A quiet, read-only view of the jobs this device has run.
 ///
@@ -28,20 +29,25 @@ class SyncSettingsScreen extends ConsumerWidget {
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        QuietHeader(
+        TonePushedHeader(
           title: 'Sync activity',
           subtitle: 'Recent jobs from this device.',
           onBack: () => Navigator.of(context).maybePop(),
+          wideEdgeOutset: 80,
+          wideSubtitleGap: 4,
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: wide ? 28 : 21),
         jobsAsync.when(
           data: (jobs) => jobs.isEmpty
-              ? const ToneEmptyState(
-                  subject: ToneIllustrationSubject.sync,
-                  title: 'No sync jobs yet',
-                  body:
-                      'Run a sync from a backup\'s sync policy. Recent '
-                      'jobs will appear here.',
+              ? Padding(
+                  padding: EdgeInsets.only(top: wide ? 128 : 24),
+                  child: const ToneEmptyState(
+                    subject: ToneIllustrationSubject.sync,
+                    title: 'No sync jobs yet',
+                    body:
+                        'Run a sync from a backup\'s sync policy. Recent '
+                        'jobs will appear here.',
+                  ),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

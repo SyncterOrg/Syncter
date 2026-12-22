@@ -1,8 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
-import 'package:syncter/src/core/vault/vault_service.dart';
-import 'package:syncter/src/core/vault/vault_store.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
@@ -33,6 +31,7 @@ class _UnusedConnections implements ConnectionService {
 }
 
 class _UnusedRepositories implements RepositoryConfigService {
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -42,10 +41,13 @@ class _RecordingRunner extends FolderSyncRunner {
     : super(
         connections: _UnusedConnections(),
         repositories: _UnusedRepositories(),
-        vault: VaultService(store: MemoryVaultStore()),
       );
 
   final List<String> started = <String>[];
+
+  /// The confirm id of every start: a scheduled run never carries one
+  /// (only the REVIEW sheet's Confirm does).
+  final List<String?> confirmIds = <String?>[];
 
   @override
   Future<SyncRun> start(
@@ -54,8 +56,10 @@ class _RecordingRunner extends FolderSyncRunner {
     String trigger = 'manual',
     bool resync = false,
     String resyncMode = 'newer',
+    String? confirmReviewId,
   }) async {
     started.add(pairId);
+    confirmIds.add(confirmReviewId);
     return SyncRun(
       id: 'run-$pairId',
       pairId: pairId,
@@ -160,6 +164,23 @@ void main() {
 
       expect(runner.started, ['pair-1']);
     });
+
+    test('a scheduled run never carries a confirm id', () async {
+      await pairs.save(_duePair());
+      final runner = _RecordingRunner(pairs: pairs);
+      final scheduler = FolderSyncScheduler(
+        pairs: pairs,
+        runner: runner,
+        conditions: _AllowConditions(),
+        schedulerLease: () async => true,
+      );
+
+      await scheduler.runDue();
+
+      expect(runner.started, ['pair-1']);
+      expect(runner.confirmIds, hasLength(1));
+      expect(runner.confirmIds.single, isNull);
+    });
   });
 
   group('interrupted runs', () {
@@ -217,7 +238,6 @@ void main() {
         pairs: pairs,
         connections: _UnusedConnections(),
         repositories: _UnusedRepositories(),
-        vault: VaultService(store: MemoryVaultStore()),
         backend: backend,
       );
     });

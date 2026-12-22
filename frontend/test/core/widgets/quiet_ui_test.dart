@@ -12,7 +12,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: QuietHeader(title: 'Settings', onBack: () => backs++),
+          body: Align(
+            alignment: Alignment.topRight,
+            child: QuietBackRow(onBack: () => backs++),
+          ),
         ),
       ),
     );
@@ -27,33 +30,6 @@ void main() {
 
     await tester.tap(backRow);
     expect(backs, 1);
-    semantics.dispose();
-  });
-
-  testWidgets('page title and section labels are headings', (tester) async {
-    final semantics = tester.ensureSemantics();
-
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: Column(
-            children: [
-              QuietHeader(title: 'Settings'),
-              QuietSectionLabel('Account'),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    expect(
-      tester.getSemantics(find.text('Settings')),
-      isSemantics(label: 'Settings', isHeader: true),
-    );
-    expect(
-      tester.getSemantics(find.text('Account')),
-      isSemantics(label: 'Account', isHeader: true),
-    );
     semantics.dispose();
   });
 

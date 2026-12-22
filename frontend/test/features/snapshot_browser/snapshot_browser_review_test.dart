@@ -14,6 +14,7 @@ import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/snapshot_browser/presentation/snapshot_browser_screen.dart';
 
 class _FakeConfigService implements RepositoryConfigService {
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -49,6 +50,10 @@ Map<String, List<Map<String, dynamic>>> _dirs() => {
 };
 
 class _FakeFfi implements FFIRepository {
+  // No backup is in a workspace here; the copy-out approval check reads this.
+  @override
+  Future<List<Map<String, dynamic>>> listBackupSettings() async => const [];
+
   _FakeFfi({
     Map<String, List<Map<String, dynamic>>>? dirs,
     this.failExtract = false,
@@ -81,7 +86,7 @@ class _FakeFfi implements FFIRepository {
   Future<String> extractFileWithProgress({
     required String snapshotId,
     required String filePath,
-    required String password,
+    required String backupId,
     String? parentTreeId,
   }) async {
     extractCalls++;
@@ -105,7 +110,7 @@ class _FakeFfi implements FFIRepository {
   Future<Map<String, dynamic>> extractSelection({
     required String snapshotId,
     required List<String> paths,
-    required String password,
+    required String backupId,
     String? destPath,
   }) {
     final pending = selectionCompleter;
@@ -135,7 +140,6 @@ const _repository = RepositoryConfig(
   id: 'local-backup',
   name: 'Photos',
   path: '/Users/maa/Backups',
-  password: 'test-password',
 );
 
 void main() {
@@ -160,7 +164,6 @@ void main() {
     addTearDown(database.close);
     final screen = SnapshotBrowserScreen(
       snapshotID: 'snap-1',
-      password: 'test-password',
       snapshotLabel: 'Fri, Dec 11, 6:12 PM',
       repository: _repository,
       consumerMode: true,
@@ -454,7 +457,7 @@ void main() {
     expect(find.text('Mosaic'), findsNothing);
   });
 
-  testWidgets('mosaic card shows N2 progress and Cancel cancels the extract', (
+  testWidgets('mosaic card shows progress and Cancel cancels the extract', (
     tester,
   ) async {
     final ffi = _FakeFfi();
@@ -476,6 +479,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pump();
     expect(find.text('Cancel'), findsOneWidget);
+    // A single-file download has no journal entry to resume from, so it
+    // offers Cancel only, never Pause or Resume.
+    expect(find.text('Pause'), findsNothing);
+    expect(find.text('Resume'), findsNothing);
     expect(find.textContaining('complete'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
@@ -485,7 +492,7 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
   });
 
-  testWidgets('selection bar shows N2 progress and its Cancel works', (
+  testWidgets('selection bar shows progress and its Cancel works', (
     tester,
   ) async {
     final ffi = _FakeFfi();

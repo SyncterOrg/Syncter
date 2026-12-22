@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-/// The 17 exported H3 halftone illustration subjects. Each ships as
+/// The 17 exported halftone illustration subjects. Each ships as
 /// `assets/illustrations/<subject>-dark.svg` and `-light.svg`.
 enum ToneIllustrationSubject {
   protected,
@@ -21,6 +21,10 @@ enum ToneIllustrationSubject {
   devices,
   connect,
   paused,
+
+  /// The amber empty-side card's art (the amber card never
+  /// carries the rose error art).
+  skipped,
 }
 
 /// The Screen tone illustration: picks the `-dark` or `-light` asset from the

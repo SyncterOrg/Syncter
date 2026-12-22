@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
 import '../../theme/app_theme.dart';
+import '../../theme/app_tokens.dart';
 import 'tone_icon.dart';
 import 'tone_progress.dart';
 import 'tone_sheet.dart' show toneSheetBreakpoint;
+import 'tone_tap_target.dart';
 import 'tone_tokens.dart';
 
 /// What a toast is reporting. Each type picks a default role, glyph and
@@ -32,6 +37,66 @@ Duration _durationFor(ToneToastType type) => switch (type) {
   ToneToastType.warning => const Duration(seconds: 5),
   ToneToastType.error => const Duration(seconds: 6),
 };
+
+typedef _ToastPlacement = ({bool tabBar, bool pillVisible});
+
+/// Where the toast host sits: the shell's tab bar and whether the job pill is
+/// currently drawn. Screens outside a shell (pushed full-screen flows) have
+/// no scope, so their toasts sit 24 px above the bottom.
+///
+/// The scope feeds the overlay live, so a pill that appears or disappears
+/// while a toast is showing moves the toast instead of letting them overlap.
+class ToneToastScope extends StatefulWidget {
+  const ToneToastScope({
+    super.key,
+    required this.tabBar,
+    required this.pillVisible,
+    required this.child,
+  });
+
+  final bool tabBar;
+  final bool pillVisible;
+  final Widget child;
+
+  @override
+  State<ToneToastScope> createState() => _ToneToastScopeState();
+}
+
+class _ToneToastScopeState extends State<ToneToastScope> {
+  late final ValueNotifier<_ToastPlacement> _placement = ValueNotifier((
+    tabBar: widget.tabBar,
+    pillVisible: widget.pillVisible,
+  ));
+
+  @override
+  void didUpdateWidget(covariant ToneToastScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _placement.value = (tabBar: widget.tabBar, pillVisible: widget.pillVisible);
+  }
+
+  @override
+  void dispose() {
+    _placement.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _ToneToastScopeData(placement: _placement, child: widget.child);
+}
+
+class _ToneToastScopeData extends InheritedWidget {
+  const _ToneToastScopeData({required this.placement, required super.child});
+
+  final ValueListenable<_ToastPlacement> placement;
+
+  @override
+  bool updateShouldNotify(_ToneToastScopeData oldWidget) =>
+      placement != oldWidget.placement;
+}
+
+ValueListenable<_ToastPlacement>? _placementSourceOf(BuildContext context) =>
+    context.getInheritedWidgetOfExactType<_ToneToastScopeData>()?.placement;
 
 /// One floating toast (design `toast`): a blurred floating surface with a
 /// role tile, a title, an optional second line and an optional action.
@@ -148,23 +213,37 @@ class ToneToast extends StatelessWidget {
                       ),
                       if (actionLabel != null) ...[
                         const SizedBox(width: 8),
-                        Semantics(
-                          container: true,
-                          button: true,
-                          enabled: onAction != null,
-                          label: actionLabel,
-                          onTap: onAction,
-                          excludeSemantics: true,
-                          child: InkWell(
+                        ToneTapTarget(
+                          minSize: 44,
+                          layoutHeight: 20,
+                          child: Semantics(
+                            container: true,
+                            button: true,
+                            enabled: onAction != null,
+                            label: actionLabel,
                             onTap: onAction,
-                            borderRadius: BorderRadius.circular(6),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
-                              child: Text(
-                                actionLabel!.toUpperCase(),
-                                style: context.toneButtonLabel.copyWith(
-                                  fontSize: 11,
-                                  color: ToneRole.device.accent(brightness),
+                            excludeSemantics: true,
+                            child: InkWell(
+                              onTap: onAction,
+                              borderRadius: BorderRadius.circular(6),
+                              child: SizedBox(
+                                height: 20,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      actionLabel!.toUpperCase(),
+                                      style: context.toneButtonLabel.copyWith(
+                                        fontSize: 11,
+                                        color: ToneRole.device.accent(
+                                          brightness,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
                                 ),
                               ),
                             ),
@@ -176,8 +255,8 @@ class ToneToast extends StatelessWidget {
                 ),
                 if (countdown != null)
                   Positioned(
-                    left: 11,
-                    right: 11,
+                    left: 12,
+                    right: 12,
                     bottom: 1,
                     child: ExcludeSemantics(
                       child: ToneProgressBar(
@@ -200,7 +279,7 @@ class ToneToast extends StatelessWidget {
 /// Shows a transient toast (no commit behaviour).
 ///
 /// Success and info stay for 4 s, warning 5 s, error 6 s unless [duration]
-/// says otherwise. Toasts stack newest first at most three deep.
+/// says otherwise. A newer toast replaces the one showing.
 void showToneToast(
   BuildContext context, {
   required String message,
@@ -229,14 +308,15 @@ void showToneToast(
       // callback runs once and the toast closes. There is nothing to commit.
       onUndo: onAction,
     ),
+    placement: _placementSourceOf(context),
   );
 }
 
-/// Shows the A3 undo toast: the caller has already applied the change, and
+/// Shows the undo toast: the caller has already applied the change, and
 /// the toast offers [duration] (5 s by default) to take it back.
 ///
-/// * [onCommit] runs when the toast expires, is pushed out by a fourth newer
-///   toast, or leaves the tree for any other reason. A confirmed action is
+/// * [onCommit] runs when the toast expires, is replaced by a newer toast, or
+///   leaves the tree for any other reason. A confirmed action is
 ///   never silently dropped, so if the widget tree goes away before expiry
 ///   the commit still happens.
 /// * [onUndo] runs instead of the commit when the user taps Undo; the toast
@@ -274,7 +354,11 @@ Future<void> showUndoToast(
     onCommit: onCommit,
     onUndo: onUndo,
   );
-  _ToneToastOverlay.instance.show(context, job);
+  _ToneToastOverlay.instance.show(
+    context,
+    job,
+    placement: _placementSourceOf(context),
+  );
   return job.closed.future;
 }
 
@@ -313,26 +397,83 @@ class _ToneToastOverlay {
 
   static final _ToneToastOverlay instance = _ToneToastOverlay._();
 
-  /// Oldest first; the newest toast is rendered at the top of the stack.
+  /// Oldest first; only the newest toast is kept.
   final List<_ToneToastJob> jobs = <_ToneToastJob>[];
 
   OverlayEntry? _entry;
 
-  static const int maxVisible = 3;
+  /// A toast that has left [jobs] and is fading out over 160 ms before the
+  /// overlay entry is removed.
+  _ToneToastJob? _leaving;
 
-  void show(BuildContext context, _ToneToastJob job) {
+  /// Placement source of the scope the current toast belongs to, if any.
+  ValueListenable<_ToastPlacement>? _placementSource;
+  bool _tabBar = false;
+  bool _pillVisible = false;
+
+  void _attachPlacement(ValueListenable<_ToastPlacement>? source) {
+    if (identical(_placementSource, source)) return;
+    _placementSource?.removeListener(_onPlacementChanged);
+    _placementSource = source;
+    source?.addListener(_onPlacementChanged);
+    final value = source?.value;
+    _tabBar = value?.tabBar ?? false;
+    _pillVisible = value?.pillVisible ?? false;
+  }
+
+  void _detachPlacement() {
+    _placementSource?.removeListener(_onPlacementChanged);
+    _placementSource = null;
+    _tabBar = false;
+    _pillVisible = false;
+  }
+
+  void _onPlacementChanged() {
+    final source = _placementSource;
+    if (source == null) return;
+    final value = source.value;
+    if (_tabBar == value.tabBar && _pillVisible == value.pillVisible) return;
+    _tabBar = value.tabBar;
+    _pillVisible = value.pillVisible;
+    _scheduleToastBuild();
+  }
+
+  /// Rebuilds the overlay entry after a placement change. Placement updates
+  /// arrive while the shell is building, so defer a rebuild that would land
+  /// inside the build phase.
+  void _scheduleToastBuild() {
+    if (_entry == null) return;
+    final phase = WidgetsBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _entry?.markNeedsBuild();
+      });
+    } else {
+      _entry!.markNeedsBuild();
+    }
+  }
+
+  void show(
+    BuildContext context,
+    _ToneToastJob job, {
+    required ValueListenable<_ToastPlacement>? placement,
+  }) {
     _prune();
     if (_entry == null) {
       final overlay = Overlay.of(context, rootOverlay: true);
       _entry = OverlayEntry(builder: _build);
       overlay.insert(_entry!);
     }
-    jobs.add(job);
-    // Pushing out the oldest toast commits it: it was a confirmed action and
-    // the user no longer has a way to undo it.
-    while (jobs.length > maxVisible) {
-      _resolve(jobs.removeAt(0), commit: true);
+    // Only the newest toast shows. Replacing a toast commits a pending undo:
+    // the user has lost the way to take the action back.
+    for (final existing in jobs) {
+      _resolve(existing, commit: true);
     }
+    _leaving = null;
+    jobs
+      ..clear()
+      ..add(job);
+    _attachPlacement(placement);
     _entry?.markNeedsBuild();
   }
 
@@ -354,7 +495,17 @@ class _ToneToastOverlay {
   /// Expiry or Undo from a mounted toast view.
   void _finish(_ToneToastJob job, {required bool commit}) {
     _resolve(job, commit: commit);
-    if (jobs.remove(job)) _refresh();
+    if (jobs.remove(job)) {
+      _leaving = job;
+      _refresh();
+    }
+  }
+
+  /// The leaving toast has faded out: drop it and remove the entry if idle.
+  void _exitDone(_ToneToastJob job) {
+    if (_leaving != job) return;
+    _leaving = null;
+    _refresh();
   }
 
   /// Called from the toast view's dispose when the tree is torn down before
@@ -366,10 +517,11 @@ class _ToneToastOverlay {
   }
 
   void _refresh() {
-    if (jobs.isEmpty) {
+    if (jobs.isEmpty && _leaving == null) {
       final entry = _entry;
       _entry = null;
       entry?.remove();
+      _detachPlacement();
     } else {
       _entry?.markNeedsBuild();
     }
@@ -377,7 +529,10 @@ class _ToneToastOverlay {
 
   /// Drops resolved leftovers and a dead overlay entry before the next show.
   void _prune() {
-    if (_entry != null && !_entry!.mounted) _entry = null;
+    if (_entry != null && !_entry!.mounted) {
+      _entry = null;
+      _detachPlacement();
+    }
     jobs.removeWhere((job) => job.resolved);
     if (jobs.isEmpty && _entry != null) {
       _entry?.markNeedsBuild();
@@ -389,45 +544,59 @@ class _ToneToastOverlay {
       for (final job in jobs)
         if (!job.resolved) job,
     ];
-    if (visible.isEmpty) return const SizedBox.shrink();
+    final job = visible.isEmpty ? _leaving : visible.last;
+    if (job == null) return const SizedBox.shrink();
+    final tabBar = _tabBar;
+    final pillVisible = _pillVisible;
     return Positioned.fill(
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           final wide = width >= toneSheetBreakpoint;
-          final bottom = wide
-              ? 24.0
-              : MediaQuery.paddingOf(context).bottom + 84;
+          final media = MediaQuery.of(context);
+          final safeBottom = media.padding.bottom;
+          final keyboard = media.viewInsets.bottom;
           final toastWidth = wide ? 390.0 : (width - 32).clamp(0.0, width);
-          // Newest first so it sits at the top of the stack; max three are
-          // kept by [show].
-          final ordered = visible.reversed.toList();
-          return Padding(
-            padding: EdgeInsets.only(
-              left: wide ? 0 : 16,
-              // Desktop: left edge starts at x = width − 420 (390 wide, 30 in).
-              right: wide ? 30 : 16,
-              bottom: bottom,
+          final toast = SizedBox(
+            width: toastWidth,
+            child: _ToneToastView(
+              job: job,
+              leaving: visible.isEmpty,
+              key: ValueKey(job),
             ),
-            child: Align(
-              alignment: wide ? Alignment.bottomRight : Alignment.bottomCenter,
-              child: SizedBox(
-                width: toastWidth,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < ordered.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 8),
-                      _ToneToastView(
-                        job: ordered[i],
-                        key: ValueKey(ordered[i]),
-                      ),
-                    ],
-                  ],
-                ),
+          );
+          if (wide) {
+            // Desktop: bottom-right; stacked 16 px above the job pill when it
+            // shows, otherwise the desktop design slot y = height − 100.
+            if (pillVisible) {
+              return Padding(
+                padding: const EdgeInsets.only(right: 30, bottom: 108),
+                child: Align(alignment: Alignment.bottomRight, child: toast),
+              );
+            }
+            return Padding(
+              padding: EdgeInsets.only(
+                right: 30,
+                top: (constraints.maxHeight - 100).clamp(0.0, double.infinity),
               ),
-            ),
+              child: Align(alignment: Alignment.topRight, child: toast),
+            );
+          }
+          // Phone: above the job pill when it shows, above the tab bar in the
+          // shell, and 24 px above the bottom on screens without a tab bar.
+          final barInset = math.max(safeBottom, 12.0);
+          var bottom = !tabBar
+              ? 24.0
+              : pillVisible
+              ? barInset + 148
+              : safeBottom + 84;
+          if (keyboard > 0) {
+            // The keyboard covers the tab bar and pill; sit just above it.
+            bottom = math.max(bottom, keyboard + (tabBar ? 84 : 24));
+          }
+          return Padding(
+            padding: EdgeInsets.only(left: 16, right: 16, bottom: bottom),
+            child: Align(alignment: Alignment.bottomCenter, child: toast),
           );
         },
       ),
@@ -436,19 +605,35 @@ class _ToneToastOverlay {
 }
 
 class _ToneToastView extends StatefulWidget {
-  const _ToneToastView({super.key, required this.job});
+  const _ToneToastView({super.key, required this.job, this.leaving = false});
 
   final _ToneToastJob job;
+
+  /// Set once the toast has been resolved: it fades out instead of counting.
+  final bool leaving;
 
   @override
   State<_ToneToastView> createState() => _ToneToastViewState();
 }
 
 class _ToneToastViewState extends State<_ToneToastView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: widget.job.duration,
+  );
+
+  /// Slide up and fade in over 240 ms.
+  late final AnimationController _enter = AnimationController(
+    vsync: this,
+    duration: AppMotion.slow,
+  );
+
+  /// Fade out over 160 ms once the toast leaves.
+  late final AnimationController _exit = AnimationController(
+    vsync: this,
+    duration: AppMotion.standard,
+    value: 1,
   );
 
   @override
@@ -456,6 +641,16 @@ class _ToneToastViewState extends State<_ToneToastView>
     super.initState();
     _controller.addStatusListener(_onStatus);
     _controller.forward();
+    _enter.forward();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ToneToastView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.leaving && !oldWidget.leaving) {
+      final job = widget.job;
+      _exit.reverse().then((_) => _ToneToastOverlay.instance._exitDone(job));
+    }
   }
 
   void _onStatus(AnimationStatus status) {
@@ -476,23 +671,38 @@ class _ToneToastViewState extends State<_ToneToastView>
     // be dropped, so commit it now unless Undo or expiry already decided.
     _ToneToastOverlay.instance._commitOnDispose(widget.job);
     _controller.dispose();
+    _enter.dispose();
+    _exit.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final job = widget.job;
+    // Reduced motion keeps the fades and drops the slide.
+    final reduced = MediaQuery.disableAnimationsOf(context);
     return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) => ToneToast(
-        message: job.message,
-        sub: job.sub,
-        role: job.role,
-        icon: job.icon,
-        actionLabel: job.actionLabel,
-        onAction: job.actionLabel == null ? null : _undo,
-        countdown: job.onCommit == null ? null : 1 - _controller.value,
-      ),
+      animation: Listenable.merge([_controller, _enter, _exit]),
+      builder: (context, _) {
+        final entered = AppMotion.standardCurve.transform(_enter.value);
+        return Opacity(
+          opacity: (entered * _exit.value).clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, reduced ? 0 : (1 - entered) * 24),
+            child: ToneToast(
+              message: job.message,
+              sub: job.sub,
+              role: job.role,
+              icon: job.icon,
+              actionLabel: job.actionLabel,
+              onAction: job.actionLabel == null || widget.leaving
+                  ? null
+                  : _undo,
+              countdown: job.onCommit == null ? null : 1 - _controller.value,
+            ),
+          ),
+        );
+      },
     );
   }
 }

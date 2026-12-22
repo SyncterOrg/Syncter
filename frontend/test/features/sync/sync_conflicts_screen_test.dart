@@ -2,61 +2,61 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
-import 'package:syncter/src/core/widgets/tone/tone_sheet.dart';
-import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
-import 'package:syncter/src/features/sync/data/mirrored_repository_sync_service.dart';
-import 'package:syncter/src/features/sync/data/synced_settings_sync_service.dart';
+import 'package:syncter/src/features/folder_sync/application/folder_sync_conflicts.dart';
+import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_conflict.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 import 'package:syncter/src/features/sync/presentation/sync_conflicts_screen.dart';
 
-class _FakeMirror implements MirroredRepositorySyncService {
-  final List<String> keepLocalCalls = [];
-  bool resolved = false;
+import '../../support/text_fit.dart';
+
+final _epoch = DateTime.utc(2026, 12, 1);
+
+SyncPair _pair(String id, String name) => SyncPair(
+  id: id,
+  repositoryId: 'repo-1',
+  name: name,
+  createdAt: _epoch,
+  updatedAt: _epoch,
+);
+
+SyncConflict _conflict(String id, String pairId, String path) => SyncConflict(
+  id: id,
+  pairId: pairId,
+  runId: 'run-$pairId',
+  path: path,
+  localMetaJson: '{"side":"local"}',
+);
+
+/// In-memory pair store: [resolveConflict] updates the same rows that
+/// [conflicts] returns, as the database does.
+class _FakePairs implements SyncPairService {
+  _FakePairs(this.pairs, this.byPair);
+
+  final List<SyncPair> pairs;
+  final Map<String, List<SyncConflict>> byPair;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 
   @override
-  Future<void> keepLocalVersion(String conflictId) async {
-    keepLocalCalls.add(conflictId);
-    resolved = true;
-  }
+  Future<List<SyncPair>> all() async => pairs;
 
   @override
-  Future<void> applySyncedVersion(String conflictId) async {
-    resolved = true;
-  }
+  Future<List<SyncConflict>> conflicts(String pairId) async =>
+      byPair[pairId] ?? const [];
 
   @override
-  Future<void> dismissConflict(String conflictId) async {
-    resolved = true;
+  Future<void> resolveConflict(String conflictId, String resolution) async {
+    for (final rows in byPair.values) {
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].id == conflictId) {
+          rows[i] = rows[i].copyWith(resolution: resolution);
+        }
+      }
+    }
   }
 }
-
-const _localRepo = RepositoryConfig(
-  id: 'local-repo',
-  name: 'Work files',
-  path: 'workfiles',
-  password: '',
-  type: 'cloud',
-);
-
-const _serverRepo = RepositoryConfig(
-  id: 'server-repo',
-  name: 'Work files',
-  path: 'workfiles',
-  password: '',
-  type: 'cloud',
-);
-
-final _conflict = MirroredRepositoryConflict(
-  id: 'conflict-1',
-  provider: 'Cloudflare R2',
-  remoteName: 'workfiles',
-  localRepository: _localRepo,
-  serverRepository: _serverRepo,
-  serverVersion: 7,
-  updatedAt: 1765703520,
-);
 
 ThemeData _theme() => AppThemeBuilder.build(
   preset: AppThemeCatalog.presets.first,
@@ -78,141 +78,83 @@ Future<void> _waitFor(
 }
 
 void main() {
-  Future<void> pumpScreen(
-    WidgetTester tester, {
-    required _FakeMirror mirror,
-    bool empty = false,
-  }) async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadToneTestFonts);
+
+  Future<ProviderContainer> pumpScreen(
+    WidgetTester tester,
+    _FakePairs pairs,
+  ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(600, 844);
     addTearDown(tester.view.reset);
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [syncPairServiceProvider.overrideWithValue(pairs)],
+    );
+    addTearDown(container.dispose);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          mirroredRepositorySyncServiceProvider.overrideWithValue(mirror),
-          mirroredRepositoryConflictsProvider.overrideWith((ref) async {
-            if (empty || mirror.resolved) {
-              return const <MirroredRepositoryConflict>[];
-            }
-            return [_conflict];
-          }),
-          mirroredRepositoryConflictCountProvider.overrideWith((ref) async {
-            if (empty || mirror.resolved) return 0;
-            return 1;
-          }),
-          totalSyncConflictCountProvider.overrideWith((ref) async {
-            if (empty || mirror.resolved) return 0;
-            return 1;
-          }),
-          syncedSettingsSyncServiceProvider.overrideWithValue(_NoopSettings()),
-          syncedSettingsConflictsProvider.overrideWith(
-            (ref) async => const <SyncedSettingsConflict>[],
-          ),
-          syncedSettingsConflictCountProvider.overrideWith((ref) async => 0),
-        ],
+      UncontrolledProviderScope(
+        container: container,
         child: MaterialApp(theme: _theme(), home: const SyncConflictsScreen()),
       ),
     );
     await tester.pump();
+    return container;
   }
 
-  testWidgets('conflicts list shows readable comparison cards', (tester) async {
-    final mirror = _FakeMirror();
-    await pumpScreen(tester, mirror: mirror);
-    await _waitFor(
-      tester,
-      () => find.text('Use this device').evaluate().isNotEmpty,
+  testWidgets('conflicts from two pairs show in two sections', (tester) async {
+    final pairs = _FakePairs(
+      [_pair('p1', 'Photos'), _pair('p2', 'Documents')],
+      {
+        'p1': [_conflict('c1', 'p1', 'a.jpg')],
+        'p2': [_conflict('c2', 'p2', 'b.txt')],
+      },
     );
-
-    expect(find.text('Sync conflicts'), findsOneWidget);
-    expect(find.text('Choose which version to keep.'), findsOneWidget);
-    expect(find.text('Refresh'), findsOneWidget);
-    expect(find.text('Work files'), findsOneWidget);
-    expect(find.text('Cloudflare R2 · workfiles · v7'), findsOneWidget);
-    expect(find.text('This device'), findsOneWidget);
-    expect(find.text('Synced version'), findsOneWidget);
-    expect(find.text('Use synced version'), findsOneWidget);
-    expect(find.text('Dismiss'), findsOneWidget);
-
+    await pumpScreen(tester, pairs);
+    await _waitFor(tester, () => find.text('DOCUMENTS').evaluate().isNotEmpty);
+    expect(find.text('PHOTOS'), findsOneWidget);
+    expect(find.text('a.jpg'), findsOneWidget);
+    expect(find.text('b.txt'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('empty conflicts show the done state and Check again', (
+  testWidgets('dismissing a conflict updates the list and the count', (
     tester,
   ) async {
-    await pumpScreen(tester, mirror: _FakeMirror(), empty: true);
+    final pairs = _FakePairs(
+      [_pair('p1', 'Photos'), _pair('p2', 'Documents')],
+      {
+        'p1': [_conflict('c1', 'p1', 'a.jpg')],
+        'p2': [_conflict('c2', 'p2', 'b.txt')],
+      },
+    );
+    final container = await pumpScreen(tester, pairs);
+    await _waitFor(tester, () => find.text('a.jpg').evaluate().isNotEmpty);
+
+    await tester.tap(find.byTooltip('Resolve conflict').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+
+    await _waitFor(tester, () => find.text('a.jpg').evaluate().isEmpty);
+    expect(find.text('b.txt'), findsOneWidget);
+    expect(await container.read(totalSyncConflictCountProvider.future), 1);
+    // The pair page reads the same provider, so it sees the dismissal too.
+    final pairRows = await container.read(pairConflictsProvider('p1').future);
+    expect(pairRows.single.resolution, 'dismissed');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('no open conflicts shows the empty state', (tester) async {
+    await pumpScreen(tester, _FakePairs([_pair('p1', 'Photos')], const {}));
     await _waitFor(
       tester,
       () => find.text('No conflicts waiting').evaluate().isNotEmpty,
     );
-    expect(
-      find.text(
-        'A conflict appears when the same backup location or setting was '
-        'changed on two devices before they synced.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('CHECK AGAIN'), findsOneWidget);
-
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 5));
   });
-
-  testWidgets('choosing a side opens a review sheet, then shows a toast', (
-    tester,
-  ) async {
-    final mirror = _FakeMirror();
-    await pumpScreen(tester, mirror: mirror);
-    await _waitFor(
-      tester,
-      () => find.text('Use this device').evaluate().isNotEmpty,
-    );
-
-    await tester.tap(find.text('Use this device'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(toneSheetKey), findsOneWidget);
-    expect(find.text("Use this device's version?"), findsOneWidget);
-    expect(
-      find.text(
-        'This replaces the synced backup "Work files" with the details on '
-        'this device. Other devices will receive these details next time '
-        'they sync.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('This device'), findsWidgets);
-    expect(find.text('Synced version'), findsWidgets);
-    expect(mirror.keepLocalCalls, isEmpty);
-
-    await tester.tap(find.text('CANCEL'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(toneSheetKey), findsNothing);
-    expect(mirror.keepLocalCalls, isEmpty);
-    expect(
-      find.text('Kept the local backup details and pushed them to sync.'),
-      findsNothing,
-    );
-
-    await tester.tap(find.text('Use this device'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('USE THIS DEVICE'));
-    await tester.pump();
-    await _waitFor(tester, () => mirror.keepLocalCalls.isNotEmpty);
-    expect(mirror.keepLocalCalls, ['conflict-1']);
-    await tester.pump();
-    expect(
-      find.text('Kept the local backup details and pushed them to sync.'),
-      findsOneWidget,
-    );
-    expect(find.text('No conflicts waiting'), findsOneWidget);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 100));
-  });
-}
-
-class _NoopSettings implements SyncedSettingsSyncService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

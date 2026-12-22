@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/widgets/app_destination.dart';
@@ -8,6 +11,7 @@ import 'package:syncter/src/core/widgets/three_tab_shell.dart';
 import 'package:syncter/src/core/widgets/tone/tone_tokens.dart';
 import 'package:syncter/src/features/activity/application/activity_jobs.dart';
 import 'package:syncter/src/features/activity/presentation/activity_widgets.dart';
+import 'package:syncter/src/core/widgets/tone/tone_toast.dart';
 
 const _tabs = <Widget>[
   Center(child: Text('files-root')),
@@ -73,6 +77,15 @@ void main() {
     for (final glyph in glyphs.evaluate()) {
       expect(tester.getSize(find.byWidget(glyph.widget)), const Size(22, 22));
     }
+  });
+
+  testWidgets('desktop rail draws no logo above the tabs (rail)', (
+    tester,
+  ) async {
+    await _pumpShell(tester, size: const Size(1280, 800));
+    // The three tab glyphs are the only SVGs in the rail; the wordmark lives
+    // in the desktop title bar, matching the rail design.
+    expect(find.byType(SvgPicture), findsNWidgets(3));
   });
 
   testWidgets('re-tapping the active Backup tab pops its stack to root', (
@@ -176,7 +189,7 @@ void main() {
     expect(filesNavigatorKey.currentState!.canPop(), isTrue);
   });
 
-  testWidgets('a running job shows the N1 pill and opens the N1+ list', (
+  testWidgets('a running job shows the job pill and opens the job list', (
     tester,
   ) async {
     final container = ProviderContainer();
@@ -225,13 +238,13 @@ void main() {
     expect(find.byKey(activityListKey), findsOneWidget);
     expect(find.text('Open Activity'), findsOneWidget);
 
-    // N1+ closes on an outside tap.
+    // Job list closes on an outside tap.
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(find.byKey(activityListKey), findsNothing);
     expect(find.byKey(activityPillKey), findsOneWidget);
 
-    // N1+ closes on Escape.
+    // Job list closes on Escape.
     await tester.tap(find.byKey(activityPillKey));
     await tester.pumpAndSettle();
     expect(find.byKey(activityListKey), findsOneWidget);
@@ -247,5 +260,50 @@ void main() {
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
     expect(find.byKey(activityPillKey), findsOneWidget);
+  });
+
+  testWidgets('phone toast clears the job pill and never overlaps it', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container
+        .read(activityJobsProvider.notifier)
+        .register(
+          ActivityJob(
+            id: 'backup',
+            role: ToneRole.device,
+            icon: 'hard-drive-upload',
+            title: 'Backing up MacBook Pro',
+            subtitle: '214 of 1,180 files',
+            fraction: 0.18,
+          ),
+        );
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (context, ref, _) {
+            ref.read(threeTabIndexProvider).value = 1;
+            return MaterialApp(home: const ThreeTabShell(debugTabs: _tabs));
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final context = tester.element(find.text('backup-root'));
+    unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    final pill = tester.getRect(find.byKey(activityPillKey));
+    final toast = tester.getRect(find.byType(ToneToast));
+    expect(toast.bottom, lessThanOrEqualTo(pill.top));
+    expect(pill.top - toast.bottom, 16);
+    await tester.pumpWidget(const SizedBox());
   });
 }

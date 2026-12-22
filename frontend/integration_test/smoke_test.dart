@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:syncter/main.dart' as app;
+import 'package:syncter/src/core/widgets/three_tab_shell.dart';
 
+import 'support/temp_app_data.dart';
 import 'support/vault_bootstrap.dart';
 
 /// Portable smoke journey for every Flutter target (Android, iOS, web, macOS,
@@ -12,6 +14,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('boots and opens the local backup path', (tester) async {
+    await useTemporaryAppData();
     // Boot the real entrypoint so desktop-only setup (window_manager) runs
     // exactly as it does in production.
     await app.main();
@@ -19,11 +22,11 @@ void main() {
     await ensureIntegrationVault(tester);
 
     await _waitForAny(tester, [
-      find.text('Set up your first backup.'),
-      find.text('Backup'),
+      find.text('Set up your first backup'),
+      find.byType(ThreeTabShell),
     ], const Duration(seconds: 90));
 
-    if (find.text('Set up your first backup.').evaluate().isNotEmpty) {
+    if (find.text('Set up your first backup').evaluate().isNotEmpty) {
       expect(find.text('Cloud storage'), findsOneWidget);
 
       if (find.text('Set up').evaluate().isNotEmpty) {
@@ -42,8 +45,8 @@ void main() {
       }
     } else {
       // A developer machine may already have repositories. The shell must
-      // still land on the Backup tab with its title.
-      expect(find.text('Backup'), findsWidgets);
+      // be mounted with the Files, Backup and Settings tabs.
+      expect(find.byType(ThreeTabShell), findsOneWidget);
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

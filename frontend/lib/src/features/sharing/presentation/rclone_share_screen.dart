@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,7 +77,8 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
 
   Future<void> _pick() async {
     final result = await FilePicker.pickFiles();
-    if (result.isNotEmpty) setState(() => _file = result.first);
+    if (!mounted || result.isEmpty) return;
+    setState(() => _file = result.first);
   }
 
   Future<void> _share() async {
@@ -94,18 +93,12 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
     });
     try {
       final connection = _connections.firstWhere((c) => c.id == _connectionId);
-      final decoded = jsonDecode(connection.rcloneConfig);
-      if (decoded is! Map) throw const FormatException('Invalid rclone config');
-      final config = <String, String>{};
-      decoded.forEach(
-        (key, value) => config[key.toString()] = value.toString(),
-      );
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectSelectedRepository(
             missingRepositoryMessage: 'Choose a backup first.',
           );
-      await session.ffiRepository.registerRemote(connection.id, config);
+      await session.ffiRepository.registerRemoteFromLogin(connection.id);
       final bytes = await _file!.readAsBytes();
       final localPath = await writeShareTempFile(bytes, _file!.name);
       final days = int.tryParse(_expire.text.trim()) ?? 7;
@@ -133,6 +126,7 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 760;
     return QuietPage(
       maxWidth: 1200,
       vertical: 40,
@@ -141,11 +135,13 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
         children: [
           TonePushedHeader(
             title: 'rclone public link',
-            subtitle:
-                'Upload an encrypted file and create a backend public link.',
+            subtitle: wide
+                ? 'Upload an encrypted file and create a backend public link.'
+                : 'Upload an encrypted file and create a\nbackend public link.',
             onBack: () => Navigator.of(context).maybePop(),
+            wideTitleSize: 32,
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: wide ? 33 : 25),
           LayoutBuilder(
             builder: (context, constraints) {
               final form = _buildForm();
@@ -163,12 +159,12 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
                 children: [
                   SizedBox(width: 600, child: form),
                   const SizedBox(width: 40),
-                  const Expanded(child: _RcloneInfoCard(height: 660)),
+                  const Expanded(child: _RcloneInfoCard(height: 684)),
                 ],
               );
             },
           ),
-          SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 24 : 88),
+          SizedBox(height: wide ? 24 : 88),
         ],
       ),
     );
@@ -194,34 +190,38 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
           ],
         ),
         const SizedBox(height: 16),
-        ToneSelectField<String>(
-          label: 'Destination connection',
-          value: _connectionId,
-          options: [
-            for (final connection in _connections)
-              ToneSelectOption(
-                value: connection.id,
-                label: connection.displayName,
-              ),
-          ],
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _connectionId = value),
+        AbsorbPointer(
+          absorbing: _busy,
+          child: ToneSelectField<String>(
+            label: 'Destination connection',
+            value: _connectionId,
+            options: [
+              for (final connection in _connections)
+                ToneSelectOption(
+                  value: connection.id,
+                  label: connection.displayName,
+                ),
+            ],
+            onChanged: (value) {
+              if (_busy) return;
+              setState(() => _connectionId = value);
+            },
+          ),
         ),
         const SizedBox(height: 16),
         ToneField(
           controller: _path,
           label: 'Destination path',
-          enabled: !_busy,
+          readOnly: _busy,
         ),
         const SizedBox(height: 16),
         ToneField(
           controller: _expire,
           label: 'Expires in days',
           keyboardType: TextInputType.number,
-          enabled: !_busy,
+          readOnly: _busy,
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 30 : 20),
         ToneButton(
           label: 'Create link',
           onPressed: _busy ? null : _share,
@@ -229,11 +229,11 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
           expand: true,
         ),
         if (_error != null) ...[
-          const SizedBox(height: 16),
-          ToneErrorNote(_error!),
+          SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 24 : 16),
+          ToneErrorNote(_error!, size: 13),
         ],
         if (_url != null) ...[
-          const SizedBox(height: 16),
+          SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 24 : 16),
           ToneLinkBox(url: _url!),
         ],
       ],

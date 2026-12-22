@@ -9,7 +9,6 @@ void main() {
       id: 'repo-1',
       name: 'Personal archive',
       path: '/tmp/personal',
-      password: 'super-secret-backup-key',
     );
 
     final json = repository.toJson();
@@ -20,20 +19,21 @@ void main() {
     expect(json['name'], 'Personal archive');
   });
 
-  test('legacy JSON without or with a password still parses', () {
+  test('legacy JSON with a password parses and the password is dropped', () {
     final withPassword = RepositoryConfig.fromJson({
       'id': 'repo-1',
       'name': 'Old archive',
       'path': '/tmp/old',
       'password': 'legacy-key',
     });
-    expect(withPassword.password, 'legacy-key');
+    expect(withPassword.id, 'repo-1');
+    expect(jsonEncode(withPassword.toJson()), isNot(contains('legacy-key')));
 
     final withoutPassword = RepositoryConfig.fromJson({
       'id': 'repo-2',
       'name': 'Newer archive',
       'path': '/tmp/new',
     });
-    expect(withoutPassword.password, isEmpty);
+    expect(withoutPassword.id, 'repo-2');
   });
 }

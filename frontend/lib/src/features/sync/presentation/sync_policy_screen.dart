@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/scheduler_transport.dart';
+import '../../backup/data/backup_settings_writer.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
@@ -20,8 +23,10 @@ import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../application/sync_job_queue.dart';
+import '../data/device_conditions.dart';
 import '../data/sync_policy_service.dart';
 import '../domain/sync_types.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
 
 class SyncPolicyScreen extends ConsumerStatefulWidget {
   final String repositoryId;
@@ -54,6 +59,8 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
   bool _syncing = false;
   Object? _loadError;
   Object? _saveError;
+  String? _conditionsKey;
+  Future<String?>? _conditionsFuture;
 
   @override
   void initState() {
@@ -153,6 +160,16 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
       await ref
           .read(syncPolicyServiceProvider)
           .savePolicy(widget.repositoryId, policy);
+      await ref
+          .read(backupSettingsWriterProvider)
+          .writeSaved(widget.repositoryId);
+      if (!kIsWeb) {
+        try {
+          ref.read(schedulerTransportProvider).wake();
+        } on Object catch (error) {
+          debugPrint('[SyncPolicyScreen] scheduler wake failed: $error');
+        }
+      }
       if (!mounted) return;
       showToneToast(
         context,
@@ -202,6 +219,23 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
     return int.tryParse(controller.text.trim()) ?? fallback;
   }
 
+  /// Asks the same device-condition service the automatic runs use whether
+  /// the current rules hold a run back.
+  void _syncConstraintConditions() {
+    final key = '$_wifiOnly|$_batteryAware|$_chargingOnly';
+    if (key == _conditionsKey) return;
+    _conditionsKey = key;
+    _conditionsFuture = ref
+        .read(deviceConditionsProvider)
+        .blockedReason(
+          batteryAware: _batteryAware,
+          chargingOnly: _chargingOnly,
+          network: _wifiOnly
+              ? NetworkConstraint.wifiOnly
+              : NetworkConstraint.any,
+        );
+  }
+
   Future<bool> _confirmCleanup() {
     final hourly = _keepValue(_keepHourlyController, _retention.keepHourly);
     final daily = _keepValue(_keepDailyController, _retention.keepDaily);
@@ -223,6 +257,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
       ],
       commitLabel: 'Turn on',
       cancelLabel: 'Cancel',
+      rowHeight: 40,
     );
   }
 
@@ -250,15 +285,16 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
   Widget build(BuildContext context) {
     if (_loading || !_loaded) {
       return QuietPage(
-        maxWidth: 1192,
+        maxWidth: 1200,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            QuietHeader(
+            TonePushedHeader(
               title: 'Sync rules',
               onBack: () => Navigator.of(context).maybePop(),
+              wideEdgeOutset: 80,
             ),
-            const SizedBox(height: 32),
+            SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 56 : 49),
             if (_loadError != null)
               _buildLoadError(context)
             else
@@ -282,7 +318,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(child: skeleton),
-                        const SizedBox(width: 32),
+                        const SizedBox(width: 40),
                         const SizedBox(
                           width: 400,
                           child: Column(
@@ -304,16 +340,19 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
       );
     }
 
+    _syncConstraintConditions();
+
     return QuietPage(
-      maxWidth: 1192,
+      maxWidth: 1200,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuietHeader(
+          TonePushedHeader(
             title: 'Sync rules',
             onBack: () => Navigator.of(context).maybePop(),
+            wideEdgeOutset: 80,
           ),
-          const SizedBox(height: 28),
+          SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 56 : 25),
           if (_saveError != null) ...[
             AccessibleStatus(
               message:
@@ -361,14 +400,14 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 32),
+                    const SizedBox(width: 40),
                     SizedBox(
                       width: 400,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           retention,
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 24),
                           constraintsSection,
                         ],
                       ),
@@ -463,7 +502,6 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             Expanded(child: numberField(_keepDailyController, 'Daily')),
           ],
         ),
-        const SizedBox(height: 16),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -472,7 +510,6 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             Expanded(child: numberField(_keepMonthlyController, 'Monthly')),
           ],
         ),
-        const SizedBox(height: 16),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -481,7 +518,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             const Expanded(child: SizedBox()),
           ],
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: showMaintenanceCap ? 24 : 8),
         if (showMaintenanceCap) ...[const ToneSectionLabel('Maintenance')],
         ToneGroupCard(
           children: [
@@ -536,7 +573,39 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
             ),
           ],
         ),
+        _buildConstraintNotice(),
       ],
+    );
+  }
+
+  Widget _buildConstraintNotice() {
+    final future = _conditionsFuture;
+    if (future == null) return const SizedBox.shrink();
+    return FutureBuilder<String?>(
+      future: future,
+      builder: (context, snapshot) {
+        final reason = snapshot.data;
+        if (reason == null) return const SizedBox.shrink();
+        final wifi = reason.toLowerCase().contains('wi-fi');
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 28),
+            const Center(
+              child: ToneIllustration(
+                ToneIllustrationSubject.paused,
+                size: 170,
+              ),
+            ),
+            const SizedBox(height: 24),
+            ToneBanner(
+              role: ToneRole.amber,
+              title: wifi ? 'Waiting for Wi-Fi' : 'Waiting for a charger',
+              icon: wifi ? 'wifi' : 'battery-medium',
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -568,15 +637,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
                   const SizedBox(width: 8),
                   Semantics(
                     label: 'Starting sync',
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: mono.muted,
-                        semanticsLabel: 'Starting sync',
-                      ),
-                    ),
+                    child: ToneLoader(size: 16, color: mono.muted),
                   ),
                 ],
               ],
@@ -591,15 +652,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
                   const SizedBox(width: 8),
                   Semantics(
                     label: 'Starting sync',
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: mono.muted,
-                        semanticsLabel: 'Starting sync',
-                      ),
-                    ),
+                    child: ToneLoader(size: 16, color: mono.muted),
                   ),
                 ],
               ],
@@ -608,7 +661,7 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
           if (_syncing) ...[
             const SizedBox(height: 8),
             SizedBox(
-              width: 240,
+              width: wide ? 320 : 240,
               child: ToneProgressBar(
                 indeterminate: true,
                 role: ToneRole.violet,

@@ -12,7 +12,12 @@ class ToneErrorNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final danger = context.mono.danger;
+    final brightness = Theme.of(context).brightness;
+    // Dark designs draw the note in the rose role (#FDA4AF); the mono danger
+    // token (#C55454) is for surfaces, not for this text.
+    final danger = brightness == Brightness.dark
+        ? ToneRole.rose.accent(Brightness.dark)
+        : context.mono.danger;
     return Semantics(
       liveRegion: true,
       container: true,

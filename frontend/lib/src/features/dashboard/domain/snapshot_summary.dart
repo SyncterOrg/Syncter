@@ -12,6 +12,14 @@ abstract class SnapshotSummary with _$SnapshotSummary {
     @Default('') String hostname,
     @Default('') String username,
     @Default([]) List<String> tags,
+
+    /// Files processed by the backup that created this version, from the
+    /// restic snapshot summary. Null for older snapshots without a summary.
+    @JsonKey(name: 'files') int? fileCount,
+
+    /// Bytes processed by the backup that created this version. Null for
+    /// older snapshots without a summary.
+    @JsonKey(name: 'size') int? totalBytes,
   }) = _SnapshotSummary;
 
   factory SnapshotSummary.fromJson(Map<String, dynamic> json) =>
@@ -35,6 +43,9 @@ abstract class DashboardStats with _$DashboardStats {
 
     /// Compression ratio. 0 if not applicable.
     @Default(0.0) double compressionRatio,
+
+    /// Time of the newest snapshot, when one exists.
+    DateTime? lastBackupTime,
 
     /// Whether real stats have been loaded from the repository.
     @Default(false) bool statsLoaded,

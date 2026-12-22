@@ -22,6 +22,7 @@ import '../../folder_sync/domain/sync_endpoint.dart';
 import '../../folder_sync/domain/sync_pair.dart';
 import '../../folder_sync/presentation/folder_sync_section.dart'
     show folderSyncEndpointLabel;
+import '../application/activity_history.dart';
 
 /// Relative time used by the desktop sidebars (same wording as the dashboard
 /// group rows): 3h ago, 2d ago, then the date.
@@ -49,7 +50,13 @@ class SidebarActivitySection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final feedAsync = ref.watch(activityFeedProvider(repository));
-    final feed = feedAsync.asData?.value ?? const <ActivityFeedItem>[];
+    final cutoff = ref.watch(activityHistoryCutsProvider)[repository.id];
+    final allFeed = feedAsync.asData?.value ?? const <ActivityFeedItem>[];
+    final feed = cutoff == null
+        ? allFeed
+        : allFeed
+              .where((item) => !item.time.isBefore(cutoff))
+              .toList(growable: false);
     if (feedAsync.isLoading && feed.isEmpty) {
       return const ToneSkeleton(rows: 3);
     }
@@ -85,6 +92,14 @@ class SidebarActivitySection extends ConsumerWidget {
               subtitle:
                   '${friendlyFolderPath(item.detail)} · '
                   '${sidebarRelativeTime(item.time)}',
+              titleStyle: context.toneRowTitle.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+              subtitleStyle: context.toneBody.copyWith(
+                fontSize: 12,
+                height: 17 / 12,
+              ),
               showChevron: true,
             ),
         ],
@@ -117,10 +132,12 @@ class SidebarBackupContextCard extends ConsumerWidget {
           (item) => item.kind == ActivityKind.backup && item.snapshotId != null,
         )
         .toList(growable: false);
-    final lastBackupTime = backupItems.isEmpty ? null : backupItems.first.time;
+    final lastBackupTime = stats?.lastBackupTime;
+    final fallbackTime = backupItems.isEmpty ? null : backupItems.first.time;
     final days = stats?.daysSinceLastBackup;
-    final lastBackup = lastBackupTime != null
-        ? formatFriendlyDateTime(lastBackupTime)
+    final shownTime = lastBackupTime ?? fallbackTime;
+    final lastBackup = shownTime != null
+        ? formatFriendlyDateTime(shownTime)
         : days == null || days < 0
         ? 'Never'
         : days == 0
@@ -133,7 +150,7 @@ class SidebarBackupContextCard extends ConsumerWidget {
     return ToneGroupCard(
       children: [
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
               ToneTile(
@@ -141,7 +158,7 @@ class SidebarBackupContextCard extends ConsumerWidget {
                 icon: isLocal ? 'laptop' : 'cloud',
                 size: 40,
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -196,11 +213,15 @@ class _SidebarFactRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+    return Container(
+      constraints: const BoxConstraints(minHeight: 44),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Expanded(
+          SizedBox(
+            width: 134,
             child: Text(
               label,
               style: TextStyle(
@@ -211,8 +232,7 @@ class _SidebarFactRow extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          Flexible(
+          Expanded(
             child: Text(
               value,
               maxLines: 1,
@@ -359,7 +379,7 @@ RepositoryConfig? sidebarSelectedRepository(WidgetRef ref) {
 }
 
 /// Convenience: the whole right column for the sync screens. Sections are
-/// separated by 24 px, matching the board geometry.
+/// separated by 24 px, matching the design geometry.
 class DesktopSidebarColumn extends StatelessWidget {
   const DesktopSidebarColumn({super.key, required this.children});
 

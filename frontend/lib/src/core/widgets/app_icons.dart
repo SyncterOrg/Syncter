@@ -45,14 +45,19 @@ class ProviderBrand extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => SvgPicture.asset(
-    'assets/icons/providers/$brand.svg',
-    width: size,
-    height: size,
-    colorFilter: color == null
-        ? null
-        : ColorFilter.mode(color!, BlendMode.srcIn),
-  );
+  Widget build(BuildContext context) {
+    // Repository type 's3' uses the official Amazon S3 mark in the bundle;
+    // older sheets still pass the short key.
+    final asset = brand == 's3' ? 'amazon-s3' : brand;
+    return SvgPicture.asset(
+      'assets/icons/providers/$asset.svg',
+      width: size,
+      height: size,
+      colorFilter: color == null
+          ? null
+          : ColorFilter.mode(color!, BlendMode.srcIn),
+    );
+  }
 }
 
 /// Monochrome chrome icons (Lucide). Tinted at the use site.

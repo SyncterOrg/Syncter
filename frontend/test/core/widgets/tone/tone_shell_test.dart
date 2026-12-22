@@ -95,7 +95,7 @@ void main() {
   });
 
   testWidgets(
-    'desktop RL1 rail is 72 px with markers, tooltips and semantics',
+    'desktop rail is 72 px with markers, tooltips and semantics',
     (tester) async {
       final semantics = tester.ensureSemantics();
       await _pumpShell(tester, size: const Size(1280, 800), tab: 1);

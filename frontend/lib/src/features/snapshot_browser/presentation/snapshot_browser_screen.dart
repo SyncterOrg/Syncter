@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/ffi/transfer_journal.dart';
 import '../../../core/platform/bounded_image.dart';
 import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/folder_archive.dart';
@@ -24,6 +25,7 @@ import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_checkbox.dart';
 import '../../../core/widgets/tone/tone_choice_chip.dart';
 import '../../../core/widgets/tone/tone_field.dart';
@@ -35,10 +37,15 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_segmented.dart';
 import '../../../core/widgets/tone/tone_select_field.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_tap_target.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/presentation/account_messages.dart';
+import '../../account/presentation/restore_approval_screens.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
+import '../../activity/application/inline_jobs.dart';
+import '../../activity/application/job_results.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -81,7 +88,6 @@ String formatVersionTime(BuildContext context, DateTime time) {
 /// demand via [FFIRepository.listDir].
 class SnapshotBrowserScreen extends ConsumerStatefulWidget {
   final String snapshotID;
-  final String password;
   // human-readable version label (date) for the header
   final String snapshotLabel;
   final RepositoryConfig repository;
@@ -96,16 +102,20 @@ class SnapshotBrowserScreen extends ConsumerStatefulWidget {
   /// Label of the header link that opens the version (and backup) chooser.
   final String changeVersionLabel;
 
+  /// Whether the browser runs on the web build (sharing shows the
+  /// warning toast). Tests override this to cover the web branch on the VM.
+  final bool isWeb;
+
   const SnapshotBrowserScreen({
     super.key,
     required this.snapshotID,
-    required this.password,
     required this.snapshotLabel,
     required this.repository,
     this.consumerMode = false,
     this.headerSubtitle,
     this.onChangeVersion,
     this.changeVersionLabel = 'Change version',
+    this.isWeb = kIsWeb,
   });
 
   @override
@@ -169,9 +179,6 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   String get _currentPath => _pathStack.last;
 
-  String get _selectedFileCountLabel =>
-      '${_selectedPaths.length} file${_selectedPaths.length == 1 ? '' : 's'}';
-
   @override
   void initState() {
     super.initState();
@@ -208,7 +215,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         .then((_) {
           if (_disposed) return;
           _ffiRepository
-              .prepareRepository(widget.password)
+              .prepareRepository(widget.repository.id)
               .then((_) {
                 _snapshotBrowserLog('warmup: repo prepared');
               })
@@ -466,7 +473,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         final freshDirectory = await _ffiRepository.listDir(
           snapshotId,
           normalizedPath,
-          widget.password,
+          widget.repository.id,
         );
         final freshEntries = freshDirectory.entries;
         if (_disposed || snapshotId != widget.snapshotID) {
@@ -579,7 +586,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               final directoryResult = await _ffiRepository.listDir(
                 widget.snapshotID,
                 normalizedPath,
-                widget.password,
+                widget.repository.id,
               );
               final entries = directoryResult.entries;
               await _dataStore.writeDirectoryEntries(
@@ -726,6 +733,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     Map<String, dynamic> entry,
   ) async {
     if (_disposed) return;
+    // On the web a file opened here is a download, which copies it out.
+    if (kIsWeb && !await _copyOutApproved([fullPath])) return;
+    if (_disposed) return;
     final progressWatch = ref.listenManual(
       extractProgressControllerProvider,
       (_, _) {},
@@ -747,7 +757,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       final localPath = await _ffiRepository.extractFileWithProgress(
         snapshotId: widget.snapshotID,
         filePath: fullPath,
-        password: widget.password,
+        backupId: widget.repository.id,
         parentTreeId: parentTreeId,
       );
 
@@ -757,7 +767,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
       final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
       if (_isImage(ext)) {
-        await _showImagePreview(localPath, name, _entrySubtitle(entry));
+        await _showImagePreview(
+          localPath,
+          name,
+          _entrySubtitle(entry, withYear: true),
+        );
       } else {
         final errorMessage = await openExtractedFile(localPath);
         if (errorMessage != null && mounted) {
@@ -819,6 +833,14 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   /// Stops the running download; its call then fails as cancelled.
   Future<void> _cancelExtract() =>
       _ffiRepository.cancelOperation(EngineOperation.extract);
+
+  Future<void> _cancelSelectionExtract() async {
+    try {
+      await ref.read(extractProgressControllerProvider.notifier).cancel();
+    } on Object catch (error) {
+      debugPrint('[SnapshotBrowser] cancel download failed: $error');
+    }
+  }
 
   Future<void> _ensureConnected() {
     if (_disposed) {
@@ -986,10 +1008,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       final updatedRepository = await Navigator.of(context)
           .push<RepositoryConfig>(
             MaterialPageRoute(
-              builder: (_) => SetupScreen(
-                reconnectRepository: _repository,
-                reconnectPassword: widget.password,
-              ),
+              builder: (_) => SetupScreen(reconnectRepository: _repository),
             ),
           );
       if (!mounted || updatedRepository == null) {
@@ -1068,7 +1087,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   void _exitSelectMode() {
     setState(() {
       _selectMode = false;
-      // A running download keeps its selection so the N1 pill can show its
+      // A running download keeps its selection so the job pill can show its
       // file count and return to the selection bar.
       if (!_extractingSelection) _selectedPaths.clear();
     });
@@ -1089,9 +1108,41 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     });
   }
 
-  Future<void> _extractSelected() async {
-    if (_selectedPaths.isEmpty) return;
-    final extractSupport = RepositoryCapabilities.operationsFor(_repository)
+  /// Asks for approval first when this backup is in a workspace whose policy
+  /// needs it. A denied or failed request stops the copy.
+  Future<bool> _copyOutApproved(List<String> paths) async {
+    try {
+      return await requireCopyOutApproval(
+        context,
+        ref,
+        backupId: widget.repository.id,
+        backupName: widget.repository.name,
+        paths: paths,
+      );
+    } on Object catch (error) {
+      debugPrint('[SnapshotBrowser] approval check failed: $error');
+      if (mounted) {
+        showToneToast(
+          context,
+          message: accountErrorText(
+            error,
+            fallback: "Couldn't check approval. Try again.",
+          ),
+          type: ToneToastType.error,
+        );
+      }
+      return false;
+    }
+  }
+
+  Future<void> _extractSelected({List<String>? pathsOverride}) async {
+    final paths = List<String>.unmodifiable(
+      pathsOverride ?? _selectedPaths.toList(),
+    );
+    if (paths.isEmpty) return;
+    if (!await _copyOutApproved(paths)) return;
+    final repository = _repository;
+    final extractSupport = RepositoryCapabilities.operationsFor(repository)
         .multiExtract;
     if (!extractSupport.isAvailable) {
       if (!mounted) return;
@@ -1104,43 +1155,47 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       );
       return;
     }
+    final snapshotId = widget.snapshotID;
+    final backupId = widget.repository.id;
+    final countLabel = _selectionCountLabel(paths.length);
     final progressWatch = ref.listenManual(
       extractProgressControllerProvider,
       (_, _) {},
     );
     setState(() {
       _extractingSelection = true;
-      _activeSelectionCount = _selectedPaths.length;
+      _activeSelectionCount = paths.length;
     });
     final progressController = ref.read(
       extractProgressControllerProvider.notifier,
     );
+    // Reports the outcome when the user left this screen while it ran.
+    final jobResults = ref.read(jobResultsProvider.notifier);
+    final deliverResult = ref.read(extractResultDelivererProvider);
     try {
       await _ensureConnected();
       if (_disposed) return;
       // Start polling progress
       progressController.startPolling();
       final result = await _ffiRepository.extractSelection(
-        snapshotId: widget.snapshotID,
-        paths: _selectedPaths.toList(),
-        password: widget.password,
+        snapshotId: snapshotId,
+        paths: paths,
+        backupId: backupId,
       );
-      final localPath = (result['local_path'] as String?)?.trim() ?? '';
-      final archiveName = (result['archive_name'] as String?)?.trim();
-      String? openError;
-      if (localPath.isNotEmpty) {
-        openError = await downloadExtractedFile(
-          localPath,
-          downloadName: archiveName,
+      final openError = await deliverResult(result);
+      if (!mounted) {
+        await jobResults.report(
+          message: openError ?? 'Prepared download for $countLabel',
+          type: openError == null ? ToneToastType.success : ToneToastType.error,
         );
+        return;
       }
-      if (!mounted) return;
       if (openError != null) {
         showToneToast(context, message: openError, type: ToneToastType.error);
       } else {
         showToneToast(
           context,
-          message: 'Prepared download for $_selectedFileCountLabel',
+          message: 'Prepared download for $countLabel',
           type: ToneToastType.success,
         );
       }
@@ -1151,18 +1206,62 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         });
       }
     } on Exception catch (e) {
-      if (!mounted) return;
+      // Pause and Cancel both stop the engine as cancelled; the paused state
+      // takes over the selection bar. A real Cancel still reports its toast.
+      if (_isCancelledTransfer(e)) {
+        if (progressController.wasCancelRequested) {
+          if (mounted) {
+            showToneToast(
+              context,
+              message: 'Download cancelled',
+              type: ToneToastType.info,
+            );
+          } else {
+            await jobResults.report(
+              message: 'Download cancelled',
+              type: ToneToastType.info,
+            );
+          }
+        }
+        return;
+      }
+      final message = uiErrorMessage(
+        e,
+        fallback: 'Could not prepare the download. Check the connection and try again.',
+      );
+      if (!mounted) {
+        final retryEntry = TransferRequest(
+          id: 'extract-retry-${DateTime.now().microsecondsSinceEpoch}',
+          kind: TransferKinds.extractSelection,
+          repositoryId: repository.id,
+          remote: SelectedRepositorySessionFacade.effectiveRemoteForRepository(
+            repository,
+          ),
+          path: repository.path,
+          snapshotId: snapshotId,
+          paths: paths,
+          createdAtMillis: DateTime.now().millisecondsSinceEpoch,
+        );
+        await jobResults.report(
+          message: message,
+          type: ToneToastType.error,
+          actionLabel: 'Retry',
+          onAction: () {
+            progressController
+                .retryTransfer(retryEntry, keepPaused: false)
+                .ignore();
+          },
+        );
+        return;
+      }
       showToneToast(
         context,
-        message: uiErrorMessage(
-          e,
-          fallback: 'Could not prepare the download. Check the connection and try again.',
-        ),
+        message: message,
         type: ToneToastType.error,
         actionLabel: 'Retry',
         onAction: () {
           if (mounted && !_extractingSelection) {
-            _extractSelected();
+            _extractSelected(pathsOverride: paths);
           }
         },
       );
@@ -1176,6 +1275,71 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         });
       }
     }
+  }
+
+  bool _isCancelledTransfer(Object error) =>
+      (error is FfiException && error.isCancelled) || isCancelledError(error);
+
+  String _selectionCountLabel(int count) =>
+      '$count file${count == 1 ? '' : 's'}';
+
+  Future<void> _resumeExtract() async {
+    if (_extractingSelection) return;
+    final paused = ref.read(extractPausedProvider);
+    final count = paused?.paths.length ?? _selectedPaths.length;
+    if (count <= 0) return;
+    setState(() {
+      _extractingSelection = true;
+      _activeSelectionCount = count;
+    });
+    final progressController = ref.read(
+      extractProgressControllerProvider.notifier,
+    );
+    try {
+      // The controller finishes the resumed download and reports its outcome
+      // through jobResultsProvider, so it reaches the user even after this
+      // screen is gone.
+      final result = await progressController.resume();
+      if (!mounted) return;
+      if (result != null) {
+        setState(() {
+          _selectMode = false;
+          _selectedPaths.clear();
+        });
+      }
+    } on Object catch (error) {
+      if (!mounted) return;
+      // Paused or cancelled resumes stop silently; real failures are already
+      // reported by the controller.
+      if (_isCancelledTransfer(error)) return;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _extractingSelection = false;
+          _activeSelectionCount = 0;
+        });
+      }
+    }
+  }
+
+  Future<void> _cancelPausedExtract() async {
+    try {
+      await ref.read(extractProgressControllerProvider.notifier).cancel();
+    } on Object catch (error) {
+      debugPrint('[SnapshotBrowser] cancel paused download failed: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _selectMode = false;
+      _selectedPaths.clear();
+      _activeSelectionCount = 0;
+      _extractingSelection = false;
+    });
+    showToneToast(
+      context,
+      message: 'Download cancelled',
+      type: ToneToastType.info,
+    );
   }
 
   Future<void> _showImagePreview(
@@ -1326,22 +1490,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }
   }
 
-  String _fmtSize(dynamic raw) {
-    final bytes = (raw as num?)?.toInt() ?? 0;
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
-
-  String? _fmtEntryDate(Map<String, dynamic> entry) {
+  String? _fmtEntryDate(Map<String, dynamic> entry, {bool withYear = false}) {
     final raw = entry['mtime'];
     if (raw is! String || raw.trim().isEmpty) return null;
     final parsed = DateTime.tryParse(raw)?.toLocal();
     if (parsed == null) return null;
-    // Short month and day ("Dec 11"), as the browser rows show it.
+    // Short month and day ("Dec 11") for rows; add the year.
     const months = [
       'Jan',
       'Feb',
@@ -1356,16 +1510,17 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       'Nov',
       'Dec',
     ];
-    return '${months[parsed.month - 1]} ${parsed.day}';
+    final day = '${months[parsed.month - 1]} ${parsed.day}';
+    return withYear ? '$day, ${parsed.year}' : day;
   }
 
-  String _entrySubtitle(Map<String, dynamic> entry) {
+  String _entrySubtitle(Map<String, dynamic> entry, {bool withYear = false}) {
     final type = entry['type'] as String? ?? 'file';
-    final date = _fmtEntryDate(entry);
+    final date = _fmtEntryDate(entry, withYear: withYear);
     if (type == 'dir') {
       return date == null ? 'Folder' : 'Folder · $date';
     }
-    final size = _fmtSize(entry['size']);
+    final size = TransferFormatters.formatBytes(_entrySize(entry));
     return date == null ? size : '$size · $date';
   }
 
@@ -1458,50 +1613,89 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   Widget _buildConsumerHeader(BuildContext context) {
     final mono = context.mono;
     final brightness = Theme.of(context).brightness;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              flex: widget.onChangeVersion != null ? 2 : 1,
-              child: Text(
-                'Files',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.toneTabTitle,
+    final wide = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint;
+    return Padding(
+      padding: EdgeInsets.only(top: wide ? 0 : 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: widget.onChangeVersion != null ? 2 : 1,
+                child: Text(
+                  'Files',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.toneTabTitle,
+                ),
               ),
-            ),
-            if (widget.onChangeVersion != null)
-              Flexible(
-                flex: 3,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: ToneLink(
-                    label: widget.changeVersionLabel,
-                    color: ToneRole.device.accent(brightness),
-                    onTap: widget.onChangeVersion,
+              if (widget.onChangeVersion != null)
+                Flexible(
+                  flex: 3,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Transform.translate(
+                      offset: Offset(0, wide ? 6 : 5),
+                      child: ToneLink(
+                        label: widget.changeVersionLabel,
+                        color: ToneRole.device.accent(brightness),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 0,
+                          vertical: 6,
+                        ),
+                        onTap: widget.onChangeVersion,
+                      ),
+                    ),
+                  ),
+                ),
+              SizedBox(width: wide ? 18 : 8),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Transform.translate(
+                  offset: Offset(wide ? 4 : 0, 0),
+                  child: ToneTapTarget(
+                    minSize: 44,
+                    layoutWidth: 22,
+                    layoutHeight: 22,
+                    child: Semantics(
+                      button: true,
+                      label: 'View, sort and filter',
+                      onTap: _showFilesMenu,
+                      excludeSemantics: true,
+                      child: Tooltip(
+                        message: 'View, sort and filter',
+                        excludeFromSemantics: true,
+                        child: InkWell(
+                          onTap: _showFilesMenu,
+                          borderRadius: BorderRadius.circular(6),
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: QuietIcon(
+                              'ellipsis',
+                              size: 22,
+                              color: mono.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: 'View, sort and filter',
-              onPressed: _showFilesMenu,
-              icon: QuietIcon('ellipsis', size: 22, color: mono.ink),
-              visualDensity: VisualDensity.compact,
+            ],
+          ),
+          if (widget.headerSubtitle != null) ...[
+            SizedBox(height: wide ? 10 : 8),
+            Text(
+              widget.headerSubtitle!,
+              style: context.toneBody.copyWith(fontSize: 13),
             ),
           ],
-        ),
-        if (widget.headerSubtitle != null) ...[
-          const SizedBox(height: 2),
-          Text(
-            widget.headerSubtitle!,
-            style: context.toneBody.copyWith(fontSize: 13),
-          ),
         ],
-      ],
+      ),
     );
   }
 
@@ -1522,7 +1716,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text('VIEW', style: context.toneSectionLabel),
-                const SizedBox(height: 8),
+                SizedBox(height: wide ? 6 : 4),
                 ToneSegmented<FilesLayout>(
                   options: const [
                     ToneSelectOption(
@@ -1545,7 +1739,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                     sheetSetState(() => layout = value);
                   },
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: wide ? 10 : 6),
                 Align(
                   alignment: Alignment.centerRight,
                   child: Text(
@@ -1553,9 +1747,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                     style: context.toneSectionLabel.copyWith(color: mono.muted),
                   ),
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: wide ? 16 : 6),
                 Text('SORT', style: context.toneSectionLabel),
-                const SizedBox(height: 4),
+                SizedBox(height: wide ? 6 : 4),
                 for (final value in SnapshotBrowserSortOption.values)
                   InkWell(
                     onTap: () => sheetSetState(() => sort = value),
@@ -1587,9 +1781,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       ),
                     ),
                   ),
-                const SizedBox(height: 16),
+                SizedBox(height: wide ? 8 : 6),
                 Text('FILTER', style: context.toneSectionLabel),
-                const SizedBox(height: 10),
+                const SizedBox(height: 4),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -1615,7 +1809,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 24),
+                SizedBox(height: wide ? 21 : 14),
                 ToneButton(
                   label: 'Apply',
                   expand: true,
@@ -1669,10 +1863,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   Widget _buildSearchField({bool inToolbar = false}) {
+    final wide = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint;
+    final hasPath = !widget.consumerMode || _pathStack.length > 1;
     return Padding(
       padding: inToolbar
           ? const EdgeInsets.only(bottom: 8)
-          : const EdgeInsets.only(top: 4, bottom: 8),
+          : EdgeInsets.only(top: wide ? 4 : (hasPath ? 4 : 15), bottom: 8),
       child: ToneField(
         controller: _searchController,
         hint: 'Search this folder',
@@ -1686,8 +1882,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
             : IconButton(
                 tooltip: 'Clear search',
                 constraints: const BoxConstraints.tightFor(
-                  width: 40,
-                  height: 40,
+                  width: 44,
+                  height: 44,
                 ),
                 padding: EdgeInsets.zero,
                 visualDensity: VisualDensity.compact,
@@ -1715,8 +1911,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final rootBase = _rootPath == '/' ? '' : _rootPath;
     return Padding(
       padding: EdgeInsets.only(
-        top: inToolbar ? 0 : 20,
-        bottom: inToolbar ? 8 : 4,
+        top: inToolbar ? 0 : (_selectMode ? 8 : 23),
+        bottom: inToolbar ? 8 : (_selectMode ? 2 : 4),
       ),
       child: Row(
         children: [
@@ -1734,13 +1930,18 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                         : null,
                   ),
                   for (var index = 0; index < segments.length; index++) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: QuietGlyph(
-                        'chevron-right',
-                        size: 13,
-                        color: context.quietFaint,
-                      ),
+                    const SizedBox(width: 3),
+                    QuietGlyph(
+                      'chevron-right',
+                      size: 13,
+                      color: context.quietFaint,
+                    ),
+                    SizedBox(
+                      width:
+                          MediaQuery.sizeOf(context).width >=
+                              toneSheetBreakpoint
+                          ? 18
+                          : 15,
                     ),
                     _PathSegment(
                       label: segments[index],
@@ -1800,7 +2001,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       );
     }
 
-    final leading = _selectMode && isFile
+    final phoneSelect = _selectMode && !wide;
+    final leading = phoneSelect && isFile
         ? ToneCheckbox(
             value: isSelected,
             semanticLabel: name,
@@ -1811,6 +2013,43 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
             height: thumbSide,
             child: _buildPreviewBox(entry, height: thumbSide, tiny: true),
           );
+    final nameSub = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: phoneSelect && isFile ? 14.5 : 15,
+            height: 20 / (phoneSelect && isFile ? 14.5 : 15),
+            fontWeight: phoneSelect && isFile
+                ? FontWeight.w400
+                : FontWeight.w500,
+            color: mono.ink,
+          ),
+        ),
+        SizedBox(height: wide ? 3 : 1),
+        if (isFolderLoading)
+          const _TileSkeletonLines(compact: true)
+        else
+          Text(
+            _entrySubtitle(entry),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: phoneSelect && isFile ? 12 : 12.5,
+              height: phoneSelect && isFile ? 17 / 12 : 17 / 12.5,
+              fontWeight: FontWeight.w400,
+              color: mono.muted,
+            ),
+          ),
+      ],
+    );
 
     final tile = Material(
       color: isPaneSelected ? mono.raised : Colors.transparent,
@@ -1839,68 +2078,94 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   _enterSelectMode(fullPath);
                 }
               },
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: rowHeight),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              _selectMode && isFile ? 16 : 14,
-              8,
-              _selectMode ? 14 : 4,
-              8,
-            ),
-            child: Row(
-              children: [
-                leading,
-                SizedBox(width: _selectMode && isFile ? 12 : 12),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+        child: wide
+            ? ConstrainedBox(
+                constraints: BoxConstraints(minHeight: rowHeight),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 0, 0),
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 15,
-                          height: 20 / 15,
-                          fontWeight: FontWeight.w500,
-                          color: mono.ink,
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: (rowHeight - thumbSide) / 2,
+                        ),
+                        child: leading,
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 15),
+                          child: nameSub,
                         ),
                       ),
-                      const SizedBox(height: 1),
-                      if (isFolderLoading)
-                        const _TileSkeletonLines(compact: true)
-                      else
-                        Text(
-                          _entrySubtitle(entry),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 12.5,
-                            height: 17 / 12.5,
-                            fontWeight: FontWeight.w400,
-                            color: mono.muted,
+                      if (_selectMode && isFile)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: (rowHeight - 22) / 2,
+                            right: 24,
                           ),
-                        ),
+                          child: ToneCheckbox(
+                            value: isSelected,
+                            semanticLabel: name,
+                            onChanged: (_) => _toggleSelect(fullPath),
+                          ),
+                        )
+                      else if (_selectMode && !isFile)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: (rowHeight - 16) / 2,
+                            right: 28,
+                          ),
+                          child: const ToneRowChevron(size: 16),
+                        )
+                      else
+                        const SizedBox(width: 48),
                     ],
                   ),
                 ),
-                // Room for the ⋯ button, which sits outside the merged row
-                // semantics so screen readers can reach it.
-                if (!_selectMode)
-                  const SizedBox(width: 48)
-                else if (!isFile) ...[
-                  const SizedBox(width: 8),
-                  const ToneRowChevron(),
-                ],
-              ],
-            ),
-          ),
-        ),
+              )
+            : ConstrainedBox(
+                constraints: BoxConstraints(minHeight: rowHeight),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    phoneSelect && isFile ? 16 : 14,
+                    phoneSelect && isFile ? 6 : 8,
+                    _selectMode ? 20 : 4,
+                    phoneSelect && isFile ? 10 : 8,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: phoneSelect && isFile
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      phoneSelect && isFile
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: leading,
+                            )
+                          : leading,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: phoneSelect && isFile
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 5),
+                                child: nameSub,
+                              )
+                            : nameSub,
+                      ),
+                      // Room for the ⋯ button, which sits outside the merged
+                      // row semantics so screen readers can reach it.
+                      if (!_selectMode)
+                        const SizedBox(width: 48)
+                      else if (!isFile) ...[
+                        const SizedBox(width: 8),
+                        const ToneRowChevron(),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
       ),
     );
 
@@ -1921,10 +2186,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           Positioned(
             top: 0,
             bottom: 0,
-            right: 2,
-            child: Center(
-              child: _entryMenuButton(entry, fullPath, compact: true),
-            ),
+            right: wide ? 10 : 6,
+            child: Center(child: _entryMenuButton(entry, fullPath)),
           ),
         ],
       );
@@ -1939,29 +2202,31 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }) {
     final mono = context.mono;
     final radius = Radius.circular(ToneRadius.card);
+    final border = Border(
+      left: BorderSide(color: mono.line),
+      right: BorderSide(color: mono.line),
+      top: isFirst ? BorderSide(color: mono.line) : BorderSide.none,
+      bottom: isLast ? BorderSide(color: mono.line) : BorderSide.none,
+    );
+    final shapeRadius = BorderRadius.vertical(
+      top: isFirst ? radius : Radius.zero,
+      bottom: isLast ? radius : Radius.zero,
+    );
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: mono.surface,
-        border: Border(
-          left: BorderSide(color: mono.line),
-          right: BorderSide(color: mono.line),
-          top: isFirst ? BorderSide(color: mono.line) : BorderSide.none,
-          bottom: isLast ? BorderSide(color: mono.line) : BorderSide.none,
-        ),
-        borderRadius: BorderRadius.vertical(
-          top: isFirst ? radius : Radius.zero,
-          bottom: isLast ? radius : Radius.zero,
-        ),
+      decoration: BoxDecoration(color: mono.surface, borderRadius: shapeRadius),
+      foregroundDecoration: BoxDecoration(
+        border: border,
+        borderRadius: shapeRadius,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
           child,
           if (!isLast)
-            Padding(
-              padding: const EdgeInsets.only(left: 16),
+            Positioned(
+              left: 16,
+              right: 0,
+              bottom: 0,
               child: Container(height: 1, color: mono.line),
             ),
         ],
@@ -1984,7 +2249,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         final currentPath = _buildExtractProgressCurrentPath(progress);
         final fraction = progress.bytesTotal > 0 ? progress.fraction : null;
         return Padding(
-          padding: EdgeInsets.fromLTRB(14, wide ? 14 : 12, 14, 10),
+          padding: EdgeInsets.fromLTRB(14, wide ? 15 : 13, 14, 10),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1993,7 +2258,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 height: thumbSide,
                 child: _buildPreviewBox(entry, height: thumbSide, tiny: true),
               ),
-              const SizedBox(width: 14),
+              SizedBox(width: wide ? 16 : 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2024,7 +2289,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 5),
                     Text(
                       summary,
                       maxLines: 1,
@@ -2036,7 +2301,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                         color: mono.muted,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    SizedBox(height: wide ? 10 : 8),
                     ToneProgressBar(
                       value: fraction ?? 0,
                       indeterminate: fraction == null,
@@ -2046,7 +2311,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                       semanticLabel: 'Downloading $name',
                     ),
                     if (currentPath != null) ...[
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 12),
                       Text(
                         currentPath,
                         maxLines: 1,
@@ -2283,7 +2548,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       final localPath = await _ffiRepository.extractFile(
         widget.snapshotID,
         fullPath,
-        widget.password,
+        widget.repository.id,
       );
       return await loadThumbnailBytes(localPath);
     } on Object {
@@ -2431,12 +2696,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           icon: 'external-link',
           label: 'Open',
         ),
-        if (!kIsWeb)
-          ToneMenuAction(
-            value: 'share',
-            icon: 'share-2',
-            label: isDir ? 'Share folder' : 'Share',
-          ),
+        ToneMenuAction(
+          value: 'share',
+          icon: 'share-2',
+          label: isDir ? 'Share folder' : 'Share',
+        ),
         const ToneMenuAction(
           value: 'recover',
           icon: 'rotate-ccw',
@@ -2482,7 +2746,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     await showToneSheet<void>(
       context,
       title: name,
-      subtitle: '${isDir ? 'Folder' : _entrySubtitle(entry)}\n$fullPath',
+      subtitle:
+          '${isDir ? 'Folder' : _entrySubtitle(entry, withYear: true)}\n$fullPath',
       builder: (sheetContext) => ToneButton(
         label: 'Close',
         kind: ToneButtonKind.quiet,
@@ -2497,14 +2762,18 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     String fullPath,
     Map<String, dynamic> entry,
   ) async {
-    if (kIsWeb) {
+    if (widget.isWeb) {
       showToneToast(
         context,
         message: 'Sharing works in the desktop and mobile apps.',
         type: ToneToastType.warning,
+        icon: 'share-2',
       );
       return;
     }
+    if (_disposed) return;
+    // Sharing takes the item out of the backup, so it asks like a copy out.
+    if (!await _copyOutApproved([fullPath])) return;
     if (_disposed) return;
     final progressWatch = ref.listenManual(
       extractProgressControllerProvider,
@@ -2523,7 +2792,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       final localPath = await _ffiRepository.extractFileWithProgress(
         snapshotId: widget.snapshotID,
         filePath: fullPath,
-        password: widget.password,
+        backupId: widget.repository.id,
         parentTreeId: parentTreeId,
       );
       final bytes = await readExtractedFileBytes(localPath);
@@ -2562,14 +2831,17 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     String fullPath,
     Map<String, dynamic> entry,
   ) async {
-    if (kIsWeb) {
+    if (widget.isWeb) {
       showToneToast(
         context,
         message: 'Sharing works in the desktop and mobile apps.',
         type: ToneToastType.warning,
+        icon: 'share-2',
       );
       return;
     }
+    if (_disposed) return;
+    if (!await _copyOutApproved([fullPath])) return;
     if (_disposed) return;
     final progressWatch = ref.listenManual(
       extractProgressControllerProvider,
@@ -2588,7 +2860,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       final localPath = await _ffiRepository.extractFileWithProgress(
         snapshotId: widget.snapshotID,
         filePath: fullPath,
-        password: widget.password,
+        backupId: widget.repository.id,
         parentTreeId: parentTreeId,
       );
       final bytes = await zipExtractedFolder(
@@ -2846,10 +3118,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final wide = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint;
     final textGrowth = (MediaQuery.textScalerOf(context).scale(1.0) - 1.0)
         .clamp(0.0, 2.0);
-    final cardHeight = (wide ? 130.0 : 116.0) + 4 + textGrowth * 40;
-    final heroHeight = 180.0 + textGrowth * 40;
+    final cardHeight = (wide ? 130.0 : 116.0) + textGrowth * 40;
+    final heroHeight = 176.0 + textGrowth * 40;
     final thumbHeight = wide ? 76.0 : 54.0;
-    const gap = 10.0;
+    final gap = wide ? 10.0 : 16.0;
     return LayoutBuilder(
       builder: (context, constraints) {
         final cardWidth = (constraints.maxWidth - gap) / 2;
@@ -2857,41 +3129,48 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         // Built lazily, a row of two at a time: a folder can hold thousands
         // of files, and building every card also started a thumbnail
         // download for every photo in it, on screen or not.
-        return ListView.builder(
-          padding: EdgeInsets.only(bottom: wide ? 24 : 90),
-          itemCount: 1 + rows,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return _buildFileCard(
-                entries.first,
-                height: heroHeight,
-                thumbHeight: 110,
-              );
-            }
-            final first = 1 + (index - 1) * 2;
-            final pair = entries.skip(first).take(2).toList();
-            return Padding(
-              padding: const EdgeInsets.only(top: gap),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var i = 0; i < 2; i++) ...[
-                    if (i > 0) const SizedBox(width: gap),
-                    SizedBox(
-                      width: cardWidth,
-                      child: i < pair.length
-                          ? _buildFileCard(
-                              pair[i],
-                              height: cardHeight,
-                              thumbHeight: thumbHeight,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
+        final listTop = !wide && (!widget.consumerMode || _pathStack.length > 1)
+            ? 8.0
+            : 0.0;
+        // Keyed by folder: a new folder fades its rows in again, a refresh does not.
+        return ToneListFade(
+          key: ValueKey(_currentPath),
+          child: ListView.builder(
+            padding: EdgeInsets.only(top: listTop, bottom: wide ? 24 : 90),
+            itemCount: 1 + rows,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _buildFileCard(
+                  entries.first,
+                  height: heroHeight,
+                  thumbHeight: 110,
+                );
+              }
+              final first = 1 + (index - 1) * 2;
+              final pair = entries.skip(first).take(2).toList();
+              return Padding(
+                padding: EdgeInsets.only(top: gap),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < 2; i++) ...[
+                      if (i > 0) SizedBox(width: gap),
+                      SizedBox(
+                        width: cardWidth,
+                        child: i < pair.length
+                            ? _buildFileCard(
+                                pair[i],
+                                height: cardHeight,
+                                thumbHeight: thumbHeight,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
                   ],
-                ],
-              ),
-            );
-          },
+                ),
+              );
+            },
+          ),
         );
       },
     );
@@ -2902,7 +3181,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final textGrowth = (MediaQuery.textScalerOf(context).scale(1.0) - 1.0)
         .clamp(0.0, 2.0);
     if (wide) {
-      final cardHeight = 194.0 + textGrowth * 40;
+      final cardHeight = 190.0 + textGrowth * 40;
       return GridView.builder(
         padding: EdgeInsets.only(bottom: wide ? 24 : 90),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -2919,13 +3198,20 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         ),
       );
     }
-    final cardHeight = 236.0 + textGrowth * 40;
-    return ListView.separated(
-      padding: EdgeInsets.only(bottom: wide ? 24 : 90),
-      itemCount: entries.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) =>
-          _buildFileCard(entries[index], height: cardHeight, thumbHeight: 170),
+    final cardHeight = 232.0 + textGrowth * 40;
+    final listTop = (_pathStack.length > 1) ? 8.0 : 0.0;
+    return ToneListFade(
+      key: ValueKey(_currentPath),
+      child: ListView.separated(
+        padding: EdgeInsets.only(top: listTop, bottom: wide ? 24 : 90),
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) => _buildFileCard(
+          entries[index],
+          height: cardHeight,
+          thumbHeight: 170,
+        ),
+      ),
     );
   }
 
@@ -3078,104 +3364,111 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               border: Border.all(color: mono.line),
               borderRadius: BorderRadius.circular(ToneRadius.card),
             ),
-            child: ListView.builder(
-              padding: EdgeInsets.zero,
-              itemCount: entries.length,
-              itemBuilder: (context, index) {
-                final entry = entries[index];
-                final name = entry['name'] as String? ?? '';
-                final isDir = _isDirectoryEntry(entry);
-                final active = activeEntry != null
-                    ? name == activeEntry['name']
-                    : activeName != null && name == activeName;
-                final fullPath = _joinPath(directoryPath, name);
-                final isExtracting = _extracting.contains(fullPath);
-                final row = Material(
-                  color: active ? mono.raised : Colors.transparent,
-                  child: InkWell(
-                    onTap: () => onTap(entry),
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 56),
-                      padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              SizedBox(
-                                width: 32,
-                                height: 32,
-                                child: _buildPreviewBox(
-                                  entry,
+            child: ToneListFade(
+              key: ValueKey(directoryPath),
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                itemCount: entries.length,
+                itemBuilder: (context, index) {
+                  final entry = entries[index];
+                  final name = entry['name'] as String? ?? '';
+                  final isDir = _isDirectoryEntry(entry);
+                  final active = activeEntry != null
+                      ? name == activeEntry['name']
+                      : activeName != null && name == activeName;
+                  final fullPath = _joinPath(directoryPath, name);
+                  final isExtracting = _extracting.contains(fullPath);
+                  final row = Material(
+                    color: active ? mono.raised : Colors.transparent,
+                    child: InkWell(
+                      onTap: () => onTap(entry),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 56),
+                        padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 32,
                                   height: 32,
-                                  tiny: true,
+                                  child: _buildPreviewBox(
+                                    entry,
+                                    height: 32,
+                                    tiny: true,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontSize: 12.5,
-                                        height: 17 / 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: mono.ink,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'Inter',
+                                          fontSize: 12.5,
+                                          height: 17 / 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: mono.ink,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(height: 1),
-                                    Text(
-                                      _entrySubtitle(entry),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontSize: 11,
-                                        height: 15 / 11,
-                                        color: mono.muted,
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        _entrySubtitle(entry),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'Inter',
+                                          fontSize: 11,
+                                          height: 15 / 11,
+                                          color: mono.muted,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              if (isDir) const ToneRowChevron(size: 14),
-                            ],
-                          ),
-                          if (isExtracting)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6, left: 40),
-                              child: _buildColumnProgress(name),
+                                if (isDir) const ToneRowChevron(size: 14),
+                              ],
                             ),
-                        ],
+                            if (isExtracting)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 6,
+                                  left: 40,
+                                ),
+                                child: _buildColumnProgress(name),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (index > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 12),
-                        child: Container(height: 1, color: mono.line),
+                  );
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (index > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 12),
+                          child: Container(height: 1, color: mono.line),
+                        ),
+                      MergeSemantics(
+                        child: Semantics(
+                          button: true,
+                          selected: active,
+                          child: row,
+                        ),
                       ),
-                    MergeSemantics(
-                      child: Semantics(
-                        button: true,
-                        selected: active,
-                        child: row,
-                      ),
-                    ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -3429,23 +3722,33 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 6, 0),
-            child: Row(
+          SizedBox(
+            height: 40,
+            child: Stack(
               children: [
-                Expanded(
+                Positioned(
+                  left: 16,
+                  top: 18,
                   child: Text('DETAILS', style: context.toneSectionLabel),
                 ),
-                IconButton(
-                  tooltip: 'Close details',
-                  constraints: const BoxConstraints.tightFor(
-                    width: 40,
-                    height: 40,
+                Positioned(
+                  right: 9,
+                  top: 3,
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: IconButton(
+                      tooltip: 'Close details',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 44,
+                        height: 44,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _detailsPaneOpen = false),
+                      icon: QuietGlyph('x', size: 18, color: mono.muted),
+                    ),
                   ),
-                  padding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => setState(() => _detailsPaneOpen = false),
-                  icon: QuietGlyph('x', size: 18, color: mono.muted),
                 ),
               ],
             ),
@@ -3515,6 +3818,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 : ToneButton(
                     label: isDir ? 'Open folder' : 'Recover file',
                     kind: ToneButtonKind.secondary,
+                    height: 44,
                     expand: true,
                     onPressed: () {
                       if (isDir) {
@@ -3545,7 +3849,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       required String body,
     }) {
       return SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(8, wide ? 30 : 8, 8, wide ? 24 : 90),
+        padding: EdgeInsets.fromLTRB(8, wide ? 30 : 0, 8, wide ? 24 : 90),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
@@ -3629,13 +3933,22 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       _selectedEntry = null;
     }
     Widget buildList() {
-      return ListView.builder(
-        padding: EdgeInsets.only(bottom: wide ? 24 : 90),
-        itemCount: visible.length,
-        itemBuilder: (context, index) => _buildListTile(
-          visible[index],
-          isFirst: index == 0,
-          isLast: index == visible.length - 1,
+      final listTop =
+          !wide &&
+              !_selectMode &&
+              (!widget.consumerMode || _pathStack.length > 1)
+          ? 8.0
+          : 0.0;
+      return ToneListFade(
+        key: ValueKey(_currentPath),
+        child: ListView.builder(
+          padding: EdgeInsets.only(top: listTop, bottom: wide ? 24 : 90),
+          itemCount: visible.length,
+          itemBuilder: (context, index) => _buildListTile(
+            visible[index],
+            isFirst: index == 0,
+            isLast: index == visible.length - 1,
+          ),
         ),
       );
     }
@@ -3667,11 +3980,23 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         return const ToneSkeletonGrid(count: 8, aspectRatio: 1.45);
       case FilesLayout.list:
       case FilesLayout.columns:
+        final skeletonTop =
+            !wide && (!widget.consumerMode || _pathStack.length > 1)
+            ? 8.0
+            : 0.0;
         return SingleChildScrollView(
-          padding: EdgeInsets.only(bottom: wide ? 24 : 90),
+          padding: EdgeInsets.only(top: skeletonTop, bottom: wide ? 24 : 90),
           child: ToneSkeleton(rows: wide ? 8 : 6, rowHeight: wide ? 84 : 64),
         );
     }
+  }
+
+  TransferRequest? _pausedForScreen(TransferRequest? paused) {
+    if (paused == null || paused.kind != TransferKinds.extractSelection) {
+      return null;
+    }
+    if (paused.snapshotId != widget.snapshotID) return null;
+    return paused;
   }
 
   @override
@@ -3683,6 +4008,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           (entry) => (entry['type'] as String? ?? '') != 'dir',
         ) ??
         false;
+    final pausedHere = _pausedForScreen(ref.watch(extractPausedProvider));
+    final showSelectionBar =
+        (_selectMode && _selectedPaths.isNotEmpty) || pausedHere != null;
     final wide = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     final phonePillBottom = 64.0 + (safeBottom > 12 ? safeBottom : 12.0) + 10.0;
@@ -3715,11 +4043,14 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Expanded(child: _buildPathRow(inToolbar: true)),
+                SizedBox(width: 304, child: _buildPathRow(inToolbar: true)),
                 const SizedBox(width: 16),
                 SizedBox(width: 380, child: _buildSearchField(inToolbar: true)),
-                const SizedBox(width: 16),
-                SizedBox(width: 360, child: _buildViewSegmented()),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SizedBox(width: 360, child: _buildViewSegmented()),
+                ),
               ],
             );
           }
@@ -3754,11 +4085,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       scrollable: false,
       // Only the selection bar shows extract progress, which updates every
       // 300 ms; watch it here so the folder listing does not rebuild.
-      bottom: _selectMode && _selectedPaths.isNotEmpty
+      bottom: showSelectionBar
           ? Consumer(
               builder: (context, ref, _) => _buildSelectionBar(
                 ref.watch(extractProgressControllerProvider),
                 ref.watch(extractTransferSpeedProvider),
+                _pausedForScreen(ref.watch(extractPausedProvider)),
               ),
             )
           : null,
@@ -3771,7 +4103,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
             _buildSelectionHeader(context, currentEntries)
           else
             _buildPushedHeader(context, hasSelectableFiles),
-          navigation,
+          Padding(
+            padding: widget.consumerMode && wide
+                ? EdgeInsets.only(top: rootFilesTab ? 27 : 39, bottom: 16)
+                : EdgeInsets.zero,
+            child: navigation,
+          ),
           if (_reconnectBannerVisible && _reconnectLabel() != null)
             Padding(
               padding: EdgeInsets.only(top: 4, bottom: 12, right: paneReserved),
@@ -3788,29 +4125,36 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       ),
     );
 
-    return PopScope(
-      canPop: _pathStack.length <= 1 && !_selectMode,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
-          if (_selectMode) {
-            _exitSelectMode();
-          } else {
-            _onPop();
+    final inlineJobIds = <String>[
+      if (_extracting.isNotEmpty || _extractingSelection || pausedHere != null)
+        'extract',
+    ];
+    return InlineJobRegistration(
+      jobIds: inlineJobIds,
+      child: PopScope(
+        canPop: _pathStack.length <= 1 && !_selectMode,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            if (_selectMode) {
+              _exitSelectMode();
+            } else {
+              _onPop();
+            }
           }
-        }
-      },
-      child: Stack(
-        children: [
-          page,
-          if (showJobPill)
-            Positioned(
-              left: wide ? null : 24,
-              right: wide ? 30 : 24,
-              bottom: wide ? 34 : phonePillBottom,
-              width: wide ? 342 : null,
-              child: _buildJobPill(),
-            ),
-        ],
+        },
+        child: Stack(
+          children: [
+            page,
+            if (showJobPill)
+              Positioned(
+                left: wide ? null : 24,
+                right: wide ? 30 : 24,
+                bottom: wide ? 34 : phonePillBottom,
+                width: wide ? 342 : null,
+                child: _buildJobPill(),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -3827,7 +4171,14 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         Row(
           children: [
             const Spacer(),
-            QuietBackRow(onBack: onBack),
+            // Same lift as the shared pushed header (tone_pushed_header):
+            // QuietBackRow centres its glyph in the 48 px target, the designs
+            // draw the arrow 48 px above the title, so the glyph moves up 16
+            // while the layout size stays put.
+            Transform.translate(
+              offset: const Offset(0, -16),
+              child: QuietBackRow(onBack: onBack),
+            ),
           ],
         ),
         const SizedBox(height: 4),
@@ -3875,67 +4226,178 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final mono = context.mono;
     final brightness = Theme.of(context).brightness;
     final wide = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint;
-    final selectAll = currentEntries == null
-        ? null
-        : ToneLink(
-            label: 'Select all',
-            color: ToneRole.device.accent(brightness),
-            onTap: () => _selectAll(currentEntries),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-          );
-    final cancel = ToneLink(
-      label: 'Cancel',
-      color: mono.muted,
-      onTap: _exitSelectMode,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-    );
-    final back = QuietBackRow(onBack: _exitSelectMode);
+    final accent = ToneRole.device.accent(brightness);
     if (wide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
+      return SizedBox(
+        height: 65,
+        child: Stack(
+          children: [
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(widget.snapshotLabel, style: context.toneTabTitle),
-                const SizedBox(height: 6),
+                const SizedBox(height: 10),
                 Text(
                   _repository.name,
                   style: context.toneBody.copyWith(fontSize: 13),
                 ),
               ],
             ),
-          ),
-          if (selectAll != null) selectAll,
-          cancel,
-          const SizedBox(width: 4),
-          back,
-        ],
+            if (currentEntries != null)
+              Positioned(
+                right: 224,
+                top: 12,
+                child: InkWell(
+                  onTap: () => _selectAll(currentEntries),
+                  child: Text(
+                    'Select all',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13,
+                      height: 20 / 13,
+                      fontWeight: FontWeight.w600,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              right: 64,
+              top: 12,
+              child: InkWell(
+                onTap: _exitSelectMode,
+                child: Text(
+                  'Cancel',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    height: 20 / 13,
+                    fontWeight: FontWeight.w600,
+                    color: mono.muted,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 0,
+              top: 10,
+              child: ToneTapTarget(
+                minSize: 44,
+                layoutWidth: 18,
+                layoutHeight: 18,
+                child: Semantics(
+                  button: true,
+                  label: 'Exit selection',
+                  onTap: _exitSelectMode,
+                  excludeSemantics: true,
+                  child: InkWell(
+                    onTap: _exitSelectMode,
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: QuietGlyph(
+                        'arrow-left',
+                        size: 18,
+                        color: mono.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (selectAll != null) Flexible(child: selectAll),
-                  const SizedBox(width: 4),
-                  Flexible(child: cancel),
-                ],
+        SizedBox(
+          height: 23,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (currentEntries != null)
+                      Flexible(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: InkWell(
+                              onTap: () => _selectAll(currentEntries),
+                              child: Text(
+                                'Select all',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 13,
+                                  height: 20 / 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 26),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: InkWell(
+                        onTap: _exitSelectMode,
+                        child: Text(
+                          'Cancel',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13,
+                            height: 20 / 13,
+                            fontWeight: FontWeight.w600,
+                            color: mono.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    ToneTapTarget(
+                      minSize: 44,
+                      layoutWidth: 18,
+                      layoutHeight: 18,
+                      child: Semantics(
+                        button: true,
+                        label: 'Exit selection',
+                        onTap: _exitSelectMode,
+                        excludeSemantics: true,
+                        child: InkWell(
+                          onTap: _exitSelectMode,
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: QuietGlyph(
+                              'arrow-left',
+                              size: 18,
+                              color: mono.muted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            back,
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 25),
         Text(widget.snapshotLabel, style: context.tonePushedTitle),
-        const SizedBox(height: 8),
+        const SizedBox(height: 9),
         Text(
           _repository.name,
           style: context.toneBody.copyWith(fontSize: 13.5),
@@ -4032,7 +4494,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   Widget _buildSelectionBar(
     ExtractProgress extractProgress,
     double extractTransferSpeed,
+    TransferRequest? paused,
   ) {
+    final pausedMode = paused != null;
+    final count = pausedMode ? paused.paths.length : _selectedPaths.length;
+    final countLabel = _selectionCountLabel(count);
     final currentPath = _buildExtractProgressCurrentPath(extractProgress);
     final mono = context.mono;
     final brightness = Theme.of(context).brightness;
@@ -4040,6 +4506,16 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final summary = _buildExtractProgressSummary(
       extractProgress,
       extractTransferSpeed,
+    );
+    final pausedLabel = Text(
+      'Paused',
+      style: TextStyle(
+        fontFamily: 'Inter',
+        fontSize: 13.5,
+        height: 20 / 13.5,
+        fontWeight: FontWeight.w600,
+        color: ToneRole.amber.accent(brightness),
+      ),
     );
     final progressDetails = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4055,7 +4531,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           ),
         ),
         if (currentPath != null) ...[
-          const SizedBox(height: 4),
+          SizedBox(height: wide ? 4 : 3),
           Text(
             currentPath,
             maxLines: 1,
@@ -4074,16 +4550,16 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       label: 'Cancel',
       color: ToneRole.device.accent(brightness),
       fontSize: 13.5,
-      onTap: _cancelExtract,
-      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 0),
+      onTap: pausedMode ? _cancelPausedExtract : _cancelSelectionExtract,
+      padding: EdgeInsets.symmetric(vertical: wide ? 2 : 0, horizontal: 0),
     );
 
     return Container(
       padding: EdgeInsets.fromLTRB(
         wide ? 0 : 24,
-        12,
+        wide ? 12 : 10,
         wide ? 0 : 24,
-        wide ? 12 : 88,
+        wide ? 26 : 108,
       ),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: mono.line)),
@@ -4093,21 +4569,24 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Semantics(
-                  liveRegion: true,
-                  label:
-                      '${_selectedPaths.length} ${_selectedPaths.length == 1 ? 'file' : 'files'} selected',
-                  child: ExcludeSemantics(
-                    child: Text(
-                      _selectedFileCountLabel,
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 14,
-                        height: 20 / 14,
-                        fontWeight: FontWeight.w600,
-                        color: mono.ink,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Semantics(
+                    liveRegion: true,
+                    label: '$count ${count == 1 ? 'file' : 'files'} selected',
+                    child: ExcludeSemantics(
+                      child: Text(
+                        countLabel,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 14,
+                          height: 20 / 14,
+                          fontWeight: FontWeight.w600,
+                          color: mono.ink,
+                        ),
                       ),
                     ),
                   ),
@@ -4116,17 +4595,41 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               const SizedBox(width: 16),
               SizedBox(
                 width: 150,
-                child: ToneButton(
-                  label: 'Download',
-                  loading: _extractingSelection,
-                  onPressed: _extractingSelection ? null : _extractSelected,
-                  expand: true,
-                ),
+                child: pausedMode
+                    ? ToneButton(
+                        label: 'Resume',
+                        icon: 'play',
+                        kind: ToneButtonKind.secondary,
+                        height: 44,
+                        onPressed: _extractingSelection ? null : _resumeExtract,
+                        expand: true,
+                      )
+                    : ToneButton(
+                        label: 'Download',
+                        loading: _extractingSelection,
+                        height: 44,
+                        onPressed: _extractingSelection
+                            ? null
+                            : _extractSelected,
+                        expand: true,
+                      ),
               ),
             ],
           ),
-          if (_extractingSelection) ...[
-            const SizedBox(height: 12),
+          if (pausedMode) ...[
+            const SizedBox(height: 6),
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [cancel, const SizedBox(width: 16), pausedLabel],
+              )
+            else ...[
+              cancel,
+              const SizedBox(height: 2),
+              pausedLabel,
+            ],
+          ] else if (_extractingSelection) ...[
+            SizedBox(height: wide ? 12 : 4),
             ToneProgressBar(
               value: extractProgress.bytesTotal > 0
                   ? extractProgress.fraction
@@ -4149,7 +4652,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               )
             else ...[
               cancel,
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               progressDetails,
             ],
           ],
@@ -4282,23 +4785,24 @@ class _PathSegment extends StatelessWidget {
     );
 
     if (onTap == null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-        child: text,
+      return SizedBox(
+        height: 22,
+        child: Align(alignment: Alignment.topLeft, child: text),
       );
     }
 
-    return Semantics(
-      button: true,
-      label: 'Open $label',
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-            child: Center(child: text),
+    return ToneTapTarget(
+      minSize: 44,
+      layoutHeight: 22,
+      child: Semantics(
+        button: true,
+        label: 'Open $label',
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            height: 22,
+            child: Align(alignment: Alignment.topLeft, child: text),
           ),
         ),
       ),

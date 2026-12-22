@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' as drift;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/ignore/exclude_rules.dart';
 import '../domain/sync_conflict.dart';
 import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
@@ -28,6 +29,16 @@ class SyncPairService {
 
   SyncPairService(this._database);
 
+  /// The engine keeps the copy behind a pinned folder as a pair of its own in
+  /// the same table; its ID starts with this. It is not one of the person's
+  /// pairs, so the lists leave it out.
+  static const hiddenPairPrefix = 'pin-';
+
+  static bool isHidden(String pairId) => pairId.startsWith(hiddenPairPrefix);
+
+  static drift.Expression<bool> _notHidden($SyncPairsTable table) =>
+      table.id.like('$hiddenPairPrefix%').not();
+
   Future<List<SyncPair>> forRepository(String repositoryId) async {
     final rows =
         await (_database.select(_database.syncPairs)
@@ -41,9 +52,11 @@ class SyncPairService {
 
   Future<List<SyncPair>> all() async {
     final rows =
-        await (_database.select(_database.syncPairs)..orderBy([
-              (table) => drift.OrderingTerm(expression: table.createdAt),
-            ]))
+        await (_database.select(_database.syncPairs)
+              ..where(_notHidden)
+              ..orderBy([
+                (table) => drift.OrderingTerm(expression: table.createdAt),
+              ]))
             .get();
     return _mapPairs(rows);
   }
@@ -52,6 +65,7 @@ class SyncPairService {
     final rows =
         await (_database.select(_database.syncPairs)
               ..where((table) => table.enabled.equals(true))
+              ..where(_notHidden)
               ..orderBy([
                 (table) => drift.OrderingTerm(expression: table.createdAt),
               ]))
@@ -175,6 +189,21 @@ class SyncPairService {
     return rows.map(_mapRun).toList(growable: false);
   }
 
+  /// The newest runs of every pair, newest first (Sync activity).
+  Future<List<SyncRun>> recentRuns({int limit = 50}) async {
+    final rows =
+        await (_database.select(_database.syncRuns)
+              ..orderBy([
+                (table) => drift.OrderingTerm(
+                  expression: table.startedAt,
+                  mode: drift.OrderingMode.desc,
+                ),
+              ])
+              ..limit(limit))
+            .get();
+    return rows.map(_mapRun).toList(growable: false);
+  }
+
   Future<void> saveRun(SyncRun run) async {
     await _database
         .into(_database.syncRuns)
@@ -258,6 +287,7 @@ class SyncPairService {
       includeSourceFolder: row.includeSourceFolder,
       destinationPrefix: row.destinationPrefix,
       filters: _decodeFilters(row.filtersJson),
+      excludeRules: ExcludeRules.fromJsonString(row.excludeJson),
       scheduleType: row.scheduleType,
       intervalMinutes: row.intervalMinutes,
       debounceSeconds: row.debounceSeconds,
@@ -334,6 +364,7 @@ class SyncPairService {
       includeSourceFolder: drift.Value(pair.includeSourceFolder),
       destinationPrefix: drift.Value(pair.destinationPrefix),
       filtersJson: drift.Value(_encodeJson(pair.filters, '[]')),
+      excludeJson: drift.Value(pair.excludeRules.toJsonString()),
       scheduleType: drift.Value(pair.scheduleType),
       intervalMinutes: drift.Value(pair.intervalMinutes),
       debounceSeconds: drift.Value(pair.debounceSeconds),

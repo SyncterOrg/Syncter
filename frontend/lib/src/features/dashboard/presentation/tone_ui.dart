@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
@@ -69,6 +70,39 @@ class ToneBackupSettingsCard extends ConsumerWidget {
       },
       loading: () => const ToneSkeleton(rows: 3),
       error: (_, _) => const SizedBox.shrink(),
+    );
+  }
+}
+
+/// List cap shared by Compare versions and the Version history file list.
+const int toneChangeListLimit = 10;
+
+/// The trailing "Show all N files" / "Show fewer" row of a capped change list.
+class ToneShowMoreRow extends StatelessWidget {
+  const ToneShowMoreRow({
+    super.key,
+    required this.total,
+    required this.expanded,
+    required this.onTap,
+    this.noun = 'files',
+  });
+
+  final int total;
+  final bool expanded;
+  final VoidCallback onTap;
+  final String noun;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ToneLink(
+          label: expanded ? 'Show fewer' : 'Show all $total $noun',
+          onTap: onTap,
+        ),
+      ),
     );
   }
 }

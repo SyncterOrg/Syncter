@@ -16,8 +16,7 @@ abstract final class TransferFormatters {
       return '${value.toStringAsFixed(0)} ${units[unitIndex]}';
     }
 
-    final decimals = value < 10 ? 1 : 0;
-    return '${value.toStringAsFixed(decimals)} ${units[unitIndex]}';
+    return '${value.toStringAsFixed(1)} ${units[unitIndex]}';
   }
 
   static String formatRate(num bytesPerSecond) {

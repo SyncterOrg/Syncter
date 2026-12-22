@@ -27,11 +27,11 @@ Widget buildExtractedImagePreview(String localPath, {int? maxDimension}) {
   return Image(
     image: boundedImage(FileImage(File(localPath)), maxDimension),
     fit: BoxFit.contain,
-    errorBuilder: (context, error, stackTrace) => Padding(
-      padding: const EdgeInsets.all(24),
+    errorBuilder: (context, error, stackTrace) => const Padding(
+      padding: EdgeInsets.all(24),
       child: Text(
-        'Could not render image: $error',
-        style: const TextStyle(color: Colors.white),
+        "Couldn't show this image.",
+        style: TextStyle(color: Colors.white),
       ),
     ),
   );

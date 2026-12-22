@@ -29,19 +29,6 @@ class OAuthTokens {
   });
 }
 
-class OAuthRefreshException implements Exception {
-  final String message;
-  final bool userInteractionRequired;
-
-  const OAuthRefreshException(
-    this.message, {
-    this.userInteractionRequired = false,
-  });
-
-  @override
-  String toString() => message;
-}
-
 class OAuthApiException implements Exception {
   final String message;
   final bool authRejected;
@@ -57,7 +44,6 @@ class OAuthApiException implements Exception {
 // ============================================================================
 
 class OAuthService {
-  static const Duration silentRefreshThreshold = Duration(minutes: 5);
   final SyncClientService _syncClient;
 
   OAuthService(this._syncClient);
@@ -111,44 +97,6 @@ class OAuthService {
       'dropbox' => 'dropbox',
       _ => null,
     };
-  }
-
-  bool canSilentlyRefreshRcloneConfig(Map<String, String> config) {
-    final provider = providerForRcloneConfig(config);
-    if (provider == null) {
-      return false;
-    }
-
-    final refreshToken =
-        (_decodeRcloneToken(config)?['refresh_token'] as String?)?.trim();
-    return refreshToken != null && refreshToken.isNotEmpty;
-  }
-
-  bool shouldRefreshRcloneConfig(
-    Map<String, String> config, {
-    Duration threshold = silentRefreshThreshold,
-  }) {
-    if (!canSilentlyRefreshRcloneConfig(config)) {
-      return false;
-    }
-
-    final expiry = _parseTokenExpiry(_decodeRcloneToken(config));
-    if (expiry == null) {
-      return false;
-    }
-
-    return !expiry.isAfter(DateTime.now().toUtc().add(threshold));
-  }
-
-  bool shouldRefreshTokens(
-    OAuthTokens tokens, {
-    Duration threshold = silentRefreshThreshold,
-  }) {
-    final expiry = tokens.expiresAt?.toUtc();
-    if (expiry == null) {
-      return false;
-    }
-    return !expiry.isAfter(DateTime.now().toUtc().add(threshold));
   }
 
   OAuthTokens? tokensFromRcloneConfig(Map<String, String> config) {
@@ -312,74 +260,6 @@ class OAuthService {
       expiresAt: expiresAt,
       clientIdHint: response.clientId,
     );
-  }
-
-  Future<OAuthTokens> refreshTokens({
-    required String provider,
-    required String refreshToken,
-    String? clientIdHint,
-  }) async {
-    _log(
-      'Refreshing token for provider=$provider '
-      'refresh=${_mask(refreshToken)} clientId=${_mask(clientIdHint ?? '')}',
-    );
-
-    try {
-      final response = await _syncClient.refreshOAuthTokens(
-        provider: provider,
-        refreshToken: refreshToken,
-        clientIdHint: clientIdHint,
-      );
-      final expiresAt = _expiresAtFromUnixSeconds(response.expiresAt);
-      final nextRefreshToken = response.refreshToken?.trim();
-
-      return OAuthTokens(
-        accessToken: response.accessToken,
-        refreshToken: nextRefreshToken?.isNotEmpty == true
-            ? nextRefreshToken
-            : refreshToken,
-        expiresAt: expiresAt,
-        clientIdHint: response.clientId ?? clientIdHint,
-      );
-    } catch (error) {
-      final normalized = error.toString().toLowerCase();
-      throw OAuthRefreshException(
-        error.toString(),
-        userInteractionRequired:
-            normalized.contains('invalid_grant') ||
-            normalized.contains('interaction_required') ||
-            normalized.contains('invalid_client') ||
-            normalized.contains('unauthorized_client'),
-      );
-    }
-  }
-
-  Future<Map<String, String>> refreshRcloneConfig(
-    Map<String, String> config,
-  ) async {
-    final provider = providerForRcloneConfig(config);
-    if (provider == null) {
-      throw const OAuthRefreshException(
-        'Silent refresh is not supported for this remote',
-      );
-    }
-
-    final tokenData = _decodeRcloneToken(config);
-    final refreshToken = (tokenData?['refresh_token'] as String?)?.trim();
-    if (refreshToken == null || refreshToken.isEmpty) {
-      throw const OAuthRefreshException(
-        'No refresh token is available for this remote',
-        userInteractionRequired: true,
-      );
-    }
-
-    final refreshed = await refreshTokens(
-      provider: provider,
-      refreshToken: refreshToken,
-      clientIdHint: config['client_id']?.trim(),
-    );
-
-    return withTokensOnRcloneConfig(config, refreshed);
   }
 
   // --------------------------------------------------------------------------

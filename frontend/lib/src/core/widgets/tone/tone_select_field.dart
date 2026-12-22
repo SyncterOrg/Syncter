@@ -35,7 +35,6 @@ class ToneSelectField<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
-    final enabled = onChanged != null;
     final field = Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -58,7 +57,7 @@ class ToneSelectField<T> extends StatelessWidget {
             fontSize: 15,
             height: 20 / 15,
             fontWeight: FontWeight.w400,
-            color: enabled ? mono.ink : mono.muted,
+            color: mono.ink,
           ),
           onTap: onTap,
           items: [
@@ -84,25 +83,22 @@ class ToneSelectField<T> extends StatelessWidget {
       ),
     );
     if (label == null) return field;
-    return Opacity(
-      opacity: enabled || onTap != null ? 1 : 0.5,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            label!,
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 12.5,
-              height: 16 / 12.5,
-              fontWeight: FontWeight.w600,
-              color: mono.ink,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label!,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12.5,
+            height: 16 / 12.5,
+            fontWeight: FontWeight.w600,
+            color: mono.ink,
           ),
-          const SizedBox(height: 6),
-          field,
-        ],
-      ),
+        ),
+        const SizedBox(height: 6),
+        field,
+      ],
     );
   }
 }

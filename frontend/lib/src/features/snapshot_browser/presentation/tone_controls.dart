@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
+import '../../../core/widgets/tone/tone_tap_target.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 
@@ -34,42 +35,57 @@ class ToneLinkBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final mono = context.mono;
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+      height: 64,
       decoration: BoxDecoration(
         color: mono.surface,
+        borderRadius: BorderRadius.circular(ToneRadius.card),
+      ),
+      foregroundDecoration: BoxDecoration(
         border: Border.all(color: mono.line),
         borderRadius: BorderRadius.circular(ToneRadius.card),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Stack(
         children: [
-          Expanded(
-            child: SelectableText(
-              url,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 12.5,
-                height: 18 / 12.5,
-                color: mono.ink,
+          Positioned(
+            left: 16,
+            right: 56,
+            top: 14,
+            bottom: 8,
+            child: ClipRect(
+              child: SelectableText(
+                url,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 12.5,
+                  height: 18 / 12.5,
+                  color: mono.ink,
+                ),
               ),
             ),
           ),
-          Semantics(
-            button: true,
-            label: 'Copy link',
-            onTap: () => _copy(context),
-            excludeSemantics: true,
-            child: Tooltip(
-              message: 'Copy link',
-              excludeFromSemantics: true,
-              child: InkWell(
+          Positioned(
+            right: 22,
+            top: 22,
+            child: ToneTapTarget(
+              minSize: 44,
+              layoutWidth: 20,
+              layoutHeight: 20,
+              child: Semantics(
+                button: true,
+                label: 'Copy link',
                 onTap: () => _copy(context),
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: Center(
-                    child: QuietGlyph('copy', size: 20, color: mono.muted),
+                excludeSemantics: true,
+                child: Tooltip(
+                  message: 'Copy link',
+                  excludeFromSemantics: true,
+                  child: InkWell(
+                    onTap: () => _copy(context),
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: QuietGlyph('copy', size: 20, color: mono.muted),
+                    ),
                   ),
                 ),
               ),

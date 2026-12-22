@@ -7,6 +7,8 @@ import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/sharing/data/sharing_service.dart';
 import 'package:syncter/src/features/sharing/presentation/share_file_screen.dart';
+import 'package:syncter/src/features/account/application/account_status_provider.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
 
 class _FakeSyncClientService extends SyncClientService {
   _FakeSyncClientService(AppDatabase database, this.token)
@@ -38,6 +40,18 @@ void main() {
         overrides: [
           sharingServiceProvider.overrideWithValue(
             _FakeSharingService(database, token: token),
+          ),
+          engineAccountStatusProvider.overrideWith(
+            (ref) async => EngineAccountStatus(
+              vaultOpen: true,
+              signedIn: token != null,
+              email: token == null ? '' : 'user@example.com',
+              emailVerified: true,
+              bundleOpen: true,
+              setupPending: false,
+              mfaPending: false,
+              recoveryKeyUnconfirmed: false,
+            ),
           ),
         ],
         child: MaterialApp(

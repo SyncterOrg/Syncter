@@ -1,11 +1,14 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/platform/app_runtime.dart';
+import '../../../core/vault/secure_storage.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 
@@ -76,7 +79,9 @@ class GlobalBackupDefaults {
 final backupDefaultsServiceProvider = Provider<BackupDefaultsService>((ref) {
   return BackupDefaultsService(
     ref.watch(appDatabaseProvider),
-    const FlutterSecureStorage(),
+    // On Linux this reads the private file, where the legacy
+    // keyring values below never lived, so the migration finds nothing.
+    createSecureStorage(),
     ref.watch(syncClientServiceProvider),
   );
 });
@@ -187,7 +192,23 @@ class BackupDefaultsService {
       return;
     }
 
-    final raw = await _storage.read(key: _globalDefaultsKey);
+    final String? raw;
+    try {
+      raw = await _storage.read(key: _globalDefaultsKey);
+    } on PlatformException {
+      // An unavailable secure store reads like "no legacy value": the
+      // defaults stay at their built-ins and the migration retries on the
+      // next start instead of failing the settings page. On Linux the store
+      // is the private file, which holds no legacy value at
+      // all, so this read simply finds nothing.
+      return;
+    } on FileSystemException {
+      // Same rule for the private file: a record that cannot
+      // be read holds no legacy value this migration may delete, so the
+      // defaults stay at their built-ins and the settings page keeps
+      // working. Nothing is written, and the next start tries again.
+      return;
+    }
     if (raw == null || raw.trim().isEmpty) {
       return;
     }
@@ -197,7 +218,17 @@ class BackupDefaultsService {
         .insertOnConflictUpdate(
           AppPreferencesCompanion.insert(key: _globalDefaultsKey, value: raw),
         );
-    await _storage.delete(key: _globalDefaultsKey);
+    try {
+      await _storage.delete(key: _globalDefaultsKey);
+    } on PlatformException {
+      // The value now lives in the database; a copy the keyring refuses to
+      // delete is harmless, because the migration only runs while the
+      // database has no value.
+    } on FileSystemException {
+      // The same for the private file: the value now lives
+      // in the database, and the migration only runs while the database has
+      // no value, so a leftover copy is never read again.
+    }
   }
 
   Future<String?> _readPreference(String key) async {

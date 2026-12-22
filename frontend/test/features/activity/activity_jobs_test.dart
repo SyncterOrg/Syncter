@@ -19,11 +19,21 @@ class _FakeMaintenance implements MaintenanceRunner {
   final ValueNotifier<MaintenanceJob?> currentJob =
       ValueNotifier<MaintenanceJob?>(null);
 
+  @override
+  final ValueNotifier<List<RepositoryConfig>> waitingCleanups =
+      ValueNotifier<List<RepositoryConfig>>(const []);
+
   int cancels = 0;
+  final waitingCancelled = <String>[];
 
   @override
   Future<void> cancelCurrent() async {
     cancels++;
+  }
+
+  @override
+  Future<void> cancelWaitingCleanup(RepositoryConfig config) async {
+    waitingCancelled.add(config.id);
   }
 
   @override
@@ -117,7 +127,6 @@ void main() {
         id: 'repo-1',
         name: 'Work files',
         path: '/work',
-        password: 'pw',
       );
 
       expect(container.read(activityJobsProvider), isEmpty);
@@ -211,7 +220,7 @@ void main() {
     expect(runner.cancels, 1);
   });
 
-  testWidgets('N1 pill truncates the title but keeps the percentage and +N', (
+  testWidgets('job pill truncates the title but keeps the percentage and +N', (
     tester,
   ) async {
     final jobs = [
@@ -259,7 +268,7 @@ void main() {
   });
 
   testWidgets(
-    'N1+ list offers pause, cancel and Open Activity without a scrim',
+    'job list offers pause, cancel and Open Activity without a scrim',
     (tester) async {
       var paused = 0;
       var cancelled = 0;
@@ -312,4 +321,51 @@ void main() {
       expect(opened, 1);
     },
   );
+
+  testWidgets('a waiting cleanup is a queued amber row in the Activity list and '
+      'its Cancel drops only that cleanup', (tester) async {
+    final maintenance = _FakeMaintenance();
+    final container = ProviderContainer(
+      overrides: [maintenanceRunnerProvider.overrideWithValue(maintenance)],
+    );
+    addTearDown(container.dispose);
+    const repository = RepositoryConfig(
+      id: 'repo-1',
+      name: 'iPhone',
+      path: '/phone',
+    );
+    maintenance.waitingCleanups.value = const [repository];
+    // pumpEventQueue waits on real timers, which a widget test never fires.
+    await tester.pump();
+
+    final job = container.read(activityJobsProvider).single;
+    expect(job.title, 'Cleanup · iPhone');
+    expect(job.subtitle, 'Queued · starts after the backup');
+    expect(job.icon, 'brush-cleaning');
+    expect(job.role, ToneRole.amber);
+    expect(job.queued, isTrue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 358,
+              child: ActivityListPanel(jobs: [job], onOpenActivity: () {}),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Cleanup · iPhone'), findsOneWidget);
+    expect(find.text('Queued · starts after the backup'), findsOneWidget);
+    await tester.tap(find.byTooltip('Cancel Cleanup · iPhone'));
+    await tester.pump();
+    expect(maintenance.waitingCancelled, ['repo-1']);
+  });
 }

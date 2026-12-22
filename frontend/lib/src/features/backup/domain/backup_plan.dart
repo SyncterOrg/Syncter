@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 
+import '../../../core/ignore/exclude_rules.dart' show slashFormPath;
 import '../../sync/domain/sync_types.dart';
 
 /// How often a location's backup runs on its own.
@@ -85,15 +86,20 @@ String? sourceOverlapProblem(
 /// [excludePaths] plus the folder of a local backup, so a backup never
 /// archives itself even when a source folder contains it (plans saved before
 /// sources were checked, or a folder the user can't avoid).
+///
+/// The stored path is slash form on every platform; [context]
+/// is injectable so the Windows form can be produced and tested on any host.
 List<String> excludeBackupLocation(
   List<String> excludePaths, {
   required String backupPath,
   required String backupType,
+  p.Context? context,
 }) {
+  final ctx = context ?? p.context;
   final location = backupPath.trim();
   if (backupType != 'local' || location.isEmpty) return excludePaths;
-  final normalized = p.normalize(location);
-  if (excludePaths.any((path) => p.equals(p.normalize(path), normalized))) {
+  final normalized = slashFormPath(location, context: ctx);
+  if (excludePaths.any((path) => ctx.equals(path, normalized))) {
     return excludePaths;
   }
   return [...excludePaths, normalized];

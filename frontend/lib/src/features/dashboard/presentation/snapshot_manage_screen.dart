@@ -18,12 +18,10 @@ import '../../../core/widgets/tone/tone_icon_button.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
-import '../../../core/widgets/tone/tone_pushed_header.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_sidebar.dart';
-import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../activity/presentation/desktop_sidebar.dart';
@@ -33,6 +31,7 @@ import '../data/repository_metadata_cache_service.dart';
 import '../domain/repository_config.dart';
 import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
+import 'tone_pushed_action_header.dart';
 
 /// Screen that lets users manage snapshots: delete (forget), apply retention
 /// policies, and rewrite snapshots to exclude specific paths.
@@ -75,7 +74,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     _initialVersionCount = widget.group.versions.length;
   }
 
-  String get _password => widget.repository.password;
+  String get _backupId => widget.repository.id;
 
   /// A handle connected to this screen's repository. The shared instance
   /// points at whatever another screen connected last, and these calls
@@ -136,7 +135,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     _versions.sort((a, b) => b.time.compareTo(a.time));
   }
 
-  // ── Forget selected (D-23 → A3 undo) ─────────────────────────────────
+  // ── Forget selected (→ undo) ─────────────────────────────────
 
   Future<void> _forgetSelected() async {
     if (!_canManageSnapshots) {
@@ -156,9 +155,8 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     final container = ProviderScope.containerOf(context, listen: false);
     final store = ref.read(repositoryMetadataStoreProvider);
     final repository = widget.repository;
-    final password = repository.password;
 
-    // A3: the UI acts at once; the irreversible call waits for the toast
+    // The UI acts at once; the irreversible call waits for the toast
     // window to expire, and Undo puts the rows back without touching storage.
     setState(() {
       _selectedIds.clear();
@@ -182,7 +180,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
             container,
             store,
             repository,
-            password,
+            repository.id,
           ),
         );
       },
@@ -196,13 +194,13 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     ProviderContainer container,
     RepositoryMetadataStore store,
     RepositoryConfig repository,
-    String password,
+    String backupId,
   ) async {
     if (mounted) setState(() => _busy = true);
     try {
       final ffi = (await facade.connectRepository(repository)).ffiRepository;
       _running = (ffi, EngineOperation.forget);
-      await ffi.forgetSnapshots(snapshotIds: ids, password: password);
+      await ffi.forgetSnapshots(snapshotIds: ids, backupId: backupId);
       await _invalidateRepositoryStatsWith(container, store, repository);
       _invalidateSnapshotsWith(container, repository);
     } on Exception catch (e) {
@@ -273,7 +271,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     var removedIds = <String>[];
     try {
       final preview = await ffi.forgetByPolicy(
-        password: _password,
+        backupId: _backupId,
         policy: policy,
         dryRun: true,
       );
@@ -304,7 +302,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       return null;
     }
 
-    // D-24: review sheet (keep rows + Versions removed), then commit.
+    // Review sheet (keep rows + Versions removed), then commit.
     final confirmed = await showToneSheet<bool>(
       context,
       title: 'Remove $removed version(s)?',
@@ -386,7 +384,6 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     final container = ProviderScope.containerOf(context, listen: false);
     final store = ref.read(repositoryMetadataStoreProvider);
     final repository = widget.repository;
-    final password = repository.password;
     final removedVersions = removedIds.isEmpty
         ? const <SnapshotSummary>[]
         : _versions
@@ -396,7 +393,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       final ids = removedVersions.map((version) => version.id).toSet();
       setState(() => _versions.removeWhere((v) => ids.contains(v.id)));
     }
-    // A3 undo toast: the irreversible retention run waits for the 5 s window.
+    // Undo toast: the irreversible retention run waits for the 5 s window.
     await showUndoToast(
       context,
       message: 'Removed $removed version(s)',
@@ -415,7 +412,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
             container: container,
             store: store,
             repository: repository,
-            password: password,
+            backupId: repository.id,
             optimisticRemoved: removedVersions,
           ),
         );
@@ -453,7 +450,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       container: container,
       store: store,
       repository: repository,
-      password: repository.password,
+      backupId: repository.id,
     );
   }
 
@@ -464,14 +461,14 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     required ProviderContainer container,
     required RepositoryMetadataStore store,
     required RepositoryConfig repository,
-    required String password,
+    required String backupId,
     List<SnapshotSummary> optimisticRemoved = const [],
   }) async {
     if (mounted) setState(() => _busy = true);
     try {
       _running = (ffi, EngineOperation.forget);
       final result = await ffi.forgetByPolicy(
-        password: password,
+        backupId: backupId,
         policy: policy,
         dryRun: dryRun,
       );
@@ -518,7 +515,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     }
   }
 
-  // ── Rewrite (D-25: input sheet, then review sheet) ───────────────────
+  // ── Rewrite (input sheet, then review sheet) ───────────────────
 
   Future<void> _rewriteSnapshot(SnapshotSummary snapshot) async {
     if (!_canManageSnapshots) {
@@ -590,7 +587,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       await ffi.rewriteSnapshot(
         snapshotId: snapshot.id,
         excludePaths: paths,
-        password: _password,
+        backupId: _backupId,
       );
       await _invalidateRepositoryStats();
       if (!mounted) return;
@@ -622,6 +619,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     final canManageSnapshots = _canManageSnapshots;
     final versionCount = _versions.length;
     final versionLabel = versionCount == 1 ? 'version' : 'versions';
+    final deletedAny = versionCount < _initialVersionCount;
     final wide = MediaQuery.sizeOf(context).width >= 760;
 
     final cancelButton = _running == null
@@ -664,7 +662,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
             ),
           ),
         const ToneSectionHeader('Versions'),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         if (versionCount == 0)
           const ToneEmptyState(
             subject: ToneIllustrationSubject.first,
@@ -702,10 +700,16 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       children: [
         const ToneSectionHeader('Retention policy'),
         const SizedBox(height: 8),
-        const ToneNote(
+        Text(
           'Applying a policy permanently deletes versions outside it.',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            height: 17 / 12,
+            color: context.mono.muted,
+          ),
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: wide ? 23 : 7),
         ToneGroupCard(
           children: [
             _PolicyField(
@@ -735,19 +739,21 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        SizedBox(height: wide ? 12 : 10),
         Align(
           alignment: Alignment.centerLeft,
           child: ToneLink(
             label: 'Dry run first',
             color: ToneRole.device.accent(Theme.of(context).brightness),
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
             onTap: canManageSnapshots ? () => _applyPolicy(dryRun: true) : null,
           ),
         ),
-        const SizedBox(height: 16),
         ToneButton(
           label: 'Apply policy',
           expand: true,
+          height: wide ? 48 : 50,
           loading: _busy,
           onPressed: canManageSnapshots
               ? () => _applyPolicy(dryRun: false)
@@ -757,27 +763,35 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     );
 
     return QuietPage(
-      maxWidth: 1160,
-      vertical: 48,
+      maxWidth: 1200,
+      vertical: 40,
       scrollable: false,
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TonePushedHeader(
+            TonePushedActionHeader(
               title: 'Manage versions',
               subtitle:
                   '$versionCount $versionLabel · ${widget.repository.name}',
               onBack: () => Navigator.of(context).maybePop(),
-              trailing: _selectedIds.isNotEmpty
-                  ? ToneAccentLink(
+              wideEdgeOutset: 80,
+              wideSubtitleGap: 4,
+              action: _selectedIds.isNotEmpty
+                  ? ToneLink(
                       label: 'Delete ${_selectedIds.length}',
-                      role: ToneRole.rose,
+                      color: ToneRole.rose.accent(Theme.of(context).brightness),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 6,
+                      ),
                       onTap: _busy ? null : _forgetSelected,
                     )
                   : null,
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: wide ? 28 : 20),
             if (!canManageSnapshots) ...[
               ToneBanner(
                 role: ToneRole.amber,
@@ -794,10 +808,11 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
                   const SizedBox(width: 40),
                   SizedBox(
                     width: 400,
-                    child: _versions.length < _initialVersionCount
+                    child: deletedAny
                         ? _ManageSidebar(
                             repository: widget.repository,
                             versionCount: _versions.length,
+                            showSettings: false,
                           )
                         : retentionSection,
                   ),
@@ -805,8 +820,10 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
               )
             else ...[
               versionsSection,
-              const SizedBox(height: 32),
-              retentionSection,
+              if (!deletedAny) ...[
+                const SizedBox(height: 16),
+                retentionSection,
+              ],
             ],
             const SizedBox(height: 40),
           ],
@@ -823,10 +840,15 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
 }
 
 class _ManageSidebar extends StatelessWidget {
-  const _ManageSidebar({required this.repository, required this.versionCount});
+  const _ManageSidebar({
+    required this.repository,
+    required this.versionCount,
+    this.showSettings = true,
+  });
 
   final RepositoryConfig repository;
   final int versionCount;
+  final bool showSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -842,8 +864,10 @@ class _ManageSidebar extends StatelessWidget {
             versionCount: versionCount,
           ),
         ),
-        const SizedBox(height: 24),
-        SidebarBackupSettingsSection(repository: repository),
+        if (showSettings) ...[
+          const SizedBox(height: 24),
+          SidebarBackupSettingsSection(repository: repository),
+        ],
       ],
     );
   }
@@ -882,7 +906,7 @@ class _ManageVersionRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: Row(
               children: [
                 ToneCheckbox(
@@ -908,7 +932,7 @@ class _ManageVersionRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 6),
                       Text(
                         dateLabel,
                         maxLines: 1,
@@ -1022,8 +1046,8 @@ class _PolicyField extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontFamily: 'Inter',
-                  fontSize: 14.5,
-                  height: 20 / 14.5,
+                  fontSize: 15,
+                  height: 20 / 15,
                   fontWeight: FontWeight.w500,
                   color: mono.ink,
                 ),
@@ -1040,21 +1064,21 @@ class _PolicyField extends StatelessWidget {
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     fontFamily: 'Inter',
-                    fontSize: 14,
-                    height: 20 / 14,
-                    color: mono.ink,
+                    fontSize: 13,
+                    height: 20 / 13,
+                    color: mono.muted,
                   ),
                   decoration: InputDecoration(
                     hintText: '0',
                     isDense: true,
                     hintStyle: TextStyle(
                       fontFamily: 'Inter',
-                      fontSize: 14,
+                      fontSize: 13,
                       color: mono.faint,
                     ),
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 8,
+                      horizontal: 0,
+                      vertical: 6,
                     ),
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,

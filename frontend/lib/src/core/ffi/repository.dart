@@ -6,12 +6,14 @@ import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../features/auth/data/sync_client_service.dart';
-import '../../features/dashboard/data/repository_config_service.dart';
-import '../../features/setup/data/oauth_service.dart';
+import '../ignore/exclude_rules.dart';
+import '../ignore/ignore_problem.dart';
 import '../platform/app_runtime.dart';
 import 'bridge_platform.dart';
 import 'connection_lock.dart';
 import 'repository_target.dart';
+import 'storage_login.dart';
+import 'transfer_journal.dart';
 
 part 'repository_transport.dart';
 part 'repository.g.dart';
@@ -50,7 +52,7 @@ List<String> _normalizeStringList(Iterable<String> values) {
 
 class BackupRequest {
   final List<String> sources;
-  final String password;
+  final String backupId;
   final List<String> tags;
   final List<String> includePatterns;
   final List<String> excludePatterns;
@@ -65,9 +67,21 @@ class BackupRequest {
   final String compression;
   final String browserUploadSessionId;
 
+  /// Owner recorded on the running engine backup, for job-scoped progress
+  /// and cancel.
+  final String jobId;
+
+  /// Files the app already knows it could not prepare (for example iCloud
+  /// downloads that failed on iOS). The engine merges them into its skipped
+  /// report and never backs them up.
+  final List<BackupPathIssue> preSkipped;
+
+  /// Saved Never back up rules and ask-once answers of the backup.
+  final ExcludeRules excludeRules;
+
   const BackupRequest({
     required this.sources,
-    required this.password,
+    required this.backupId,
     this.tags = const [],
     this.includePatterns = const [],
     this.excludePatterns = const [],
@@ -81,11 +95,14 @@ class BackupRequest {
     this.excludeLargerThan = '',
     this.compression = 'auto',
     this.browserUploadSessionId = '',
+    this.jobId = '',
+    this.preSkipped = const [],
+    this.excludeRules = const ExcludeRules.empty(),
   });
 
   BackupRequest copyWith({
     List<String>? sources,
-    String? password,
+    String? backupId,
     List<String>? tags,
     List<String>? includePatterns,
     List<String>? excludePatterns,
@@ -99,9 +116,12 @@ class BackupRequest {
     String? excludeLargerThan,
     String? compression,
     String? browserUploadSessionId,
+    String? jobId,
+    List<BackupPathIssue>? preSkipped,
+    ExcludeRules? excludeRules,
   }) => BackupRequest(
     sources: sources ?? this.sources,
-    password: password ?? this.password,
+    backupId: backupId ?? this.backupId,
     tags: tags ?? this.tags,
     includePatterns: includePatterns ?? this.includePatterns,
     excludePatterns: excludePatterns ?? this.excludePatterns,
@@ -116,6 +136,9 @@ class BackupRequest {
     compression: compression ?? this.compression,
     browserUploadSessionId:
         browserUploadSessionId ?? this.browserUploadSessionId,
+    jobId: jobId ?? this.jobId,
+    preSkipped: preSkipped ?? this.preSkipped,
+    excludeRules: excludeRules ?? this.excludeRules,
   );
 
   /// Inverse of [toMap]; missing keys take the constructor defaults.
@@ -124,7 +147,7 @@ class BackupRequest {
         (map[key] as List? ?? const []).map((v) => '$v').toList();
     return BackupRequest(
       sources: list('sources'),
-      password: (map['password'] as String?) ?? '',
+      backupId: (map['backupId'] as String?) ?? '',
       tags: list('tags'),
       includePatterns: list('include_patterns'),
       excludePatterns: list('exclude_patterns'),
@@ -137,12 +160,17 @@ class BackupRequest {
       useFsSnapshot: map['use_fs_snapshot'] == true,
       excludeLargerThan: (map['exclude_larger_than'] as String?) ?? '',
       compression: (map['compression'] as String?) ?? 'auto',
+      jobId: (map['job_id'] as String?) ?? '',
+      preSkipped: (map['pre_skipped'] as List? ?? const [])
+          .map(BackupPathIssue.fromMap)
+          .toList(growable: false),
+      excludeRules: ExcludeRules.fromJson(map['exclude_rules']),
     );
   }
 
   Map<String, dynamic> toMap() => {
     'sources': _normalizeStringList(sources),
-    'password': password.trim(),
+    'backupId': backupId.trim(),
     'tags': _normalizeStringList(tags),
     'include_patterns': _normalizeStringList(includePatterns),
     'exclude_patterns': _normalizeStringList(excludePatterns),
@@ -157,6 +185,10 @@ class BackupRequest {
     'compression': compression.trim().isEmpty ? 'auto' : compression.trim(),
     if (browserUploadSessionId.trim().isNotEmpty)
       'browser_upload_session_id': browserUploadSessionId.trim(),
+    if (jobId.trim().isNotEmpty) 'job_id': jobId.trim(),
+    if (preSkipped.isNotEmpty)
+      'pre_skipped': preSkipped.map((issue) => issue.toJson()).toList(),
+    'exclude_rules': excludeRules.toJson(),
   };
 }
 
@@ -230,6 +262,9 @@ class BackupProgress {
   final int totalBytes;
   final int bytesDone;
 
+  /// The job that owns the engine backup, or empty when unowned.
+  final String jobId;
+
   const BackupProgress({
     this.messageType = 'status',
     this.running = false,
@@ -241,6 +276,7 @@ class BackupProgress {
     this.filesDone = 0,
     this.totalBytes = 0,
     this.bytesDone = 0,
+    this.jobId = '',
   });
 
   factory BackupProgress.fromMap(Map<String, dynamic> map) {
@@ -258,6 +294,7 @@ class BackupProgress {
       filesDone: _parseInt(map['files_done']),
       totalBytes: _parseInt(map['total_bytes']),
       bytesDone: _parseInt(map['bytes_done']),
+      jobId: (map['job_id'] as String?)?.trim() ?? '',
     );
   }
 
@@ -272,6 +309,7 @@ class BackupProgress {
     int? filesDone,
     int? totalBytes,
     int? bytesDone,
+    String? jobId,
   }) => BackupProgress(
     messageType: messageType ?? this.messageType,
     running: running ?? this.running,
@@ -283,6 +321,7 @@ class BackupProgress {
     filesDone: filesDone ?? this.filesDone,
     totalBytes: totalBytes ?? this.totalBytes,
     bytesDone: bytesDone ?? this.bytesDone,
+    jobId: jobId ?? this.jobId,
   );
 
   bool get hasByteProgress => totalBytes > 0 || bytesDone > 0;
@@ -320,6 +359,91 @@ abstract final class ResticExitCode {
 }
 
 // ── Typed FFI exception ───────────────────────────────────────────────────────
+/// A path the engine could not read or skipped, with a stable reason.
+class BackupPathIssue {
+  final String path;
+  final String reason;
+
+  const BackupPathIssue({required this.path, required this.reason});
+
+  factory BackupPathIssue.fromMap(Object? raw) {
+    if (raw is! Map) return const BackupPathIssue(path: '', reason: 'other');
+    final reason = (raw['reason'] ?? 'other').toString().trim();
+    return BackupPathIssue(
+      path: (raw['path'] ?? '').toString(),
+      reason: reason.isEmpty ? 'other' : reason,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'path': path, 'reason': reason};
+}
+
+/// Typed result of a backup. [data] keeps the raw engine payload for the
+/// snapshot tree and other existing fields.
+class BackupResult {
+  final Map<String, dynamic> data;
+  final String? snapshotId;
+  final bool snapshotSkipped;
+  final bool dryRun;
+  final int skippedCount;
+  final List<BackupPathIssue> skipped;
+  final List<String> emptySources;
+  final bool allExcluded;
+  final List<IgnoreProblem> ignoreProblems;
+
+  /// Exact number of ignore-file problems when the engine capped
+  /// [ignoreProblems] at 200; null when the list is complete.
+  final int? ignoreProblemsCount;
+
+  const BackupResult({
+    required this.data,
+    this.snapshotId,
+    this.snapshotSkipped = false,
+    this.dryRun = false,
+    this.skippedCount = 0,
+    this.skipped = const [],
+    this.emptySources = const [],
+    this.allExcluded = false,
+    this.ignoreProblems = const [],
+    this.ignoreProblemsCount,
+  });
+
+  factory BackupResult.fromData(Map<String, dynamic> data) {
+    final rawSkipped = data['skipped'];
+    final skipped = rawSkipped is List
+        ? rawSkipped.map(BackupPathIssue.fromMap).toList(growable: false)
+        : const <BackupPathIssue>[];
+    final countRaw = data['skipped_count'];
+    final skippedCount = countRaw is num
+        ? countRaw.toInt()
+        : int.tryParse('${countRaw ?? ''}') ?? skipped.length;
+    final rawEmpty = data['empty_sources'];
+    final emptySources = rawEmpty is List
+        ? rawEmpty.map((e) => e.toString()).toList(growable: false)
+        : const <String>[];
+    final snapshotId = data['snapshot_id'];
+    final problemsCountRaw = data['ignore_problems_count'];
+    return BackupResult(
+      data: data,
+      snapshotId: snapshotId is String && snapshotId.isNotEmpty
+          ? snapshotId
+          : null,
+      snapshotSkipped: data['snapshot_skipped'] == true,
+      dryRun: data['dry_run'] == true,
+      skippedCount: skippedCount,
+      skipped: skipped,
+      emptySources: emptySources,
+      allExcluded: data['all_excluded'] == true,
+      ignoreProblems: IgnoreProblem.listFromJson(data['ignore_problems']),
+      ignoreProblemsCount: problemsCountRaw is num
+          ? problemsCountRaw.toInt()
+          : null,
+    );
+  }
+
+  bool get hasSkippedFiles => skippedCount > 0;
+}
+
 class FfiException implements Exception {
   final String message;
   final String? code;
@@ -329,12 +453,34 @@ class FfiException implements Exception {
   /// unplugged repository): worth retrying on its own with backoff.
   final bool retryable;
 
+  /// Engine data that belonged to the failed response, such as the unreadable
+  /// sources of a stopped backup.
+  final Map<String, dynamic>? data;
+
   const FfiException(
     this.message, {
     this.code,
     this.exitCode,
     this.retryable = false,
+    this.data,
   });
+
+  /// Chosen sources that could not be read (`SOURCE_UNREADABLE`).
+  List<BackupPathIssue> get unreadable {
+    final raw = data?['unreadable'];
+    if (raw is! List) return const [];
+    return raw.map(BackupPathIssue.fromMap).toList(growable: false);
+  }
+
+  /// Files existed but filters excluded every one (`all_excluded`).
+  bool get allExcluded => data?['all_excluded'] == true;
+
+  /// Chosen folders that are empty (`SOURCE_EMPTY`).
+  List<String> get emptySources {
+    final raw = data?['empty_sources'];
+    if (raw is! List) return const [];
+    return raw.map((entry) => entry.toString()).toList(growable: false);
+  }
 
   /// Stopped by the user ([FFIRepository.cancelOperation]), not a failure.
   bool get isCancelled => code == 'CANCELLED';
@@ -388,6 +534,7 @@ abstract final class EngineOperation {
   static const copy = 'copy';
   static const diff = 'diff';
   static const stats = 'stats';
+  static const unlock = 'unlock';
 }
 
 bool isRetryableError(Object error) {
@@ -419,19 +566,31 @@ bool _looksLikeExpiredRemoteAuth(String? message) {
 }
 
 String? _normalizedFfiErrorCode(String? code, String? message) {
-  if (code == 'REMOTE_AUTH_EXPIRED' || _looksLikeExpiredRemoteAuth(message)) {
+  if (code == 'REMOTE_AUTH_EXPIRED' ||
+      code == 'LOGIN_NOT_FOUND' ||
+      _looksLikeExpiredRemoteAuth(message)) {
     return 'REMOTE_AUTH_EXPIRED';
   }
   return code;
 }
 
-void _require(Map<String, dynamic> result, String context) {
+void _require(
+  Map<String, dynamic> result,
+  String context, {
+  bool allowSkippedSourceData = false,
+}) {
   final hasExitCode = result.containsKey('exit_code');
   final exitCode = _parseExitCode(result['exit_code']);
   final hasMalformedExitCode = hasExitCode && exitCode == null;
   final hasKnownExitCode = exitCode != null && ResticExitCode.isKnown(exitCode);
+  final savedWithSkippedFiles =
+      allowSkippedSourceData &&
+      result['success'] == true &&
+      (result['code'] == 'INCOMPLETE_SOURCE_DATA' ||
+          exitCode == ResticExitCode.incompleteSourceData);
   final exitCodeIndicatesFailure =
       hasExitCode &&
+      !savedWithSkippedFiles &&
       (hasMalformedExitCode ||
           !hasKnownExitCode ||
           exitCode != ResticExitCode.success);
@@ -440,7 +599,9 @@ void _require(Map<String, dynamic> result, String context) {
     final rawMessage = (result['error'] as String?)?.trim();
     final code = _normalizedFfiErrorCode(result['code'] as String?, rawMessage);
     final message = code == 'REMOTE_AUTH_EXPIRED'
-        ? 'Cloud authentication expired. Reconnect the cloud account and try again.'
+        ? (result['code'] == 'LOGIN_NOT_FOUND'
+              ? 'Sign in to this storage again.'
+              : 'Cloud authentication expired. Reconnect the cloud account and try again.')
         : rawMessage?.isNotEmpty == true
         ? rawMessage!
         : hasMalformedExitCode
@@ -448,11 +609,13 @@ void _require(Map<String, dynamic> result, String context) {
         : exitCode != null
         ? '$context failed with restic exit code $exitCode'
         : '$context failed (unknown error)';
+    final rawData = result['data'];
     throw FfiException(
       message,
       code: code,
       exitCode: exitCode,
       retryable: result['retryable'] == true,
+      data: rawData is Map ? Map<String, dynamic>.from(rawData) : null,
     );
   }
 }
@@ -460,6 +623,22 @@ void _require(Map<String, dynamic> result, String context) {
 void _repoLog(String message) {
   if (!kDebugMode) return;
   debugPrint('[FFIRepository] $message');
+}
+
+/// Where another device's backup is stored, from the engine's key store.
+class OpenedBackup {
+  const OpenedBackup({
+    required this.remote,
+    required this.path,
+    required this.thisDevice,
+  });
+
+  /// The rclone remote name the engine connects through.
+  final String remote;
+
+  /// The folder on that remote that holds the backup.
+  final String path;
+  final bool thisDevice;
 }
 
 class DirectoryEntriesResult {
@@ -489,10 +668,10 @@ class SnapshotCopyRequest {
   const SnapshotCopyRequest({
     required this.sourceRemote,
     required this.sourcePath,
-    required this.sourcePassword,
+    required this.sourceBackupId,
     required this.destinationRemote,
     required this.destinationPath,
-    required this.destinationPassword,
+    required this.destinationBackupId,
     this.snapshotIds = const [],
     this.host = '',
     this.path = '',
@@ -501,10 +680,10 @@ class SnapshotCopyRequest {
 
   final String sourceRemote;
   final String sourcePath;
-  final String sourcePassword;
+  final String sourceBackupId;
   final String destinationRemote;
   final String destinationPath;
-  final String destinationPassword;
+  final String destinationBackupId;
   final List<String> snapshotIds;
   final String host;
   final String path;
@@ -541,28 +720,17 @@ class RepositoryKeyInfo {
 }
 
 class FFIRepository {
-  FFIRepository(
-    OAuthService oauthService,
-    RepositoryConfigService repositoryConfigService,
-    this._syncClientService,
-  ) : _bridgeRemoteConfigState = _BridgeRemoteConfigState() {
-    _bridgeRemoteConfigCoordinator = _BridgeRemoteConfigCoordinator(
-      oauthService,
-      repositoryConfigService,
-      _bridgeRemoteConfigState,
-    );
-  }
+  FFIRepository(this._syncClientService)
+    : _loginRegistry = _RemoteLoginRegistry();
 
   FFIRepository._view(FFIRepository root, _RepositoryTransport transport)
     : _syncClientService = root._syncClientService,
-      _bridgeRemoteConfigState = root._bridgeRemoteConfigState {
-    _bridgeRemoteConfigCoordinator = root._bridgeRemoteConfigCoordinator;
+      _loginRegistry = root._loginRegistry {
     _setConnectedTransport(transport);
   }
 
   final SyncClientService _syncClientService;
-  final _BridgeRemoteConfigState _bridgeRemoteConfigState;
-  late final _BridgeRemoteConfigCoordinator _bridgeRemoteConfigCoordinator;
+  final _RemoteLoginRegistry _loginRegistry;
   _RepositoryTransport? _transport;
   String? _connectedRemote;
   String? _connectedPath;
@@ -609,7 +777,7 @@ class FFIRepository {
         return _BridgeRepositoryTransport(
           remote: remote,
           path: path,
-          remoteConfigCoordinator: _bridgeRemoteConfigCoordinator,
+          loginRegistry: _loginRegistry,
           isConnectedTo: isConnectedTo,
         );
       case RepositoryTransportKind.embeddedLocal:
@@ -679,12 +847,12 @@ class FFIRepository {
   Future<void> initRepository(
     String remote,
     String path,
-    String password,
+    String backupId,
   ) async {
     final normalizedRemote = remote.trim();
     final normalizedPath = path.trim();
     final transport = _createTransport(normalizedRemote, normalizedPath);
-    await transport.initRepository(password);
+    await transport.initRepository(backupId);
     _setConnectedTransport(transport);
   }
 
@@ -692,9 +860,9 @@ class FFIRepository {
     return _requireConnectedTransport('listSnapshots').listSnapshots();
   }
 
-  Future<void> prepareRepository(String password) async {
+  Future<void> prepareRepository(String backupId) async {
     final prepareKey =
-        '${_connectedRemote ?? ''}|${_connectedPath ?? ''}|${password.trim()}';
+        '${_connectedRemote ?? ''}|${_connectedPath ?? ''}|${backupId.trim()}';
     final inFlight = _prepareFuture;
     if (inFlight != null && _prepareKey == prepareKey) {
       _repoLog('prepareRepository joined in-flight key=$prepareKey');
@@ -705,7 +873,7 @@ class FFIRepository {
     future =
         (() async {
           await _requireConnectedTransport('prepareRepository')
-              .prepareRepository(password);
+              .prepareRepository(backupId);
         })().whenComplete(() {
           if (identical(_prepareFuture, future)) {
             _prepareFuture = null;
@@ -720,7 +888,7 @@ class FFIRepository {
 
   Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
     List<String> snapshotIDs,
-    String password,
+    String backupId,
   ) async {
     final normalizedIds = List<String>.from(snapshotIDs);
     if (normalizedIds.isEmpty) {
@@ -728,15 +896,15 @@ class FFIRepository {
       return const [];
     }
     return _requireConnectedTransport('getSnapshotSummariesBatch')
-        .getSnapshotSummariesBatch(normalizedIds, password);
+        .getSnapshotSummariesBatch(normalizedIds, backupId);
   }
 
   Future<Map<String, dynamic>> getSnapshot(
     String snapshotID,
-    String password,
+    String backupId,
   ) async {
     return _requireConnectedTransport('getSnapshot')
-        .getSnapshot(snapshotID, password);
+        .getSnapshot(snapshotID, backupId);
   }
 
   Future<BrowserUploadSession> stageBrowserUploadSession(
@@ -767,7 +935,7 @@ class FFIRepository {
   /// Returns snapshot data: `{snapshot_id, size, files}`.
   /// Throws [FfiException] on any backend error so callers don't have to
   /// inspect the returned map — every failure path is surfaced.
-  Future<Map<String, dynamic>> backup(BackupRequest request) async {
+  Future<BackupResult> backup(BackupRequest request) async {
     return _requireConnectedTransport('backup').backup(request);
   }
 
@@ -789,20 +957,28 @@ class FFIRepository {
     return await _transport?.cancelOperation(kind) ?? false;
   }
 
-  Future<Map<String, dynamic>> restore(
-    String snapshotID,
-    String dest,
-    String password, {
+  TransferRequest _journalBegin(
+    String kind, {
+    String snapshotId = '',
+    String destPath = '',
+    List<String> paths = const [],
+    String directoryHandleToken = '',
+    String outputPath = '',
     String overwrite = 'if-changed',
     bool dryRun = false,
     bool delete = false,
     bool confirmDelete = false,
     bool sparse = false,
-  }) async {
-    return _requireConnectedTransport('restore').restore(
-      snapshotID,
-      dest,
-      password,
+  }) {
+    return TransferJournal.begin(
+      kind: kind,
+      remote: _connectedRemote ?? '',
+      path: _connectedPath ?? '',
+      snapshotId: snapshotId,
+      destPath: destPath,
+      paths: paths,
+      directoryHandleToken: directoryHandleToken,
+      outputPath: outputPath,
       overwrite: overwrite,
       dryRun: dryRun,
       delete: delete,
@@ -811,13 +987,66 @@ class FFIRepository {
     );
   }
 
+  void _journalFinish(String id, Object? error) {
+    if (error is FfiException && error.isCancelled) {
+      // Leave the entry for the pause controller to read and persist.
+      return;
+    }
+    TransferJournal.remove(id);
+  }
+
+  Future<Map<String, dynamic>> restore(
+    String snapshotID,
+    String dest,
+    String backupId, {
+    String overwrite = 'if-changed',
+    bool dryRun = false,
+    bool delete = false,
+    bool confirmDelete = false,
+    bool sparse = false,
+    List<String> includePaths = const [],
+    String resumeFile = '',
+  }) async {
+    final entry = _journalBegin(
+      TransferKinds.restore,
+      snapshotId: snapshotID,
+      destPath: dest,
+      paths: includePaths,
+      overwrite: overwrite,
+      dryRun: dryRun,
+      delete: delete,
+      confirmDelete: confirmDelete,
+      sparse: sparse,
+    );
+    Object? failure;
+    try {
+      return await _requireConnectedTransport('restore').restore(
+        snapshotID,
+        dest,
+        backupId,
+        overwrite: overwrite,
+        dryRun: dryRun,
+        delete: delete,
+        confirmDelete: confirmDelete,
+        sparse: sparse,
+        includePaths: includePaths,
+        resumeFile: resumeFile,
+      );
+    } catch (error) {
+      failure = error;
+      rethrow;
+    } finally {
+      _journalFinish(entry.id, failure);
+    }
+  }
+
   Future<void> repairIndex(
-    String password, {
+    String backupId, {
     bool readAllPacks = false,
     bool confirm = false,
   }) async {
     return _requireConnectedTransport('repairIndex')
-        .repairIndex(password, readAllPacks: readAllPacks, confirm: confirm);
+        .repairIndex(backupId, readAllPacks: readAllPacks, confirm: confirm);
   }
 
   /// `{layout: standard|legacy, upgrade_available: bool}`.
@@ -827,9 +1056,9 @@ class FFIRepository {
 
   /// Moves a legacy Syncter repository to the standard restic layout, so the
   /// restic CLI can open it. Older Syncter versions cannot open it afterwards.
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) {
+  Future<Map<String, dynamic>> upgradeRepositoryLayout(String backupId) {
     return _requireConnectedTransport('upgradeRepositoryLayout')
-        .upgradeRepositoryLayout(password);
+        .upgradeRepositoryLayout(backupId);
   }
 
   Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() {
@@ -838,12 +1067,12 @@ class FFIRepository {
   }
 
   Future<int> unlockRepository(
-    String password, {
+    String backupId, {
     bool removeAll = false,
     bool confirm = false,
   }) async {
     return _requireConnectedTransport('unlockRepository')
-        .unlockRepository(password, removeAll: removeAll, confirm: confirm);
+        .unlockRepository(backupId, removeAll: removeAll, confirm: confirm);
   }
 
   Future<void> cancelCopy() async {
@@ -874,14 +1103,14 @@ class FFIRepository {
   }
 
   Future<Map<String, dynamic>> repairSnapshots({
-    required String password,
+    required String backupId,
     List<String> snapshotIds = const [],
     bool dryRun = true,
     bool forget = false,
     bool confirm = false,
   }) async {
     return _requireConnectedTransport('repairSnapshots').repairSnapshots(
-      password: password,
+      backupId: backupId,
       snapshotIds: snapshotIds,
       dryRun: dryRun,
       forget: forget,
@@ -899,39 +1128,39 @@ class FFIRepository {
     return _requireConnectedTransport('copySnapshots').copySnapshots(request);
   }
 
-  Future<List<RepositoryKeyInfo>> listKeys(String password) async {
-    return _requireConnectedTransport('listKeys').listKeys(password);
+  Future<List<RepositoryKeyInfo>> listKeys(String backupId) async {
+    return _requireConnectedTransport('listKeys').listKeys(backupId);
   }
 
   Future<String> addKey({
-    required String password,
+    required String backupId,
     required String newPassword,
     String username = '',
     String hostname = '',
   }) async {
     return _requireConnectedTransport('addKey').addKey(
-      password: password,
+      backupId: backupId,
       newPassword: newPassword,
       username: username,
       hostname: hostname,
     );
   }
 
-  Future<void> removeKey({required String password, required String id}) async {
+  Future<void> removeKey({required String backupId, required String id}) async {
     return _requireConnectedTransport('removeKey')
-        .removeKey(password: password, id: id);
+        .removeKey(backupId: backupId, id: id);
   }
 
   Future<Map<String, dynamic>> check(
-    String password, {
+    String backupId, {
     bool readData = false,
   }) async {
     return _requireConnectedTransport('check')
-        .check(password, readData: readData);
+        .check(backupId, readData: readData);
   }
 
   Future<void> prune(
-    String password,
+    String backupId,
     String unusedPercent, {
     bool dryRun = false,
     bool repackCacheableOnly = false,
@@ -940,7 +1169,7 @@ class FFIRepository {
     int smallPackBytes = 0,
   }) async {
     return _requireConnectedTransport('prune').prune(
-      password,
+      backupId,
       unusedPercent,
       dryRun: dryRun,
       repackCacheableOnly: repackCacheableOnly,
@@ -968,17 +1197,150 @@ class FFIRepository {
     _clearConnection();
   }
 
-  /// Registers a new rclone remote by writing [config] key-value pairs to the
-  /// rclone config file on disk via the Go FFI export `RcloneRegisterRemote`.
-  Future<void> registerRemote(
+  /// Drops a storage login that was registered but never used by a backup.
+  /// A login a backup still uses is kept and is not an error.
+  Future<void> forgetStorageLogin(String token) async {
+    final result = await FFIBridge.keyStoreForgetLogin(token);
+    if (result['success'] == true || result['code'] == 'LOGIN_IN_USE') return;
+    _require(result, 'KeyStoreForgetLogin');
+  }
+
+  /// Stores the access key of an existing backup, typed once by the person.
+  /// Later calls name the backup by [backupId] only.
+  Future<void> connectBackupKey({
+    required String backupId,
+    required String password,
+  }) async {
+    final result = await FFIBridge.keyStoreConnectBackup(backupId, password);
+    _require(result, 'connectBackupKey');
+  }
+
+  /// Stores the access key of an existing backup, derived from its recovery
+  /// key. Later calls name the backup by [backupId] only.
+  Future<void> connectBackupWithRecoveryKey({
+    required String backupId,
+    required String recoveryKey,
+    required String remote,
+    required String path,
+  }) async {
+    final result = await FFIBridge.keyStoreConnectWithRecoveryKey(
+      backupId: backupId,
+      recoveryKey: recoveryKey,
+      remote: remote,
+      path: path,
+    );
+    _require(result, 'connectBackupWithRecoveryKey');
+  }
+
+  /// Where another device's backup is kept. Throws [FfiException] with
+  /// `BACKUP_ON_OTHER_DEVICE` when that device holds it on its own disk.
+  Future<OpenedBackup> openBackup(String backupId) async {
+    final result = await FFIBridge.keyStoreOpenBackup(backupId);
+    _require(result, 'KeyStoreOpenBackup');
+    final data = _resultDataMap(result);
+    return OpenedBackup(
+      remote: data['remote']?.toString() ?? '',
+      path: data['path']?.toString() ?? '',
+      thisDevice: data['thisDevice'] == true,
+    );
+  }
+
+  /// Stores [config] as the login of [remoteName] in the engine's key store and
+  /// registers the remote. Returns the row JSON to keep for it: the login token
+  /// and the non-secret fields. The secrets stay in the engine.
+  Future<String> registerRemote(
     String remoteName,
-    Map<String, String> config,
+    Map<String, String> config, {
+    String workspaceId = '',
+  }) async {
+    final result = await FFIBridge.registerRemote(
+      remoteName,
+      config,
+      workspaceId: workspaceId,
+    );
+    _require(result, 'KeyStoreRegisterLogin');
+    final token = _resultDataMap(result)['token']?.toString().trim() ?? '';
+    if (token.isEmpty) {
+      throw const FfiException(
+        'The login could not be saved. Try again.',
+        code: 'LOGIN_NOT_SAVED',
+      );
+    }
+    _loginRegistry.markRegistered(remoteName);
+    final display = await loginDisplay(token);
+    return storedLoginConfigJson(token: token, display: display);
+  }
+
+  /// Registers [remoteName] from the login the engine already holds for it.
+  /// No secret is sent.
+  Future<void> registerRemoteFromLogin(
+    String remoteName, {
+    String workspaceId = '',
+  }) async {
+    final result = await FFIBridge.registerRemoteByLogin(
+      remoteName,
+      workspaceId: workspaceId,
+    );
+    _require(result, 'RcloneRegisterRemoteByLogin');
+    _loginRegistry.markRegistered(remoteName);
+  }
+
+  /// The non-secret fields of the login under [token].
+  Future<Map<String, String>> loginDisplay(String token) async {
+    final result = await FFIBridge.keyStoreLoginDisplay(token);
+    _require(result, 'KeyStoreLoginDisplay');
+    final login = _resultDataMap(result)['login'];
+    if (login is! Map) return const {};
+    return {
+      for (final entry in login.entries)
+        if (entry.value != null) '${entry.key}': '${entry.value}',
+    };
+  }
+
+  /// Sends the changed fields of the login under [token]. A field left out
+  /// keeps its stored secret.
+  Future<void> updateLogin(String token, Map<String, String> changed) async {
+    final result = await FFIBridge.keyStoreLoginUpdate(token, changed);
+    _require(result, 'KeyStoreLoginUpdate');
+  }
+
+  /// Writes the settings of backup [backupId] (name, folders, schedule,
+  /// retention, excludes, storage reference). The engine keeps the last run.
+  Future<void> putBackupSettings(
+    String backupId,
+    Map<String, dynamic> settings,
   ) async {
-    final result = await FFIBridge.registerRemote(remoteName, config);
-    _require(result, 'registerRemote');
-    final serialized = jsonEncode(config);
-    _bridgeRemoteConfigState.effectiveRemoteConfigs[remoteName] = serialized;
-    _bridgeRemoteConfigState.registeredRemoteConfigs[remoteName] = serialized;
+    final result = await FFIBridge.keyStoreBackupSettingsPut(
+      backupId,
+      settings,
+    );
+    _require(result, 'KeyStoreBackupSettingsPut');
+  }
+
+  /// Removes the settings of [backupId]. Its access key stays unless
+  /// [forgetKey] is true, which the app sets only when the backup's storage
+  /// data was deleted too.
+  Future<void> deleteBackupSettings(
+    String backupId, {
+    required bool forgetKey,
+  }) async {
+    final result = await FFIBridge.keyStoreBackupSettingsDelete(
+      backupId,
+      forgetKey: forgetKey,
+    );
+    _require(result, 'KeyStoreBackupSettingsDelete');
+  }
+
+  /// Backups with settings: this device's and other devices' (`thisDevice`).
+  Future<List<Map<String, dynamic>>> listBackupSettings() async {
+    final result = await FFIBridge.keyStoreBackupsList();
+    _require(result, 'KeyStoreBackupsList');
+    final rows = _resultDataMap(result)['backups'];
+    if (rows is! List) return const [];
+    return [
+      for (final row in rows)
+        if (row is Map) Map<String, dynamic>.from(row),
+    ];
   }
 
   /// Lists entries in [browseDir] inside [snapshotID].
@@ -986,10 +1348,10 @@ class FFIRepository {
   Future<DirectoryEntriesResult> listDir(
     String snapshotID,
     String browseDir,
-    String password,
+    String backupId,
   ) async {
     return _requireConnectedTransport('listDir')
-        .listDir(snapshotID, browseDir, password);
+        .listDir(snapshotID, browseDir, backupId);
   }
 
   /// Extracts [filePath] from [snapshotID] to a temp location and returns the
@@ -997,10 +1359,10 @@ class FFIRepository {
   Future<String> extractFile(
     String snapshotID,
     String filePath,
-    String password,
+    String backupId,
   ) async {
     return _requireConnectedTransport('extractFile')
-        .extractFile(snapshotID, filePath, password);
+        .extractFile(snapshotID, filePath, backupId);
   }
 
   // ========================================================================
@@ -1012,34 +1374,34 @@ class FFIRepository {
   Future<Map<String, dynamic>> diffSnapshots({
     required String snapshotId1,
     required String snapshotId2,
-    required String password,
+    required String backupId,
   }) async {
     return _requireConnectedTransport('diffSnapshots').diffSnapshots(
       snapshotId1: snapshotId1,
       snapshotId2: snapshotId2,
-      password: password,
+      backupId: backupId,
     );
   }
 
   /// Forget (delete) specific snapshots by their IDs.
   Future<List<String>> forgetSnapshots({
     required List<String> snapshotIds,
-    required String password,
+    required String backupId,
   }) async {
     return _requireConnectedTransport('forgetSnapshots')
-        .forgetSnapshots(snapshotIds: snapshotIds, password: password);
+        .forgetSnapshots(snapshotIds: snapshotIds, backupId: backupId);
   }
 
   /// Forget snapshots according to a retention policy.
   /// Returns `{groups, removed, dry_run}`.
   Future<Map<String, dynamic>> forgetByPolicy({
-    required String password,
+    required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
     bool dryRun = false,
   }) async {
     return _requireConnectedTransport('forgetByPolicy').forgetByPolicy(
-      password: password,
+      backupId: backupId,
       policy: policy,
       groupBy: groupBy,
       dryRun: dryRun,
@@ -1051,12 +1413,12 @@ class FFIRepository {
   Future<Map<String, dynamic>> rewriteSnapshot({
     required String snapshotId,
     required List<String> excludePaths,
-    required String password,
+    required String backupId,
   }) async {
     return _requireConnectedTransport('rewriteSnapshot').rewriteSnapshot(
       snapshotId: snapshotId,
       excludePaths: excludePaths,
-      password: password,
+      backupId: backupId,
     );
   }
 
@@ -1064,14 +1426,14 @@ class FFIRepository {
   Future<String> extractFileWithProgress({
     required String snapshotId,
     required String filePath,
-    required String password,
+    required String backupId,
     String? parentTreeId,
   }) async {
     return _requireConnectedTransport('extractFileWithProgress')
         .extractFileWithProgress(
           snapshotId: snapshotId,
           filePath: filePath,
-          password: password,
+          backupId: backupId,
           parentTreeId: parentTreeId,
         );
   }
@@ -1086,63 +1448,113 @@ class FFIRepository {
   Future<Map<String, dynamic>> extractSelection({
     required String snapshotId,
     required List<String> paths,
-    required String password,
+    required String backupId,
     String? destPath,
   }) async {
-    return _requireConnectedTransport('extractSelection').extractSelection(
+    final entry = _journalBegin(
+      TransferKinds.extractSelection,
       snapshotId: snapshotId,
       paths: paths,
-      password: password,
-      destPath: destPath,
+      destPath: destPath ?? '',
     );
+    Object? failure;
+    try {
+      return await _requireConnectedTransport('extractSelection')
+          .extractSelection(
+            snapshotId: snapshotId,
+            paths: paths,
+            backupId: backupId,
+            destPath: destPath,
+          );
+    } catch (error) {
+      failure = error;
+      rethrow;
+    } finally {
+      _journalFinish(entry.id, failure);
+    }
   }
 
   Future<Map<String, dynamic>> extractSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
   }) async {
-    return _requireConnectedTransport('extractSnapshotArchive')
-        .extractSnapshotArchive(snapshotId: snapshotId, password: password);
+    final entry = _journalBegin(
+      TransferKinds.downloadArchive,
+      snapshotId: snapshotId,
+    );
+    Object? failure;
+    try {
+      return await _requireConnectedTransport('extractSnapshotArchive')
+          .extractSnapshotArchive(snapshotId: snapshotId, backupId: backupId);
+    } catch (error) {
+      failure = error;
+      rethrow;
+    } finally {
+      _journalFinish(entry.id, failure);
+    }
   }
 
   Future<Map<String, dynamic>> restoreSnapshotToDirectory({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String directoryHandleToken,
     String? destPath,
   }) async {
-    return _requireConnectedTransport('restoreSnapshotToDirectory')
-        .restoreSnapshotToDirectory(
-          snapshotId: snapshotId,
-          password: password,
-          directoryHandleToken: directoryHandleToken,
-          destPath: destPath,
-        );
+    final entry = _journalBegin(
+      TransferKinds.restoreToDirectory,
+      snapshotId: snapshotId,
+      destPath: destPath ?? '',
+      directoryHandleToken: directoryHandleToken,
+    );
+    Object? failure;
+    try {
+      return await _requireConnectedTransport('restoreSnapshotToDirectory')
+          .restoreSnapshotToDirectory(
+            snapshotId: snapshotId,
+            backupId: backupId,
+            directoryHandleToken: directoryHandleToken,
+            destPath: destPath,
+          );
+    } catch (error) {
+      failure = error;
+      rethrow;
+    } finally {
+      _journalFinish(entry.id, failure);
+    }
   }
 
   Future<Map<String, dynamic>> exportSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String outputPath,
   }) async {
-    return _requireConnectedTransport('exportSnapshotArchive')
-        .exportSnapshotArchive(
-          snapshotId: snapshotId,
-          password: password,
-          outputPath: outputPath,
-        );
+    final entry = _journalBegin(
+      TransferKinds.exportArchive,
+      snapshotId: snapshotId,
+      outputPath: outputPath,
+    );
+    Object? failure;
+    try {
+      return await _requireConnectedTransport('exportSnapshotArchive')
+          .exportSnapshotArchive(
+            snapshotId: snapshotId,
+            backupId: backupId,
+            outputPath: outputPath,
+          );
+    } catch (error) {
+      failure = error;
+      rethrow;
+    } finally {
+      _journalFinish(entry.id, failure);
+    }
   }
 
-  Future<Map<String, dynamic>> getRepoStats(String password) async {
-    return _requireConnectedTransport('getRepoStats').getRepoStats(password);
+  Future<Map<String, dynamic>> getRepoStats(String backupId) async {
+    return _requireConnectedTransport('getRepoStats').getRepoStats(backupId);
   }
 }
 
 @Riverpod(keepAlive: true)
 FFIRepository ffiRepository(Ref ref) {
-  return FFIRepository(
-    ref.watch(oAuthServiceProvider),
-    ref.watch(repositoryConfigServiceProvider),
-    ref.watch(syncClientServiceProvider),
-  );
+  return FFIRepository(ref.watch(syncClientServiceProvider));
 }

@@ -1,0 +1,725 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
+import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/features/account/application/account_status_provider.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
+import 'package:syncter/src/features/account/data/workspace_admin_models.dart';
+import 'package:syncter/src/features/account/presentation/audit_log_screen.dart';
+import 'package:syncter/src/features/account/presentation/members_screens.dart';
+import 'package:syncter/src/features/account/presentation/policies_screens.dart';
+import 'package:syncter/src/features/account/presentation/restore_approval_screens.dart';
+import 'package:syncter/src/features/account/presentation/roles_screens.dart';
+import 'package:syncter/src/features/account/presentation/team_device_screen.dart';
+import 'package:syncter/src/features/account/presentation/workspace_page.dart';
+import 'package:syncter/src/features/auth/data/sync_client_service.dart';
+
+/// A fake engine for the admin screens. It records every call and answers
+/// from the fields below, which a test may change.
+class _Admin {
+  _Admin({this.role = 'owner'});
+
+  String role;
+  bool requireApproval = true;
+  bool approversLeft = false;
+  String requestStatus = 'pending';
+  final List<(String, Map<String, dynamic>)> calls = [];
+
+  Map<String, dynamic>? input(String export) {
+    for (final c in calls.reversed) {
+      if (c.$1 == export) return c.$2;
+    }
+    return null;
+  }
+
+  int count(String export) => calls.where((c) => c.$1 == export).length;
+
+  static const _ws = {
+    'id': 'ws-1',
+    'name': 'Acme Design',
+    'keyGeneration': 1,
+    'keyChangeNeeded': false,
+    'auditKeyChangeNeeded': false,
+    'waitingForTeam': false,
+    'status': 'active',
+  };
+
+  static const _presets = [
+    {
+      'id': 'owner',
+      'name': 'Owner',
+      'permissions': [
+        'create_backup',
+        'delete_versions',
+        'delete_own_versions',
+        'restore',
+        'share',
+        'manage_members',
+        'manage_roles',
+        'manage_policies',
+        'view_audit_log',
+      ],
+    },
+    {
+      'id': 'admin',
+      'name': 'Admin',
+      'permissions': [
+        'create_backup',
+        'delete_versions',
+        'delete_own_versions',
+        'restore',
+        'share',
+        'manage_members',
+        'manage_roles',
+        'manage_policies',
+        'view_audit_log',
+      ],
+    },
+    {
+      'id': 'member',
+      'name': 'Member',
+      'permissions': [
+        'create_backup',
+        'delete_own_versions',
+        'restore',
+        'share',
+      ],
+    },
+    {
+      'id': 'restore_only',
+      'name': 'Restore only',
+      'permissions': ['restore'],
+    },
+  ];
+
+  static const _customRole = {
+    'id': 'ops',
+    'name': 'Backup operator',
+    'permissions': ['create_backup', 'restore'],
+  };
+
+  static final _policies = <String, dynamic>{
+    'require2FA': false,
+    'whoCanDelete': 'members',
+    'retentionLockDays': 0,
+    'auditLog': true,
+    'sharing': 'public',
+    'allowedStorageTypes': <String>[],
+    'restoreApproval': {
+      'required': true,
+      'approverIds': ['u-2'],
+      'lifetime': '24h',
+    },
+    'devices': {'limit': 0, 'adminApproval': false, 'signInDays': 0},
+    'blockWebApp': false,
+    'teamKeyMode': 'company_sign_in',
+    'ssoAutoJoin': 'approve_once',
+  };
+
+  static final _members = [
+    {
+      'userId': 'u-1',
+      'email': 'priya@example.test',
+      'role': 'owner',
+      'roleName': 'Owner',
+      'status': 'active',
+    },
+    {
+      'userId': 'u-2',
+      'email': 'sam@example.test',
+      'role': 'admin',
+      'roleName': 'Admin',
+      'status': 'active',
+    },
+    {
+      'userId': 'u-5',
+      'email': 'me@example.test',
+      'role': 'admin',
+      'roleName': 'Admin',
+      'status': 'active',
+    },
+  ];
+
+  static final _now = DateTime.now().toUtc();
+
+  static final _entries = [
+    {
+      'id': 5,
+      'kind': 'restore',
+      'action': 'restore_used',
+      'at': _now.toIso8601String(),
+      'actor': {'userId': 'u-3', 'email': 'lee@example.test'},
+      'target': {'backupId': 'b-1', 'backupName': 'Design 2026'},
+      'scope': 'whole_backup',
+      'files': ['report.pdf', 'logo.svg'],
+      'fileCount': 2,
+    },
+    {
+      'id': 4,
+      'kind': 'other',
+      'action': 'policies_saved',
+      'at': _now.subtract(const Duration(days: 1)).toIso8601String(),
+      'actor': {'userId': 'u-1', 'email': 'priya@example.test'},
+    },
+    {
+      'id': 3,
+      'kind': 'member',
+      'action': 'member_removed',
+      'at': _now.subtract(const Duration(days: 2)).toIso8601String(),
+      'actor': {'userId': 'u-1', 'email': 'priya@example.test'},
+      'target': {'userId': 'u-4', 'email': 'sam@example.test'},
+    },
+    {
+      'id': 2,
+      'kind': 'restore',
+      'action': 'restore_requested',
+      'at': _now.subtract(const Duration(days: 3)).toIso8601String(),
+      'actor': {'userId': 'u-3', 'email': 'lee@example.test'},
+    },
+    {
+      'id': 1,
+      'kind': 'member',
+      'action': 'member_joined',
+      'at': _now.subtract(const Duration(days: 4)).toIso8601String(),
+      'actor': {'userId': 'u-6', 'email': 'kai@example.test'},
+    },
+  ];
+
+  Map<String, dynamic> _request(String status) => {
+    'id': 'rq-1',
+    'backupId': 'b-1',
+    'kind': 'restore',
+    'status': status,
+    'requesterUserId': 'u-3',
+    'requesterEmail': 'lee@example.test',
+    'requestedAt': _now.toIso8601String(),
+    'lifetime': '24h',
+    'consumed': false,
+    'details': {
+      'backupId': 'b-1',
+      'backupName': 'Design 2026',
+      'scope': 'whole_backup',
+      'paths': <String>[],
+      'itemCount': 0,
+      'totalSize': 0,
+    },
+  };
+
+  Future<Map<String, dynamic>> call(
+    String export,
+    Map<String, dynamic> input,
+  ) async {
+    calls.add((export, Map<String, dynamic>.of(input)));
+    Map<String, dynamic> ok([Map<String, dynamic> data = const {}]) => {
+      'success': true,
+      'exit_code': 0,
+      'data': data,
+    };
+    switch (export) {
+      case 'AccountWorkspaceList':
+        return ok({
+          'workspaces': [
+            {..._ws, 'role': role, 'roleName': role},
+          ],
+        });
+      case 'AccountWorkspaceMembers':
+        return ok({'members': _members});
+      case 'AccountWorkspaceRoles':
+        return ok({
+          'presets': _presets,
+          'custom': [_customRole],
+        });
+      case 'AccountWorkspaceSaveRole':
+        return ok({
+          'role': {
+            'id': input['roleId'] ?? 'new-role',
+            'name': input['name'],
+            'permissions': input['permissions'],
+          },
+        });
+      case 'AccountWorkspaceDeleteRole':
+      case 'AccountWorkspaceSetMemberRole':
+      case 'AccountWorkspaceSavePolicies':
+        return ok({'success': true, 'policies': input['policies'] ?? {}});
+      case 'AccountWorkspacePolicies':
+        return ok({'policies': _policies});
+      case 'AccountRestoreApprovers':
+        return ok({
+          'required': requireApproval,
+          'approvers': requireApproval && !approversLeft
+              ? [
+                  {'userId': 'u-1', 'email': 'priya@example.test'},
+                ]
+              : <Object>[],
+        });
+      case 'AccountRestoreRequest':
+        return ok({'request': _request('pending')});
+      case 'AccountRestoreStatus':
+        return ok({'request': _request(requestStatus)});
+      case 'AccountRestoreUse':
+        return ok({'request': _request('approved')});
+      case 'AccountRestoreRequests':
+        return ok({'requests': <Object>[]});
+      case 'AccountAuditList':
+        return ok(_auditPage(input));
+    }
+    return ok();
+  }
+
+  /// Two entries a page, filtered by kind and cut off before [input.before].
+  Map<String, dynamic> _auditPage(Map<String, dynamic> input) {
+    final kind = input['kind'] as String?;
+    final before = (input['before'] as num?)?.toInt();
+    final matching = [
+      for (final e in _entries)
+        if ((kind == null || e['kind'] == kind) &&
+            (before == null || (e['id'] as int) < before))
+          e,
+    ];
+    final page = matching.take(2).toList();
+    final more = matching.length > page.length;
+    return {
+      'entries': page,
+      'nextBefore': more && page.isNotEmpty ? page.last['id'] : 0,
+    };
+  }
+}
+
+EngineAccountStatus _status() => const EngineAccountStatus(
+  vaultOpen: true,
+  signedIn: true,
+  email: 'me@example.test',
+  emailVerified: true,
+  bundleOpen: true,
+  setupPending: false,
+  mfaPending: false,
+  recoveryKeyUnconfirmed: false,
+);
+
+ProviderContainer _container(_Admin admin) {
+  return ProviderContainer(
+    overrides: [
+      appDatabaseProvider.overrideWithValue(
+        AppDatabase.test(NativeDatabase.memory()),
+      ),
+      engineAccountProvider.overrideWith(
+        (ref) => EngineAccount(
+          serverUrl: () async => 'https://server.test',
+          platform: 'macos',
+          call: admin.call,
+        ),
+      ),
+      engineAccountStatusProvider.overrideWith((ref) async => _status()),
+      syncServerUrlProvider.overrideWith((ref) async => 'https://server.test'),
+    ],
+  );
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  ProviderContainer container,
+  Widget home, {
+  Size size = const Size(390, 844),
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: home,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+/// A page with a button that runs the approval gate and keeps its answer.
+class _GateHost extends ConsumerWidget {
+  const _GateHost({required this.workspaceId, required this.answers});
+
+  final String workspaceId;
+  final List<bool> answers;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      body: Center(
+        child: TextButton(
+          key: const ValueKey('gate.open'),
+          onPressed: () async {
+            final ok = await requireRestoreApproval(
+              context,
+              ref,
+              workspaceId: workspaceId,
+              details: const RestoreRequestDetails(
+                backupId: 'b-1',
+                backupName: 'Design 2026',
+                scope: 'whole_backup',
+              ),
+            );
+            answers.add(ok);
+          },
+          child: const Text('Open'),
+        ),
+      ),
+    );
+  }
+}
+
+void main() {
+  group('roles', () {
+    testWidgets('a custom role is edited and saved with its permissions', (
+      tester,
+    ) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const RolesScreen(workspaceId: 'ws-1'));
+      await tester.tap(find.byKey(const ValueKey('account.roles.custom.ops')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('account.roles.perm.share')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RoleKeys.save));
+      await tester.pumpAndSettle();
+      final input = admin.input('AccountWorkspaceSaveRole')!;
+      expect(input['roleId'], 'ops');
+      expect(input['permissions'], ['create_backup', 'restore', 'share']);
+    });
+
+    testWidgets('a new role is created and a custom role deleted', (
+      tester,
+    ) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const RolesScreen(workspaceId: 'ws-1'));
+      await tester.tap(find.byKey(RoleKeys.newRole));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(RoleKeys.name), 'Auditor');
+      await tester.tap(
+        find.byKey(const ValueKey('account.roles.perm.restore')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RoleKeys.save));
+      await tester.pumpAndSettle();
+      final created = admin.input('AccountWorkspaceSaveRole')!;
+      expect(created.containsKey('roleId'), isFalse);
+      expect(created['name'], 'Auditor');
+      expect(created['permissions'], ['restore']);
+
+      await tester.tap(find.byKey(const ValueKey('account.roles.custom.ops')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RoleKeys.delete));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RoleKeys.confirmDelete));
+      await tester.pumpAndSettle();
+      expect(admin.input('AccountWorkspaceDeleteRole')!['roleId'], 'ops');
+    });
+
+    testWidgets('a member role is changed from the members page', (
+      tester,
+    ) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const MembersScreen(workspaceId: 'ws-1'));
+      await tester.tap(find.byKey(const ValueKey('account.members.role.u-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('account.role.option.restore_only')),
+      );
+      await tester.pumpAndSettle();
+      final input = admin.input('AccountWorkspaceSetMemberRole')!;
+      expect(input['userId'], 'u-2');
+      expect(input['role'], 'restore_only');
+    });
+
+    testWidgets('no remove and no role change on the viewer own row', (
+      tester,
+    ) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const MembersScreen(workspaceId: 'ws-1'));
+      expect(
+        find.byKey(const ValueKey('account.members.role.u-5')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('account.members.u-5')));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove me@example.test?'), findsNothing);
+      expect(admin.count('AccountWorkspaceRemoveMember'), 0);
+    });
+  });
+
+  group('policies', () {
+    testWidgets('a policy change saves the whole object', (tester) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const PoliciesScreen(workspaceId: 'ws-1'));
+      await tester.tap(find.byKey(PolicyKeys.require2fa));
+      await tester.pumpAndSettle();
+      final policies =
+          admin.input('AccountWorkspaceSavePolicies')!['policies']
+              as Map<String, dynamic>;
+      expect(policies['require2FA'], isTrue);
+      expect(policies['whoCanDelete'], 'members');
+    });
+
+    testWidgets('a device limit is picked from the sheet', (tester) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const PoliciesScreen(workspaceId: 'ws-1'));
+      await tester.tap(find.byKey(PolicyKeys.deviceLimit));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('account.option.10')));
+      await tester.pumpAndSettle();
+      final policies =
+          admin.input('AccountWorkspaceSavePolicies')!['policies']
+              as Map<String, dynamic>;
+      expect((policies['devices'] as Map)['limit'], 10);
+    });
+
+    testWidgets('the policy row is hidden for a role without the right', (
+      tester,
+    ) async {
+      final admin = _Admin(role: 'member');
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const WorkspacePage(workspaceId: 'ws-1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(WorkspacePageKeys.policies), findsNothing);
+      expect(find.byKey(WorkspacePageKeys.roles), findsNothing);
+      expect(find.byKey(WorkspacePageKeys.audit), findsNothing);
+      expect(find.byKey(WorkspacePageKeys.teamDevice), findsNothing);
+    });
+  });
+
+  group('restore approval', () {
+    testWidgets('asks, waits, is approved and then used', (tester) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      final answers = <bool>[];
+      await _pump(
+        tester,
+        container,
+        _GateHost(workspaceId: 'ws-1', answers: answers),
+      );
+      await tester.tap(find.byKey(const ValueKey('gate.open')));
+      await tester.pumpAndSettle();
+      expect(find.text('Needs approval'), findsOneWidget);
+
+      await tester.tap(find.byKey(RestoreKeys.ask));
+      await tester.pumpAndSettle();
+      expect(admin.count('AccountRestoreRequest'), 1);
+      expect(find.text('Waiting for an approver'), findsOneWidget);
+
+      admin.requestStatus = 'approved';
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text('Restore approved'), findsOneWidget);
+      await tester.tap(find.byKey(RestoreKeys.start));
+      await tester.pumpAndSettle();
+      expect(admin.count('AccountRestoreUse'), 1);
+      expect(answers, [true]);
+    });
+
+    testWidgets('a denied restore ends without a restore', (tester) async {
+      final admin = _Admin()..requestStatus = 'denied';
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      final answers = <bool>[];
+      await _pump(
+        tester,
+        container,
+        _GateHost(workspaceId: 'ws-1', answers: answers),
+      );
+      await tester.tap(find.byKey(const ValueKey('gate.open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(RestoreKeys.ask));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text('Restore declined'), findsOneWidget);
+      await tester.tap(find.byKey(RestoreKeys.back));
+      await tester.pumpAndSettle();
+      expect(admin.count('AccountRestoreUse'), 0);
+      expect(answers, [false]);
+    });
+
+    testWidgets('a personal backup never asks', (tester) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      final answers = <bool>[];
+      await _pump(
+        tester,
+        container,
+        _GateHost(workspaceId: '', answers: answers),
+      );
+      await tester.tap(find.byKey(const ValueKey('gate.open')));
+      await tester.pumpAndSettle();
+      expect(answers, [true]);
+      expect(admin.count('AccountRestoreApprovers'), 0);
+      expect(admin.count('AccountRestoreRequest'), 0);
+    });
+
+    testWidgets('a workspace that asks no approval restores at once', (
+      tester,
+    ) async {
+      final admin = _Admin()..requireApproval = false;
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      final answers = <bool>[];
+      await _pump(
+        tester,
+        container,
+        _GateHost(workspaceId: 'ws-1', answers: answers),
+      );
+      await tester.tap(find.byKey(const ValueKey('gate.open')));
+      await tester.pumpAndSettle();
+      expect(answers, [true]);
+      expect(admin.count('AccountRestoreRequest'), 0);
+    });
+  });
+
+  group('approval with nobody to approve', () {
+    testWidgets('stops the restore when every approver left', (tester) async {
+      final admin = _Admin()..approversLeft = true;
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      final errors = <Object>[];
+      await _pump(
+        tester,
+        container,
+        Consumer(
+          builder: (context, ref, _) => TextButton(
+            key: const ValueKey('gate.open'),
+            onPressed: () async {
+              try {
+                await requireRestoreApproval(
+                  context,
+                  ref,
+                  workspaceId: 'ws-1',
+                  details: const RestoreRequestDetails(
+                    backupId: 'b-1',
+                    backupName: 'Design 2026',
+                    scope: 'whole_backup',
+                  ),
+                );
+              } on FfiException catch (error) {
+                errors.add(error);
+              }
+            },
+            child: const Text('Open'),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('gate.open')));
+      await tester.pumpAndSettle();
+      expect(errors, hasLength(1));
+      expect((errors.single as FfiException).code, 'approver_missing');
+      expect(admin.count('AccountRestoreRequest'), 0);
+    });
+  });
+
+  group('audit log', () {
+    testWidgets('filters, searches on the device and pages', (tester) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const AuditLogScreen(workspaceId: 'ws-1', workspaceName: 'Acme Design'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('lee@example.test restored a backup'), findsOneWidget);
+
+      // Page one holds 2 of 5 entries; Show more loads the next page.
+      await tester.tap(find.byKey(AuditKeys.more));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('lee@example.test asked to restore a backup'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(AuditKeys.chipMembers));
+      await tester.pumpAndSettle();
+      expect(admin.input('AccountAuditList')!['kind'], 'member');
+      expect(find.text('lee@example.test restored a backup'), findsNothing);
+      expect(
+        find.text('priya@example.test removed sam@example.test'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(AuditKeys.chipAll));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(AuditKeys.search), 'report');
+      await tester.pumpAndSettle();
+      expect(find.text('lee@example.test restored a backup'), findsOneWidget);
+      expect(find.text('kai@example.test joined the workspace'), findsNothing);
+    });
+
+    testWidgets('a role without the right has no audit row', (tester) async {
+      final admin = _Admin(role: 'member');
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      await _pump(tester, container, const WorkspacePage(workspaceId: 'ws-1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(WorkspacePageKeys.audit), findsNothing);
+      expect(admin.count('AccountAuditList'), 0);
+    });
+  });
+
+  group('always-on team device', () {
+    testWidgets('shows the daemon and sign-in commands', (tester) async {
+      final container = _container(_Admin());
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        const TeamDeviceScreen(workspaceName: 'Acme Design'),
+      );
+      expect(find.text('syncter daemon --headless'), findsOneWidget);
+      expect(
+        find.text('syncter account sign-in --email <email> --password-stdin'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('layout', () {
+    for (final width in [360.0, 1280.0]) {
+      testWidgets(
+        'roles, policies, audit and team device fit at ${width.toInt()} wide',
+        (tester) async {
+          final pages = <Widget>[
+            const RolesScreen(workspaceId: 'ws-1'),
+            const PoliciesScreen(workspaceId: 'ws-1'),
+            const AuditLogScreen(workspaceId: 'ws-1', workspaceName: 'Acme'),
+            const TeamDeviceScreen(workspaceName: 'Acme'),
+          ];
+          for (final page in pages) {
+            final container = _container(_Admin());
+            addTearDown(container.dispose);
+            await _pump(tester, container, page, size: Size(width, 800));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: '$page');
+          }
+        },
+      );
+    }
+  });
+}

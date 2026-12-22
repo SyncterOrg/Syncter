@@ -148,19 +148,16 @@ class _ToneFieldState extends State<ToneField> {
     final suffix =
         widget.trailing ??
         (widget.onTrailingTap != null
-            ? IconButton(
-                tooltip: widget.trailingTooltip,
+            ? ToneEyeButton(
+                obscured: widget.obscureText,
                 onPressed: widget.enabled ? widget.onTrailingTap : null,
-                icon: QuietGlyph('eye', size: 18, color: mono.muted),
               )
             : null);
 
     final decoration = InputDecoration(
       counterText: '',
       filled: true,
-      fillColor: widget.enabled
-          ? mono.surface
-          : mono.surface.withValues(alpha: 0.5),
+      fillColor: mono.surface,
       isDense: true,
       hintText: widget.hint,
       hintStyle: TextStyle(
@@ -171,7 +168,7 @@ class _ToneFieldState extends State<ToneField> {
         color: mono.faint,
       ),
       contentPadding: EdgeInsets.symmetric(
-        horizontal: 16,
+        horizontal: 12,
         vertical: verticalPadding,
       ),
       errorStyle: const TextStyle(height: 0, fontSize: 0),
@@ -224,7 +221,7 @@ class _ToneFieldState extends State<ToneField> {
       height: 20 / 15,
       fontWeight: FontWeight.w400,
       letterSpacing: widget.monospace ? 0.4 : 0,
-      color: widget.enabled ? mono.ink : mono.muted,
+      color: mono.ink,
     );
 
     Widget field = ConstrainedBox(
@@ -286,7 +283,7 @@ class _ToneFieldState extends State<ToneField> {
     );
 
     // The design's focus state: a dot spot under the field, painted behind it
-    // so only the part below the box shows (tone.py `field()` halo, "c").
+    // so only the part below the box shows (the design's field halo, "c").
     // The Stack is always present: a structural change on focus would rebuild
     // the text field's element and drop the keyboard's text connection.
     field = Stack(
@@ -331,7 +328,7 @@ class _ToneFieldState extends State<ToneField> {
           ),
           const SizedBox(height: 6),
         ],
-        Opacity(opacity: widget.enabled ? 1 : 0.55, child: field),
+        field,
         if (noteText != null) ...[
           const SizedBox(height: 8),
           Semantics(

@@ -7,7 +7,7 @@ import '../app_icons.dart';
 import 'halftone_painter.dart';
 import 'tone_tokens.dart';
 
-/// An icon over a tight dot spot in its role colour (design style I3).
+/// An icon over a tight dot spot in its role colour (design dot-spot style).
 ///
 /// The spot sits just under the glyph — a pool of dots, not a shadow. Use it
 /// for standalone icons: empty states, menus, list headers.

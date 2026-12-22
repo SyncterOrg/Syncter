@@ -16,7 +16,11 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$SnapshotSummary {
 
- String get id; DateTime get time; List<String> get paths; String get hostname; String get username; List<String> get tags;
+ String get id; DateTime get time; List<String> get paths; String get hostname; String get username; List<String> get tags;/// Files processed by the backup that created this version, from the
+/// restic snapshot summary. Null for older snapshots without a summary.
+@JsonKey(name: 'files') int? get fileCount;/// Bytes processed by the backup that created this version. Null for
+/// older snapshots without a summary.
+@JsonKey(name: 'size') int? get totalBytes;
 /// Create a copy of SnapshotSummary
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +34,20 @@ $SnapshotSummaryCopyWith<SnapshotSummary> get copyWith => _$SnapshotSummaryCopyW
 @override
 bool operator ==(Object other) {
   final _this = this as SnapshotSummary;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapshotSummary&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.time, _this.time) || other.time == _this.time)&&const DeepCollectionEquality().equals(other.paths, _this.paths)&&(identical(other.hostname, _this.hostname) || other.hostname == _this.hostname)&&(identical(other.username, _this.username) || other.username == _this.username)&&const DeepCollectionEquality().equals(other.tags, _this.tags));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapshotSummary&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.time, _this.time) || other.time == _this.time)&&const DeepCollectionEquality().equals(other.paths, _this.paths)&&(identical(other.hostname, _this.hostname) || other.hostname == _this.hostname)&&(identical(other.username, _this.username) || other.username == _this.username)&&const DeepCollectionEquality().equals(other.tags, _this.tags)&&(identical(other.fileCount, _this.fileCount) || other.fileCount == _this.fileCount)&&(identical(other.totalBytes, _this.totalBytes) || other.totalBytes == _this.totalBytes));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as SnapshotSummary;
-  return Object.hash(runtimeType,_this.id,_this.time,const DeepCollectionEquality().hash(_this.paths),_this.hostname,_this.username,const DeepCollectionEquality().hash(_this.tags));
+  return Object.hash(runtimeType,_this.id,_this.time,const DeepCollectionEquality().hash(_this.paths),_this.hostname,_this.username,const DeepCollectionEquality().hash(_this.tags),_this.fileCount,_this.totalBytes);
 }
 
 @override
 String toString() {
   final _this = this as SnapshotSummary;
-  return 'SnapshotSummary(id: ${_this.id}, time: ${_this.time}, paths: ${_this.paths}, hostname: ${_this.hostname}, username: ${_this.username}, tags: ${_this.tags})';
+  return 'SnapshotSummary(id: ${_this.id}, time: ${_this.time}, paths: ${_this.paths}, hostname: ${_this.hostname}, username: ${_this.username}, tags: ${_this.tags}, fileCount: ${_this.fileCount}, totalBytes: ${_this.totalBytes})';
 }
 
 
@@ -54,7 +58,7 @@ abstract mixin class $SnapshotSummaryCopyWith<$Res>  {
   factory $SnapshotSummaryCopyWith(SnapshotSummary value, $Res Function(SnapshotSummary) _then) = _$SnapshotSummaryCopyWithImpl;
 @useResult
 $Res call({
- String id, DateTime time, List<String> paths, String hostname, String username, List<String> tags
+ String id, DateTime time, List<String> paths, String hostname, String username, List<String> tags,@JsonKey(name: 'files') int? fileCount,@JsonKey(name: 'size') int? totalBytes
 });
 
 
@@ -71,7 +75,7 @@ class _$SnapshotSummaryCopyWithImpl<$Res>
 
 /// Create a copy of SnapshotSummary
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? time = null,Object? paths = null,Object? hostname = null,Object? username = null,Object? tags = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? time = null,Object? paths = null,Object? hostname = null,Object? username = null,Object? tags = null,Object? fileCount = freezed,Object? totalBytes = freezed,}) {
   return _then(SnapshotSummary(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,time: null == time ? _self.time : time // ignore: cast_nullable_to_non_nullable
@@ -79,7 +83,9 @@ as DateTime,paths: null == paths ? _self.paths : paths // ignore: cast_nullable_
 as List<String>,hostname: null == hostname ? _self.hostname : hostname // ignore: cast_nullable_to_non_nullable
 as String,username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String,tags: null == tags ? _self.tags : tags // ignore: cast_nullable_to_non_nullable
-as List<String>,
+as List<String>,fileCount: freezed == fileCount ? _self.fileCount : fileCount // ignore: cast_nullable_to_non_nullable
+as int?,totalBytes: freezed == totalBytes ? _self.totalBytes : totalBytes // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -164,10 +170,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags, @JsonKey(name: 'files')  int? fileCount, @JsonKey(name: 'size')  int? totalBytes)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _SnapshotSummary() when $default != null:
-return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags);case _:
+return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags,_that.fileCount,_that.totalBytes);case _:
   return orElse();
 
 }
@@ -185,10 +191,10 @@ return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags, @JsonKey(name: 'files')  int? fileCount, @JsonKey(name: 'size')  int? totalBytes)  $default,) {final _that = this;
 switch (_that) {
 case _SnapshotSummary():
-return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags);case _:
+return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags,_that.fileCount,_that.totalBytes);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -205,10 +211,10 @@ return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  DateTime time,  List<String> paths,  String hostname,  String username,  List<String> tags, @JsonKey(name: 'files')  int? fileCount, @JsonKey(name: 'size')  int? totalBytes)?  $default,) {final _that = this;
 switch (_that) {
 case _SnapshotSummary() when $default != null:
-return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags);case _:
+return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_that.tags,_that.fileCount,_that.totalBytes);case _:
   return null;
 
 }
@@ -220,7 +226,7 @@ return $default(_that.id,_that.time,_that.paths,_that.hostname,_that.username,_t
 @JsonSerializable()
 
 class _SnapshotSummary implements SnapshotSummary {
-  const _SnapshotSummary({required this.id, required this.time,  List<String> paths = const [], this.hostname = '', this.username = '',  List<String> tags = const []}): _paths = paths,_tags = tags;
+  const _SnapshotSummary({required this.id, required this.time,  List<String> paths = const [], this.hostname = '', this.username = '',  List<String> tags = const [], @JsonKey(name: 'files') this.fileCount, @JsonKey(name: 'size') this.totalBytes}): _paths = paths,_tags = tags;
   factory _SnapshotSummary.fromJson(Map<String, dynamic> json) => _$SnapshotSummaryFromJson(json);
 
 @override final  String id;
@@ -241,6 +247,12 @@ class _SnapshotSummary implements SnapshotSummary {
   return EqualUnmodifiableListView(_tags);
 }
 
+/// Files processed by the backup that created this version, from the
+/// restic snapshot summary. Null for older snapshots without a summary.
+@override@JsonKey(name: 'files') final  int? fileCount;
+/// Bytes processed by the backup that created this version. Null for
+/// older snapshots without a summary.
+@override@JsonKey(name: 'size') final  int? totalBytes;
 
 /// Create a copy of SnapshotSummary
 /// with the given fields replaced by the non-null parameter values.
@@ -255,18 +267,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SnapshotSummary&&(identical(other.id, id) || other.id == id)&&(identical(other.time, time) || other.time == time)&&const DeepCollectionEquality().equals(other.paths, _paths)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&(identical(other.username, username) || other.username == username)&&const DeepCollectionEquality().equals(other.tags, _tags));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SnapshotSummary&&(identical(other.id, id) || other.id == id)&&(identical(other.time, time) || other.time == time)&&const DeepCollectionEquality().equals(other.paths, _paths)&&(identical(other.hostname, hostname) || other.hostname == hostname)&&(identical(other.username, username) || other.username == username)&&const DeepCollectionEquality().equals(other.tags, _tags)&&(identical(other.fileCount, fileCount) || other.fileCount == fileCount)&&(identical(other.totalBytes, totalBytes) || other.totalBytes == totalBytes));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,time,const DeepCollectionEquality().hash(_paths),hostname,username,const DeepCollectionEquality().hash(_tags));
+    return Object.hash(runtimeType,id,time,const DeepCollectionEquality().hash(_paths),hostname,username,const DeepCollectionEquality().hash(_tags),fileCount,totalBytes);
 }
 
 @override
 String toString() {
-    return 'SnapshotSummary(id: $id, time: $time, paths: $paths, hostname: $hostname, username: $username, tags: $tags)';
+    return 'SnapshotSummary(id: $id, time: $time, paths: $paths, hostname: $hostname, username: $username, tags: $tags, fileCount: $fileCount, totalBytes: $totalBytes)';
 }
 
 
@@ -277,7 +289,7 @@ abstract mixin class _$SnapshotSummaryCopyWith<$Res> implements $SnapshotSummary
   factory _$SnapshotSummaryCopyWith(_SnapshotSummary value, $Res Function(_SnapshotSummary) _then) = __$SnapshotSummaryCopyWithImpl;
 @override @useResult
 $Res call({
- String id, DateTime time, List<String> paths, String hostname, String username, List<String> tags
+ String id, DateTime time, List<String> paths, String hostname, String username, List<String> tags,@JsonKey(name: 'files') int? fileCount,@JsonKey(name: 'size') int? totalBytes
 });
 
 
@@ -294,7 +306,7 @@ class __$SnapshotSummaryCopyWithImpl<$Res>
 
 /// Create a copy of SnapshotSummary
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? time = null,Object? paths = null,Object? hostname = null,Object? username = null,Object? tags = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? time = null,Object? paths = null,Object? hostname = null,Object? username = null,Object? tags = null,Object? fileCount = freezed,Object? totalBytes = freezed,}) {
   return _then(_SnapshotSummary(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,time: null == time ? _self.time : time // ignore: cast_nullable_to_non_nullable
@@ -302,7 +314,9 @@ as DateTime,paths: null == paths ? _self._paths : paths // ignore: cast_nullable
 as List<String>,hostname: null == hostname ? _self.hostname : hostname // ignore: cast_nullable_to_non_nullable
 as String,username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String,tags: null == tags ? _self._tags : tags // ignore: cast_nullable_to_non_nullable
-as List<String>,
+as List<String>,fileCount: freezed == fileCount ? _self.fileCount : fileCount // ignore: cast_nullable_to_non_nullable
+as int?,totalBytes: freezed == totalBytes ? _self.totalBytes : totalBytes // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -316,7 +330,8 @@ mixin _$DashboardStats {
  int get totalSizeBytes; int get daysSinceLastBackup;/// Number of files in the latest snapshot. 0 if not yet fetched.
  int get totalFileCount;/// Compression space saving percentage. 0 if not applicable.
  double get compressionSpaceSaving;/// Compression ratio. 0 if not applicable.
- double get compressionRatio;/// Whether real stats have been loaded from the repository.
+ double get compressionRatio;/// Time of the newest snapshot, when one exists.
+ DateTime? get lastBackupTime;/// Whether real stats have been loaded from the repository.
  bool get statsLoaded;
 /// Create a copy of DashboardStats
 /// with the given fields replaced by the non-null parameter values.
@@ -329,20 +344,20 @@ $DashboardStatsCopyWith<DashboardStats> get copyWith => _$DashboardStatsCopyWith
 @override
 bool operator ==(Object other) {
   final _this = this as DashboardStats;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DashboardStats&&(identical(other.totalSnapshots, _this.totalSnapshots) || other.totalSnapshots == _this.totalSnapshots)&&(identical(other.totalSizeBytes, _this.totalSizeBytes) || other.totalSizeBytes == _this.totalSizeBytes)&&(identical(other.daysSinceLastBackup, _this.daysSinceLastBackup) || other.daysSinceLastBackup == _this.daysSinceLastBackup)&&(identical(other.totalFileCount, _this.totalFileCount) || other.totalFileCount == _this.totalFileCount)&&(identical(other.compressionSpaceSaving, _this.compressionSpaceSaving) || other.compressionSpaceSaving == _this.compressionSpaceSaving)&&(identical(other.compressionRatio, _this.compressionRatio) || other.compressionRatio == _this.compressionRatio)&&(identical(other.statsLoaded, _this.statsLoaded) || other.statsLoaded == _this.statsLoaded));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DashboardStats&&(identical(other.totalSnapshots, _this.totalSnapshots) || other.totalSnapshots == _this.totalSnapshots)&&(identical(other.totalSizeBytes, _this.totalSizeBytes) || other.totalSizeBytes == _this.totalSizeBytes)&&(identical(other.daysSinceLastBackup, _this.daysSinceLastBackup) || other.daysSinceLastBackup == _this.daysSinceLastBackup)&&(identical(other.totalFileCount, _this.totalFileCount) || other.totalFileCount == _this.totalFileCount)&&(identical(other.compressionSpaceSaving, _this.compressionSpaceSaving) || other.compressionSpaceSaving == _this.compressionSpaceSaving)&&(identical(other.compressionRatio, _this.compressionRatio) || other.compressionRatio == _this.compressionRatio)&&(identical(other.lastBackupTime, _this.lastBackupTime) || other.lastBackupTime == _this.lastBackupTime)&&(identical(other.statsLoaded, _this.statsLoaded) || other.statsLoaded == _this.statsLoaded));
 }
 
 
 @override
 int get hashCode {
   final _this = this as DashboardStats;
-  return Object.hash(runtimeType,_this.totalSnapshots,_this.totalSizeBytes,_this.daysSinceLastBackup,_this.totalFileCount,_this.compressionSpaceSaving,_this.compressionRatio,_this.statsLoaded);
+  return Object.hash(runtimeType,_this.totalSnapshots,_this.totalSizeBytes,_this.daysSinceLastBackup,_this.totalFileCount,_this.compressionSpaceSaving,_this.compressionRatio,_this.lastBackupTime,_this.statsLoaded);
 }
 
 @override
 String toString() {
   final _this = this as DashboardStats;
-  return 'DashboardStats(totalSnapshots: ${_this.totalSnapshots}, totalSizeBytes: ${_this.totalSizeBytes}, daysSinceLastBackup: ${_this.daysSinceLastBackup}, totalFileCount: ${_this.totalFileCount}, compressionSpaceSaving: ${_this.compressionSpaceSaving}, compressionRatio: ${_this.compressionRatio}, statsLoaded: ${_this.statsLoaded})';
+  return 'DashboardStats(totalSnapshots: ${_this.totalSnapshots}, totalSizeBytes: ${_this.totalSizeBytes}, daysSinceLastBackup: ${_this.daysSinceLastBackup}, totalFileCount: ${_this.totalFileCount}, compressionSpaceSaving: ${_this.compressionSpaceSaving}, compressionRatio: ${_this.compressionRatio}, lastBackupTime: ${_this.lastBackupTime}, statsLoaded: ${_this.statsLoaded})';
 }
 
 
@@ -353,7 +368,7 @@ abstract mixin class $DashboardStatsCopyWith<$Res>  {
   factory $DashboardStatsCopyWith(DashboardStats value, $Res Function(DashboardStats) _then) = _$DashboardStatsCopyWithImpl;
 @useResult
 $Res call({
- int totalSnapshots, int totalSizeBytes, int daysSinceLastBackup, int totalFileCount, double compressionSpaceSaving, double compressionRatio, bool statsLoaded
+ int totalSnapshots, int totalSizeBytes, int daysSinceLastBackup, int totalFileCount, double compressionSpaceSaving, double compressionRatio, DateTime? lastBackupTime, bool statsLoaded
 });
 
 
@@ -370,7 +385,7 @@ class _$DashboardStatsCopyWithImpl<$Res>
 
 /// Create a copy of DashboardStats
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? totalSnapshots = null,Object? totalSizeBytes = null,Object? daysSinceLastBackup = null,Object? totalFileCount = null,Object? compressionSpaceSaving = null,Object? compressionRatio = null,Object? statsLoaded = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? totalSnapshots = null,Object? totalSizeBytes = null,Object? daysSinceLastBackup = null,Object? totalFileCount = null,Object? compressionSpaceSaving = null,Object? compressionRatio = null,Object? lastBackupTime = freezed,Object? statsLoaded = null,}) {
   return _then(DashboardStats(
 totalSnapshots: null == totalSnapshots ? _self.totalSnapshots : totalSnapshots // ignore: cast_nullable_to_non_nullable
 as int,totalSizeBytes: null == totalSizeBytes ? _self.totalSizeBytes : totalSizeBytes // ignore: cast_nullable_to_non_nullable
@@ -378,7 +393,8 @@ as int,daysSinceLastBackup: null == daysSinceLastBackup ? _self.daysSinceLastBac
 as int,totalFileCount: null == totalFileCount ? _self.totalFileCount : totalFileCount // ignore: cast_nullable_to_non_nullable
 as int,compressionSpaceSaving: null == compressionSpaceSaving ? _self.compressionSpaceSaving : compressionSpaceSaving // ignore: cast_nullable_to_non_nullable
 as double,compressionRatio: null == compressionRatio ? _self.compressionRatio : compressionRatio // ignore: cast_nullable_to_non_nullable
-as double,statsLoaded: null == statsLoaded ? _self.statsLoaded : statsLoaded // ignore: cast_nullable_to_non_nullable
+as double,lastBackupTime: freezed == lastBackupTime ? _self.lastBackupTime : lastBackupTime // ignore: cast_nullable_to_non_nullable
+as DateTime?,statsLoaded: null == statsLoaded ? _self.statsLoaded : statsLoaded // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -464,10 +480,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int totalSnapshots,  int totalSizeBytes,  int daysSinceLastBackup,  int totalFileCount,  double compressionSpaceSaving,  double compressionRatio,  bool statsLoaded)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int totalSnapshots,  int totalSizeBytes,  int daysSinceLastBackup,  int totalFileCount,  double compressionSpaceSaving,  double compressionRatio,  DateTime? lastBackupTime,  bool statsLoaded)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _DashboardStats() when $default != null:
-return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBackup,_that.totalFileCount,_that.compressionSpaceSaving,_that.compressionRatio,_that.statsLoaded);case _:
+return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBackup,_that.totalFileCount,_that.compressionSpaceSaving,_that.compressionRatio,_that.lastBackupTime,_that.statsLoaded);case _:
   return orElse();
 
 }
@@ -485,10 +501,10 @@ return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBac
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int totalSnapshots,  int totalSizeBytes,  int daysSinceLastBackup,  int totalFileCount,  double compressionSpaceSaving,  double compressionRatio,  bool statsLoaded)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int totalSnapshots,  int totalSizeBytes,  int daysSinceLastBackup,  int totalFileCount,  double compressionSpaceSaving,  double compressionRatio,  DateTime? lastBackupTime,  bool statsLoaded)  $default,) {final _that = this;
 switch (_that) {
 case _DashboardStats():
-return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBackup,_that.totalFileCount,_that.compressionSpaceSaving,_that.compressionRatio,_that.statsLoaded);case _:
+return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBackup,_that.totalFileCount,_that.compressionSpaceSaving,_that.compressionRatio,_that.lastBackupTime,_that.statsLoaded);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -505,10 +521,10 @@ return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBac
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int totalSnapshots,  int totalSizeBytes,  int daysSinceLastBackup,  int totalFileCount,  double compressionSpaceSaving,  double compressionRatio,  bool statsLoaded)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int totalSnapshots,  int totalSizeBytes,  int daysSinceLastBackup,  int totalFileCount,  double compressionSpaceSaving,  double compressionRatio,  DateTime? lastBackupTime,  bool statsLoaded)?  $default,) {final _that = this;
 switch (_that) {
 case _DashboardStats() when $default != null:
-return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBackup,_that.totalFileCount,_that.compressionSpaceSaving,_that.compressionRatio,_that.statsLoaded);case _:
+return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBackup,_that.totalFileCount,_that.compressionSpaceSaving,_that.compressionRatio,_that.lastBackupTime,_that.statsLoaded);case _:
   return null;
 
 }
@@ -520,7 +536,7 @@ return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBac
 
 
 class _DashboardStats extends DashboardStats {
-  const _DashboardStats({required this.totalSnapshots, this.totalSizeBytes = 0, required this.daysSinceLastBackup, this.totalFileCount = 0, this.compressionSpaceSaving = 0.0, this.compressionRatio = 0.0, this.statsLoaded = false}): super._();
+  const _DashboardStats({required this.totalSnapshots, this.totalSizeBytes = 0, required this.daysSinceLastBackup, this.totalFileCount = 0, this.compressionSpaceSaving = 0.0, this.compressionRatio = 0.0, this.lastBackupTime, this.statsLoaded = false}): super._();
   
 
 @override final  int totalSnapshots;
@@ -533,6 +549,8 @@ class _DashboardStats extends DashboardStats {
 @override@JsonKey() final  double compressionSpaceSaving;
 /// Compression ratio. 0 if not applicable.
 @override@JsonKey() final  double compressionRatio;
+/// Time of the newest snapshot, when one exists.
+@override final  DateTime? lastBackupTime;
 /// Whether real stats have been loaded from the repository.
 @override@JsonKey() final  bool statsLoaded;
 
@@ -546,18 +564,18 @@ _$DashboardStatsCopyWith<_DashboardStats> get copyWith => __$DashboardStatsCopyW
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _DashboardStats&&(identical(other.totalSnapshots, totalSnapshots) || other.totalSnapshots == totalSnapshots)&&(identical(other.totalSizeBytes, totalSizeBytes) || other.totalSizeBytes == totalSizeBytes)&&(identical(other.daysSinceLastBackup, daysSinceLastBackup) || other.daysSinceLastBackup == daysSinceLastBackup)&&(identical(other.totalFileCount, totalFileCount) || other.totalFileCount == totalFileCount)&&(identical(other.compressionSpaceSaving, compressionSpaceSaving) || other.compressionSpaceSaving == compressionSpaceSaving)&&(identical(other.compressionRatio, compressionRatio) || other.compressionRatio == compressionRatio)&&(identical(other.statsLoaded, statsLoaded) || other.statsLoaded == statsLoaded));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _DashboardStats&&(identical(other.totalSnapshots, totalSnapshots) || other.totalSnapshots == totalSnapshots)&&(identical(other.totalSizeBytes, totalSizeBytes) || other.totalSizeBytes == totalSizeBytes)&&(identical(other.daysSinceLastBackup, daysSinceLastBackup) || other.daysSinceLastBackup == daysSinceLastBackup)&&(identical(other.totalFileCount, totalFileCount) || other.totalFileCount == totalFileCount)&&(identical(other.compressionSpaceSaving, compressionSpaceSaving) || other.compressionSpaceSaving == compressionSpaceSaving)&&(identical(other.compressionRatio, compressionRatio) || other.compressionRatio == compressionRatio)&&(identical(other.lastBackupTime, lastBackupTime) || other.lastBackupTime == lastBackupTime)&&(identical(other.statsLoaded, statsLoaded) || other.statsLoaded == statsLoaded));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,totalSnapshots,totalSizeBytes,daysSinceLastBackup,totalFileCount,compressionSpaceSaving,compressionRatio,statsLoaded);
+    return Object.hash(runtimeType,totalSnapshots,totalSizeBytes,daysSinceLastBackup,totalFileCount,compressionSpaceSaving,compressionRatio,lastBackupTime,statsLoaded);
 }
 
 @override
 String toString() {
-    return 'DashboardStats(totalSnapshots: $totalSnapshots, totalSizeBytes: $totalSizeBytes, daysSinceLastBackup: $daysSinceLastBackup, totalFileCount: $totalFileCount, compressionSpaceSaving: $compressionSpaceSaving, compressionRatio: $compressionRatio, statsLoaded: $statsLoaded)';
+    return 'DashboardStats(totalSnapshots: $totalSnapshots, totalSizeBytes: $totalSizeBytes, daysSinceLastBackup: $daysSinceLastBackup, totalFileCount: $totalFileCount, compressionSpaceSaving: $compressionSpaceSaving, compressionRatio: $compressionRatio, lastBackupTime: $lastBackupTime, statsLoaded: $statsLoaded)';
 }
 
 
@@ -568,7 +586,7 @@ abstract mixin class _$DashboardStatsCopyWith<$Res> implements $DashboardStatsCo
   factory _$DashboardStatsCopyWith(_DashboardStats value, $Res Function(_DashboardStats) _then) = __$DashboardStatsCopyWithImpl;
 @override @useResult
 $Res call({
- int totalSnapshots, int totalSizeBytes, int daysSinceLastBackup, int totalFileCount, double compressionSpaceSaving, double compressionRatio, bool statsLoaded
+ int totalSnapshots, int totalSizeBytes, int daysSinceLastBackup, int totalFileCount, double compressionSpaceSaving, double compressionRatio, DateTime? lastBackupTime, bool statsLoaded
 });
 
 
@@ -585,7 +603,7 @@ class __$DashboardStatsCopyWithImpl<$Res>
 
 /// Create a copy of DashboardStats
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? totalSnapshots = null,Object? totalSizeBytes = null,Object? daysSinceLastBackup = null,Object? totalFileCount = null,Object? compressionSpaceSaving = null,Object? compressionRatio = null,Object? statsLoaded = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? totalSnapshots = null,Object? totalSizeBytes = null,Object? daysSinceLastBackup = null,Object? totalFileCount = null,Object? compressionSpaceSaving = null,Object? compressionRatio = null,Object? lastBackupTime = freezed,Object? statsLoaded = null,}) {
   return _then(_DashboardStats(
 totalSnapshots: null == totalSnapshots ? _self.totalSnapshots : totalSnapshots // ignore: cast_nullable_to_non_nullable
 as int,totalSizeBytes: null == totalSizeBytes ? _self.totalSizeBytes : totalSizeBytes // ignore: cast_nullable_to_non_nullable
@@ -593,7 +611,8 @@ as int,daysSinceLastBackup: null == daysSinceLastBackup ? _self.daysSinceLastBac
 as int,totalFileCount: null == totalFileCount ? _self.totalFileCount : totalFileCount // ignore: cast_nullable_to_non_nullable
 as int,compressionSpaceSaving: null == compressionSpaceSaving ? _self.compressionSpaceSaving : compressionSpaceSaving // ignore: cast_nullable_to_non_nullable
 as double,compressionRatio: null == compressionRatio ? _self.compressionRatio : compressionRatio // ignore: cast_nullable_to_non_nullable
-as double,statsLoaded: null == statsLoaded ? _self.statsLoaded : statsLoaded // ignore: cast_nullable_to_non_nullable
+as double,lastBackupTime: freezed == lastBackupTime ? _self.lastBackupTime : lastBackupTime // ignore: cast_nullable_to_non_nullable
+as DateTime?,statsLoaded: null == statsLoaded ? _self.statsLoaded : statsLoaded // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }

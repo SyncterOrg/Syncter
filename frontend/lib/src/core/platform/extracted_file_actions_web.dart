@@ -30,7 +30,7 @@ Future<String?> openExtractedFile(String localPath) async {
     webOnlyWindowName: '_blank',
   );
   if (!launched) {
-    return 'Could not open the extracted file in the browser.';
+    return "Couldn't open this file in the browser.";
   }
   return null;
 }
@@ -68,7 +68,7 @@ Widget buildExtractedImagePreview(String localPath, {int? maxDimension}) {
           return const Padding(
             padding: EdgeInsets.all(24),
             child: Text(
-              'The browser could not render this extracted image URL.',
+              "Couldn't show this image.",
               style: TextStyle(color: Colors.white),
               textAlign: TextAlign.center,
             ),
@@ -81,7 +81,7 @@ Widget buildExtractedImagePreview(String localPath, {int? maxDimension}) {
   return const Padding(
     padding: EdgeInsets.all(24),
     child: Text(
-      'Image preview is available in the web build when the backend returns a browser-accessible URL.',
+      "Couldn't show this image.",
       style: TextStyle(color: Colors.white),
       textAlign: TextAlign.center,
     ),

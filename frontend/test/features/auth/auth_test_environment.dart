@@ -9,10 +9,17 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/features/account/application/account_status_provider.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 
 const authTestServerUrl = 'https://sync.test';
+const authTestEmail = 'user@example.com';
 const authTestSizes = [Size(390, 844), Size(1280, 800)];
+
+/// The token the fake engine hands to the sync client for each request. The
+/// app never stores it; tests check it is read per request.
+const authTestAccessToken = 'engine-test-token';
 
 /// Creates an isolated temp directory and points path_provider at it so
 /// [AppDatabase] can be opened without touching the real app data.
@@ -73,45 +80,53 @@ class MemoryAuthSessionStore implements AuthSessionStore {
   }
 }
 
-MemoryAuthSessionStore seededAuthSessionStore({String token = 'seed-token'}) {
+MemoryAuthSessionStore seededAuthSessionStore() {
   return MemoryAuthSessionStore(
-    AuthSessionData(
-      serverUrl: authTestServerUrl,
-      token: token,
-      userId: 'user-1',
-      email: 'user@example.com',
-    ),
+    const AuthSessionData(serverUrl: authTestServerUrl),
   );
 }
 
+/// A sync client whose engine token is [authTestAccessToken] unless
+/// [accessTokenSource] says otherwise.
 SyncClientService authTestService(
   AppDatabase database,
   http.Client client, {
   AuthSessionStore? sessionStore,
+  AccessTokenSource? accessTokenSource,
 }) {
   return SyncClientService(
     database: database,
     serverUrl: authTestServerUrl,
     httpClient: client,
     sessionStore: sessionStore,
+    accessTokenSource: accessTokenSource ?? () async => authTestAccessToken,
   );
 }
 
-Future<void> seedAuthSession(
-  AppDatabase database, {
-  String token = 'seed-token',
-}) {
+Future<void> seedAuthSession(AppDatabase database) {
   return database
       .into(database.syncSessions)
       .insertOnConflictUpdate(
         SyncSessionsCompanion.insert(
           id: const Value(1),
           serverUrl: authTestServerUrl,
-          token: Value(token),
-          userId: const Value('user-1'),
-          email: const Value('user@example.com'),
         ),
       );
+}
+
+/// The engine's account status for screens under test: signed in as
+/// [authTestEmail] unless [signedIn] is false.
+EngineAccountStatus authTestStatus({bool signedIn = true}) {
+  return EngineAccountStatus(
+    vaultOpen: true,
+    signedIn: signedIn,
+    email: signedIn ? authTestEmail : '',
+    emailVerified: true,
+    bundleOpen: true,
+    setupPending: false,
+    mfaPending: false,
+    recoveryKeyUnconfirmed: false,
+  );
 }
 
 Future<void> pumpAuthScreen(
@@ -129,7 +144,12 @@ Future<void> pumpAuthScreen(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [syncClientServiceProvider.overrideWithValue(service)],
+      overrides: [
+        syncClientServiceProvider.overrideWithValue(service),
+        engineAccountStatusProvider.overrideWith(
+          (ref) async => authTestStatus(),
+        ),
+      ],
       child: MaterialApp(
         theme: AppThemeBuilder.build(
           preset: AppThemeCatalog.presets.first,

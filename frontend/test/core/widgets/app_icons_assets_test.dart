@@ -35,4 +35,19 @@ void main() {
       );
     }
   });
+
+  test('no SVG asset relies on CSS, which flutter_svg draws as black', () {
+    final svgs = Directory('assets')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.svg'));
+    expect(svgs, isNotEmpty);
+    for (final svg in svgs) {
+      expect(
+        svg.readAsStringSync(),
+        isNot(contains('<style')),
+        reason: svg.path,
+      );
+    }
+  });
 }

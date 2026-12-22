@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../../core/ignore/exclude_rules.dart';
 import 'sync_endpoint.dart';
 import 'sync_enums.dart';
 
@@ -16,6 +17,7 @@ class SyncPair {
     this.includeSourceFolder = true,
     this.destinationPrefix = '',
     this.filters = const [],
+    this.excludeRules = const ExcludeRules.empty(),
     this.scheduleType = 'onChange',
     this.intervalMinutes = 30,
     this.debounceSeconds = 5,
@@ -50,6 +52,7 @@ class SyncPair {
   final bool includeSourceFolder;
   final String destinationPrefix;
   final List<String> filters;
+  final ExcludeRules excludeRules;
   final String scheduleType;
   final int intervalMinutes;
   final int debounceSeconds;
@@ -82,6 +85,7 @@ class SyncPair {
     bool? includeSourceFolder,
     String? destinationPrefix,
     List<String>? filters,
+    ExcludeRules? excludeRules,
     String? scheduleType,
     int? intervalMinutes,
     int? debounceSeconds,
@@ -114,6 +118,7 @@ class SyncPair {
       includeSourceFolder: includeSourceFolder ?? this.includeSourceFolder,
       destinationPrefix: destinationPrefix ?? this.destinationPrefix,
       filters: filters ?? this.filters,
+      excludeRules: excludeRules ?? this.excludeRules,
       scheduleType: scheduleType ?? this.scheduleType,
       intervalMinutes: intervalMinutes ?? this.intervalMinutes,
       debounceSeconds: debounceSeconds ?? this.debounceSeconds,
@@ -152,6 +157,7 @@ class SyncPair {
     'includeSourceFolder': includeSourceFolder,
     'destinationPrefix': destinationPrefix,
     'filters': filters,
+    'excludeRules': excludeRules.toJson(),
     'scheduleType': scheduleType,
     'intervalMinutes': intervalMinutes,
     'debounceSeconds': debounceSeconds,
@@ -186,6 +192,12 @@ class SyncPair {
       includeSourceFolder: _bool(json['includeSourceFolder'], true),
       destinationPrefix: _string(json['destinationPrefix']),
       filters: _strings(json['filters']),
+      // Accept both the camelCase sync-pair JSON and the snake_case engine
+      // shape, so a pair copied from another device or a request round trip
+      // keeps its rules.
+      excludeRules: ExcludeRules.fromJson(
+        json['excludeRules'] ?? json['exclude_rules'],
+      ),
       scheduleType: _string(json['scheduleType'], 'manual'),
       intervalMinutes: _int(json['intervalMinutes'], 30),
       debounceSeconds: _int(json['debounceSeconds'], 5),
@@ -227,6 +239,7 @@ class SyncPair {
             other.includeSourceFolder == includeSourceFolder &&
             other.destinationPrefix == destinationPrefix &&
             _listEquals(other.filters, filters) &&
+            other.excludeRules == excludeRules &&
             other.scheduleType == scheduleType &&
             other.intervalMinutes == intervalMinutes &&
             other.debounceSeconds == debounceSeconds &&
@@ -261,6 +274,7 @@ class SyncPair {
     includeSourceFolder,
     destinationPrefix,
     Object.hashAll(filters),
+    excludeRules,
     scheduleType,
     intervalMinutes,
     debounceSeconds,

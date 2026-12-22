@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' as drift;
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,9 +33,10 @@ class _AllowConditions implements DeviceConditions {
 }
 
 class _OneRepository implements RepositoryConfigService {
+
   @override
   Future<List<RepositoryConfig>> getRepositories() async => const [
-    RepositoryConfig(id: 'repo-1', name: 'Home', path: '/r', password: 'pw'),
+    RepositoryConfig(id: 'repo-1', name: 'Home', path: '/r'),
   ];
 
   @override
@@ -57,7 +59,7 @@ class _QuietMaintenance extends MaintenanceRunner {
       );
 
   @override
-  Future<void> evaluateMaintenance() async {}
+  Future<void> evaluateMaintenance({bool listOnly = false}) async {}
 }
 
 class _QuietFfi implements FFIRepository {
@@ -71,6 +73,10 @@ class _RecordingBackupQueue extends BackupQueueController {
 
   /// Runs instead of a successful backup when set.
   Future<void> Function(Future<void>? cancelWhen)? onRun;
+
+  int skippedCount = 0;
+  List<BackupPathIssue> skipped = const [];
+  List<String> emptySources = const [];
 
   @override
   BackupQueueState build() => const BackupQueueState();
@@ -89,6 +95,10 @@ class _RecordingBackupQueue extends BackupQueueController {
       request: request,
       status: BackupQueueJobStatus.succeeded,
       createdAt: DateTime.now(),
+      snapshotId: 'snap-1',
+      skippedCount: skippedCount,
+      skipped: skipped,
+      emptySources: emptySources,
     );
   }
 }
@@ -106,6 +116,30 @@ class _FakeWatcher implements FolderSyncWatcher {
 
   @override
   Future<void> stop() async => onChange = null;
+}
+
+/// Pauses the job right before a failure update lands, as another process
+/// (`syncter jobs pause`) would in the window between the read and the write.
+class _PauseBeforeFailureUpdate extends QueryInterceptor {
+  bool triggered = false;
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (!triggered &&
+        statement.contains('sync_jobs') &&
+        statement.contains('error_message')) {
+      triggered = true;
+      await executor.runCustom(
+        "UPDATE sync_jobs SET status = 'paused' WHERE status = 'active'",
+        const [],
+      );
+    }
+    return super.runUpdate(executor, statement, args);
+  }
 }
 
 Future<void> _until(bool Function() condition) async {
@@ -219,6 +253,60 @@ void main() {
     expect(syncJobRetryDelay(10), const Duration(minutes: 30));
   });
 
+  test('skipped files are stored with the scheduled job', () async {
+    backups
+      ..skippedCount = 2
+      ..skipped = const [
+        BackupPathIssue(path: '/data/locked', reason: 'permission'),
+        BackupPathIssue(path: '/data/open.db', reason: 'in_use'),
+      ]
+      ..emptySources = const ['/data/empty'];
+    final queue = container.read(syncJobQueueProvider);
+    await queue.triggerManualJob(repositoryId: 'repo-1');
+    final row = (await database.select(database.syncJobs).get()).single;
+    expect(row.status, 'done');
+    expect(row.snapshotId, 'snap-1');
+    expect(row.skippedJson, contains('"skipped_count":2'));
+    expect(row.skippedJson, contains('/data/locked'));
+
+    final history = await queue.getJobHistory(limit: 1);
+    expect(history.single.status, SyncJobStatus.done);
+    expect(history.single.skippedCount, 2);
+    expect(history.single.hasSkippedFiles, isTrue);
+    expect(history.single.skipped.map((entry) => entry.path), [
+      '/data/locked',
+      '/data/open.db',
+    ]);
+    expect(history.single.skipped.last.reason, 'in_use');
+    expect(history.single.emptySources, ['/data/empty']);
+  });
+
+  test('unreadable and empty sources are not retried in a loop', () async {
+    for (final code in ['SOURCE_UNREADABLE', 'SOURCE_EMPTY']) {
+      backups.requests.clear();
+      await database.delete(database.syncJobs).go();
+      await container
+          .read(syncPolicyServiceProvider)
+          .savePolicy(
+            'repo-1',
+            const SyncPolicy(
+              trigger: SyncTrigger.scheduled,
+              cronExpression: '@hourly',
+              syncSources: ['/Users/me/Documents'],
+            ),
+          );
+      backups.onRun = (_) async =>
+          throw FfiException('backup stopped: $code', code: code);
+      final queue = container.read(syncJobQueueProvider);
+      await queue.evaluateAllPolicies();
+      await untilDone();
+      final job = (await database.select(database.syncJobs).get()).single;
+      expect(job.status, 'dead', reason: code);
+      expect(job.retryCount, 1, reason: code);
+      expect(backups.requests, hasLength(1), reason: code);
+    }
+  });
+
   test('a failed job waits for its backoff before retrying', () async {
     backups.onRun = (_) async => throw const FfiException(
       'dial tcp: lookup s3: no such host',
@@ -299,7 +387,7 @@ void main() {
     await queue.evaluateAllPolicies();
     expect(backups.requests, hasLength(1));
     expect(backups.requests.single.sources, ['/Users/me/Documents']);
-    expect(backups.requests.single.password, 'pw');
+    expect(backups.requests.single.backupId, 'repo-1');
     expect(await statuses(), ['done']);
 
     // The next tick inside the same day does not back up again.
@@ -353,6 +441,7 @@ void main() {
           (ref) => _QuietMaintenance(database, conditions),
         ),
         deviceConditionsProvider.overrideWithValue(conditions),
+        backupFileWatchersEnabledProvider.overrideWithValue(true),
         backupFolderWatcherFactoryProvider.overrideWithValue(() {
           final watcher = _FakeWatcher();
           watchers.add(watcher);
@@ -390,6 +479,40 @@ void main() {
     expect(watchers, hasLength(1));
   });
 
+  test('native file-change policies start no Dart watcher', () async {
+    final backups = _RecordingBackupQueue();
+    final watchers = <_FakeWatcher>[];
+    final native = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+        maintenanceRunnerProvider.overrideWith(
+          (ref) => _QuietMaintenance(database, conditions),
+        ),
+        deviceConditionsProvider.overrideWithValue(conditions),
+        backupFolderWatcherFactoryProvider.overrideWithValue(() {
+          final watcher = _FakeWatcher();
+          watchers.add(watcher);
+          return watcher;
+        }),
+      ],
+    );
+    addTearDown(native.dispose);
+    await native
+        .read(syncPolicyServiceProvider)
+        .savePolicy(
+          'repo-1',
+          const SyncPolicy(
+            trigger: SyncTrigger.onFileChange,
+            syncSources: ['/Users/me/Documents'],
+          ),
+        );
+    await native.read(syncJobQueueProvider).evaluateAllPolicies();
+    expect(watchers, isEmpty);
+    expect(backups.requests, isEmpty);
+  });
+
   test('a scheduled backup waits while device conditions block it', () async {
     final blocked = _AllowConditions();
     final waiting = ProviderContainer(
@@ -416,7 +539,7 @@ void main() {
         );
     final queue = waiting.read(syncJobQueueProvider);
 
-    blocked.reason = 'waiting for a charger';
+    blocked.reason = 'battery below 20%';
     await queue.evaluateAllPolicies();
     expect(await statuses(), isEmpty, reason: 'a blocked run enqueues nothing');
     expect(backups.requests, isEmpty);
@@ -577,7 +700,7 @@ void main() {
       expect(job.retryCount, syncJobAttempts + 1);
     });
 
-    test('`syncter jobs cancel` pauses a running backup', () async {
+    test('`syncter jobs pause` pauses a running backup', () async {
       final previous = syncJobPauseCheckInterval;
       syncJobPauseCheckInterval = const Duration(milliseconds: 5);
       addTearDown(() => syncJobPauseCheckInterval = previous);
@@ -586,12 +709,127 @@ void main() {
         await (database.update(database.syncJobs))
             .write(const SyncJobsCompanion(status: drift.Value('paused')));
         await cancelWhen;
-        throw const BackupCancelledException();
+        throw const BackupPausedException();
       };
       await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
       final job = await onlyJob();
       expect(job.status, 'paused');
       expect(job.retryCount, 0);
+    });
+
+    test('`syncter jobs cancel` drops a running backup for good', () async {
+      final previous = syncJobPauseCheckInterval;
+      syncJobPauseCheckInterval = const Duration(milliseconds: 5);
+      addTearDown(() => syncJobPauseCheckInterval = previous);
+      backups.onRun = (cancelWhen) async {
+        await (database.update(database.syncJobs))
+            .write(const SyncJobsCompanion(status: drift.Value('cancelled')));
+        await cancelWhen;
+        throw const BackupCancelledException();
+      };
+      await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
+      final job = await onlyJob();
+      expect(job.status, 'cancelled');
+      expect(job.retryCount, 0);
+
+      // A new app launch does not resume a cancelled job.
+      final next = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+          backupQueueControllerProvider.overrideWith(() => backups),
+          maintenanceRunnerProvider.overrideWith(
+            (ref) => _QuietMaintenance(database, conditions),
+          ),
+          deviceConditionsProvider.overrideWithValue(conditions),
+        ],
+      );
+      addTearDown(next.dispose);
+      await next.read(syncJobQueueProvider).evaluateAllPolicies();
+      expect((await onlyJob()).status, 'cancelled');
+    });
+
+    test('done after pause becomes done', () async {
+      backups.onRun = (_) async {
+        await (database.update(database.syncJobs))
+            .write(const SyncJobsCompanion(status: drift.Value('paused')));
+      };
+      await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
+      final job = await onlyJob();
+      expect(job.status, 'done');
+    });
+
+    test('done after cancel leaves the cancelled job alone', () async {
+      backups.onRun = (_) async {
+        await (database.update(database.syncJobs))
+            .write(const SyncJobsCompanion(status: drift.Value('cancelled')));
+      };
+      await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
+      final job = await onlyJob();
+      expect(job.status, 'cancelled');
+      expect(job.retryCount, 0);
+    });
+
+    test('a late failure does not overwrite a pause that lands while it is '
+        'being written', () async {
+      final interceptor = _PauseBeforeFailureUpdate();
+      final intercepted = AppDatabase.test(
+        NativeDatabase.memory().interceptWith(interceptor),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(intercepted),
+          repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+          backupQueueControllerProvider.overrideWith(() => backups),
+          maintenanceRunnerProvider.overrideWith(
+            (ref) => _QuietMaintenance(intercepted, conditions),
+          ),
+          deviceConditionsProvider.overrideWithValue(conditions),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await intercepted.close();
+      });
+      await container
+          .read(syncPolicyServiceProvider)
+          .savePolicy(
+            'repo-1',
+            const SyncPolicy(
+              trigger: SyncTrigger.manual,
+              syncSources: ['/Users/me/Documents'],
+            ),
+          );
+      backups.onRun = (_) async => throw const FfiException(
+        'dial tcp: lookup s3: no such host',
+        code: 'BACKUP_ERROR',
+        retryable: true,
+      );
+      await container
+          .read(syncJobQueueProvider)
+          .triggerManualJob(repositoryId: 'repo-1');
+      final job = (await intercepted.select(intercepted.syncJobs).get()).single;
+      expect(interceptor.triggered, isTrue);
+      expect(job.status, 'paused');
+      expect(job.retryCount, 0);
+    });
+
+    test('a paused scheduled job resumes on the next app launch', () async {
+      await database
+          .into(database.syncJobs)
+          .insert(
+            SyncJobsCompanion.insert(
+              id: 'paused-job',
+              repositoryId: 'repo-1',
+              syncMode: const drift.Value('backup'),
+              status: const drift.Value('paused'),
+              createdAt: DateTime.now().millisecondsSinceEpoch,
+            ),
+          );
+      await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
+      final job = await onlyJob();
+      expect(job.status, 'done');
+      expect(backups.requests, hasLength(1));
     });
   });
 }

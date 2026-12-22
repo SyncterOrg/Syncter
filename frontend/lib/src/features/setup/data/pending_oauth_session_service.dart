@@ -10,7 +10,6 @@ final pendingOAuthSessionServiceProvider = Provider<PendingOAuthSessionService>(
 
 class PendingOAuthSession {
   final String provider;
-  final String password;
   final String path;
   final String? reconnectRepositoryId;
   final bool useCustomProviderCredentials;
@@ -18,7 +17,6 @@ class PendingOAuthSession {
 
   const PendingOAuthSession({
     required this.provider,
-    required this.password,
     required this.path,
     this.reconnectRepositoryId,
     required this.useCustomProviderCredentials,
@@ -28,7 +26,6 @@ class PendingOAuthSession {
   Map<String, dynamic> toJson() {
     return {
       'provider': provider,
-      'password': password,
       'path': path,
       'reconnectRepositoryId': reconnectRepositoryId,
       'useCustomProviderCredentials': useCustomProviderCredentials,
@@ -39,7 +36,6 @@ class PendingOAuthSession {
   factory PendingOAuthSession.fromJson(Map<String, dynamic> json) {
     return PendingOAuthSession(
       provider: (json['provider'] as String?)?.trim() ?? '',
-      password: (json['password'] as String?) ?? '',
       path: (json['path'] as String?)?.trim() ?? '',
       reconnectRepositoryId: (json['reconnectRepositoryId'] as String?)?.trim(),
       useCustomProviderCredentials:

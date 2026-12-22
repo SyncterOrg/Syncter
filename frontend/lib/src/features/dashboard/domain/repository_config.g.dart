@@ -11,7 +11,6 @@ _RepositoryConfig _$RepositoryConfigFromJson(Map<String, dynamic> json) =>
       id: json['id'] as String,
       name: json['name'] as String,
       path: json['path'] as String,
-      password: json['password'] as String,
       rcloneConfig: json['rcloneConfig'] as String?,
       type: json['type'] as String? ?? 'local',
       remoteName: json['remoteName'] as String? ?? '',

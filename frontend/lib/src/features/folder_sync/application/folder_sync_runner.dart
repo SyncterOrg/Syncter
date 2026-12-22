@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -7,12 +8,11 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/bridge_platform.dart';
-import '../../../core/vault/vault_providers.dart';
-import '../../../core/vault/vault_service.dart';
 import '../../connections/data/connection_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../data/sync_pair_service.dart';
 import '../domain/sync_conflict.dart';
+import '../domain/sync_empty_side.dart';
 import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
@@ -75,20 +75,17 @@ class FolderSyncRunner {
     required SyncPairService pairs,
     required ConnectionService connections,
     required RepositoryConfigService repositories,
-    required VaultService vault,
     FolderSyncBackend backend = const FfiFolderSyncBackend(),
     Duration pollInterval = const Duration(milliseconds: 500),
   }) : _pairs = pairs,
        _connections = connections,
        _repositories = repositories,
-       _vault = vault,
        _backend = backend,
        _pollInterval = pollInterval;
 
   final SyncPairService _pairs;
   final ConnectionService _connections;
   final RepositoryConfigService _repositories;
-  final VaultService _vault;
   final FolderSyncBackend _backend;
   final Duration _pollInterval;
 
@@ -105,6 +102,7 @@ class FolderSyncRunner {
     String trigger = 'manual',
     bool resync = false,
     String resyncMode = 'newer',
+    String? confirmReviewId,
   }) async {
     if (_activeRunIds.containsKey(pairId)) {
       throw const FolderSyncException(
@@ -164,6 +162,7 @@ class FolderSyncRunner {
       dryRun: dryRun,
       resync: resync,
       resyncMode: resyncMode,
+      confirmReviewId: confirmReviewId,
     );
     final run = SyncRun(
       id: runId,
@@ -234,6 +233,7 @@ class FolderSyncRunner {
     required bool dryRun,
     required bool resync,
     required String resyncMode,
+    String? confirmReviewId,
   }) async {
     final sources = <Map<String, dynamic>>[];
     final destinations = <Map<String, dynamic>>[];
@@ -255,6 +255,14 @@ class FolderSyncRunner {
     }
 
     final twoWay = pair.mode == SyncMode.twoWay;
+    String? workdir;
+    try {
+      workdir = await _bisyncWorkdir(pair);
+    } on Object {
+      // Unit tests and platforms without app storage still run copy/mirror/move;
+      // their saved-files guard stays in process memory.
+      if (twoWay) rethrow;
+    }
     return {
       'runId': runId,
       'mode': pair.mode.wireValue,
@@ -262,17 +270,23 @@ class FolderSyncRunner {
       'destinations': destinations,
       'dryRun': dryRun,
       'filters': pair.filters,
+      'exclude_rules': pair.excludeRules.toJson(),
       'includeSourceFolder': twoWay ? false : pair.includeSourceFolder,
       'maxDelete': twoWay ? pair.maxDeletePercent.round() : pair.maxDeleteCount,
       'conflictSuffix': pair.conflictSuffix,
       'trashPath': pair.trashEnabled ? pair.trashPath : '',
       'trashRetentionDays': pair.trashEnabled ? pair.trashRetentionDays : 0,
+      // The confirm runs the reviewed sync once past the empty-side guard;
+      // a dry run never consumes the saved review (contract section 9).
+      if (confirmReviewId != null && confirmReviewId.isNotEmpty && !dryRun)
+        'confirmReviewId': confirmReviewId,
+      if (workdir != null) 'stateDir': '$workdir/guard',
       if (twoWay) ...{
         'resync': resync,
         'resyncMode': resync ? resyncMode : 'none',
         'conflictResolve': _conflictResolve(pair.conflictPolicy),
         'conflictLoser': 'num',
-        'workdir': await _bisyncWorkdir(pair),
+        'workdir': workdir!,
         'resilient': true,
         'recover': true,
         'maxLockSeconds': 120,
@@ -291,6 +305,12 @@ class FolderSyncRunner {
 
   Future<String> _bisyncWorkdir(SyncPair pair) {
     return createBisyncWorkdir(pair.id);
+  }
+
+  /// A fresh crypt password, passed once to the engine and never kept here.
+  static String _newCryptKey() {
+    final random = Random.secure();
+    return base64Url.encode(List<int>.generate(32, (_) => random.nextInt(256)));
   }
 
   Future<Map<String, dynamic>> _encodeDestination(
@@ -318,29 +338,29 @@ class FolderSyncRunner {
       );
     }
 
-    final keyName = 'folder_sync_crypt_key::${pair.id}';
-    var key = _vault.setting(keyName)?.toString().trim();
-    if (key == null || key.isEmpty) {
-      if (!_vault.isUnlocked) {
-        throw const FolderSyncException(
-          'VAULT_LOCKED',
-          'Unlock the vault to create the folder-sync encryption key.',
-        );
-      }
-      key = _vault.generateBackupKey();
-      await _vault.setSetting(keyName, key);
-    }
-
     final cryptRemote =
         'syncter_${pair.id.replaceAll(RegExp('[^A-Za-z0-9_]'), '_')}_'
         '${index}_crypt';
+    // The crypt key lives in the engine's key store as this remote's login.
+    // Reuse it when present; only a missing login makes a new key. Any other
+    // failure stops here, so an existing key is never replaced.
+    final existing = await FFIBridge.registerRemoteByLogin(cryptRemote);
+    if (existing['success'] == true) return {'remote': cryptRemote, 'path': ''};
+    if (existing['code'] != 'LOGIN_NOT_FOUND') {
+      throw FolderSyncException(
+        (existing['code'] ?? 'ENCRYPTION_SETUP_FAILED').toString(),
+        (existing['error'] ?? 'Could not set up encrypted destination')
+            .toString(),
+      );
+    }
+
     final remoteSpec = basePath.isEmpty
         ? '$baseRemote:'
         : '$baseRemote:$basePath';
     final result = await FFIBridge.registerRemote(cryptRemote, {
       'type': 'crypt',
       'remote': remoteSpec,
-      'password': key,
+      'password': _newCryptKey(),
       'filename_encryption': 'standard',
       'directory_name_encryption': 'true',
       'filename_encoding': 'base64',
@@ -383,18 +403,8 @@ class FolderSyncRunner {
       }
       remote = connection.id;
       if (registered.add(remote)) {
-        final decoded = jsonDecode(connection.rcloneConfig);
-        if (decoded is! Map) {
-          throw const FolderSyncException(
-            'INVALID_CONNECTION',
-            'The backend connection has invalid rclone config.',
-          );
-        }
-        final config = <String, String>{};
-        decoded.forEach((key, value) {
-          config[key.toString()] = value.toString();
-        });
-        final result = await FFIBridge.registerRemote(remote, config);
+        // The engine holds the connection's login; no secret is sent here.
+        final result = await FFIBridge.registerRemoteByLogin(remote);
         if (result['success'] != true) {
           throw FolderSyncException(
             (result['code'] ?? 'CONNECTION_REGISTER_FAILED').toString(),
@@ -419,17 +429,17 @@ class FolderSyncRunner {
     String runId,
     String message,
   ) async {
-    _activeRunIds.remove(pair.id);
     final failed = run.copyWith(
       status: SyncRunStatus.failed,
       finishedAt: DateTime.now(),
       errorMessage: message,
     );
     _lastRuns[pair.id] = failed;
-    await _pairs.saveRun(failed);
     await _pairs.save(
       pair.copyWith(status: SyncPairStatus.error, lastRunId: runId),
     );
+    await _pairs.saveRun(failed);
+    _activeRunIds.remove(pair.id);
   }
 
   Future<void> _poll(SyncPair pair, String runId) async {
@@ -471,44 +481,51 @@ class FolderSyncRunner {
               : data['error'] as String?,
         );
         _lastRuns[pair.id] = run;
-        await _pairs.saveRun(run);
-
-        if (status.isTerminal) {
-          await _recordConflicts(pair, runId, data);
-          _activeRunIds.remove(pair.id);
-          final failedText = (run.errorMessage ?? '').toUpperCase();
-          final needsResync = failedText.contains('NEEDS_RESYNC');
-          final pairStatus = switch (status) {
-            SyncRunStatus.success => SyncPairStatus.idle,
-            SyncRunStatus.cancelled => SyncPairStatus.paused,
-            _ when needsResync => SyncPairStatus.needsResync,
-            _ => SyncPairStatus.error,
-          };
-          await _pairs.save(
-            pair.copyWith(
-              status: pairStatus,
-              lastRunId: runId,
-              needsResync: status == SyncRunStatus.success
-                  ? false
-                  : (needsResync || pair.needsResync),
-            ),
-          );
-          return;
+        if (!status.isTerminal) {
+          await _pairs.saveRun(run);
+          continue;
         }
+
+        // The run turns terminal last: the background wait stops on it and
+        // releases the database, so conflicts and the pair must be saved first.
+        await _recordConflicts(pair, runId, data);
+        final failedText = (run.errorMessage ?? '').toUpperCase();
+        final needsResync = failedText.contains('NEEDS_RESYNC');
+        final pairStatus = switch (status) {
+          SyncRunStatus.success => SyncPairStatus.idle,
+          SyncRunStatus.cancelled => SyncPairStatus.paused,
+          _ when needsResync => SyncPairStatus.needsResync,
+          _ => SyncPairStatus.error,
+        };
+        await _pairs.save(
+          pair.copyWith(
+            status: pairStatus,
+            lastRunId: runId,
+            needsResync: status == SyncRunStatus.success
+                ? false
+                : (needsResync || pair.needsResync),
+          ),
+        );
+        await _pairs.saveRun(run);
+        _activeRunIds.remove(pair.id);
+        return;
       }
     } on Object catch (error, stackTrace) {
-      debugPrint('[FolderSyncRunner] poll failed: $error\n$stackTrace');
-      _activeRunIds.remove(pair.id);
+      final logDetail = error is FolderSyncException
+          ? error.code
+          : error.runtimeType;
+      debugPrint('[FolderSyncRunner] poll failed: $logDetail\n$stackTrace');
       final failed = run.copyWith(
         status: SyncRunStatus.failed,
         finishedAt: DateTime.now(),
-        errorMessage: error.toString(),
+        errorMessage: _folderSyncErrorMessage(error),
       );
       _lastRuns[pair.id] = failed;
-      await _pairs.saveRun(failed);
       await _pairs.save(
         pair.copyWith(status: SyncPairStatus.error, lastRunId: runId),
       );
+      await _pairs.saveRun(failed);
+      _activeRunIds.remove(pair.id);
     }
   }
 
@@ -609,11 +626,50 @@ class FolderSyncRunner {
     return cleanedDest.isEmpty ? base : p.posix.join(cleanedDest, base);
   }
 
+  /// The saved empty-side review of [pairId]'s state dir, read back through
+  /// the engine's `SyncLoadReview`. The app polls its own runs and stores the
+  /// review in `stats_json`; a stop the app did not run itself (daemon or
+  /// scheduled run) is read from disk here (contract section 9). Null when
+  /// there is no saved review or no app storage.
+  Future<SyncEmptySideReview?> loadReview(String pairId) async {
+    try {
+      final workdir = await createBisyncWorkdir(pairId);
+      final response = FFIBridge.loadFolderSyncReview('$workdir/guard');
+      if (response['success'] != true) return null;
+      final data = response['data'];
+      return data is Map ? SyncEmptySideReview.tryParse(data) : null;
+    } on Object catch (error) {
+      debugPrint('[FolderSyncRunner] load review failed: $error');
+      return null;
+    }
+  }
+
   /// Kept for future scheduling; currently only used to load the repository
   /// so a pair cannot point at a deleted repository.
   Future<bool> repositoryExists(String repositoryId) async {
     return (await _repositories.getRepository(repositoryId)) != null;
   }
+}
+
+/// Formats a folder-sync failure with its stable code prefix so the run
+/// record and screens can map it without parsing raw rclone text.
+String _folderSyncErrorMessage(Object error) {
+  if (error is FolderSyncException) {
+    return error.code.isEmpty
+        ? error.message
+        : '${error.code}: ${error.message}';
+  }
+  return error.toString();
+}
+
+/// Reads the stable leading code from a stored run error message, or null.
+String? folderSyncErrorCode(String? message) {
+  final text = message?.trim();
+  if (text == null || text.isEmpty) return null;
+  final index = text.indexOf(':');
+  final head = index < 0 ? text : text.substring(0, index);
+  final code = head.trim();
+  return RegExp(r'^[A-Z][A-Z0-9_]+$').hasMatch(code) ? code : null;
 }
 
 extension on SyncRunStatus {
@@ -630,6 +686,5 @@ FolderSyncRunner folderSyncRunner(Ref ref) {
     pairs: ref.watch(syncPairServiceProvider),
     connections: ref.watch(connectionServiceProvider),
     repositories: ref.watch(repositoryConfigServiceProvider),
-    vault: ref.watch(vaultServiceProvider),
   );
 }

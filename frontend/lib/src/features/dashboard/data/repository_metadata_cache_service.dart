@@ -79,6 +79,7 @@ class RepositoryMetadataStore {
       totalSnapshots: summaries.length,
       totalSizeBytes: 0,
       daysSinceLastBackup: daysSinceLastBackup,
+      lastBackupTime: summaries.isEmpty ? null : summaries.first.time,
       statsLoaded: false,
     );
   }
@@ -120,6 +121,9 @@ class RepositoryMetadataStore {
           daysSinceLastBackup:
               (rawStats['daysSinceLastBackup'] as num?)?.toInt() ??
               buildStats(summaries).daysSinceLastBackup,
+          lastBackupTime:
+              DateTime.tryParse(rawStats['lastBackupTime'] as String? ?? '') ??
+              (summaries.isEmpty ? null : summaries.first.time),
           totalFileCount: (rawStats['totalFileCount'] as num?)?.toInt() ?? 0,
           compressionSpaceSaving:
               (rawStats['compressionSpaceSaving'] as num?)?.toDouble() ?? 0.0,
@@ -156,6 +160,7 @@ class RepositoryMetadataStore {
         ? existing.stats.copyWith(
             totalSnapshots: stats.totalSnapshots,
             daysSinceLastBackup: stats.daysSinceLastBackup,
+            lastBackupTime: stats.lastBackupTime,
           )
         : stats;
 
@@ -172,6 +177,7 @@ class RepositoryMetadataStore {
               'totalSnapshots': mergedStats.totalSnapshots,
               'totalSizeBytes': mergedStats.totalSizeBytes,
               'daysSinceLastBackup': mergedStats.daysSinceLastBackup,
+              'lastBackupTime': mergedStats.lastBackupTime?.toIso8601String(),
               'totalFileCount': mergedStats.totalFileCount,
               'compressionSpaceSaving': mergedStats.compressionSpaceSaving,
               'compressionRatio': mergedStats.compressionRatio,
@@ -221,6 +227,9 @@ class RepositoryMetadataStore {
         ? existing.stats.copyWith(
             totalSnapshots: updatedSummaries.length,
             daysSinceLastBackup: 0,
+            lastBackupTime: updatedSummaries.isEmpty
+                ? null
+                : updatedSummaries.first.time,
           )
         : buildStats(updatedSummaries);
 
@@ -237,6 +246,7 @@ class RepositoryMetadataStore {
               'totalSnapshots': mergedStats.totalSnapshots,
               'totalSizeBytes': mergedStats.totalSizeBytes,
               'daysSinceLastBackup': mergedStats.daysSinceLastBackup,
+              'lastBackupTime': mergedStats.lastBackupTime?.toIso8601String(),
               'totalFileCount': mergedStats.totalFileCount,
               'compressionSpaceSaving': mergedStats.compressionSpaceSaving,
               'compressionRatio': mergedStats.compressionRatio,
@@ -618,7 +628,7 @@ class RepositoryMetadataStore {
     );
   }
 
-  /// Persists stats returned from [RcloneGetRepoStats] to SQLite.
+  /// Persists stats returned from [RcloneGetRepoStatsByBackup] to SQLite.
   Future<void> upsertRepositoryStats(
     String repositoryId,
     Map<String, dynamic> statsData,

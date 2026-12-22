@@ -1,18 +1,20 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
-import '../../../core/platform/folder_access.dart';
+import '../../account/application/workspace_providers.dart';
+import '../../backup/data/backup_settings_writer.dart';
+import '../../sync/domain/sync_types.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/vault/vault_providers.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
@@ -22,6 +24,7 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
+import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_pushed_header.dart';
@@ -35,16 +38,16 @@ import '../../connections/presentation/connect_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../../settings/data/sync_preferences_service.dart';
+import '../../permissions/application/folder_permissions_controller.dart';
+import '../../permissions/presentation/permission_widgets.dart';
 import '../../settings/presentation/tone_form_widgets.dart';
-import '../../sync/data/mirrored_repository_sync_service.dart';
 import '../application/oauth_controller.dart';
+import '../data/folder_holds_backup.dart';
 
 // ── Root screen ───────────────────────────────────────────────────────────────
 
 class SetupScreen extends ConsumerStatefulWidget {
   final RepositoryConfig? reconnectRepository;
-  final String? reconnectPassword;
 
   /// Called after setup finishes when the screen is hosted as the app's home
   /// route. The root shell uses this to re-check repositories instead of
@@ -58,7 +61,6 @@ class SetupScreen extends ConsumerStatefulWidget {
   const SetupScreen({
     super.key,
     this.reconnectRepository,
-    this.reconnectPassword,
     this.onCompleted,
     this.startLocalSetup = false,
   });
@@ -107,11 +109,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       unawaited(
         ref
             .read(oAuthControllerProvider.notifier)
-            .startReconnect(
-              repository: reconnectRepository,
-              password:
-                  widget.reconnectPassword ?? reconnectRepository.password,
-            ),
+            .startReconnect(repository: reconnectRepository),
       );
     });
   }
@@ -119,6 +117,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   Future<void> _showManualSetupSheet({
     required bool isCreate,
     String? presetBackend,
+    String? initialPath,
   }) async {
     final hostNavigator = Navigator.of(context);
 
@@ -130,6 +129,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
         return _ManualForm(
           isCreate: isCreate,
           presetBackend: presetBackend,
+          initialPath: initialPath,
           ref: ref,
           onCompleted: () async {
             Navigator.of(sheetContext).pop();
@@ -137,6 +137,21 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               return;
             }
             _completeSetup(hostNavigator);
+          },
+          // The location already holds a backup: swap this sheet for Connect
+          // with the same storage and location filled in.
+          onConnectExisting: (path, backend) {
+            Navigator.of(sheetContext).pop();
+            if (!mounted) {
+              return;
+            }
+            unawaited(
+              _showManualSetupSheet(
+                isCreate: false,
+                presetBackend: backend,
+                initialPath: path,
+              ),
+            );
           },
         );
       },
@@ -214,6 +229,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   Widget _buildBody(BuildContext context) {
     final support = RepositoryCapabilities.localRepositoryCreationSupport;
     final canCreateLocal = support.isAvailable;
+    final inWorkspace = ref.watch(activeSpaceProvider).isNotEmpty;
     final wide = MediaQuery.sizeOf(context).width >= 1200;
     final unavailableBody =
         support.unavailableReason ??
@@ -228,39 +244,57 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           onBack: Navigator.of(context).canPop()
               ? () => Navigator.of(context).maybePop()
               : null,
+          wideTitleSize: 32,
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: wide ? 60 : 25),
         ToneGroup(
           children: [
-            Opacity(
-              opacity: canCreateLocal ? 1 : 0.45,
+            // MergeSemantics puts the row's label on the button node, so a
+            // screen reader hears one named button instead of a nameless
+            // button plus a separate label (F-15). A workspace offers only its
+            // own storage, so this device and an existing backup are left out.
+            if (!inWorkspace)
+              Opacity(
+                opacity: canCreateLocal ? 1 : 0.45,
+                child: MergeSemantics(
+                  child: ToneListRow(
+                    title: 'This device',
+                    leading: const ToneTile(
+                      icon: 'laptop',
+                      role: ToneRole.device,
+                    ),
+                    onTap: canCreateLocal
+                        ? () => _showManualSetupSheet(
+                            isCreate: true,
+                            presetBackend: 'local',
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+            MergeSemantics(
               child: ToneListRow(
-                title: 'This device',
-                leading: const ToneTile(icon: 'laptop', role: ToneRole.device),
-                onTap: canCreateLocal
-                    ? () => _showManualSetupSheet(
-                        isCreate: true,
-                        presetBackend: 'local',
-                      )
-                    : null,
+                title: 'Cloud or remote storage',
+                leading: const ToneTile(icon: 'cloud', role: ToneRole.cloud),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ConnectScreen(),
+                  ),
+                ),
               ),
             ),
-            ToneListRow(
-              title: 'Cloud or remote storage',
-              leading: const ToneTile(icon: 'cloud', role: ToneRole.cloud),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ConnectScreen()),
+            if (!inWorkspace)
+              MergeSemantics(
+                child: ToneListRow(
+                  title: 'Connect an existing backup',
+                  leading: const ToneTile(icon: 'link', role: ToneRole.cloud),
+                  onTap: () => _showManualSetupSheet(isCreate: false),
+                ),
               ),
-            ),
-            ToneListRow(
-              title: 'Connect an existing backup',
-              leading: const ToneTile(icon: 'link', role: ToneRole.cloud),
-              onTap: () => _showManualSetupSheet(isCreate: false),
-            ),
           ],
         ),
         if (!wide && !canCreateLocal) ...[
-          const SizedBox(height: 24),
+          const SizedBox(height: 30),
           ToneEmptyState(
             subject: ToneIllustrationSubject.offline,
             title: 'This device is not available',
@@ -297,14 +331,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               ],
             ),
           )
-        : SizedBox(
-            height: 684,
-            child: Center(
-              child: ToneEmptyState(
-                subject: ToneIllustrationSubject.offline,
-                title: 'This device is not available',
-                body: unavailableBody,
-              ),
+        : Padding(
+            padding: const EdgeInsets.only(top: 124),
+            child: ToneEmptyState(
+              subject: ToneIllustrationSubject.offline,
+              title: 'This device is not available',
+              body: unavailableBody,
+              maxArtWidth: 320,
             ),
           );
 
@@ -315,7 +348,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
         children: [
           SizedBox(width: 560, child: left),
           const SizedBox(width: 80),
-          Expanded(child: right),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 92),
+              child: right,
+            ),
+          ),
         ],
       ),
     );
@@ -327,14 +365,18 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
 class _ManualForm extends StatefulWidget {
   final bool isCreate;
   final String? presetBackend;
+  final String? initialPath;
   final WidgetRef ref;
   final Future<void> Function()? onCompleted;
+  final void Function(String path, String backend)? onConnectExisting;
 
   const _ManualForm({
     required this.isCreate,
     this.presetBackend,
+    this.initialPath,
     required this.ref,
     this.onCompleted,
+    this.onConnectExisting,
   });
 
   @override
@@ -357,18 +399,49 @@ class _ManualFormState extends State<_ManualForm> {
       : 's3';
   String _webdavVendor = 'other';
   String? _formError;
+  UiErrorCopy? _networkNotice;
   bool _isLoading = false;
   bool _obscurePwd = true;
+  // Connecting an existing backup takes its password or its recovery key.
+  bool _connectWithRecoveryKey = false;
   bool _obscureBackendPwd = true;
+  bool _holdsBackup = false;
+  // The engine said the location holds a backup on Create (REPOSITORY_EXISTS).
+  // Cloud storage has no local check, so this is its only signal.
+  bool _engineHoldsBackup = false;
+  int _pathCheck = 0;
+
+  bool get _showsHoldsBackup => _holdsBackup || _engineHoldsBackup;
 
   @override
   void initState() {
     super.initState();
+    _pathCtrl.text = widget.initialPath ?? '';
+    _pathCtrl.addListener(_onPathChanged);
     final presetBackend = widget.presetBackend;
     if (presetBackend != null && presetBackend.isNotEmpty) {
       _repoType = presetBackend;
       _applyRepoTypeDefaults(presetBackend);
     }
+  }
+
+  void _onPathChanged() {
+    if (_engineHoldsBackup) setState(() => _engineHoldsBackup = false);
+    unawaited(_checkHoldsBackup());
+  }
+
+  /// A chosen local folder that already holds a backup offers
+  /// Connect instead of Create. The newest check wins over slower ones.
+  Future<void> _checkHoldsBackup() async {
+    final check = ++_pathCheck;
+    final path = _pathCtrl.text.trim();
+    final holds =
+        widget.isCreate &&
+        _repoType == 'local' &&
+        path.isNotEmpty &&
+        await folderHoldsBackup(path);
+    if (!mounted || check != _pathCheck || holds == _holdsBackup) return;
+    setState(() => _holdsBackup = holds);
   }
 
   @override
@@ -388,8 +461,10 @@ class _ManualFormState extends State<_ManualForm> {
   void _setRepoType(String value) {
     setState(() {
       _repoType = value;
+      _engineHoldsBackup = false;
       _applyRepoTypeDefaults(value);
     });
+    unawaited(_checkHoldsBackup());
   }
 
   void _applyRepoTypeDefaults(String value) {
@@ -550,7 +625,6 @@ class _ManualFormState extends State<_ManualForm> {
       mainAxisSize: MainAxisSize.min,
       children: [
         const ToneSectionLabel('Storage'),
-        const SizedBox(height: 8),
         ToneSelectField<String>(
           value: _repoType,
           options: backendItems,
@@ -576,7 +650,6 @@ class _ManualFormState extends State<_ManualForm> {
             _repoType == 'webdav') ...[
           const SizedBox(height: 24),
           const ToneSectionLabel('Connection'),
-          const SizedBox(height: 8),
           if (_repoType == 'sftp' || _repoType == 'smb') ...[
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -693,7 +766,7 @@ class _ManualFormState extends State<_ManualForm> {
             ),
           ],
         ],
-        const SizedBox(height: 20),
+        SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 16 : 20),
         _field(
           ctrl: _pathCtrl,
           label: _pathLabel,
@@ -707,34 +780,70 @@ class _ManualFormState extends State<_ManualForm> {
               : null,
         ),
         if (widget.isCreate &&
-            _repoType == 'local' &&
-            canCreateLocalRepository) ...[
+            (_showsHoldsBackup ||
+                (_repoType == 'local' && canCreateLocalRepository))) ...[
           const SizedBox(height: 8),
-          Text(
-            'A new encrypted folder will be created here.',
-            style: context.toneBody.copyWith(fontSize: 12.5),
-          ),
+          if (_showsHoldsBackup)
+            const ToneBanner(
+              key: ValueKey('setup-folder-holds-backup'),
+              role: ToneRole.rose,
+              title: 'This folder already holds a backup',
+              body: 'Connect it with its password or recovery key, or choose an empty folder.',
+            )
+          else
+            Text(
+              'A new encrypted folder will be created here.',
+              style: context.toneBody.copyWith(fontSize: 12.5),
+            ),
         ],
         const SizedBox(height: 24),
         const ToneSectionLabel('Security'),
-        const SizedBox(height: 8),
         if (widget.isCreate)
           Text(
             'Syncter creates a random encryption key for this backup and '
-            'keeps it safe with your Syncter password.',
+            'keeps it in your vault.',
             style: context.toneBody,
           )
-        else
+        else ...[
           _field(
             ctrl: _passwordCtrl,
-            label: 'Existing backup password',
-            hint: 'Password that protects this backup',
-            obscure: _obscurePwd,
-            onToggleObscure: () => setState(() => _obscurePwd = !_obscurePwd),
+            label: _connectWithRecoveryKey
+                ? 'Recovery key'
+                : 'Existing backup password',
+            hint: _connectWithRecoveryKey
+                ? 'The recovery key saved for this backup'
+                : 'Password that protects this backup',
+            obscure: !_connectWithRecoveryKey && _obscurePwd,
+            onToggleObscure: _connectWithRecoveryKey
+                ? null
+                : () => setState(() => _obscurePwd = !_obscurePwd),
             helper:
-                'The key this backup already uses. Syncter keeps it safe '
-                'with your Syncter password.',
+                'The key this backup already uses. Syncter keeps it in your '
+                'vault.',
           ),
+          ToneLink(
+            label: _connectWithRecoveryKey
+                ? 'Use the backup password instead'
+                : 'Use a recovery key instead',
+            onTap: _isLoading
+                ? null
+                : () => setState(() {
+                    _connectWithRecoveryKey = !_connectWithRecoveryKey;
+                    _passwordCtrl.clear();
+                  }),
+          ),
+        ],
+        if (_networkNotice != null) ...[
+          const SizedBox(height: 12),
+          ToneBanner(
+            role: ToneRole.amber,
+            icon: 'wifi-off',
+            title: _networkNotice!.title!,
+            body: _networkNotice!.message,
+            actionLabel: _networkNotice!.actionLabel,
+            onAction: () => unawaited(openLocalNetworkSettings()),
+          ),
+        ],
         if (_formError != null) ...[
           const SizedBox(height: 12),
           Semantics(
@@ -749,10 +858,14 @@ class _ManualFormState extends State<_ManualForm> {
             ),
           ),
         ],
-        const SizedBox(height: 20),
+        SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 16 : 20),
         ToneButton(
-          label: widget.isCreate ? 'Create' : 'Connect',
-          onPressed: _submit,
+          label: _showsHoldsBackup
+              ? 'Connect existing backup'
+              : widget.isCreate
+              ? 'Create'
+              : 'Connect',
+          onPressed: _showsHoldsBackup ? _connectExisting : _submit,
           loading: _isLoading,
           expand: true,
         ),
@@ -786,22 +899,38 @@ class _ManualFormState extends State<_ManualForm> {
               icon: QuietGlyph('folder', size: 16, color: mono.muted),
             )
           : onToggleObscure != null
-          ? IconButton(
-              tooltip: obscure ? 'Show password' : 'Hide password',
+          ? ToneEyeButton(
+              obscured: obscure,
               onPressed: _isLoading ? null : onToggleObscure,
-              icon: QuietGlyph('eye', size: 16, color: mono.muted),
             )
           : null,
     );
   }
 
   Future<void> _pickRepoFolder() async {
-    final dir = await FilePicker.getDirectoryPath(
-      dialogTitle: 'Select backup folder',
-    );
-    if (dir != null && mounted) {
-      setState(() => _pathCtrl.text = dir);
-      unawaited(widget.ref.read(folderAccessServiceProvider).remember(dir));
+    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final String? dir;
+    if (ios) {
+      dir =
+          (await widget.ref
+                  .read(folderPermissionsControllerProvider.notifier)
+                  .pickFolder())
+              ?.path;
+    } else {
+      dir = await FilePicker.getDirectoryPath(
+        dialogTitle: 'Select backup folder',
+      );
+    }
+    final folder = dir;
+    if (folder != null && mounted) {
+      setState(() => _pathCtrl.text = folder);
+      if (!ios) {
+        unawaited(
+          widget.ref
+              .read(folderPermissionsControllerProvider.notifier)
+              .remember(folder),
+        );
+      }
     }
   }
 
@@ -809,8 +938,15 @@ class _ManualFormState extends State<_ManualForm> {
   /// would land on the page behind the full-height sheet and never be seen.
   void _fail(String message) => setState(() => _formError = message);
 
+  void _connectExisting() {
+    widget.onConnectExisting?.call(_pathCtrl.text.trim(), _repoType);
+  }
+
   Future<void> _submit() async {
-    setState(() => _formError = null);
+    setState(() {
+      _formError = null;
+      _networkNotice = null;
+    });
     final path = _pathCtrl.text.trim();
     final password = _passwordCtrl.text.trim();
     final remoteName = _remoteCtrl.text.trim();
@@ -826,7 +962,11 @@ class _ManualFormState extends State<_ManualForm> {
       return;
     }
     if (!widget.isCreate && password.isEmpty) {
-      _fail('Enter the password that protects this backup.');
+      _fail(
+        _connectWithRecoveryKey
+            ? 'Enter the recovery key for this backup.'
+            : 'Enter the password that protects this backup.',
+      );
       return;
     }
     if (_repoType != 'local' && remoteName.isEmpty) {
@@ -840,11 +980,10 @@ class _ManualFormState extends State<_ManualForm> {
       return;
     }
 
-    // New backups get a random key that never has to be typed by the user.
-    // Existing backups keep their current key; both are stored in the vault.
-    final repositoryKey = widget.isCreate
-        ? generateRepositoryBackupKey(widget.ref.read(vaultServiceProvider))
-        : password;
+    // The backup ID names the key in the engine's key store. New backups get
+    // a random key the engine makes; an existing backup's typed password is
+    // stored under this ID once.
+    final backupId = const Uuid().v4();
 
     setState(() => _isLoading = true);
 
@@ -855,38 +994,57 @@ class _ManualFormState extends State<_ManualForm> {
       );
       final effectiveRemote = _repoType == 'local' ? 'local' : remoteName;
       final inlineConfig = _buildInlineRcloneConfig();
-
-      if (inlineConfig != null) {
-        await repository.registerRemote(effectiveRemote, inlineConfig);
-      }
+      // The engine keeps the login; the row keeps its token and display fields.
+      final storedConfig = inlineConfig == null
+          ? null
+          : await repository.registerRemote(effectiveRemote, inlineConfig);
 
       if (widget.isCreate) {
-        await repository.initRepository(effectiveRemote, path, repositoryKey);
+        await writeBackupSettings(
+          repository: repository,
+          backupId: backupId,
+          name: _repositoryName(effectiveRemote, path),
+          type: _repoType,
+          policy: const SyncPolicy(),
+          storedConfig: storedConfig,
+          storageName: remoteName,
+          path: path,
+        );
+        await repository.initRepository(effectiveRemote, path, backupId);
       } else {
+        if (_connectWithRecoveryKey) {
+          await repository.connectBackupWithRecoveryKey(
+            backupId: backupId,
+            recoveryKey: password,
+            remote: effectiveRemote,
+            path: path,
+          );
+        } else {
+          await repository.connectBackupKey(
+            backupId: backupId,
+            password: password,
+          );
+        }
         final temporaryRepository = RepositoryConfig(
-          id: 'setup-preview',
+          id: backupId,
           name: _repositoryName(effectiveRemote, path),
           path: path,
-          password: repositoryKey,
-          rcloneConfig: inlineConfig == null ? null : jsonEncode(inlineConfig),
+          rcloneConfig: storedConfig,
           type: _repoType,
           remoteName: effectiveRemote,
         );
         final session = await repositorySessionFacade.connectRepository(
           temporaryRepository,
-          serializedRemoteConfig: inlineConfig == null
-              ? null
-              : jsonEncode(inlineConfig),
+          serializedRemoteConfig: storedConfig,
         );
-        await session.ffiRepository.check(repositoryKey);
+        await session.ffiRepository.check(backupId);
       }
 
       final repo = RepositoryConfig(
-        id: const Uuid().v4(),
+        id: backupId,
         name: _repositoryName(effectiveRemote, path),
         path: path,
-        password: repositoryKey,
-        rcloneConfig: inlineConfig == null ? null : jsonEncode(inlineConfig),
+        rcloneConfig: storedConfig,
         type: _repoType,
         remoteName: effectiveRemote,
       );
@@ -894,19 +1052,6 @@ class _ManualFormState extends State<_ManualForm> {
       await widget.ref
           .read(repositoryConfigServiceProvider)
           .addRepository(repo);
-
-      final syncPreferences = await widget.ref
-          .read(syncPreferencesServiceProvider)
-          .getSettings();
-      if (syncPreferences.syncOnConfigurationChange) {
-        try {
-          await widget.ref
-              .read(mirroredRepositorySyncServiceProvider)
-              .pushLocalRepositories(onlyRepository: repo);
-        } catch (_) {
-          // Ignore backend sync failures during local setup.
-        }
-      }
 
       final onCompleted = widget.onCompleted;
       if (onCompleted != null) {
@@ -918,14 +1063,21 @@ class _ManualFormState extends State<_ManualForm> {
       debugPrint('[SetupScreen] manual setup failed: $e');
       if (!mounted) return;
       setState(() => _isLoading = false);
+      if (e is FfiException && e.code == 'REPOSITORY_EXISTS') {
+        setState(() => _engineHoldsBackup = true);
+        return;
+      }
       final isPasswordError = e is FfiException && e.isWrongPassword;
-      final vaultError = asVaultException(e);
-      final isVaultLocked =
-          vaultError?.code == 'vault_locked' ||
-          vaultError?.code == 'vault_uninitialized';
+      final localNetworkDenied =
+          e is FfiException && e.code == 'LOCAL_NETWORK_DENIED';
+      if (localNetworkDenied) {
+        setState(() => _networkNotice = localNetworkDeniedCopy());
+        return;
+      }
+      final isVaultLocked = e is FfiException && e.code == 'VAULT_NOT_OPEN';
       _fail(
         isVaultLocked
-            ? 'Unlock Syncter with your password before saving this backup location.'
+            ? 'Open your vault before saving this backup location.'
             : isPasswordError
             ? 'Wrong password — please check and try again'
             : widget.isCreate
@@ -972,10 +1124,14 @@ class _OAuthOverlay extends ConsumerWidget {
             : status.detail,
       );
     } else if (status.step == OAuthStep.error || error != null) {
+      final copy = connectErrorCopy(
+        error,
+        providerLabel: _oauthProviderLabel(status.provider),
+      );
       content = ToneEmptyState(
         subject: ToneIllustrationSubject.error,
-        title: status.title.isEmpty ? 'Something went wrong' : status.title,
-        body: error?.toString() ?? 'An error occurred',
+        title: copy.title,
+        body: copy.body,
         actionLabel: 'Try Again',
         actionIcon: 'refresh-cw',
         onAction: () => ref.read(oAuthControllerProvider.notifier).cancel(),
@@ -987,29 +1143,26 @@ class _OAuthOverlay extends ConsumerWidget {
       );
     }
 
+    final topPad = status.step == OAuthStep.done
+        ? 206.0
+        : (status.step == OAuthStep.error || error != null)
+        ? 186.0
+        : 0.0;
     return ColoredBox(
       color: mono.canvas,
       child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: EdgeInsets.only(top: topPad),
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: (constraints.maxHeight - 64).clamp(
-                    0,
-                    double.infinity,
-                  ),
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: content,
-                  ),
-                ),
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: content,
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
@@ -1032,21 +1185,21 @@ class _OAuthOverlay extends ConsumerWidget {
         const Center(
           child: ToneIllustration(ToneIllustrationSubject.connect, size: 200),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         Text(
           status.title,
           textAlign: TextAlign.center,
           style: context.toneSheetTitle,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 34),
         Text(
           status.detail,
           textAlign: TextAlign.center,
           style: context.toneBody,
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 36),
         ToneProgressBar(value: fraction.clamp(0.0, 1.0), role: ToneRole.cloud),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         Text(
           'Step $current of $total',
           style: context.toneCaption.copyWith(
@@ -1060,18 +1213,50 @@ class _OAuthOverlay extends ConsumerWidget {
           current: current,
           role: ToneRole.cloud,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 28),
         Center(
-          child: ToneButton(
-            label: 'Cancel',
-            kind: ToneButtonKind.quiet,
-            onPressed: () =>
-                ref.read(oAuthControllerProvider.notifier).cancel(),
+          child: SizedBox(
+            width: 160,
+            child: ToneButton(
+              label: 'Cancel',
+              kind: ToneButtonKind.quiet,
+              expand: true,
+              onPressed: () =>
+                  ref.read(oAuthControllerProvider.notifier).cancel(),
+            ),
           ),
         ),
       ],
     );
   }
+}
+
+Widget _actionErrorBanner(String message) {
+  final split = message.indexOf('. ');
+  if (split > 0) {
+    return ToneBanner(
+      role: ToneRole.rose,
+      icon: 'circle-alert',
+      title: message.substring(0, split + 1),
+      body: message.substring(split + 2),
+    );
+  }
+  return ToneBanner(role: ToneRole.rose, icon: 'circle-alert', title: message);
+}
+
+String? _oauthProviderLabel(String provider) {
+  return switch (provider) {
+    'google' => 'Google Drive',
+    'onedrive' => 'Microsoft OneDrive',
+    'dropbox' => 'Dropbox',
+    'cloudflare' => 'Cloudflare R2',
+    's3' => 'S3-compatible storage',
+    'b2' => 'Backblaze B2',
+    'sftp' => 'SFTP',
+    'smb' => 'SMB',
+    'webdav' => 'WebDAV',
+    _ => null,
+  };
 }
 
 List<String> _stagesForProvider(String provider) {
@@ -1128,7 +1313,7 @@ class _BucketPicker extends ConsumerWidget {
     if (wide) {
       return QuietPage(
         maxWidth: 1200,
-        vertical: 48,
+        vertical: 40,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1142,12 +1327,13 @@ class _BucketPicker extends ConsumerWidget {
                     subtitle:
                         'Choose the bucket to use as the backup destination.',
                     onBack: cancel,
+                    wideTitleSize: 32,
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 32),
                   const ToneSteps(count: 7, active: 3, role: ToneRole.cloud),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 32),
                   rows,
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 32),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: SizedBox(
@@ -1165,18 +1351,21 @@ class _BucketPicker extends ConsumerWidget {
             ),
             const SizedBox(width: 60),
             Expanded(
-              child: Container(
-                height: 684,
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: context.mono.surface,
-                  border: Border.all(color: context.mono.line),
-                  borderRadius: BorderRadius.circular(ToneRadius.card),
-                ),
-                child: const Center(
-                  child: ToneIllustration(
-                    ToneIllustrationSubject.connect,
-                    size: 380,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 92),
+                child: Container(
+                  height: 684,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: context.mono.surface,
+                    border: Border.all(color: context.mono.line),
+                    borderRadius: BorderRadius.circular(ToneRadius.card),
+                  ),
+                  child: const Center(
+                    child: ToneIllustration(
+                      ToneIllustrationSubject.connect,
+                      size: 380,
+                    ),
                   ),
                 ),
               ),
@@ -1207,14 +1396,18 @@ class _BucketPicker extends ConsumerWidget {
           textAlign: TextAlign.center,
           style: context.toneBody,
         ),
-        const SizedBox(height: 32),
+        const SizedBox(height: 40),
         rows,
         const SizedBox(height: 24),
         Center(
-          child: ToneButton(
-            label: 'Cancel',
-            kind: ToneButtonKind.quiet,
-            onPressed: cancel,
+          child: SizedBox(
+            width: 160,
+            child: ToneButton(
+              label: 'Cancel',
+              kind: ToneButtonKind.quiet,
+              expand: true,
+              onPressed: cancel,
+            ),
           ),
         ),
       ],
@@ -1321,11 +1514,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
             padding: const EdgeInsets.only(top: 12),
             child: Row(
               children: [
-                const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+                const ToneLoader(size: 16),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -1365,7 +1554,7 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               Text(
                 'Or choose an existing folder:',
                 style: TextStyle(
@@ -1401,18 +1590,14 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
     final errorBanner = status.actionError != null
         ? Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: ToneBanner(
-              role: ToneRole.rose,
-              icon: 'circle-alert',
-              title: status.actionError!,
-            ),
+            child: _actionErrorBanner(status.actionError!),
           )
         : const SizedBox.shrink();
 
     if (wide) {
       return QuietPage(
         maxWidth: 1200,
-        vertical: 48,
+        vertical: 40,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1425,8 +1610,9 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
                     title: 'Choose a folder',
                     subtitle: folderBody,
                     onBack: cancel,
+                    wideTitleSize: 32,
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 12),
                   hint,
                   errorBanner,
                   const SizedBox(height: 16),
@@ -1453,18 +1639,21 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
             ),
             const SizedBox(width: 60),
             Expanded(
-              child: Container(
-                height: 684,
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: mono.surface,
-                  border: Border.all(color: mono.line),
-                  borderRadius: BorderRadius.circular(ToneRadius.card),
-                ),
-                child: const Center(
-                  child: ToneIllustration(
-                    ToneIllustrationSubject.connect,
-                    size: 380,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 92),
+                child: Container(
+                  height: 684,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: mono.surface,
+                    border: Border.all(color: mono.line),
+                    borderRadius: BorderRadius.circular(ToneRadius.card),
+                  ),
+                  child: const Center(
+                    child: ToneIllustration(
+                      ToneIllustrationSubject.connect,
+                      size: 380,
+                    ),
                   ),
                 ),
               ),
@@ -1491,13 +1680,13 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
             color: mono.ink,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           folderBody,
           textAlign: TextAlign.center,
           style: context.toneCaption.copyWith(fontSize: 13, height: 19 / 13),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         hint,
         errorBanner,
         const SizedBox(height: 16),
@@ -1506,12 +1695,16 @@ class _FolderPickerState extends ConsumerState<_FolderPicker> {
         const SizedBox(height: 16),
         rootGroup,
         foldersSection,
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         Center(
-          child: ToneButton(
-            label: 'Cancel',
-            kind: ToneButtonKind.quiet,
-            onPressed: cancel,
+          child: SizedBox(
+            width: 160,
+            child: ToneButton(
+              label: 'Cancel',
+              kind: ToneButtonKind.quiet,
+              expand: true,
+              onPressed: cancel,
+            ),
           ),
         ),
       ],

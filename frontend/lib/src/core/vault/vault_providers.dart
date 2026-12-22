@@ -1,147 +1,136 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'passkey_vault_service.dart';
-import 'vault_models.dart';
-import 'vault_service.dart';
+import '../ffi/repository.dart' show FfiException;
+import 'engine_vault.dart';
 
-/// Overridden in `main()` with the platform-specific vault instance.
-final vaultServiceProvider = Provider<VaultService>(
-  (ref) => throw StateError('VaultService was not initialised'),
-);
+final engineVaultProvider = Provider<EngineVault>((ref) => EngineVault());
 
-final passkeyVaultServiceProvider = Provider<PasskeyVaultService>(
-  (ref) => PasskeyVaultService(),
-);
-
-enum VaultGateState { uninitialized, locked, unlocked }
-
-String? _recoveryCode;
-
-class VaultGateController extends Notifier<VaultGateState> {
-  VaultService get _vault => ref.read(vaultServiceProvider);
-
-  @override
-  VaultGateState build() => _stateFor(_vault.status);
-
-  VaultGateState _stateFor(VaultStatus status) => switch (status) {
-    VaultStatus.uninitialized => VaultGateState.uninitialized,
-    VaultStatus.locked => VaultGateState.locked,
-    VaultStatus.unlocked => VaultGateState.unlocked,
-  };
-
-  void refresh() {
-    state = _stateFor(_vault.status);
-  }
-
-  /// Returns the one-time recovery code if [withRecovery] was requested.
-  Future<String?> createAccount({
-    required String password,
-    bool withRecovery = false,
-  }) async {
-    _recoveryCode = await _vault.create(
-      password: password,
-      withRecovery: withRecovery,
-    );
-    state = VaultGateState.unlocked;
-    return _recoveryCode;
-  }
-
-  Future<void> unlock(String password) async {
-    await _vault.unlock(password);
-    state = VaultGateState.unlocked;
-  }
-
-  Future<String?> createWithPasskey({
-    required String credentialId,
-    required String rpId,
-    required String prfSalt,
-    required List<int> secret,
-    bool withRecovery = false,
-  }) async {
-    final code = await _vault.createWithPasskey(
-      credentialId: credentialId,
-      rpId: rpId,
-      prfSalt: prfSalt,
-      secret: secret,
-      withRecovery: withRecovery,
-    );
-    state = VaultGateState.unlocked;
-    return code;
-  }
-
-  Future<void> addPasskey({
-    required String credentialId,
-    required String rpId,
-    required String prfSalt,
-    required List<int> secret,
-  }) => _vault.addPasskey(
-    credentialId: credentialId,
-    rpId: rpId,
-    prfSalt: prfSalt,
-    secret: secret,
-  );
-
-  Future<void> unlockWithPasskeySecret(List<int> secret) async {
-    await _vault.unlockWithPasskeySecret(secret);
-    state = VaultGateState.unlocked;
-  }
-
-  Future<void> removePasskey() => _vault.removePasskey();
-
-  VaultPasskey? get passkey => _vault.passkey;
-
-  bool get hasPasskey => _vault.hasPasskey;
-  bool get passkeyOnly => _vault.passkeyOnly;
-
-  Future<void> installRecord(VaultRecord record) async {
-    await _vault.installRecord(record);
-    state = VaultGateState.locked;
-  }
-
-  Future<void> unlockWithRecovery(String code) async {
-    await _vault.unlockWithRecovery(code);
-    state = VaultGateState.unlocked;
-  }
-
-  Future<String?> enableRecovery() async {
-    final code = await _vault.enableRecovery();
-    _recoveryCode = code;
-    return code;
-  }
-
-  Future<void> disableRecovery() async {
-    await _vault.disableRecovery();
-    _recoveryCode = null;
-  }
-
-  Future<void> changePassword(String password) async {
-    await _vault.changePassword(password);
-  }
-
-  void lock() {
-    _vault.lock();
-    state = _stateFor(_vault.status);
-  }
-
-  String? get pendingRecoveryCode => _recoveryCode;
-
-  void clearPendingRecoveryCode() {
-    _recoveryCode = null;
-  }
-
-  String? backupKey(String repositoryId) => _vault.backupKey(repositoryId);
-
-  Future<void> setBackupKey(String repositoryId, String password) =>
-      _vault.setBackupKey(repositoryId, password);
-
-  bool get hasRecovery => _vault.hasRecovery;
-}
+/// Where the app stands with the local vault.
+///
+/// `checking` while the engine answers. `uninitialized` on a first run.
+/// `recoveryKey` after a vault was made or converted, until the person saves
+/// the recovery key. `locked` when the vault must be opened with the recovery
+/// key, or an old password vault must convert once.
+enum VaultGateState { checking, uninitialized, locked, recoveryKey, unlocked }
 
 final vaultGateControllerProvider =
     NotifierProvider<VaultGateController, VaultGateState>(
       VaultGateController.new,
     );
 
-/// Convenience for tests/widgets that want the raw exceptions in one place.
-VaultException? asVaultException(Object error) =>
-    error is VaultException ? error : null;
+class VaultGateController extends Notifier<VaultGateState> {
+  String? _pendingRecoveryKey;
+  EngineVaultStatus? _status;
+
+  EngineVault get _vault => ref.read(engineVaultProvider);
+
+  @override
+  VaultGateState build() {
+    if (kIsWeb) return VaultGateState.unlocked;
+    return VaultGateState.checking;
+  }
+
+  /// The vault status the engine last reported. Null before [start].
+  EngineVaultStatus? get status => _status;
+
+  /// The recovery key to show until the person saves it.
+  String? get pendingRecoveryKey => _pendingRecoveryKey;
+
+  /// Opens the vault on launch, or sends the person to first setup, the
+  /// recovery key screen or the locked screen.
+  Future<void> start() async {
+    if (kIsWeb) {
+      state = VaultGateState.unlocked;
+      return;
+    }
+    state = VaultGateState.checking;
+    try {
+      await _open();
+    } on FfiException catch (error) {
+      debugPrint('[VaultGate] status failed: ${error.code}');
+      state = VaultGateState.locked;
+    }
+  }
+
+  Future<void> _open() async {
+    final status = await _vault.status();
+    _status = status;
+    if (!status.exists) {
+      state = VaultGateState.uninitialized;
+      return;
+    }
+    if (status.open) {
+      state = VaultGateState.unlocked;
+      return;
+    }
+    if (status.kind == 'passwordless') {
+      try {
+        await _vault.open();
+        state = VaultGateState.unlocked;
+      } on FfiException catch (error) {
+        debugPrint('[VaultGate] open failed: ${error.code}');
+        state = VaultGateState.locked;
+      }
+      return;
+    }
+    state = VaultGateState.locked;
+  }
+
+  /// First setup without an account: the vault is made at once, and the
+  /// recovery key screen follows.
+  Future<void> createVault() async {
+    final status = await _vault.status();
+    _status = status;
+    // After the account's session ended, this device's vault is still here and
+    // open; it gets a recovery key the person sees instead of a second vault.
+    _pendingRecoveryKey = status.exists && status.open
+        ? await _vault.renewRecoveryKey()
+        : await _vault.createVault();
+    state = VaultGateState.recoveryKey;
+  }
+
+  /// Makes the vault without a screen when none exists yet, so an account
+  /// sign-up or sign-in on a first run can open it. Its recovery key is not
+  /// shown: the account keeps the backup keys, and the device has none yet.
+  Future<void> ensureVault() async {
+    // The web build has no engine vault; its account keys live in the engine's memory.
+    if (kIsWeb) return;
+    final status = await _vault.status();
+    _status = status;
+    if (status.exists) return;
+    await _vault.createVault();
+    _status = await _vault.status();
+  }
+
+  /// Converts an old password vault, once. The recovery key screen follows.
+  Future<void> convertPasswordVault(String password) async {
+    _pendingRecoveryKey = await _vault.convertPasswordVault(password);
+    state = VaultGateState.recoveryKey;
+  }
+
+  /// Opens a vault on a device that lost its key.
+  Future<void> reopenWithRecoveryKey(String recoveryKey) async {
+    await _vault.reopenWithRecoveryKey(recoveryKey);
+    _status = await _vault.status();
+    state = VaultGateState.unlocked;
+  }
+
+  /// The person ticked "I saved my recovery key". Records it and opens the
+  /// app. The key is dropped from memory.
+  Future<void> confirmRecoveryKeySaved() async {
+    await _vault.confirmRecoveryKeySaved();
+    _pendingRecoveryKey = null;
+    _status = await _vault.status();
+    state = VaultGateState.unlocked;
+  }
+
+  /// Re-reads the status after a change made elsewhere.
+  Future<void> refresh() => start();
+
+  /// The engine dropped this device's keys: the first-run screen replaces the
+  /// app until the person signs in again.
+  void showFirstRun() {
+    state = VaultGateState.uninitialized;
+  }
+}

@@ -48,12 +48,13 @@ class ToneGlowCard extends StatelessWidget {
     final brightness = Theme.of(context).brightness;
     final accent = role.accent(brightness);
 
+    final shape = BorderRadius.circular(radius);
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: mono.surface,
+      decoration: BoxDecoration(color: mono.surface, borderRadius: shape),
+      foregroundDecoration: BoxDecoration(
         border: Border.all(color: mono.line),
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: shape,
       ),
       child: Stack(
         children: [

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
@@ -7,10 +6,11 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/storage_login.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/oauth/oauth_loopback_server.dart';
-import '../../auth/data/sync_client_service.dart';
-import '../../settings/data/sync_preferences_service.dart';
+import '../../account/application/workspace_providers.dart';
 import '../../setup/data/oauth_service.dart';
 import '../../setup/data/pending_oauth_session_service.dart';
 import '../data/connection_service.dart';
@@ -42,8 +42,6 @@ class ConnectProgressState {
   final String provider;
   final String title;
   final String detail;
-  final int currentStage;
-  final int totalStages;
   final bool isBusy;
   final String? actionError;
   final String? resultConnectionId;
@@ -53,8 +51,6 @@ class ConnectProgressState {
     required this.provider,
     required this.title,
     required this.detail,
-    required this.currentStage,
-    required this.totalStages,
     this.isBusy = false,
     this.actionError,
     this.resultConnectionId,
@@ -65,8 +61,6 @@ class ConnectProgressState {
       provider = '',
       title = '',
       detail = '',
-      currentStage = 0,
-      totalStages = 0,
       isBusy = false,
       actionError = null,
       resultConnectionId = null;
@@ -232,16 +226,10 @@ class ConnectController extends _$ConnectController {
       throw Exception('Connection not found: $connectionId');
     }
 
-    final decoded = jsonDecode(connection.rcloneConfig);
-    if (decoded is! Map<String, dynamic>) {
+    // The row keeps no secret: the display fields name the provider.
+    final existingConfig = storageLoginDisplayOf(connection.rcloneConfig);
+    if (existingConfig.isEmpty) {
       throw Exception('Stored connection configuration is invalid.');
-    }
-
-    final existingConfig = <String, String>{};
-    for (final entry in decoded.entries) {
-      final value = entry.value;
-      if (value == null) continue;
-      existingConfig[entry.key] = value.toString();
     }
 
     final service = ref.read(oAuthServiceProvider);
@@ -786,14 +774,23 @@ class ConnectController extends _$ConnectController {
 
     final connectionService = ref.read(connectionServiceProvider);
     final now = DateTime.now();
-    final refreshToken = _pendingTokens?.refreshToken;
+    final id = existingConnectionId ?? const Uuid().v4();
+    // The connection's remote is named after the connection. The engine keeps
+    // the login; the row keeps its token and display fields only.
+    // A login made while a workspace is shown lives in that workspace only.
+    final storedConfig = await ref
+        .read(ffiRepositoryProvider)
+        .registerRemote(
+          id,
+          rcloneConfig,
+          workspaceId: ref.read(activeSpaceProvider),
+        );
 
     final connection = Connection(
-      id: existingConnectionId ?? const Uuid().v4(),
+      id: id,
       provider: provider,
       displayName: displayName,
-      rcloneConfig: jsonEncode(rcloneConfig),
-      refreshToken: refreshToken,
+      rcloneConfig: storedConfig,
       tokenExpiresAt: _pendingTokens?.expiresAt != null
           ? _pendingTokens!.expiresAt!
           : null,
@@ -804,12 +801,6 @@ class ConnectController extends _$ConnectController {
     await connectionService.addOrUpdateConnection(connection);
     _log('Connection saved id=${connection.id} provider=$provider');
 
-    _mirrorToServer(
-      provider: provider,
-      rcloneConfig: rcloneConfig,
-      connection: connection,
-    );
-
     _setProgress(
       ConnectStep.done,
       title: 'Connected',
@@ -818,39 +809,6 @@ class ConnectController extends _$ConnectController {
     );
 
     return connection;
-  }
-
-  void _mirrorToServer({
-    required String provider,
-    required Map<String, String> rcloneConfig,
-    required Connection connection,
-  }) {
-    final accessToken = _pendingTokens?.accessToken ?? '';
-    final refreshToken = _pendingTokens?.refreshToken ?? '';
-    Future(() async {
-      try {
-        final syncPreferences = await ref
-            .read(syncPreferencesServiceProvider)
-            .getSettings();
-        if (!syncPreferences.syncOnConfigurationChange) return;
-
-        final syncService = ref.read(syncClientServiceProvider);
-        if (!syncService.isLoggedIn) return;
-
-        await syncService.storeOAuthCredentials(
-          provider: provider,
-          remoteName: connection.id,
-          rcloneConfig: jsonEncode(rcloneConfig),
-          oauthToken: accessToken,
-          refreshToken: refreshToken,
-          repositoryName: connection.displayName,
-          repositoryPath: '',
-          repositoryType: 'connection',
-        );
-      } catch (e) {
-        debugPrint('[ConnectController] sync mirror failed (ignored): $e');
-      }
-    });
   }
 
   // --------------------------------------------------------------------------
@@ -865,7 +823,6 @@ class ConnectController extends _$ConnectController {
         .save(
           PendingOAuthSession(
             provider: _pendingProvider!,
-            password: '',
             path: '',
             reconnectRepositoryId: _pendingReconnectConnectionId,
             useCustomProviderCredentials: _pendingUseCustomProviderCredentials,
@@ -925,44 +882,10 @@ class ConnectController extends _$ConnectController {
         provider: provider,
         title: title,
         detail: detail,
-        currentStage: _currentStageFor(step, provider),
-        totalStages: _totalStagesFor(provider),
         isBusy: isBusy,
         actionError: actionError,
         resultConnectionId: resultConnectionId,
       ),
     );
-  }
-
-  int _currentStageFor(ConnectStep step, String provider) {
-    switch (step) {
-      case ConnectStep.idle:
-        return 0;
-      case ConnectStep.connecting:
-        return 1;
-      case ConnectStep.launching:
-        return 1;
-      case ConnectStep.waitingForBrowser:
-        return 2;
-      case ConnectStep.receivingCallback:
-      case ConnectStep.exchangingToken:
-        return 3;
-      case ConnectStep.fetchingCloudMetadata:
-        return 4;
-      case ConnectStep.creatingRemoteConfig:
-      case ConnectStep.selectBucket:
-        return provider == 'cloudflare' ? 4 : 5;
-      case ConnectStep.savingConnection:
-        return provider == 'cloudflare' ? 5 : 6;
-      case ConnectStep.done:
-        return _totalStagesFor(provider);
-      case ConnectStep.error:
-        return 0;
-    }
-  }
-
-  int _totalStagesFor(String provider) {
-    if (provider == 'cloudflare') return 5;
-    return 6;
   }
 }

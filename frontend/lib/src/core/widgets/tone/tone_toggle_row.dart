@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'tone_toggle.dart';
 import 'tone_tokens.dart';
 
-/// Group row with a trailing switch (S-27, S-28, settings).
+/// Group row with a trailing switch (settings).
 class ToneToggleRow extends StatelessWidget {
   const ToneToggleRow({
     super.key,

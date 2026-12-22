@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/app.dart';
 
 void main() {
-  testWidgets('sync failed toast (HO-4 #7) offers Retry', (tester) async {
+  testWidgets('sync failed toast offers Retry', (tester) async {
     var retried = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -30,6 +30,7 @@ void main() {
 
     await tester.tap(find.text('RETRY'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
 
     expect(retried, 1);
     expect(

@@ -1,20 +1,30 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:riverpod/misc.dart' show Override;
+import 'package:syncter/src/core/database/app_database.dart' show AppDatabase;
 import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ignore/exclude_rules.dart';
+import 'package:syncter/src/core/ignore/ignore_detection_service.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
+import 'package:syncter/src/core/platform/user_home.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
-import 'package:syncter/src/core/vault/vault_providers.dart';
-import 'package:syncter/src/core/vault/vault_service.dart';
-import 'package:syncter/src/core/vault/vault_store.dart';
 import 'package:syncter/src/core/widgets/tone/tone_button.dart';
+import 'package:syncter/src/core/widgets/tone/tone_row.dart';
+import 'package:syncter/src/core/widgets/tone/tone_toast.dart';
+import 'package:syncter/src/features/activity/application/job_results.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/connections/domain/connection.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
+import 'package:syncter/src/features/dashboard/data/activity_ledger_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_metadata_cache_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
@@ -22,21 +32,25 @@ import 'package:syncter/src/features/settings/application/pending_repository_rem
 import 'package:syncter/src/features/settings/data/backup_defaults_service.dart';
 import 'package:syncter/src/features/settings/data/sync_preferences_service.dart';
 import 'package:syncter/src/features/settings/presentation/repository_settings_screen.dart';
-import 'package:syncter/src/features/sync/data/mirrored_repository_sync_service.dart';
+import 'package:syncter/src/features/sync/application/maintenance_runner.dart';
+import 'package:syncter/src/features/sync/data/device_conditions.dart';
 import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
+import 'package:syncter/src/features/sync/domain/sync_types.dart'
+    show SyncPolicy;
+
+import '../../../support/layout_dump.dart';
+import '../../../support/text_fit.dart';
 
 const _repository = RepositoryConfig(
   id: 'repo-1',
   name: 'MacBook Pro',
   path: '/Users/me/Backups',
-  password: 'secret',
 );
 
 const _otherRepository = RepositoryConfig(
   id: 'repo-2',
   name: 'Studio NAS',
   path: '/Volumes/Studio',
-  password: 'other-secret',
 );
 
 final _keys = <RepositoryKeyInfo>[
@@ -65,12 +79,20 @@ class _FakeFfi implements FFIRepository {
   bool layoutAvailable = true;
   Object? webDavError;
   Completer<int>? unlockCompleter;
+  Object? unlockError;
+  Completer<Map<String, dynamic>>? checkCompleter;
+  Completer<Map<String, dynamic>>? repairCompleter;
+  Completer<void>? pruneCompleter;
+  Completer<Map<String, dynamic>>? upgradeCompleter;
+  Completer<Map<String, dynamic>>? copyCompleter;
+  Object? pruneError;
+  Future<void> Function()? onCancelOperation;
 
   @override
   Future<List<RepositoryKeyInfo>> listKeys(String password) async => keys;
 
   @override
-  Future<void> removeKey({required String password, required String id}) async {
+  Future<void> removeKey({required String backupId, required String id}) async {
     removedKeys.add(id);
     keys = [
       for (final key in keys)
@@ -80,7 +102,7 @@ class _FakeFfi implements FFIRepository {
 
   @override
   Future<String> addKey({
-    required String password,
+    required String backupId,
     required String newPassword,
     String username = '',
     String hostname = '',
@@ -95,11 +117,11 @@ class _FakeFfi implements FFIRepository {
   Future<Map<String, dynamic>> check(
     String password, {
     bool readData = false,
-  }) async => {'healthy': true};
+  }) async => checkCompleter?.future ?? {'healthy': true};
 
   @override
   Future<Map<String, dynamic>> repairSnapshots({
-    required String password,
+    required String backupId,
     List<String> snapshotIds = const [],
     bool dryRun = true,
     bool forget = false,
@@ -108,6 +130,8 @@ class _FakeFfi implements FFIRepository {
     repairSnapshotsCalls.add(
       _RepairCall(dryRun: dryRun, forget: forget, confirm: confirm),
     );
+    final pending = repairCompleter;
+    if (pending != null) return pending.future;
     return {
       'results': [
         {'id': 'a'},
@@ -127,7 +151,11 @@ class _FakeFfi implements FFIRepository {
     String password, {
     bool removeAll = false,
     bool confirm = false,
-  }) async => unlockCompleter?.future ?? 3;
+  }) async {
+    final error = unlockError;
+    if (error != null) throw error;
+    return unlockCompleter?.future ?? 3;
+  }
 
   @override
   Future<Map<String, dynamic>> repositoryLayout() async => {
@@ -136,7 +164,7 @@ class _FakeFfi implements FFIRepository {
 
   @override
   Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) async =>
-      {'moved': 5};
+      upgradeCompleter?.future ?? {'moved': 5};
 
   @override
   Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async => {
@@ -154,10 +182,39 @@ class _FakeFfi implements FFIRepository {
   Future<void> stopWebDav() async {}
 
   @override
-  Future<void> registerRemote(
+  Future<String> registerRemote(
     String remoteName,
-    Map<String, String> config,
+    Map<String, String> config, {
+    String workspaceId = '',
+  }) async => '{"loginToken":"test-token"}';
+
+  @override
+  Future<void> registerRemoteFromLogin(
+    String remoteName, {
+    String workspaceId = '',
+  }) async {}
+
+  @override
+  Future<void> putBackupSettings(
+    String backupId,
+    Map<String, dynamic> settings,
   ) async {}
+
+  @override
+  Future<void> deleteBackupSettings(
+    String backupId, {
+    required bool forgetKey,
+  }) async {}
+
+  final List<String> connectedBackupIds = [];
+
+  @override
+  Future<void> connectBackupKey({
+    required String backupId,
+    required String password,
+  }) async {
+    connectedBackupIds.add(backupId);
+  }
 
   @override
   Future<void> prune(
@@ -176,15 +233,20 @@ class _FakeFfi implements FFIRepository {
         repackUncompressed: repackUncompressed,
       ),
     );
+    final error = pruneError;
+    if (error != null) throw error;
+    await pruneCompleter?.future;
   }
 
   @override
   Future<Map<String, dynamic>> copySnapshots(
     SnapshotCopyRequest request,
-  ) async => {
-    'copied': [1, 2],
-    'skipped': [3],
-  };
+  ) async =>
+      copyCompleter?.future ??
+      {
+        'copied': [1, 2],
+        'skipped': [3],
+      };
 
   @override
   Future<Map<String, dynamic>> copyProgress() async => {
@@ -204,6 +266,7 @@ class _FakeFfi implements FFIRepository {
   @override
   Future<bool> cancelOperation(String kind) async {
     cancelled.add(kind);
+    await onCancelOperation?.call();
     return true;
   }
 
@@ -289,20 +352,12 @@ class _FakePolicies implements SyncPolicyService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _FakeMirroredSync implements MirroredRepositorySyncService {
-  @override
-  Future<void> pushLocalRepositories({
-    RepositoryConfig? onlyRepository,
-    Map<String, dynamic>? backupConfig,
-  }) async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _FakeMetadata implements RepositoryMetadataStore {
+  final removed = <String>[];
+
   @override
-  Future<void> removeRepositoryStats(String repositoryId) async {}
+  Future<void> removeRepositoryStats(String repositoryId) async =>
+      removed.add(repositoryId);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -328,29 +383,95 @@ class _FakeConnections implements ConnectionService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _ReportedResult {
+  const _ReportedResult({
+    required this.message,
+    required this.sub,
+    required this.type,
+    required this.icon,
+  });
+
+  final String message;
+  final String? sub;
+  final ToneToastType type;
+  final String? icon;
+}
+
+class _RecordingJobResults extends JobResults {
+  final reported = <_ReportedResult>[];
+
+  List<String> get messages => [for (final result in reported) result.message];
+
+  @override
+  int build() => 0;
+
+  @override
+  Future<void> report({
+    required String message,
+    String? sub,
+    required ToneToastType type,
+    String? icon,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) async {
+    reported.add(
+      _ReportedResult(message: message, sub: sub, type: type, icon: icon),
+    );
+  }
+}
+
+class _FakeLedger implements ActivityLedgerService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeConditions implements DeviceConditions {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Env {
-  _Env({List<Connection>? connections, List<RepositoryConfig>? repositories})
-    : connections = _FakeConnections(connections ?? const []),
-      configs = _FakeConfigs(repositories);
+  _Env({
+    List<Connection>? connections,
+    List<RepositoryConfig>? repositories,
+    _FakePolicies? policies,
+  }) : connections = _FakeConnections(connections ?? const []),
+       configs = _FakeConfigs(repositories),
+       policies = policies ?? _FakePolicies();
 
   final ffi = _FakeFfi();
   final _FakeConfigs configs;
-  final policies = _FakePolicies();
+  final _FakePolicies policies;
   final _FakeConnections connections;
+  final metadata = _FakeMetadata();
+  final results = _RecordingJobResults();
+  final database = AppDatabase.test(NativeDatabase.memory());
+  bool _closed = false;
+
+  late final maintenance = MaintenanceRunner(
+    database: database,
+    syncPolicyService: policies,
+    repositoryConfigService: configs,
+    sessions: _FakeFacade(ffi),
+    activityLedger: _FakeLedger(),
+    conditions: _FakeConditions(),
+  );
+
+  Future<void> dispose() async {
+    if (_closed) return;
+    _closed = true;
+    await database.close();
+  }
 
   List<Override> get overrides => [
     selectedRepositorySessionFacadeProvider.overrideWithValue(_FakeFacade(ffi)),
-    vaultServiceProvider.overrideWithValue(
-      VaultService(store: MemoryVaultStore()),
-    ),
+    maintenanceRunnerProvider.overrideWithValue(maintenance),
+    jobResultsProvider.overrideWith(() => results),
     backupDefaultsServiceProvider.overrideWithValue(_FakeDefaults()),
     repositoryConfigServiceProvider.overrideWithValue(configs),
     syncPreferencesServiceProvider.overrideWithValue(_FakePreferences()),
     syncPolicyServiceProvider.overrideWithValue(policies),
-    mirroredRepositorySyncServiceProvider.overrideWithValue(
-      _FakeMirroredSync(),
-    ),
-    repositoryMetadataStoreProvider.overrideWithValue(_FakeMetadata()),
+    repositoryMetadataStoreProvider.overrideWithValue(metadata),
     connectionServiceProvider.overrideWithValue(connections),
   ];
 }
@@ -408,17 +529,25 @@ Future<void> _pump(
   _Env env, {
   Size size = const Size(390, 844),
   Widget? home,
+  double textScale = 1,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
+  addTearDown(env.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: env.overrides,
       child: MaterialApp(
+        navigatorKey: rootNavigatorKey,
         theme: AppThemeBuilder.build(
           preset: AppThemeCatalog.presets.first,
           brightness: Brightness.light,
+        ),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
         ),
         home: home ?? const RepositorySettingsScreen(repository: _repository),
       ),
@@ -450,17 +579,186 @@ Future<void> _expireUndo(WidgetTester tester) async {
   await tester.pump();
 }
 
+/// The ignore probe only runs for the folders the policy names, so the
+/// capture needs a policy with one source path.
+class _CapturePolicy extends _FakePolicies {
+  @override
+  Future<SyncPolicy> getPolicy(String repositoryId) async => SyncPolicy(
+    syncSources: ['${userHomeDirectory() ?? '/Users/me'}/Pictures'],
+  );
+}
+
+/// The ignore-file probe the capture needs: both switches are drawn
+/// because the chosen folders hold a `.gitignore` and a `.stignore`.
+class _CaptureDetection implements IgnoreDetectionService {
+  const _CaptureDetection();
+
+  static const _found = IgnoreDetectionResult(
+    hasGitignore: true,
+    hasStignore: true,
+  );
+
+  @override
+  Future<IgnoreDetectionResult> detectPaths(
+    List<String> paths, {
+    bool recursive = false,
+  }) async => _found;
+
+  @override
+  Future<IgnoreDetectionResult> detectUploadedFiles(List<String> files) async =>
+      _found;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await loadToneTestFonts();
+  });
+
+  // Design "Never back up": without --dart-define this writes nothing and
+  // only proves the screen pumps, like test/p6_viscmp_capture_test.dart.
+  const captureDir = String.fromEnvironment('P6_CAPTURE_DIR');
+  if (captureDir.isNotEmpty) {
+    const captureKey = Key('p32-capture');
+
+    Future<void> captureNeverBackUp(
+      WidgetTester tester, {
+      required String name,
+      required Size size,
+      required double topPadding,
+      required double alignY,
+      required Brightness brightness,
+    }) async {
+      final repository = RepositoryConfig(
+        id: 'repo-phone',
+        name: 'iPhone',
+        // Design sample: the subtitle reads the design's path.
+        path: '~/Backups/syncter',
+        excludeRules: const ExcludeRules(
+          entries: [
+            ExcludeEntry.path('~/Videos/raw'),
+            ExcludeEntry.pattern('*.tmp'),
+            ExcludeEntry.pattern('node_modules'),
+          ],
+          followGitignore: true,
+          followStignore: true,
+        ),
+      );
+      final env = _Env(repositories: [repository], policies: _CapturePolicy());
+      addTearDown(env.dispose);
+      setLayoutSurface(tester, size: size, topPadding: topPadding);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: captureKey,
+          child: ProviderScope(
+            overrides: [
+              ...env.overrides,
+              ignoreDetectionServiceProvider.overrideWithValue(
+                const _CaptureDetection(),
+              ),
+            ],
+            child: MaterialApp(
+              navigatorKey: rootNavigatorKey,
+              debugShowCheckedModeBanner: false,
+              theme: AppThemeBuilder.build(
+                preset: AppThemeCatalog.presets.first,
+                brightness: brightness,
+              ),
+              home: RepositorySettingsScreen(
+                repository: repository,
+                focusNeverBackUp: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // focusNeverBackUp scrolls in a 300 ms animation after the first frame;
+      // then line the section up with the design frame's y (209 phone, 132
+      // desktop).
+      await tester.pump(const Duration(milliseconds: 400));
+      final section = find.text('NEVER BACK UP');
+      final delta = tester.getRect(section).top - alignY;
+      final scrollable = tester.state<ScrollableState>(
+        find.ancestor(of: section, matching: find.byType(Scrollable)).first,
+      );
+      final position = scrollable.position;
+      final target = (position.pixels + delta)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+      position.jumpTo(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await dumpLayout(tester, '$captureDir/viscmp/app-$name.json');
+      final bytes = await tester.runAsync(() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(captureKey),
+        );
+        final image = await boundary.toImage(pixelRatio: 1);
+        return image.toByteData(format: ui.ImageByteFormat.png);
+      });
+      final shot = File('$captureDir/shots/$name.png');
+      shot.parent.createSync(recursive: true);
+      shot.writeAsBytesSync(bytes!.buffer.asUint8List());
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('capture phone Never back up dark', (tester) async {
+      await captureNeverBackUp(
+        tester,
+        name: 's32-never-back-up-dark',
+        size: const Size(390, 844),
+        topPadding: kBoardStatusBarHeight,
+        alignY: 209,
+        brightness: Brightness.dark,
+      );
+    });
+
+    testWidgets('capture phone Never back up light', (tester) async {
+      await captureNeverBackUp(
+        tester,
+        name: 's32-never-back-up-light',
+        size: const Size(390, 844),
+        topPadding: kBoardStatusBarHeight,
+        alignY: 209,
+        brightness: Brightness.light,
+      );
+    });
+
+    testWidgets('capture desktop Never back up dark', (tester) async {
+      await captureNeverBackUp(
+        tester,
+        name: 'dk32-never-back-up-dark',
+        size: const Size(1368, 856),
+        topPadding: 0,
+        alignY: 132,
+        brightness: Brightness.dark,
+      );
+    });
+
+    testWidgets('capture desktop Never back up light', (tester) async {
+      await captureNeverBackUp(
+        tester,
+        name: 'dk32-never-back-up-light',
+        size: const Size(1368, 856),
+        topPadding: 0,
+        alignY: 132,
+        brightness: Brightness.light,
+      );
+    });
+  }
   testWidgets('renders the Screen tone sections and the Sync rules rename', (
     tester,
   ) async {
     await _pump(tester, _Env());
 
     expect(find.text('MacBook Pro'), findsOneWidget);
+    expect(find.text('This device · /Users/me/Backups'), findsOneWidget);
     expect(find.text('BACKUP'), findsOneWidget);
     expect(find.text('KEYS'), findsOneWidget);
     expect(find.text('Rename'), findsOneWidget);
-    expect(find.text('Password'), findsOneWidget);
+    expect(find.text('Add password key'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Sync rules'));
     expect(find.text('Sync rules'), findsOneWidget);
@@ -470,6 +768,7 @@ void main() {
   testWidgets('desktop splits the sections into a side list', (tester) async {
     await _pump(tester, _Env(), size: const Size(1280, 900));
 
+    expect(find.text('This device · /Users/me/Backups'), findsOneWidget);
     expect(find.text('SECTIONS'), findsOneWidget);
     expect(find.text('General'), findsOneWidget);
     expect(find.text('Sharing and sync'), findsOneWidget);
@@ -482,6 +781,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sync rules'), findsOneWidget);
   });
+
+  testWidgets(
+    'the narrow backup settings scroll to the last section at 853 by 480',
+    (tester) async {
+      // The 72 px shell rail sits beside the page; the content gets 709 px.
+      await _pump(
+        tester,
+        _Env(),
+        size: const Size(853, 480),
+        home: const Row(
+          children: [
+            SizedBox(width: 72),
+            Expanded(child: RepositorySettingsScreen(repository: _repository)),
+          ],
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.text('Remove this backup'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Remove this backup'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('removing a key commits after the undo window', (tester) async {
     final env = _Env();
@@ -617,7 +943,7 @@ void main() {
     expect(env.ffi.repairSnapshotsCalls.single.dryRun, isFalse);
     expect(env.ffi.repairSnapshotsCalls.single.forget, isTrue);
     expect(env.ffi.repairSnapshotsCalls.single.confirm, isTrue);
-    expect(find.text('Repaired 1 version(s).'), findsOneWidget);
+    expect(env.results.messages, ['Repaired 1 version(s).']);
   });
 
   testWidgets('unlock review sheet requires the interrupt acknowledgement', (
@@ -640,7 +966,7 @@ void main() {
     await tester.tap(find.text('UNLOCK'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Removed 3 locks.'), findsNothing);
+    expect(env.results.messages, isEmpty);
 
     await tester.tap(
       find.text('I understand this can interrupt other devices'),
@@ -648,7 +974,7 @@ void main() {
     await tester.pump();
     await _tapSheetButton(tester, 'Unlock');
 
-    expect(find.text('Removed 3 locks.'), findsOneWidget);
+    expect(env.results.messages, ['Removed 3 locks.']);
   });
 
   testWidgets('upgrade review sheet starts the format upgrade', (tester) async {
@@ -660,10 +986,9 @@ void main() {
 
     await _tapSheetButton(tester, 'Upgrade');
 
-    expect(
-      find.text('Backup upgraded to the standard format (5 files moved).'),
-      findsOneWidget,
-    );
+    expect(env.results.messages, [
+      'Backup upgraded to the standard format (5 files moved).',
+    ]);
   });
 
   testWidgets('copy review sheet validates, then copies', (tester) async {
@@ -675,7 +1000,7 @@ void main() {
 
     await _tapSheetButton(tester, 'Copy');
     expect(
-      find.text('Choose a connection, path and destination password.'),
+      find.text('Choose a connection, path and destination password'),
       findsOneWidget,
     );
 
@@ -683,7 +1008,10 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'backups-2026');
     await _tapSheetButton(tester, 'Copy');
 
-    expect(find.text('Copied 2 version(s); skipped 1.'), findsOneWidget);
+    expect(env.results.messages, ['Copied 2 version(s); skipped 1.']);
+    // The destination key goes to the engine under an ID, never as a field.
+    expect(env.ffi.connectedBackupIds, hasLength(1));
+    expect(env.ffi.connectedBackupIds.single, isNot(contains('backups-2026')));
   });
 
   testWidgets('clean up review sheet previews and reports on the row', (
@@ -695,9 +1023,23 @@ void main() {
     await _openSheet(tester, 'Clean up');
     expect(find.text('CLEAN UP'), findsOneWidget);
     expect(find.text('5% (default)'), findsOneWidget);
+    final cleanup = tester.widget<ToneButton>(
+      find.ancestor(
+        of: find.text('CLEAN UP'),
+        matching: find.byType(ToneButton),
+      ),
+    );
+    expect(cleanup.kind, ToneButtonKind.danger);
 
     await tester.tap(find.text('Dry run'));
     await tester.pump();
+    final preview = tester.widget<ToneButton>(
+      find.ancestor(
+        of: find.text('PREVIEW CLEANUP'),
+        matching: find.byType(ToneButton),
+      ),
+    );
+    expect(preview.kind, ToneButtonKind.primary);
     await _tapSheetButton(tester, 'Preview cleanup');
 
     expect(env.ffi.pruneCalls, hasLength(1));
@@ -706,6 +1048,59 @@ void main() {
       find.text('Cleanup preview complete. No data was removed.'),
       findsOneWidget,
     );
+    expect(env.results.messages, [
+      'Cleanup preview complete. No data was removed.',
+    ]);
+  });
+
+  testWidgets('compression choice rows are 44 px tall', (tester) async {
+    final env = _Env();
+    await _pump(tester, env);
+
+    await _openSheet(tester, 'Default backup compression');
+    final row = find.ancestor(
+      of: find.text('Use global default'),
+      matching: find.byType(ToneChoiceRow),
+    );
+    expect(tester.getSize(row).height, 44);
+  });
+
+  testWidgets('running maintenance rows have progress semantic labels', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final env = _Env();
+    await _pump(tester, env);
+
+    env.ffi.checkCompleter = Completer<Map<String, dynamic>>();
+    await tester.ensureVisible(find.text('Check'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check'));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Health check progress'), findsOneWidget);
+    env.ffi.checkCompleter!.complete({'healthy': true});
+    await tester.pump();
+    await tester.pump();
+
+    env.ffi.checkCompleter = Completer<Map<String, dynamic>>();
+    await tester.ensureVisible(find.text('Deep check'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deep check'));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Deep health check progress'), findsOneWidget);
+    env.ffi.checkCompleter!.complete({'healthy': true});
+    await tester.pump();
+    await tester.pump();
+
+    env.ffi.pruneCompleter = Completer<void>();
+    await _openSheet(tester, 'Clean up');
+    await _tapSheetButton(tester, 'Clean up');
+    await tester.pump();
+    expect(find.bySemanticsLabel('Cleanup progress'), findsOneWidget);
+    env.ffi.pruneCompleter!.complete();
+    await tester.pump();
+    await tester.pump();
+    semantics.dispose();
   });
 
   testWidgets('deep health check starts at once with progress on its row', (
@@ -759,6 +1154,29 @@ void main() {
     expect(find.text('Server stopped.'), findsOneWidget);
   });
 
+  testWidgets('desktop WebDAV row shows Open, Copy and Stop server', (
+    tester,
+  ) async {
+    final env = _Env();
+    await _pump(tester, env, size: const Size(1440, 900));
+
+    await tester.tap(find.text('Maintenance'));
+    await tester.pumpAndSettle();
+    await _openSheet(tester, 'Browse versions over WebDAV');
+
+    expect(find.textContaining('127.0.0.1:58942'), findsOneWidget);
+    expect(find.text('OPEN'), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('STOP SERVER'), findsOneWidget);
+    final stop = tester.widget<ToneButton>(
+      find.ancestor(
+        of: find.text('STOP SERVER'),
+        matching: find.byType(ToneButton),
+      ),
+    );
+    expect(stop.kind, ToneButtonKind.danger);
+  });
+
   testWidgets('rename, password, key and compression are input sheets', (
     tester,
   ) async {
@@ -769,12 +1187,6 @@ void main() {
     await tester.enterText(find.byType(TextField), 'MacBook Pro 2026');
     await _tapSheetButton(tester, 'Save');
     expect(env.configs.saved.last.name, 'MacBook Pro 2026');
-
-    await _openSheet(tester, 'Password');
-    await tester.enterText(find.byType(TextField), 'new-secret');
-    await _tapSheetButton(tester, 'Save');
-    expect(env.configs.saved.last.password, 'new-secret');
-    expect(find.text('Backup password updated'), findsOneWidget);
 
     await _openSheet(tester, 'Add password key');
     await _tapSheetButton(tester, 'Add key');
@@ -792,9 +1204,10 @@ void main() {
     expect(env.configs.saved.last.defaultCompression, 'off');
   });
 
-  testWidgets('unlock running row hides the unsupported Cancel control', (
+  testWidgets('unlock running row keeps Cancel and cancels the engine job', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
     final env = _Env();
     env.ffi.unlockCompleter = Completer<int>();
     await _pump(tester, env);
@@ -809,13 +1222,45 @@ void main() {
     await _tapSheetButton(tester, 'Unlock');
 
     expect(find.text('Removing locks…'), findsOneWidget);
-    expect(find.text('Cancel'), findsNothing);
-    expect(find.bySemanticsLabel('Cancel unlock'), findsNothing);
+    expect(find.text('Cancel'), findsOneWidget);
+    expect(find.bySemanticsLabel('Cancel unlock'), findsOneWidget);
+    expect(find.bySemanticsLabel('Unlock progress'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(env.ffi.cancelled, contains(EngineOperation.unlock));
 
     env.ffi.unlockCompleter!.complete(3);
     await tester.pump();
     await tester.pump();
-    expect(find.text('Removed 3 locks.'), findsOneWidget);
+    expect(env.results.messages, ['Removed 3 locks.']);
+    semantics.dispose();
+  });
+
+  testWidgets('a cancelled unlock says so without an error', (tester) async {
+    final env = _Env();
+    final completer = Completer<int>();
+    env.ffi.unlockCompleter = completer;
+    env.ffi.onCancelOperation = () async {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          const FfiException('cancelled', code: 'CANCELLED'),
+        );
+      }
+    };
+    await _pump(tester, env);
+
+    await _openSheet(tester, 'Unlock backup');
+    await _tapSheetButton(tester, 'Unlock');
+    await tester.pump();
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(env.results.messages, ['Unlock cancelled.']);
+    expect(env.results.reported.single.type, ToneToastType.info);
+    expect(find.text('Unlock failed.'), findsNothing);
+    expect(find.text('Removing locks…'), findsNothing);
   });
 
   testWidgets('leaving the screen during a key undo window commits once', (
@@ -933,6 +1378,234 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('repos:MacBook Pro'), findsOneWidget);
+  });
+
+  testWidgets('a repair result arrives once after leaving Never back up', (
+    tester,
+  ) async {
+    final env = _Env();
+    final pending = Completer<Map<String, dynamic>>();
+    env.ffi.repairCompleter = pending;
+    await _pump(
+      tester,
+      env,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      const RepositorySettingsScreen(repository: _repository),
+                ),
+              ),
+              child: const Text('open-settings'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open-settings'));
+    await tester.pumpAndSettle();
+
+    await _openSheet(tester, 'Repair damaged versions');
+    await _tapSheetButton(tester, 'Run dry run');
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(RepositorySettingsScreen), findsNothing);
+    expect(env.results.messages, isEmpty);
+
+    pending.complete({
+      'results': [
+        {'id': 'a'},
+        {'id': 'b'},
+      ],
+    });
+    await tester.pump();
+    await tester.pump();
+
+    expect(env.results.messages, ['Would inspect 2 version(s).']);
+    // Nothing is reported a second time.
+    await tester.pump(const Duration(seconds: 6));
+    expect(env.results.messages, ['Would inspect 2 version(s).']);
+  });
+
+  testWidgets('a running cleanup can be cancelled without removing stats', (
+    tester,
+  ) async {
+    final env = _Env();
+    final pending = Completer<void>();
+    env.ffi.pruneCompleter = pending;
+    env.ffi.onCancelOperation = () async {
+      if (!pending.isCompleted) {
+        pending.completeError(
+          const FfiException('cancelled', code: 'CANCELLED'),
+        );
+      }
+    };
+    await _pump(tester, env);
+
+    await _openSheet(tester, 'Clean up');
+    await _tapSheetButton(tester, 'Clean up');
+    await tester.pump();
+    expect(find.text('Cleaning up…'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(env.ffi.cancelled, contains(EngineOperation.prune));
+    expect(env.results.messages, [
+      'Cleanup cancelled. Unused data stays until the next cleanup.',
+    ]);
+    expect(env.results.reported.single.type, ToneToastType.info);
+    expect(env.metadata.removed, isEmpty);
+    expect(find.text('Cleaning up…'), findsNothing);
+    expect(
+      find.text('Cleanup cancelled. Unused data stays until the next cleanup.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('two maintenance jobs started quickly report once each', (
+    tester,
+  ) async {
+    final env = _Env();
+    env.ffi.checkCompleter = Completer<Map<String, dynamic>>();
+    env.ffi.pruneCompleter = Completer<void>();
+    await _pump(tester, env);
+
+    await tester.ensureVisible(find.text('Check'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check'));
+    await tester.pump();
+    expect(find.text('Checking…'), findsOneWidget);
+
+    // The health check bar never stops moving, so pump fixed frames.
+    await tester.ensureVisible(find.text('Clean up'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.text('Clean up'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await _tapSheetButton(tester, 'Clean up');
+    await tester.pump();
+    expect(find.text('Cleaning up…'), findsOneWidget);
+
+    env.ffi.pruneCompleter!.complete();
+    env.ffi.checkCompleter!.complete({'healthy': true});
+    await tester.pump();
+    await tester.pump();
+
+    expect(env.results.messages, hasLength(2));
+    expect(
+      env.results.messages,
+      containsAll(['Cleanup completed successfully', 'Status: healthy']),
+    );
+    await tester.pump(const Duration(seconds: 6));
+    expect(env.results.messages.length, 2);
+  });
+
+  testWidgets('unlock, check and cleanup results arrive once after leaving', (
+    tester,
+  ) async {
+    final env = _Env();
+    await _pump(
+      tester,
+      env,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      const RepositorySettingsScreen(repository: _repository),
+                ),
+              ),
+              child: const Text('open-settings'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> open() async {
+      await tester.tap(find.text('open-settings'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> leave() async {
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(RepositorySettingsScreen), findsNothing);
+    }
+
+    // Unlock.
+    env.ffi.unlockCompleter = Completer<int>();
+    await open();
+    await _openSheet(tester, 'Unlock backup');
+    await _tapSheetButton(tester, 'Unlock');
+    expect(find.text('Removing locks…'), findsOneWidget);
+    await leave();
+    env.ffi.unlockCompleter!.complete(2);
+    await tester.pump();
+    await tester.pump();
+    expect(env.results.messages, ['Removed 2 locks.']);
+
+    // Health check.
+    env.ffi.checkCompleter = Completer<Map<String, dynamic>>();
+    await open();
+    await tester.ensureVisible(find.text('Check'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check'));
+    await tester.pump();
+    expect(find.text('Checking…'), findsOneWidget);
+    await leave();
+    env.ffi.checkCompleter!.complete({'healthy': true});
+    await tester.pump();
+    await tester.pump();
+    expect(env.results.messages, ['Removed 2 locks.', 'Status: healthy']);
+
+    // Clean up.
+    env.ffi.pruneCompleter = Completer<void>();
+    await open();
+    await _openSheet(tester, 'Clean up');
+    await _tapSheetButton(tester, 'Clean up');
+    await tester.pump();
+    expect(find.text('Cleaning up…'), findsOneWidget);
+    await leave();
+    env.ffi.pruneCompleter!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(env.results.messages, [
+      'Removed 2 locks.',
+      'Status: healthy',
+      'Cleanup completed successfully',
+    ]);
+
+    await tester.pump(const Duration(seconds: 6));
+    expect(env.results.messages.length, 3);
+  });
+
+  testWidgets('row titles fit 320 px at 1.3x text scale', (tester) async {
+    await _pump(tester, _Env(), size: const Size(320, 700), textScale: 1.3);
+    expect(tester.takeException(), isNull);
+    for (final title in [
+      'Browse versions over WebDAV',
+      'Repair damaged versions',
+      'Repair index',
+      'Unlock backup',
+      'Upgrade backup format',
+      'Health check',
+      'Deep health check',
+      'Clean up old versions',
+      'Remove this backup',
+    ]) {
+      expectLabelNotEllipsized(tester, title);
+    }
   });
 }
 

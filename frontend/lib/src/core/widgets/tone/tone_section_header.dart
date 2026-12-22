@@ -22,7 +22,7 @@ class ToneSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: Semantics(
@@ -31,12 +31,16 @@ class ToneSectionHeader extends StatelessWidget {
           ),
         ),
         if (actionLabel != null)
-          ToneLink(
-            label: actionLabel!,
-            onTap: onAction,
-            color: actionColor,
-            fontSize: 12.5,
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          Transform.translate(
+            offset: const Offset(0, -2),
+            child: ToneLink(
+              label: actionLabel!,
+              onTap: onAction,
+              color: actionColor,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w400,
+              padding: EdgeInsets.zero,
+            ),
           ),
       ],
     );

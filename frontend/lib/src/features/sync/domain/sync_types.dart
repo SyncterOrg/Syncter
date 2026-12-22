@@ -1,3 +1,8 @@
+import 'dart:convert';
+
+import '../../../core/ffi/repository.dart';
+import '../../../core/ignore/ignore_problem.dart';
+
 /// Sync mode for a repository.
 enum SyncMode { backup, oneWay, twoWay }
 
@@ -353,6 +358,11 @@ class SyncPolicy {
 class SyncJob {
   final String id;
   final String repositoryId;
+
+  /// The folder-sync pair a non-backup job belongs to, when known. Stored in
+  /// the existing `skipped_json` column so it survives an app restart without
+  /// a schema change.
+  final String? pairId;
   final SyncMode syncMode;
   final String triggerType;
   final SyncJobStatus status;
@@ -366,10 +376,37 @@ class SyncJob {
   final DateTime? startedAt;
   final DateTime? finishedAt;
   final DateTime createdAt;
+  final int skippedCount;
+  final List<BackupPathIssue> skipped;
+  final List<String> emptySources;
+  final List<IgnoreProblem> ignoreProblems;
+
+  /// Display label for the pair's own mode ("Copy", "Two-way"), set when a
+  /// row is built from a `sync_runs` row instead of `sync_jobs`.
+  /// Not persisted: `sync_jobs` keeps its own mode column.
+  final String? modeLabel;
+
+  /// Pair name of a folder-sync row, for the skipped-files sheet subtitle.
+  final String? pairName;
+
+  /// The rose status line of a run stopped by folder access,
+  /// e.g. "Sync stopped · Can't read Documents". Null for every other row.
+  final String? stopDetail;
+
+  /// The amber status line of a run that stopped
+  /// because one side became empty, e.g. "Sync stopped · “Edits” is empty".
+  final String? emptySideDetail;
+
+  /// The amber status line of a run waiting through its three
+  /// empty-side tries, e.g. "Waiting for “Backup” · try 2 of 3".
+  final String? waitingDetail;
+
+  bool get hasSkippedFiles => skippedCount > 0;
 
   SyncJob({
     required this.id,
     required this.repositoryId,
+    this.pairId,
     required this.syncMode,
     required this.triggerType,
     required this.status,
@@ -383,11 +420,21 @@ class SyncJob {
     this.startedAt,
     this.finishedAt,
     DateTime? createdAt,
+    this.skippedCount = 0,
+    this.skipped = const [],
+    this.emptySources = const [],
+    this.ignoreProblems = const [],
+    this.modeLabel,
+    this.pairName,
+    this.stopDetail,
+    this.emptySideDetail,
+    this.waitingDetail,
   }) : createdAt = createdAt ?? DateTime.now();
 
   SyncJob copyWith({
     String? id,
     String? repositoryId,
+    String? pairId,
     SyncMode? syncMode,
     String? triggerType,
     SyncJobStatus? status,
@@ -401,10 +448,15 @@ class SyncJob {
     DateTime? startedAt,
     DateTime? finishedAt,
     DateTime? createdAt,
+    int? skippedCount,
+    List<BackupPathIssue>? skipped,
+    List<String>? emptySources,
+    List<IgnoreProblem>? ignoreProblems,
   }) {
     return SyncJob(
       id: id ?? this.id,
       repositoryId: repositoryId ?? this.repositoryId,
+      pairId: pairId ?? this.pairId,
       syncMode: syncMode ?? this.syncMode,
       triggerType: triggerType ?? this.triggerType,
       status: status ?? this.status,
@@ -418,13 +470,33 @@ class SyncJob {
       startedAt: startedAt ?? this.startedAt,
       finishedAt: finishedAt ?? this.finishedAt,
       createdAt: createdAt ?? this.createdAt,
+      skippedCount: skippedCount ?? this.skippedCount,
+      skipped: skipped ?? this.skipped,
+      emptySources: emptySources ?? this.emptySources,
+      ignoreProblems: ignoreProblems ?? this.ignoreProblems,
     );
   }
 
   factory SyncJob.fromMap(Map<String, dynamic> map) {
+    final report = parseSyncJobSkippedJson(map['skipped_json'] as String?);
+    final rawSkipped = map['skipped'];
+    final skipped = rawSkipped is List
+        ? rawSkipped.map(BackupPathIssue.fromMap).toList(growable: false)
+        : report.skipped;
+    final rawEmpty = map['empty_sources'];
+    final emptySources = rawEmpty is List
+        ? rawEmpty.map((e) => e.toString()).toList(growable: false)
+        : report.emptySources;
+    final rawCount = map['skipped_count'];
+    final skippedCount = rawCount is num
+        ? rawCount.toInt()
+        : report.count > 0
+        ? report.count
+        : skipped.length;
     return SyncJob(
       id: map['id'] as String,
       repositoryId: map['repository_id'] as String,
+      pairId: (map['pair_id'] as String?) ?? report.pairId,
       syncMode: SyncPolicy._parseSyncMode(map['sync_mode'] as String?),
       triggerType: (map['trigger_type'] as String?) ?? 'manual',
       status: _parseJobStatusStatic(map['status'] as String?),
@@ -444,12 +516,17 @@ class SyncJob {
       createdAt: map['created_at'] is int
           ? DateTime.fromMillisecondsSinceEpoch(map['created_at'] as int)
           : DateTime.now(),
+      skippedCount: skippedCount,
+      skipped: skipped,
+      emptySources: emptySources,
+      ignoreProblems: report.ignoreProblems,
     );
   }
 
   Map<String, dynamic> toMap() => {
     'id': id,
     'repository_id': repositoryId,
+    if (pairId != null) 'pair_id': pairId,
     'sync_mode': syncMode.name,
     'trigger_type': triggerType,
     'status': status.name,
@@ -463,6 +540,17 @@ class SyncJob {
     if (startedAt != null) 'started_at': startedAt!.millisecondsSinceEpoch,
     if (finishedAt != null) 'finished_at': finishedAt!.millisecondsSinceEpoch,
     'created_at': createdAt.millisecondsSinceEpoch,
+    if (pairId != null ||
+        skippedCount > 0 ||
+        skipped.isNotEmpty ||
+        emptySources.isNotEmpty)
+      'skipped_json': encodeSyncJobSkippedJson(
+        count: skippedCount,
+        skipped: skipped,
+        emptySources: emptySources,
+        ignoreProblems: ignoreProblems,
+        pairId: pairId,
+      ),
   };
 
   static SyncJobStatus _parseJobStatusStatic(String? value) {
@@ -474,6 +562,7 @@ class SyncJob {
       case 'failed':
         return SyncJobStatus.failed;
       case 'dead':
+      case 'cancelled':
         return SyncJobStatus.dead;
       case 'paused':
         return SyncJobStatus.paused;
@@ -538,3 +627,94 @@ class SyncResult {
     );
   }
 }
+
+/// Decodes the skipped-files JSON stored on a sync job row.
+({
+  int count,
+  List<BackupPathIssue> skipped,
+  List<String> emptySources,
+  List<IgnoreProblem> ignoreProblems,
+  String? pairId,
+})
+parseSyncJobSkippedJson(String? raw) {
+  if (raw == null || raw.trim().isEmpty) {
+    return (
+      count: 0,
+      skipped: const <BackupPathIssue>[],
+      emptySources: const <String>[],
+      ignoreProblems: const <IgnoreProblem>[],
+      pairId: null,
+    );
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      return (
+        count: 0,
+        skipped: const <BackupPathIssue>[],
+        emptySources: const <String>[],
+        ignoreProblems: const <IgnoreProblem>[],
+        pairId: null,
+      );
+    }
+    final rawSkipped = decoded['skipped'];
+    final skipped = rawSkipped is List
+        ? rawSkipped.map(BackupPathIssue.fromMap).toList(growable: false)
+        : const <BackupPathIssue>[];
+    final rawEmpty = decoded['empty_sources'];
+    final emptySources = rawEmpty is List
+        ? rawEmpty.map((e) => e.toString()).toList(growable: false)
+        : const <String>[];
+    final rawCount = decoded['skipped_count'];
+    final count = rawCount is num
+        ? rawCount.toInt()
+        : int.tryParse('${rawCount ?? ''}') ?? skipped.length;
+    final ignoreProblems = IgnoreProblem.listFromJson(
+      decoded['ignore_problems'],
+    );
+    final rawPairId = decoded['pair_id'];
+    final pairId = rawPairId is String && rawPairId.trim().isNotEmpty
+        ? rawPairId
+        : null;
+    return (
+      count: count,
+      skipped: skipped,
+      emptySources: emptySources,
+      ignoreProblems: ignoreProblems,
+      pairId: pairId,
+    );
+  } on Object {
+    return (
+      count: 0,
+      skipped: const <BackupPathIssue>[],
+      emptySources: const <String>[],
+      ignoreProblems: const <IgnoreProblem>[],
+      pairId: null,
+    );
+  }
+}
+
+/// Encodes the skipped-files report saved with a sync job.
+String encodeSyncJobSkippedJson({
+  required int count,
+  required List<BackupPathIssue> skipped,
+  required List<String> emptySources,
+  List<IgnoreProblem> ignoreProblems = const [],
+  String? pairId,
+}) => jsonEncode({
+  'skipped_count': count,
+  'skipped': skipped.map((entry) => entry.toJson()).toList(growable: false),
+  'empty_sources': emptySources,
+  if (pairId != null && pairId.isNotEmpty) 'pair_id': pairId,
+  if (ignoreProblems.isNotEmpty)
+    'ignore_problems': ignoreProblems
+        .map(
+          (problem) => {
+            'file': problem.file,
+            'kind': problem.kind.wireValue,
+            if (problem.line > 0) 'line': problem.line,
+            if (problem.include.isNotEmpty) 'include': problem.include,
+          },
+        )
+        .toList(growable: false),
+});

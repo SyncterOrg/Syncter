@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
@@ -11,13 +15,19 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
-import '../../../core/widgets/tone/tone_icon_button.dart';
+import '../../../core/widgets/tone/tone_ignore_rules_card.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
+import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_pushed_header.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../../core/widgets/tone/tone_tap_target.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/application/activity_history.dart';
+import '../../activity/application/latest_run_providers.dart';
+import '../../backup/application/backup_queue_controller.dart';
 import '../../backup/presentation/backup_queue_panel.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../folder_sync/presentation/folder_sync_section.dart';
@@ -32,6 +42,7 @@ import '../domain/snapshot_group.dart';
 import '../domain/snapshot_summary.dart';
 import 'activity_screen.dart';
 import 'version_history_screen.dart';
+import '../../../core/widgets/tone/tone_button_pair.dart';
 
 String _backupKind(RepositoryConfig repository) {
   switch (repository.type) {
@@ -42,9 +53,11 @@ String _backupKind(RepositoryConfig repository) {
     case 'onedrive':
       return 'OneDrive';
     case 'sftp':
+      return 'SFTP';
     case 'smb':
+      return 'SMB';
     case 'webdav':
-      return 'Network folder';
+      return 'WebDAV';
     case 's3':
     case 'b2':
       return 'Cloud storage';
@@ -71,12 +84,32 @@ class RepositoryDetailScreen extends ConsumerWidget {
         ? ref.watch(repositoryStatsProvider(repository))
         : null;
     final wide = MediaQuery.sizeOf(context).width >= 760;
+    final hasQueue = ref
+        .watch(backupQueueControllerProvider)
+        .jobs
+        .any((job) => job.repository.id == repository.id);
+    final latestRun = ref
+        .watch(latestBackupRunProvider(repository.id))
+        .asData
+        ?.value;
+    final ignoreProblems = latestRun?.ignoreProblems ?? const [];
+    void openIgnoreRules() {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => RepositorySettingsScreen(
+            repository: repository,
+            focusNeverBackUp: true,
+          ),
+        ),
+      );
+    }
 
     final restoreButton = ToneButton(
       label: 'Recover',
       kind: ToneButtonKind.secondary,
       icon: wide ? null : 'rotate-ccw',
       compact: wide,
+      height: wide ? 36 : 48,
       expand: true,
       semanticsLabel: restoreSupport.isAvailable
           ? 'Recover'
@@ -89,6 +122,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
       label: 'Back up',
       icon: wide ? null : 'hard-drive-upload',
       compact: wide,
+      height: wide ? 36 : 48,
       expand: true,
       semanticsLabel: backupSupport.isAvailable
           ? 'Back up'
@@ -102,17 +136,41 @@ class RepositoryDetailScreen extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (wide)
-          Row(
-            children: [
-              const Expanded(child: ToneSectionHeader('Versions')),
-              SizedBox(width: 120, child: restoreButton),
-              const SizedBox(width: 8),
-              SizedBox(width: 120, child: backupButton),
-            ],
+          // The buttons sit beside the caption only while the caption keeps
+          // its room: at 853 px the main column is about 270 px and "VERSIONS"
+          // wrapped to "VERSIO / NS". Narrower columns stack the buttons.
+          LayoutBuilder(
+            builder: (context, constraints) => constraints.maxWidth >= 320
+                ? Row(
+                    children: [
+                      const Expanded(child: ToneSectionHeader('Versions')),
+                      SizedBox(width: 96, child: restoreButton),
+                      const SizedBox(width: 8),
+                      SizedBox(width: 96, child: backupButton),
+                      // Leaves an 8 px inset before the column edge.
+                      const SizedBox(width: 8),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const ToneSectionHeader('Versions'),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(child: restoreButton),
+                          const SizedBox(width: 8),
+                          Expanded(child: backupButton),
+                        ],
+                      ),
+                    ],
+                  ),
           )
         else
           const ToneSectionHeader('Versions'),
-        const SizedBox(height: 8),
+        // Design gap from the versions row to the filter field: 38 px on
+        // desktop (15 px of it after the 36 px button row), 22 px phone.
+        SizedBox(height: wide ? 15 : 8),
         if (snapshotsAsync != null)
           ...snapshotsAsync.when(
             data: (snapshots) {
@@ -133,7 +191,8 @@ class RepositoryDetailScreen extends ConsumerWidget {
             error: (error, _) => const [
               ToneBanner(
                 role: ToneRole.rose,
-                title: 'Versions could not be loaded. Pull to retry.',
+                title: 'Versions could not be loaded',
+                body: 'Pull to retry.',
                 icon: 'circle-alert',
               ),
             ],
@@ -161,26 +220,42 @@ class RepositoryDetailScreen extends ConsumerWidget {
             ),
             error: (error, _) => const ToneBanner(
               role: ToneRole.rose,
-              title: 'Backup status is unavailable. Pull to retry.',
+              title: 'Backup status is unavailable',
+              body: 'Pull to retry.',
               icon: 'circle-alert',
             ),
           ),
-        const SizedBox(height: 16),
-        BackupQueuePanel(compact: true, repositoryId: repository.id),
-        SizedBox(height: wide ? 8 : 20),
-        if (!wide) ...[
-          Row(
-            children: [
-              Expanded(child: restoreButton),
-              const SizedBox(width: 12),
-              Expanded(child: backupButton),
-            ],
+        // Design gap from the facts line to the rules line: 21 px phone,
+        // 22 px desktop.
+        SizedBox(height: wide ? 2 : 1),
+        ToneExcludeRulesLine(rules: repository.excludeRules),
+        if (ignoreProblems.isNotEmpty) ...[
+          // Design: the amber line sits 5 px under the rules line.
+          const SizedBox(height: 5),
+          ToneIgnoreProblemsLine(
+            problems: ignoreProblems,
+            count: latestRun?.ignoreProblemsCount,
+            skipped: latestRun?.skipped ?? const [],
+            finishedAt: latestRun?.finishedAt,
+            onEditRules: openIgnoreRules,
           ),
-          const SizedBox(height: 28),
         ],
-        if (wide)
-          versionsSection
-        else ...[
+        // Design gap from the rules line to the queue / actions row: 4 px phone; on desktop the versions row starts the
+        // section, 6 px after the rules line and 12 px with the queue.
+        SizedBox(height: wide ? (hasQueue ? 12 : 6) : 4),
+        if (wide) ...[
+          if (hasQueue) ...[
+            BackupQueuePanel(compact: true, repositoryId: repository.id),
+            const SizedBox(height: 11),
+          ],
+          versionsSection,
+        ] else ...[
+          ToneButtonPair(first: restoreButton, second: backupButton),
+          const SizedBox(height: 24),
+          if (hasQueue) ...[
+            BackupQueuePanel(compact: true, repositoryId: repository.id),
+            const SizedBox(height: 24),
+          ],
           versionsSection,
           const SizedBox(height: 32),
           FolderSyncSection(repository: repository),
@@ -198,7 +273,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
     );
 
     return QuietPage(
-      maxWidth: 1160,
+      maxWidth: 1200,
       scrollable: false,
       child: RefreshIndicator(
         onRefresh: () => _refresh(ref),
@@ -207,31 +282,45 @@ class RepositoryDetailScreen extends ConsumerWidget {
           children: [
             TonePushedHeader(
               title: repository.name,
-              subtitle: '${_backupKind(repository)} · ${repository.path}',
+              subtitle: repository.type == 'local'
+                  ? '${_backupKind(repository)} · Local disk'
+                  : _backupKind(repository),
               onBack: () => Navigator.of(context).maybePop(),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ToneIconButton(
-                    icon: 'sliders-horizontal',
-                    tooltip: 'Backup settings',
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            RepositorySettingsScreen(repository: repository),
+              wideEdgeOutset: 80,
+              wideSubtitleGap: 4,
+              trailing: SizedBox(
+                height: 44,
+                child: Padding(
+                  padding: EdgeInsets.only(right: wide ? 0 : 40),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _HeaderActionButton(
+                        icon: 'sliders-horizontal',
+                        tooltip: 'Backup settings',
+                        // The 8 px gap is split evenly between the two tap areas.
+                        maxExtendRight: 4,
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => RepositorySettingsScreen(
+                              repository: repository,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      _HeaderActionButton(
+                        icon: 'refresh-cw',
+                        tooltip: 'Refresh',
+                        maxExtendLeft: 4,
+                        onPressed: () => _refresh(ref),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  ToneIconButton(
-                    icon: 'refresh-cw',
-                    tooltip: 'Refresh',
-                    onPressed: () => _refresh(ref),
-                  ),
-                ],
+                ),
               ),
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: wide ? 28 : 20),
             if (wide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,7 +332,10 @@ class RepositoryDetailScreen extends ConsumerWidget {
               )
             else
               mainColumn,
-            const SizedBox(height: 40),
+            // Phone designs draw "scrolled to the end" with the Folder sync
+            // section at y 288; the page must scroll that far,
+            // so the tail clears the floating tab bar and then some.
+            SizedBox(height: wide ? 40 : 310),
           ],
         ),
       ),
@@ -287,7 +379,10 @@ class _ActivitySection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final feed = ref.watch(activityFeedProvider(repository));
-    final items = feed.asData?.value ?? const <ActivityFeedItem>[];
+    final cutoff = ref.watch(activityHistoryCutsProvider)[repository.id];
+    final items = (feed.asData?.value ?? const <ActivityFeedItem>[])
+        .where((item) => cutoff == null || !item.time.isBefore(cutoff))
+        .toList(growable: false);
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -320,7 +415,10 @@ class _ActivitySection extends ConsumerWidget {
                   size: 36,
                 ),
                 title: item.title,
-                subtitle: item.detail,
+                // Draws the full subtitle ("Scheduled · 3h ago").
+                subtitle: item.subtitle ?? item.detail,
+                subtitleStyle: context.toneBody.copyWith(fontSize: 12),
+                padding: const EdgeInsets.fromLTRB(14, 14, 16, 9),
                 showChevron: false,
                 titleStyle: context.toneBody.copyWith(
                   color: context.mono.ink,
@@ -350,7 +448,6 @@ class _RepositoryFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mono = context.mono;
     final count = stats.totalSnapshots;
     final facts = <Widget>[
       Text(
@@ -358,7 +455,9 @@ class _RepositoryFacts extends StatelessWidget {
         style: context.toneBody.copyWith(fontSize: 13.5),
       ),
       Text(
-        _formatDaysAgo(stats.daysSinceLastBackup),
+        stats.lastBackupTime != null
+            ? formatFriendlyDateTime(stats.lastBackupTime!)
+            : _formatDaysAgo(stats.daysSinceLastBackup),
         style: context.toneBody.copyWith(fontSize: 13.5),
       ),
       if (stats.statsLoaded)
@@ -377,13 +476,10 @@ class _RepositoryFacts extends StatelessWidget {
         for (var index = 0; index < facts.length; index++) ...[
           if (index > 0)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 '·',
-                style: context.toneBody.copyWith(
-                  fontSize: 13.5,
-                  color: mono.faint,
-                ),
+                style: context.toneBody.copyWith(fontSize: 13.5),
               ),
             ),
           facts[index],
@@ -412,13 +508,7 @@ class _CompressionFact extends StatelessWidget {
             '$normalized%',
             style: context.toneBody.copyWith(fontSize: 13.5),
           ),
-          Text(
-            ' saved',
-            style: context.toneBody.copyWith(
-              fontSize: 13.5,
-              color: context.mono.faint,
-            ),
-          ),
+          Text(' saved', style: context.toneBody.copyWith(fontSize: 13.5)),
         ],
       ),
     );
@@ -471,6 +561,165 @@ class _SnapshotExplorerState extends State<_SnapshotExplorer> {
       tag: _tag,
     );
     final groups = SnapshotGroup.groupSnapshots(filtered, groupBy: _groupBy);
+    final filterCount =
+        (_host.isNotEmpty ? 1 : 0) +
+        (_tag.isNotEmpty ? 1 : 0) +
+        (_groupBy != SnapshotGroupBy.hostPath ? 1 : 0);
+
+    Future<void> openFilters() async {
+      var host = _host;
+      var tag = _tag;
+      var groupBy = _groupBy;
+      // One row per filter; tapping a row opens its choices.
+      var openRow = '';
+      await showToneSheet<void>(
+        context,
+        title: 'Filter versions',
+        builder: (sheetContext) => StatefulBuilder(
+          builder: (context, setSheetState) {
+            void apply() {
+              if (!mounted) return;
+              setState(() {
+                _host = host;
+                _tag = tag;
+                _groupBy = groupBy;
+              });
+            }
+
+            void toggleRow(String label) {
+              setSheetState(() => openRow = openRow == label ? '' : label);
+            }
+
+            Widget row(String label, String value) => ToneListRow(
+              title: label,
+              height: 56,
+              // Design `list_row` ends the value 36 px from the card edge and
+              // the chevron 32 px; ToneListRow's own value slot sits 4 px
+              // further left, so build the trailing pair here.
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13,
+                      height: 18 / 13,
+                      color: context.mono.muted,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  QuietGlyph(
+                    'chevron-right',
+                    size: 16,
+                    color: context.mono.faint,
+                  ),
+                ],
+              ),
+              onTap: () => toggleRow(label),
+            );
+
+            Widget option(String label, bool selected, VoidCallback onTap) =>
+                ToneChoiceRow(title: label, selected: selected, onTap: onTap);
+
+            final groupLabel = switch (groupBy) {
+              SnapshotGroupBy.hostPath => 'Host and path',
+              SnapshotGroupBy.host => 'Host',
+              SnapshotGroupBy.tag => 'Tag',
+              SnapshotGroupBy.none => 'Individual',
+            };
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ToneGroupCard(
+                  children: [
+                    row('Host', host.isEmpty ? 'All hosts' : host),
+                    if (openRow == 'Host')
+                      for (final value in ['', ...hosts])
+                        option(
+                          value.isEmpty ? 'All hosts' : value,
+                          host == value,
+                          () {
+                            setSheetState(() {
+                              host = value;
+                              openRow = '';
+                            });
+                            apply();
+                          },
+                        ),
+                    row('Tag', tag.isEmpty ? 'All tags' : tag),
+                    if (openRow == 'Tag')
+                      for (final value in ['', ...tags])
+                        option(
+                          value.isEmpty ? 'All tags' : value,
+                          tag == value,
+                          () {
+                            setSheetState(() {
+                              tag = value;
+                              openRow = '';
+                            });
+                            apply();
+                          },
+                        ),
+                    row('Group by', groupLabel),
+                    if (openRow == 'Group by')
+                      for (final value in SnapshotGroupBy.values)
+                        option(
+                          switch (value) {
+                            SnapshotGroupBy.hostPath => 'Host and path',
+                            SnapshotGroupBy.host => 'Host',
+                            SnapshotGroupBy.tag => 'Tag',
+                            SnapshotGroupBy.none => 'Individual',
+                          },
+                          groupBy == value,
+                          () {
+                            setSheetState(() {
+                              groupBy = value;
+                              openRow = '';
+                            });
+                            apply();
+                          },
+                        ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                ToneButton(
+                  label: 'Done',
+                  expand: true,
+                  height: 48,
+                  onPressed: () => Navigator.of(sheetContext).pop(),
+                ),
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.center,
+                  child: ToneLink(
+                    label: 'Clear filters',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.mono.muted,
+                    padding: EdgeInsets.zero,
+                    onTap: () {
+                      setSheetState(() {
+                        host = '';
+                        tag = '';
+                        groupBy = SnapshotGroupBy.hostPath;
+                        openRow = '';
+                      });
+                      apply();
+                    },
+                  ),
+                ),
+                // The design's sheet keeps 26 px under the last line; the
+                // scroll view already supplies 16 of them.
+                const SizedBox(height: 10),
+              ],
+            );
+          },
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -484,50 +733,84 @@ class _SnapshotExplorerState extends State<_SnapshotExplorer> {
             height: 20 / 15,
             color: context.mono.ink,
           ),
-          decoration: toneInputDecoration(
-            context,
-            hintText: 'Filter path, host or tag',
-            prefixIcon: Padding(
-              padding: const EdgeInsets.only(left: 14, right: 6),
-              child: QuietGlyph('search', size: 18, color: context.mono.muted),
-            ),
+          decoration:
+              toneInputDecoration(
+                context,
+                hintText: 'Filter path, host or tag',
+                // Design `field`: 52 px surface, the hint 17 px below its top.
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                prefixIcon: Padding(
+                  padding: const EdgeInsets.only(left: 10, right: 6),
+                  child: QuietGlyph(
+                    'search',
+                    size: 18,
+                    color: context.mono.muted,
+                  ),
+                ),
+                suffixIcon: IconButton(
+                  tooltip: 'Filters',
+                  onPressed: openFilters,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  icon: QuietGlyph(
+                    'list-filter',
+                    size: 18,
+                    color: filterCount > 0
+                        ? ToneRole.device.accent(Theme.of(context).brightness)
+                        : context.mono.muted,
+                  ),
+                ),
+              ).copyWith(
+                // The hint starts after the prefix slot, not the glyph: the design
+                // puts it 44 px into the field, the default 48.
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 40,
+                  minHeight: 44,
+                ),
+              ),
+        ),
+        if (filterCount > 0) ...[
+          // Chips 12 px under the field, the card 16 px
+          // under the chips.
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (_host.isNotEmpty)
+                _FilterChip(
+                  label: 'Host: $_host',
+                  onRemove: () => setState(() => _host = ''),
+                ),
+              if (_tag.isNotEmpty)
+                _FilterChip(
+                  label: 'Tag: $_tag',
+                  onRemove: () => setState(() => _tag = ''),
+                ),
+              if (_groupBy != SnapshotGroupBy.hostPath)
+                _FilterChip(
+                  label:
+                      'Group: ${switch (_groupBy) {
+                        SnapshotGroupBy.hostPath => 'Host and path',
+                        SnapshotGroupBy.host => 'Host',
+                        SnapshotGroupBy.tag => 'Tag',
+                        SnapshotGroupBy.none => 'Individual',
+                      }}',
+                  onRemove: () =>
+                      setState(() => _groupBy = SnapshotGroupBy.hostPath),
+                ),
+            ],
           ),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 14,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _FilterDropdown<String>(
-              value: _host,
-              values: ['', ...hosts],
-              label: 'Host',
-              display: (value) => value.isEmpty ? 'All hosts' : value,
-              onChanged: (value) => setState(() => _host = value),
-            ),
-            _FilterDropdown<String>(
-              value: _tag,
-              values: ['', ...tags],
-              label: 'Tag',
-              display: (value) => value.isEmpty ? 'All tags' : value,
-              onChanged: (value) => setState(() => _tag = value),
-            ),
-            _FilterDropdown<SnapshotGroupBy>(
-              value: _groupBy,
-              values: SnapshotGroupBy.values,
-              label: 'Group',
-              display: (value) => switch (value) {
-                SnapshotGroupBy.hostPath => 'Host + path',
-                SnapshotGroupBy.host => 'Host',
-                SnapshotGroupBy.tag => 'Tag',
-                SnapshotGroupBy.none => 'Individual',
-              },
-              onChanged: (value) => setState(() => _groupBy = value),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 16),
+        ] else
+          // Design gap from the field to the versions card: 24 px.
+          const SizedBox(height: 24),
         if (groups.isEmpty)
           const ToneEmptyState(
             subject: ToneIllustrationSubject.search,
@@ -546,88 +829,74 @@ class _SnapshotExplorerState extends State<_SnapshotExplorer> {
   }
 }
 
-class _FilterDropdown<T> extends StatelessWidget {
-  const _FilterDropdown({
-    required this.value,
-    required this.values,
-    required this.label,
-    required this.display,
-    required this.onChanged,
-  });
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({required this.label, required this.onRemove});
 
-  final T value;
-  final List<T> values;
   final String label;
-  final String Function(T) display;
-  final ValueChanged<T> onChanged;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
-    final labelStyle = context.toneCaption.copyWith(color: mono.faint);
-    final labelText = Text('$label:', style: labelStyle);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final labelWidth = (TextPainter(
-          text: TextSpan(text: '$label:', style: labelStyle),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: 1,
-        )..layout()).width;
-        final maxDropdown = (constraints.maxWidth - labelWidth - 4).clamp(
-          60.0,
-          double.infinity,
-        );
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            labelText,
-            const SizedBox(width: 4),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxDropdown),
-              child: IntrinsicWidth(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<T>(
-                    value: value,
-                    isDense: true,
-                    isExpanded: true,
-                    dropdownColor: mono.sheet,
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 12.5,
-                      height: 1.2,
-                      color: mono.muted,
-                    ),
-                    icon: QuietGlyph(
-                      'chevron-down',
-                      size: 14,
-                      color: mono.muted,
-                    ),
-                    selectedItemBuilder: (context) => [
-                      for (final item in values)
-                        Text(
-                          display(item),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                    items: [
-                      for (final item in values)
-                        DropdownMenuItem<T>(
-                          value: item,
-                          child: Text(display(item)),
-                        ),
-                    ],
-                    onChanged: (next) {
-                      if (next != null) onChanged(next);
-                    },
-                  ),
+    final brightness = Theme.of(context).brightness;
+    final accent = ToneRole.device.accent(brightness);
+    // Design `chip`: the x glyph first, the label 34 px in, and the width the
+    // design's 7.2 px-a-char estimate gives (132.4 px for "Host: iPhone").
+    // A wider rendering (scaled text, a test font without Inter metrics) grows
+    // the chip instead of clipping the label.
+    final labelStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 12.5,
+      height: 16 / 12.5,
+      fontWeight: FontWeight.w600,
+      color: mono.ink,
+    );
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: labelStyle),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final measured = 44 + painter.width.ceilToDouble();
+    painter.dispose();
+    final boardWidth = label.length * 7.2 + 46;
+    final width = measured > boardWidth ? measured : boardWidth;
+    return ToneTapTarget(
+      minSize: 44,
+      layoutWidth: width,
+      layoutHeight: 32,
+      child: Semantics(
+        button: true,
+        label: 'Remove filter $label',
+        onTap: onRemove,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onRemove,
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            width: width,
+            height: 32,
+            child: Container(
+              padding: const EdgeInsets.only(left: 13, right: 8),
+              alignment: Alignment.centerLeft,
+              decoration: BoxDecoration(
+                color: accent.withValues(
+                  alpha: brightness == Brightness.dark ? 0.18 : 0.10,
                 ),
+                border: Border.all(color: accent.withValues(alpha: 0.5)),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  QuietGlyph('x', size: 14, color: accent),
+                  const SizedBox(width: 7),
+                  Text(label, style: labelStyle),
+                ],
               ),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ),
     );
   }
 }
@@ -645,7 +914,6 @@ class _SnapshotGroupRow extends StatelessWidget {
       MaterialPageRoute(
         builder: (_) => SnapshotBrowserScreen(
           snapshotID: latest.id,
-          password: repository.password,
           snapshotLabel: formatVersionTime(context, latest.time),
           repository: repository,
         ),
@@ -669,20 +937,24 @@ class _SnapshotGroupRow extends StatelessWidget {
       if (group.hostname.isNotEmpty) group.hostname,
       _formatSnapshotTime(latest.time),
       if (group.versionCount > 1) '${group.versionCount} versions',
-      if (latest.tags.isNotEmpty) latest.tags.join(', '),
     ].join(' · ');
 
     return ToneListRow(
-      title: group.displayLabel,
+      // Design rows write the path the way the folder picker shows it
+      // (`~/Pictures`); a full path also wraps and breaks the 64 px pitch.
+      title: friendlyFolderPath(group.displayLabel),
+      titleWeight: FontWeight.w600,
       subtitle: meta,
       trailing: group.versionCount > 1
           ? _SnapshotActionsButton(
               onVersionHistory: () => _openVersionHistory(context),
             )
           : null,
+      trailingGap: 12,
       showChevron: true,
       onTap: () => _openLatestSnapshot(context),
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      // Design rows: title 14 px from the card top, meta 36, pitch 64.
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
     );
   }
 
@@ -707,56 +979,167 @@ class _SnapshotActionsButton extends StatefulWidget {
 }
 
 class _SnapshotActionsButtonState extends State<_SnapshotActionsButton> {
-  final _menuKey = GlobalKey<PopupMenuButtonState<_SnapshotGroupMenuAction>>();
-
-  void _showMenu() => _menuKey.currentState?.showButtonMenu();
+  Future<void> _showMenu() async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final box = context.findRenderObject() as RenderBox;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final wide = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint;
+    const width = 240.0;
+    const height = 56.0;
+    // Design anchors the menu to the row's ⋯ button: on phones its right
+    // edge clears the versions card (40 px past the button), on desktop it
+    // stops 8 px short of it, 27 px below the button's top.
+    final right = wide
+        ? topLeft.dx + box.size.width - 8
+        : topLeft.dx + box.size.width + 40;
+    final top = wide ? topLeft.dy + 27 : topLeft.dy + 21.5;
+    final left = right - width;
+    final action = await showMenu<_SnapshotGroupMenuAction>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        left,
+        top,
+        overlay.size.width - left - width,
+        overlay.size.height - top - height,
+      ),
+      constraints: const BoxConstraints(minWidth: 240),
+      color: context.mono.tab,
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: context.mono.line),
+      ),
+      items: [
+        PopupMenuItem(
+          value: _SnapshotGroupMenuAction.versionHistory,
+          height: 44,
+          padding: const EdgeInsets.only(left: 16, right: 16),
+          child: Row(
+            children: [
+              QuietGlyph('history', size: 16, color: context.mono.muted),
+              const SizedBox(width: 20),
+              const Expanded(
+                child: Text(
+                  'Version history',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (action == _SnapshotGroupMenuAction.versionHistory) {
+      widget.onVersionHistory();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
-    return Semantics(
-      container: true,
-      button: true,
-      excludeSemantics: true,
-      label: 'Version actions',
-      onTap: _showMenu,
-      child: PopupMenuButton<_SnapshotGroupMenuAction>(
-        key: _menuKey,
-        tooltip: 'Version actions',
-        padding: EdgeInsets.zero,
-        color: mono.sheet,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(ToneRadius.card),
-          side: BorderSide(color: mono.line),
-        ),
-        onSelected: (action) {
-          if (action == _SnapshotGroupMenuAction.versionHistory) {
-            widget.onVersionHistory();
-          }
+    return ToneTapTarget(
+      minSize: 44,
+      layoutWidth: 32,
+      layoutHeight: 32,
+      child: Semantics(
+        container: true,
+        button: true,
+        excludeSemantics: true,
+        label: 'Version actions',
+        onTap: () {
+          unawaited(_showMenu());
         },
-        constraints: const BoxConstraints(minWidth: 240),
-        itemBuilder: (context) => [
-          PopupMenuItem<_SnapshotGroupMenuAction>(
-            value: _SnapshotGroupMenuAction.versionHistory,
-            height: 44,
-            child: Row(
-              children: [
-                QuietGlyph('history', size: 16, color: mono.muted),
-                const SizedBox(width: 10),
-                const Expanded(child: Text('Version history')),
-              ],
+        child: Tooltip(
+          message: 'Version actions',
+          excludeFromSemantics: true,
+          child: InkWell(
+            onTap: () {
+              unawaited(_showMenu());
+            },
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: mono.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: mono.line),
+                  ),
+                  child: QuietGlyph('ellipsis', size: 16, color: mono.muted),
+                ),
+              ),
             ),
           ),
-        ],
-        child: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: mono.line),
+        ),
+      ),
+    );
+  }
+}
+
+/// 32 px circular header action with a 44 px hit area capped on the side that
+/// faces a close neighbour, so two actions never overlap invisibly.
+class _HeaderActionButton extends StatelessWidget {
+  const _HeaderActionButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.maxExtendLeft,
+    this.maxExtendRight,
+  });
+
+  final String icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final double? maxExtendLeft;
+  final double? maxExtendRight;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    return ToneTapTarget(
+      minSize: 44,
+      layoutWidth: 32,
+      layoutHeight: 32,
+      maxExtendLeft: maxExtendLeft,
+      maxExtendRight: maxExtendRight,
+      child: Tooltip(
+        message: tooltip,
+        excludeFromSemantics: true,
+        child: Semantics(
+          button: true,
+          label: tooltip,
+          onTap: onPressed,
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: onPressed,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: mono.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: mono.line),
+                  ),
+                  child: QuietGlyph(icon, size: 16, color: mono.muted),
+                ),
+              ),
+            ),
           ),
-          alignment: Alignment.center,
-          child: QuietGlyph('ellipsis', size: 16, color: mono.muted),
         ),
       ),
     );

@@ -8,14 +8,12 @@ void main() {
     id: 'local-repo',
     name: 'Local Repo',
     path: '/var/backups/local',
-    password: 'secret',
   );
 
   const remoteRepository = RepositoryConfig(
     id: 'remote-repo',
     name: 'Remote Repo',
     path: 'bucket:/snapshots',
-    password: 'secret',
     type: 's3',
   );
 

@@ -42,7 +42,7 @@ Future<List<RecentFile>> recentFiles(
     entries = (await session.ffiRepository.listDir(
       snapshot.id,
       '/',
-      repository.password,
+      repository.id,
     )).entries;
   }
 

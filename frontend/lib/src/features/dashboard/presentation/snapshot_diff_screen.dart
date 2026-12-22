@@ -1,19 +1,22 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:syncter/src/features/dashboard/application/snapshot_version_controller.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_card.dart';
-import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_pushed_header.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/presentation/desktop_sidebar.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../domain/diff_result.dart';
 import '../domain/repository_config.dart';
@@ -42,39 +45,46 @@ class SnapshotDiffScreen extends ConsumerWidget {
       ),
     );
     final wide = MediaQuery.sizeOf(context).width >= 760;
-    final accent = ToneRole.device.accent(Theme.of(context).brightness);
 
     final content = diffAsync.when(
       data: (diff) => _DiffContent(diff: diff),
-      loading: () => Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const ToneIllustration(ToneIllustrationSubject.files, size: 220),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: 44,
-              height: 44,
-              child: CircularProgressIndicator(strokeWidth: 4, color: accent),
+      loading: () => wide
+          ? const Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: EdgeInsets.only(top: 200),
+                child: _CompareRing(size: 56),
+              ),
+            )
+          : Padding(
+              padding: const EdgeInsets.only(top: 13),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  ToneIllustration(ToneIllustrationSubject.files, size: 220),
+                  SizedBox(height: 34),
+                  _CompareRing(size: 44),
+                ],
+              ),
             ),
-          ],
-        ),
-      ),
       error: (error, _) => SingleChildScrollView(
-        child: ToneEmptyState(
-          subject: ToneIllustrationSubject.error,
-          title: 'Could not compute diff',
-          body: uiErrorMessage(
-            error,
-            fallback: 'The versions could not be compared. Try again.',
+        child: Padding(
+          padding: EdgeInsets.only(top: wide ? 128 : 13),
+          child: ToneEmptyState(
+            subject: ToneIllustrationSubject.error,
+            title: 'Could not compute diff',
+            body: uiErrorMessage(
+              error,
+              fallback: 'The versions could not be compared. Try again.',
+            ),
           ),
         ),
       ),
     );
 
     return QuietPage(
-      maxWidth: 1160,
-      vertical: 48,
+      maxWidth: 1200,
+      vertical: 40,
       scrollable: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,8 +96,10 @@ class SnapshotDiffScreen extends ConsumerWidget {
                 '${formatVersionTime(context, snapshotNew.time)} · '
                 '${repository.name}',
             onBack: () => Navigator.of(context).maybePop(),
+            wideEdgeOutset: 80,
+            wideSubtitleGap: 4,
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: wide ? 28 : 21),
           Expanded(
             child: wide
                 ? Row(
@@ -101,7 +113,7 @@ class SnapshotDiffScreen extends ConsumerWidget {
                             ? const Column(
                                 children: [
                                   ToneSkeleton(rows: 3),
-                                  SizedBox(height: 20),
+                                  SizedBox(height: 24),
                                   ToneSkeleton(rows: 3),
                                 ],
                               )
@@ -134,8 +146,6 @@ class _ComparedSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mono = context.mono;
-    final isLocal = repository.type == 'local';
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,12 +156,20 @@ class _ComparedSidebar extends StatelessWidget {
             children: [
               ToneListRow(
                 title: formatVersionTime(context, snapshotNew.time),
+                titleStyle: context.toneRowTitle.copyWith(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
                 subtitle: _sub(context, snapshotNew, latest: true),
                 showChevron: false,
                 minHeight: 64,
               ),
               ToneListRow(
                 title: formatVersionTime(context, snapshotOld.time),
+                titleStyle: context.toneRowTitle.copyWith(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
                 subtitle: _sub(context, snapshotOld, latest: false),
                 showChevron: false,
                 minHeight: 64,
@@ -161,37 +179,7 @@ class _ComparedSidebar extends StatelessWidget {
           const SizedBox(height: 24),
           const ToneSectionHeader('Backup'),
           const SizedBox(height: 8),
-          ToneCard(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                ToneTile(
-                  role: isLocal ? ToneRole.device : ToneRole.cloud,
-                  icon: isLocal ? 'laptop' : 'cloud',
-                  size: 40,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(repository.name, style: context.toneRowTitle),
-                      const SizedBox(height: 2),
-                      Text(
-                        repository.path,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.toneBody.copyWith(
-                          fontSize: 12.5,
-                          color: mono.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          SidebarBackupContextCard(repository: repository),
           const SizedBox(height: 24),
           const ToneSectionHeader('Backup settings'),
           const SizedBox(height: 8),
@@ -223,13 +211,21 @@ class _ComparedSidebar extends StatelessWidget {
   }
 }
 
-class _DiffContent extends StatelessWidget {
+class _DiffContent extends StatefulWidget {
   final DiffResult diff;
 
   const _DiffContent({required this.diff});
 
   @override
+  State<_DiffContent> createState() => _DiffContentState();
+}
+
+class _DiffContentState extends State<_DiffContent> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
+    final diff = widget.diff;
     final mono = context.mono;
     final addedBytes = diff.stats.added.bytes;
     final removedBytes = diff.stats.removed.bytes;
@@ -240,11 +236,12 @@ class _DiffContent extends StatelessWidget {
       color: mono.ink,
     );
 
+    final wide = MediaQuery.sizeOf(context).width >= 760;
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
         Wrap(
-          spacing: 20,
+          spacing: wide ? 59 : 38,
           runSpacing: 6,
           children: [
             Text('${diff.stats.changedFiles} changed', style: summaryStyle),
@@ -253,16 +250,17 @@ class _DiffContent extends StatelessWidget {
           ],
         ),
         if (addedBytes > 0 || removedBytes > 0) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
-            '+${_formatBytes(addedBytes)} / -${_formatBytes(removedBytes)}',
+            '+${TransferFormatters.formatBytes(addedBytes)} / -${TransferFormatters.formatBytes(removedBytes)}',
             style: context.codeTextStyle(
               context.toneBody.copyWith(fontSize: 12),
               color: mono.muted,
             ),
           ),
-        ],
-        const SizedBox(height: 24),
+          const SizedBox(height: 20),
+        ] else
+          const SizedBox(height: 24),
         if (diff.changes.isEmpty)
           const ToneEmptyState(
             subject: ToneIllustrationSubject.files,
@@ -275,21 +273,22 @@ class _DiffContent extends StatelessWidget {
           ToneGroupCard(
             dividerIndent: 16,
             children: [
-              for (final change in diff.changes) _DiffChangeRow(change: change),
+              for (final change
+                  in (_expanded
+                      ? diff.changes
+                      : diff.changes.take(toneChangeListLimit)))
+                _DiffChangeRow(change: change),
+              if (diff.changes.length > toneChangeListLimit)
+                ToneShowMoreRow(
+                  total: diff.changes.length,
+                  expanded: _expanded,
+                  onTap: () => setState(() => _expanded = !_expanded),
+                ),
             ],
           ),
         ],
       ],
     );
-  }
-
-  static String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
 }
 
@@ -308,10 +307,10 @@ class _DiffChangeRow extends StatelessWidget {
       container: true,
       label: '$label ${change.path}',
       excludeSemantics: true,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
+      child: SizedBox(
+        height: 48,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
               SizedBox(
@@ -363,4 +362,61 @@ class _DiffChangeRow extends StatelessWidget {
         return (change.modifier, mono.muted, change.modifier);
     }
   }
+}
+
+class _CompareRing extends StatelessWidget {
+  const _CompareRing({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    final accent = ToneRole.device.accent(Theme.of(context).brightness);
+    return Semantics(
+      label: 'Comparing versions',
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _CompareRingPainter(track: mono.track, arc: accent),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompareRingPainter extends CustomPainter {
+  const _CompareRingPainter({required this.track, required this.arc});
+
+  final Color track;
+  final Color arc;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 5.0;
+    final center = size.center(Offset.zero);
+    final radius = (size.shortestSide - stroke) / 2;
+    final trackPaint = Paint()
+      ..color = track
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawCircle(center, radius, trackPaint);
+    final arcPaint = Paint()
+      ..color = arc
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -math.pi / 2,
+      110 * math.pi / 180,
+      false,
+      arcPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CompareRingPainter oldDelegate) =>
+      oldDelegate.track != track || oldDelegate.arc != arc;
 }

@@ -90,9 +90,11 @@ void main() {
     expect(find.text('Share revoked.'), findsOneWidget);
     expect(service.revokedIds, isEmpty);
 
+    // The toast slides in over 240 ms; tap Undo once it has landed.
+    await tester.pump(const Duration(milliseconds: 240));
     await tester.tap(find.text('UNDO'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 240));
 
     expect(find.text('Q3-report.pdf'), findsOneWidget);
     expect(service.revokedIds, isEmpty);
@@ -123,10 +125,12 @@ void main() {
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 240));
 
     expect(service.revokedIds, ['share-1']);
     expect(find.text('Q3-report.pdf'), findsNothing);
+    // The toast fades out over 160 ms after it expires.
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.text('Share revoked.'), findsNothing);
   });
 
@@ -220,7 +224,10 @@ void main() {
     await tester.tap(find.text('Revoke').first);
     await tester.pump();
     expect(find.text('Taxes 2025.pdf'), findsNothing);
-    expect(service.revokedIds, isEmpty);
+    // The second Revoke toast replaces the first and commits its pending
+    // revoke at once.
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(service.revokedIds, ['share-1']);
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 50));

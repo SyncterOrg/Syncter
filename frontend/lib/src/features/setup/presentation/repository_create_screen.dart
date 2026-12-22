@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/repository.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
-import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/accessible_modal.dart';
-import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/app_test_keys.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
@@ -22,14 +21,15 @@ import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_steps.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/application/activity_jobs.dart';
+import '../../activity/application/inline_jobs.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
-import '../../dashboard/data/repository_config_service.dart';
 import '../application/repository_setup_controller.dart';
 
 const _securityNoteCreate =
-    'Syncter creates a random encryption key for this backup and keeps it safe '
-    'with your Syncter password.';
+    'Syncter creates a random encryption key for this backup and keeps it in '
+    'your vault.';
 
 class RepositoryCreateScreen extends ConsumerStatefulWidget {
   final Connection connection;
@@ -48,7 +48,11 @@ class _RepositoryCreateScreenState
   bool _isLoading = false;
   bool _handledCompletion = false;
   bool _connectingExisting = false;
+  // Create found a backup at the folder: the rose note sits above Connect.
+  bool _holdsBackup = false;
   bool _obscurePassword = true;
+  // Connecting an existing backup takes its password or its recovery key.
+  bool _usesRecoveryKey = false;
 
   @override
   void dispose() {
@@ -89,23 +93,36 @@ class _RepositoryCreateScreenState
 
     final setupState = ref.watch(repositorySetupControllerProvider);
     final status = setupState.value ?? const RepoSetupProgressState.idle();
+    final activeJobs = ref.watch(activityJobsProvider);
+    final inlineJobIds = <String>[
+      for (final job in activeJobs)
+        if (job.id == creatingBackupLocationJobId) job.id,
+    ];
 
-    return Scaffold(
-      backgroundColor: context.mono.canvas,
-      body: SafeArea(
-        child: setupState.error != null
-            ? _SetupErrorView(
-                error: setupState.error!,
-                connectionName: widget.connection.displayName,
-              )
-            : status.step == RepoSetupStep.selectFolder
-            ? const _RepoFolderPicker()
-            : status.step != RepoSetupStep.idle
-            ? _SetupProgressView(
-                status: status,
-                connectionName: widget.connection.displayName,
-              )
-            : _buildBody(context),
+    return InlineJobRegistration(
+      jobIds: inlineJobIds,
+      child: Scaffold(
+        backgroundColor: context.mono.canvas,
+        body: SafeArea(
+          child: setupState.error != null
+              ? _SetupErrorView(
+                  error: setupState.error!,
+                  connectionName: widget.connection.displayName,
+                )
+              : status.step == RepoSetupStep.selectFolder
+              ? const _RepoFolderPicker()
+              : status.step == RepoSetupStep.done
+              ? _SetupDoneView(
+                  status: status,
+                  connectionName: widget.connection.displayName,
+                )
+              : status.step != RepoSetupStep.idle
+              ? _SetupProgressView(
+                  status: status,
+                  connectionName: widget.connection.displayName,
+                )
+              : _buildBody(context),
+        ),
       ),
     );
   }
@@ -115,17 +132,18 @@ class _RepositoryCreateScreenState
     final isOAuth =
         provider == 'google' || provider == 'onedrive' || provider == 'dropbox';
     final pathLabel = isOAuth ? 'Folder name' : 'Backup folder';
+    final wide = MediaQuery.sizeOf(context).width >= 1200;
 
+    final header = TonePushedHeader(
+      title: 'Create backup location',
+      subtitle: 'Connected to ${widget.connection.displayName}',
+      onBack: () => Navigator.of(context).maybePop(),
+      wideTitleSize: 32,
+    );
     final form = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        TonePushedHeader(
-          title: 'Create backup location',
-          subtitle: 'Connected to ${widget.connection.displayName}',
-          onBack: () => Navigator.of(context).maybePop(),
-        ),
-        const SizedBox(height: 24),
         ToneField(
           controller: _pathCtrl,
           fieldKey: AppTestKeys.repositoryPath,
@@ -136,27 +154,49 @@ class _RepositoryCreateScreenState
         ),
         const SizedBox(height: 16),
         if (_connectingExisting) ...[
+          if (_holdsBackup) ...[
+            const ToneBanner(
+              key: ValueKey('create-folder-holds-backup'),
+              role: ToneRole.rose,
+              title: 'This folder already holds a backup',
+              body: 'Connect it with its password or recovery key, or choose an empty folder.',
+            ),
+            const SizedBox(height: 16),
+          ],
           ToneField(
             controller: _passwordCtrl,
             fieldKey: AppTestKeys.repositoryPassword,
-            label: 'Existing backup password',
-            hint: 'Password that protects this backup',
-            note: 'Entered once. Syncter keeps it safe with your Syncter password.',
-            obscureText: _obscurePassword,
+            label: _usesRecoveryKey
+                ? 'Recovery key'
+                : 'Existing backup password',
+            hint: _usesRecoveryKey
+                ? 'The recovery key saved for this backup'
+                : 'Password that protects this backup',
+            note: 'Entered once. Syncter keeps the key in your vault.',
+            obscureText: !_usesRecoveryKey && _obscurePassword,
             enabled: !_isLoading,
             textInputAction: TextInputAction.done,
-            trailing: IconButton(
-              tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-              onPressed: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
-              icon: QuietGlyph(
-                _obscurePassword ? 'eye' : 'eye-off',
-                size: 18,
-                color: context.mono.muted,
-              ),
-            ),
+            trailing: _usesRecoveryKey
+                ? null
+                : ToneEyeButton(
+                    obscured: _obscurePassword,
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                  ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 8),
+          ToneLink(
+            label: _usesRecoveryKey
+                ? 'Use the backup password instead'
+                : 'Use a recovery key instead',
+            onTap: _isLoading
+                ? null
+                : () => setState(() {
+                    _usesRecoveryKey = !_usesRecoveryKey;
+                    _passwordCtrl.clear();
+                  }),
+          ),
+          SizedBox(height: wide ? 32 : 29),
           ToneButton(
             key: AppTestKeys.repositoryCreate,
             label: 'Connect existing backup',
@@ -164,27 +204,34 @@ class _RepositoryCreateScreenState
             expand: true,
             onPressed: _onConnectExisting,
           ),
-          const SizedBox(height: 4),
+          SizedBox(height: wide ? 12 : 10),
           Center(
             child: ToneLink(
               key: AppTestKeys.repositoryConnect,
               label: 'Create a new backup instead',
               muted: true,
               centered: true,
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
               onTap: _isLoading
                   ? null
                   : () => setState(() {
                       _connectingExisting = !_connectingExisting;
+
+                      _holdsBackup = false;
                       _passwordCtrl.clear();
                     }),
             ),
           ),
         ] else ...[
-          Text(
-            _securityNoteCreate,
-            style: context.toneBody.copyWith(fontSize: 12.5, height: 17 / 12.5),
-          ),
-          const SizedBox(height: 24),
+          if (!wide)
+            Text(
+              _securityNoteCreate,
+              style: context.toneBody.copyWith(
+                fontSize: 12.5,
+                height: 17 / 12.5,
+              ),
+            ),
+          SizedBox(height: wide ? 16 : 32),
           ToneButton(
             key: AppTestKeys.repositoryCreate,
             label: 'Create backup',
@@ -192,17 +239,20 @@ class _RepositoryCreateScreenState
             expand: true,
             onPressed: _onCreateNew,
           ),
-          const SizedBox(height: 4),
+          SizedBox(height: wide ? 12 : 10),
           Center(
             child: ToneLink(
               key: AppTestKeys.repositoryConnect,
               label: 'Connect an existing backup',
               muted: true,
               centered: true,
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
               onTap: _isLoading
                   ? null
                   : () => setState(() {
                       _connectingExisting = !_connectingExisting;
+
+                      _holdsBackup = false;
                       _passwordCtrl.clear();
                     }),
             ),
@@ -211,19 +261,33 @@ class _RepositoryCreateScreenState
       ],
     );
 
-    final wide = MediaQuery.sizeOf(context).width >= 1200;
+    if (!wide) {
+      return QuietPage(
+        maxWidth: 560,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [header, const SizedBox(height: 21), form],
+        ),
+      );
+    }
     return QuietPage(
-      maxWidth: wide ? 1200 : 560,
-      child: wide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 600, child: form),
-                const SizedBox(width: 40),
-                const Expanded(child: _SecurityArtCard()),
-              ],
-            )
-          : form,
+      maxWidth: 1200,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 600, child: header),
+          const SizedBox(height: 32),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 600, child: form),
+              const SizedBox(width: 40),
+              const Expanded(child: _SecurityArtCard()),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -246,23 +310,24 @@ class _RepositoryCreateScreenState
       return;
     }
 
-    final String repositoryKey;
+    // A new backup's key is made by the engine; only an existing backup
+    // takes a password the person types.
+    final String? typedPassword;
     if (isCreate) {
-      // Random per-backup key; the user never has to invent or remember it.
-      repositoryKey = generateRepositoryBackupKey(
-        ref.read(vaultServiceProvider),
-      );
+      typedPassword = null;
     } else {
       final password = _passwordCtrl.text.trim();
       if (password.isEmpty) {
         showToneToast(
           context,
-          message: 'The existing backup password is required',
+          message: _usesRecoveryKey
+              ? 'The recovery key for this backup is required'
+              : 'The existing backup password is required',
           type: ToneToastType.warning,
         );
         return;
       }
-      repositoryKey = password;
+      typedPassword = password;
     }
 
     setState(() => _isLoading = true);
@@ -277,21 +342,30 @@ class _RepositoryCreateScreenState
           provider == 'dropbox';
 
       if (isOAuth && isCreate) {
-        await notifier.setup(
-          connection: connection,
-          password: repositoryKey,
-          path: path,
-        );
+        await notifier.setup(connection: connection, path: path);
       } else {
         await notifier.createFromConnection(
           connection: connection,
           path: path,
-          password: repositoryKey,
+          password: typedPassword,
+          connectExisting: !isCreate,
+          usesRecoveryKey: _usesRecoveryKey,
         );
       }
     } catch (error) {
       if (!mounted) return;
       setState(() => _isLoading = false);
+      // The location already holds a backup: switch to Connect with the
+      // folder kept and say so. No toast.
+      if (isCreate &&
+          error is FfiException &&
+          error.code == 'REPOSITORY_EXISTS') {
+        setState(() {
+          _connectingExisting = true;
+          _holdsBackup = true;
+        });
+        return;
+      }
       showToneToast(
         context,
         message: uiErrorMessage(error),
@@ -346,7 +420,7 @@ class _SetupProgressView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final total = status.totalStages > 0 ? status.totalStages : 4;
+    final total = status.totalStages > 0 ? status.totalStages : 6;
     final current = status.currentStage < 1
         ? 1
         : status.currentStage.clamp(1, total);
@@ -360,14 +434,15 @@ class _SetupProgressView extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ToneSteps(count: total, active: active, role: ToneRole.cloud),
-        const SizedBox(height: 24),
+        ToneStepDots(count: total, active: active, role: ToneRole.cloud),
         if (!wide) ...[
+          const SizedBox(height: 32),
           const Center(
             child: ToneIllustration(ToneIllustrationSubject.first, size: 240),
           ),
-          const SizedBox(height: 20),
-        ],
+          const SizedBox(height: 26),
+        ] else
+          const SizedBox(height: 52),
         Text(
           status.title,
           textAlign: wide ? TextAlign.left : TextAlign.center,
@@ -375,25 +450,27 @@ class _SetupProgressView extends ConsumerWidget {
               ? context.toneCardTitle.copyWith(fontSize: 24)
               : context.toneSheetTitle,
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: wide ? 12 : 6),
         Text(
           status.detail,
           textAlign: wide ? TextAlign.left : TextAlign.center,
           style: context.toneBody,
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: wide ? 36 : 40),
         ToneProgressBar(value: fraction.clamp(0.0, 1.0), role: ToneRole.cloud),
         if (wide) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Step $current of $total',
-            style: context.toneCaption.copyWith(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+          const SizedBox(height: 14),
+          ExcludeSemantics(
+            child: Text(
+              'Step $current of $total',
+              style: context.toneCaption.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
-        const SizedBox(height: 24),
+        SizedBox(height: wide ? 28 : 34),
         if (wide)
           Align(
             alignment: Alignment.centerLeft,
@@ -409,10 +486,14 @@ class _SetupProgressView extends ConsumerWidget {
           )
         else
           Center(
-            child: ToneButton(
-              label: 'Cancel',
-              kind: ToneButtonKind.quiet,
-              onPressed: cancel,
+            child: SizedBox(
+              width: 160,
+              child: ToneButton(
+                label: 'Cancel',
+                kind: ToneButtonKind.quiet,
+                expand: true,
+                onPressed: cancel,
+              ),
             ),
           ),
       ],
@@ -421,44 +502,45 @@ class _SetupProgressView extends ConsumerWidget {
     if (wide) {
       return QuietPage(
         maxWidth: 1200,
-        vertical: 48,
+        vertical: 40,
         child: AccessibleStatus(
           message: '${status.title}. ${status.detail}',
-          child: Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 width: 600,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TonePushedHeader(
-                      title: 'Create backup location',
-                      subtitle: 'Connected to $connectionName',
-                      onBack: cancel,
-                    ),
-                    const SizedBox(height: 24),
-                    content,
-                  ],
+                child: TonePushedHeader(
+                  title: 'Create backup location',
+                  subtitle: 'Connected to $connectionName',
+                  onBack: cancel,
+                  wideTitleSize: 32,
                 ),
               ),
-              const SizedBox(width: 40),
-              Expanded(
-                child: Container(
-                  height: 684,
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: context.mono.surface,
-                    border: Border.all(color: context.mono.line),
-                    borderRadius: BorderRadius.circular(ToneRadius.card),
-                  ),
-                  child: const Center(
-                    child: ToneIllustration(
-                      ToneIllustrationSubject.first,
-                      size: 420,
+              const SizedBox(height: 32),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 600, child: content),
+                  const SizedBox(width: 40),
+                  Expanded(
+                    child: Container(
+                      height: 684,
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: context.mono.surface,
+                        border: Border.all(color: context.mono.line),
+                        borderRadius: BorderRadius.circular(ToneRadius.card),
+                      ),
+                      child: const Center(
+                        child: ToneIllustration(
+                          ToneIllustrationSubject.first,
+                          size: 420,
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
@@ -468,11 +550,56 @@ class _SetupProgressView extends ConsumerWidget {
 
     return QuietPage(
       maxWidth: 560,
-      vertical: 48,
-      child: AccessibleStatus(
-        message: '${status.title}. ${status.detail}',
-        child: content,
+      vertical: 0,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 158),
+        child: AccessibleStatus(
+          message: '${status.title}. ${status.detail}',
+          child: content,
+        ),
       ),
+    );
+  }
+}
+
+class _SetupDoneView extends StatelessWidget {
+  final RepoSetupProgressState status;
+  final String connectionName;
+
+  const _SetupDoneView({required this.status, required this.connectionName});
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 1200;
+    final empty = ToneEmptyState(
+      subject: ToneIllustrationSubject.done,
+      title: status.title,
+      body: status.detail,
+      maxArtWidth: wide ? 320 : 220,
+    );
+    if (wide) {
+      return QuietPage(
+        maxWidth: 1200,
+        vertical: 40,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TonePushedHeader(
+              title: 'Create backup location',
+              subtitle: 'Connected to $connectionName',
+              onBack: () => Navigator.of(context).maybePop(),
+              wideTitleSize: 32,
+            ),
+            const SizedBox(height: 156),
+            empty,
+          ],
+        ),
+      );
+    }
+    return QuietPage(
+      maxWidth: 560,
+      vertical: 0,
+      child: Padding(padding: const EdgeInsets.only(top: 238), child: empty),
     );
   }
 }
@@ -492,7 +619,7 @@ class _SetupErrorView extends ConsumerWidget {
     if (wide) {
       return QuietPage(
         maxWidth: 1200,
-        vertical: 48,
+        vertical: 40,
         child: AccessibleStatus(
           message: 'Backup setup failed. $message',
           child: Column(
@@ -502,8 +629,9 @@ class _SetupErrorView extends ConsumerWidget {
                 title: 'Create backup location',
                 subtitle: 'Connected to $connectionName',
                 onBack: cancel,
+                wideTitleSize: 32,
               ),
-              const SizedBox(height: 48),
+              const SizedBox(height: 156),
               ToneEmptyState(
                 subject: ToneIllustrationSubject.error,
                 title: 'Backup setup failed',
@@ -519,22 +647,25 @@ class _SetupErrorView extends ConsumerWidget {
     }
     return QuietPage(
       maxWidth: 560,
-      vertical: 48,
-      child: AccessibleStatus(
-        message: 'Backup setup failed. $message',
-        child: ToneEmptyState(
-          subject: ToneIllustrationSubject.error,
-          title: 'Backup setup failed',
-          body: message,
-          actionLabel: 'Go back',
-          onAction: cancel,
+      vertical: 0,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 218),
+        child: AccessibleStatus(
+          message: 'Backup setup failed. $message',
+          child: ToneEmptyState(
+            subject: ToneIllustrationSubject.error,
+            title: 'Backup setup failed',
+            body: message,
+            actionLabel: 'Go back',
+            onAction: cancel,
+          ),
         ),
       ),
     );
   }
 }
 
-// ── Folder picker (D-48) ──────────────────────────────────────────────────────
+// ── Folder picker ──────────────────────────────────────────────────────
 
 class _RepoFolderPicker extends ConsumerWidget {
   const _RepoFolderPicker();
@@ -546,26 +677,29 @@ class _RepoFolderPicker extends ConsumerWidget {
     final repoName = notifier.pendingRepoName;
     final mono = context.mono;
 
+    final header = TonePushedHeader(
+      title: 'Choose a folder',
+      subtitle: 'A sub-folder "$repoName" will be created here.',
+      onBack: notifier.cancel,
+      wideTitleSize: 32,
+    );
     final form = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        TonePushedHeader(
-          title: 'Choose a folder',
-          subtitle: 'A sub-folder "$repoName" will be created here.',
-        ),
-        const SizedBox(height: 24),
         ToneGroup(
           children: [
             ToneListRow(
               title: 'Root',
               subtitle: repoName,
+              minHeight: MediaQuery.sizeOf(context).width >= 1200 ? 72 : 64,
               onTap: () => notifier.selectFolder(null),
             ),
             for (final folder in folders)
               ToneListRow(
                 title: folder.name,
                 subtitle: '$repoName inside ${folder.name}',
+                minHeight: MediaQuery.sizeOf(context).width >= 1200 ? 72 : 64,
                 onTap: () => notifier.selectFolder(folder.path),
               ),
           ],
@@ -581,7 +715,7 @@ class _RepoFolderPicker extends ConsumerWidget {
             ),
           ),
         ],
-        const SizedBox(height: 24),
+        SizedBox(height: MediaQuery.sizeOf(context).width >= 1200 ? 32 : 28),
         ToneButton(
           label: 'Use this folder',
           expand: true,
@@ -591,83 +725,98 @@ class _RepoFolderPicker extends ConsumerWidget {
     );
 
     final wide = MediaQuery.sizeOf(context).width >= 1200;
+    if (!wide) {
+      return QuietPage(
+        maxWidth: 560,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [header, const SizedBox(height: 21), form],
+        ),
+      );
+    }
     return QuietPage(
-      maxWidth: wide ? 1200 : 560,
-      child: wide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 680, child: form),
-                const SizedBox(width: 60),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
+      maxWidth: 1200,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 600, child: header),
+          const SizedBox(height: 32),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 600, child: form),
+              const SizedBox(width: 40),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Color.alphaBlend(
+                          ToneRole.cloud
+                              .accent(Theme.of(context).brightness)
+                              .withValues(
+                                alpha:
+                                    Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? 0.12
+                                    : 0.08,
+                              ),
+                          mono.surface,
                         ),
-                        decoration: BoxDecoration(
-                          color: Color.alphaBlend(
-                            ToneRole.cloud
-                                .accent(Theme.of(context).brightness)
-                                .withValues(
-                                  alpha:
-                                      Theme.of(context).brightness ==
-                                          Brightness.dark
-                                      ? 0.12
-                                      : 0.08,
-                                ),
-                            mono.surface,
+                        border: Border.all(color: mono.line),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          ToneIcon(
+                            'folder-plus',
+                            size: 20,
+                            role: ToneRole.cloud,
+                            color: ToneRole.cloud.accent(
+                              Theme.of(context).brightness,
+                            ),
                           ),
-                          border: Border.all(color: mono.line),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            ToneIcon(
-                              'folder-plus',
-                              size: 20,
-                              role: ToneRole.cloud,
-                              color: ToneRole.cloud.accent(
-                                Theme.of(context).brightness,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'The backup folder "$repoName" will be created inside the location you select.',
+                              style: context.toneCaption.copyWith(
+                                fontSize: 11.5,
                               ),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'The backup folder "$repoName" will be created inside the location you select.',
-                                style: context.toneCaption.copyWith(
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Container(
-                        height: 625,
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          color: mono.surface,
-                          border: Border.all(color: mono.line),
-                          borderRadius: BorderRadius.circular(ToneRadius.card),
-                        ),
-                        child: const Center(
-                          child: ToneIllustration(
-                            ToneIllustrationSubject.connect,
-                            size: 380,
                           ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      height: 625,
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: mono.surface,
+                        border: Border.all(color: mono.line),
+                        borderRadius: BorderRadius.circular(ToneRadius.card),
+                      ),
+                      child: const Center(
+                        child: ToneIllustration(
+                          ToneIllustrationSubject.connect,
+                          size: 380,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            )
-          : form,
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/ffi/bridge_platform.dart';
+import '../../../core/ffi/scheduler.dart';
+import '../../../core/ffi/scheduler_transport.dart';
 import '../../sync/data/device_conditions.dart';
 import '../../sync/domain/sync_types.dart' show NetworkConstraint;
 import '../data/sync_pair_service.dart';
@@ -23,23 +25,34 @@ class FolderSyncScheduler {
     DeviceConditions? conditions,
     Duration interval = const Duration(minutes: 15),
     Future<bool> Function()? schedulerLease,
+    bool? isWeb,
+    SchedulerTransport? transport,
+    FolderSyncWatcher Function()? createWatcher,
   }) : _pairs = pairs,
        _runner = runner,
        _conditions = conditions ?? DeviceConditions(),
        _interval = interval,
-       _lease = schedulerLease ?? FFIBridge.holdSchedulerLock;
+       _lease = schedulerLease ?? FFIBridge.holdSchedulerLock,
+       _isWeb = isWeb ?? kIsWeb,
+       _transport = transport,
+       _createWatcher = createWatcher ?? createFolderSyncWatcher;
 
   final SyncPairService _pairs;
   final FolderSyncRunner _runner;
   final DeviceConditions _conditions;
   final Duration _interval;
   final Future<bool> Function() _lease;
+  final bool _isWeb;
+  final SchedulerTransport? _transport;
+  final FolderSyncWatcher Function() _createWatcher;
 
   Timer? _timer;
   bool _running = false;
   final Map<String, FolderSyncWatcher> _watchers = {};
 
   void start() {
+    // Native platforms run timers and watchers in the Go scheduler service.
+    if (!_isWeb) return;
     if (_timer != null) return;
     _timer = Timer.periodic(_interval, (_) => unawaited(runDue()));
     unawaited(_startWatchers());
@@ -55,8 +68,24 @@ class FolderSyncScheduler {
     _watchers.clear();
   }
 
-  /// Reconciles watchers after a pair is created, edited or deleted.
+  /// Reconciles watchers after a pair is created, edited or deleted. On
+  /// native platforms the Go service owns the watchers; refresh wakes it.
   Future<void> refresh() async {
+    if (!_isWeb) {
+      final transport = _transport;
+      if (transport != null) {
+        try {
+          transport.wake();
+        } on SchedulerException catch (error) {
+          debugPrint(
+            '[FolderSyncScheduler] scheduler wake failed: ${error.code}',
+          );
+        } on Object catch (error) {
+          debugPrint('[FolderSyncScheduler] scheduler wake failed: $error');
+        }
+      }
+      return;
+    }
     for (final watcher in _watchers.values) {
       await watcher.stop();
     }
@@ -65,12 +94,13 @@ class FolderSyncScheduler {
   }
 
   Future<void> _startWatchers() async {
+    if (!_isWeb) return;
     final pairs = await _pairs.enabledPairs();
     for (final pair in pairs) {
       if (pair.scheduleType != 'onChange') continue;
       final local = _firstLocalSource(pair);
       if (local == null || local.trim().isEmpty) continue;
-      final watcher = createFolderSyncWatcher();
+      final watcher = _createWatcher();
       _watchers[pair.id] = watcher;
       await watcher.start(
         path: local,
@@ -183,6 +213,8 @@ FolderSyncScheduler folderSyncScheduler(Ref ref) {
     pairs: ref.watch(syncPairServiceProvider),
     runner: ref.watch(folderSyncRunnerProvider),
     conditions: ref.watch(deviceConditionsProvider),
+    isWeb: kIsWeb,
+    transport: ref.watch(schedulerTransportProvider),
   );
   ref.onDispose(scheduler.stop);
   return scheduler;

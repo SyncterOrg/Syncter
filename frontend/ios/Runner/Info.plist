@@ -6,6 +6,8 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock Syncter with Face ID.</string>
 	<key>CFBundleDisplayName</key>
 	<string>Syncter</string>
 	<key>CFBundleExecutable</key>
@@ -41,6 +43,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Allow Syncter to reach devices in your home network.</string>
 	<key>NSUserNotificationUsageDescription</key>
 	<string>Backup progress and completion updates are shown as local notifications.</string>
 	<key>UIApplicationSceneManifest</key>

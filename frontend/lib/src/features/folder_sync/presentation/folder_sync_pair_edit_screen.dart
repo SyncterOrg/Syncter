@@ -1,11 +1,17 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../../../core/platform/folder_access.dart';
+import '../../../core/ignore/exclude_rules.dart';
+import '../../../core/ignore/ignore_detection_service.dart';
+import '../../../core/ignore/ignore_problem.dart';
+import '../../../core/ignore/pending_ignore_ask.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
@@ -15,6 +21,8 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_choice_chip.dart';
 import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_ignore_rules_card.dart';
+import '../../../core/widgets/tone/tone_ignore_sheets.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
@@ -31,6 +39,7 @@ import '../data/sync_pair_service.dart';
 import '../domain/sync_endpoint.dart';
 import '../domain/sync_enums.dart';
 import '../domain/sync_pair.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
 
 /// Key of the Save pair button. Tests find it by key because the tone button
 /// paints its label in uppercase mono.
@@ -41,10 +50,15 @@ class FolderSyncPairEditScreen extends ConsumerStatefulWidget {
     super.key,
     required this.repository,
     this.pair,
+    this.focusNeverSync = false,
   });
 
   final RepositoryConfig repository;
   final SyncPair? pair;
+
+  /// Scrolls the Never sync section into view (the problems sheet's
+  /// "Edit rules" link).
+  final bool focusNeverSync;
 
   @override
   ConsumerState<FolderSyncPairEditScreen> createState() =>
@@ -53,6 +67,7 @@ class FolderSyncPairEditScreen extends ConsumerStatefulWidget {
 
 class _FolderSyncPairEditScreenState
     extends ConsumerState<FolderSyncPairEditScreen> {
+  final _neverSyncKey = GlobalKey();
   final _name = TextEditingController();
   final _sourceRemotePath = TextEditingController();
   final _destinationPath = TextEditingController();
@@ -71,12 +86,14 @@ class _FolderSyncPairEditScreenState
   String _scheduleType = 'onChange';
   bool _loading = true;
   bool _saving = false;
+  ExcludeRules _excludeRules = const ExcludeRules.empty();
 
   @override
   void initState() {
     super.initState();
     final pair = widget.pair;
     if (pair != null) {
+      _excludeRules = pair.excludeRules;
       _name.text = pair.name;
       _mode = pair.mode;
       _includeSourceFolder = pair.includeSourceFolder;
@@ -101,6 +118,21 @@ class _FolderSyncPairEditScreenState
           : pair.destinations.first.path;
     }
     _loadConnections();
+    if (widget.focusNeverSync) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final context = _neverSyncKey.currentContext;
+        if (context == null) return;
+        unawaited(
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.05,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      });
+    }
   }
 
   @override
@@ -144,6 +176,86 @@ class _FolderSyncPairEditScreenState
     // macOS grants a picked folder only until the app quits; the bookmark
     // keeps scheduled and on-change syncs able to read it after a relaunch.
     unawaited(ref.read(folderAccessServiceProvider).remember(selected));
+    unawaited(_askOnceForSource(selected));
+  }
+
+  /// Detects `.gitignore` / `.stignore` in the newly picked local source and
+  /// asks once per unanswered type. Answers live in the
+  /// form until Save pair writes them.
+  Future<void> _askOnceForSource(String folder) async {
+    final result = await ref.read(ignoreDetectionServiceProvider).detectPaths([
+      folder,
+    ]);
+    final now = DateTime.now();
+    final draft =
+        widget.pair ??
+        SyncPair(
+          id: const Uuid().v4(),
+          repositoryId: widget.repository.id,
+          name: _name.text.trim(),
+          createdAt: now,
+          updatedAt: now,
+        );
+    var rules = _excludeRules;
+    for (final type in IgnoreFileType.values) {
+      if (rules.answerFor(type) != null) continue;
+      final found = switch (type) {
+        IgnoreFileType.gitignore => result.hasGitignore,
+        IgnoreFileType.stignore => result.hasStignore,
+      };
+      if (!found || !mounted) continue;
+      final answer = await ref
+          .read(pendingIgnoreAskControllerProvider.notifier)
+          .askSyncPair(pair: draft, type: type, folderPath: folder);
+      rules = rules.withAnswer(type, answer);
+      if (mounted) setState(() => _excludeRules = rules);
+    }
+  }
+
+  Future<void> _addPath() async {
+    final entry = await showAddPathFlow(
+      context,
+      allowPath: !kIsWeb,
+      pickPath: _pickPath,
+    );
+    if (entry == null || !mounted) return;
+    setState(() => _excludeRules = _excludeRules.add(entry));
+  }
+
+  Future<String?> _pickPath(bool file) async {
+    if (file) {
+      final result = await FilePicker.pickFiles(dialogTitle: 'Choose a file');
+      final path = result.firstOrNull?.path;
+      if (path == null || path.trim().isEmpty) return null;
+      // Native separators: Windows pickers return backslash paths.
+      final parent = p.dirname(path);
+      if (parent.isNotEmpty) {
+        unawaited(ref.read(folderAccessServiceProvider).remember(parent));
+      }
+      return path;
+    }
+    final dir = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Choose a folder',
+    );
+    if (dir != null && dir.trim().isNotEmpty) {
+      unawaited(ref.read(folderAccessServiceProvider).remember(dir));
+    }
+    return dir;
+  }
+
+  Future<void> _removeRule(int index) async {
+    final removal = _excludeRules.removeAt(index);
+    final removed = removal.removed;
+    if (removed == null) return;
+    setState(() => _excludeRules = removal.rules);
+    await showUndoToast(
+      context,
+      message: 'Removed ${ToneIgnoreRulesCard.labelFor(removed)}',
+      onCommit: () {},
+      onUndo: () {
+        if (mounted) setState(() => _excludeRules = removal.previous);
+      },
+    );
   }
 
   Future<void> _save() async {
@@ -242,6 +354,7 @@ class _FolderSyncPairEditScreenState
                 trashEnabled: _trashEnabled,
                 scheduleType: _scheduleType,
                 intervalMinutes: int.tryParse(_interval.text.trim()) ?? 30,
+                excludeRules: _excludeRules,
                 // Encryption is required by product decision: FolderSyncRunner
                 // wraps the destination in an rclone crypt remote.
                 encryptionMode: existing?.encryptionMode ?? 'required',
@@ -274,7 +387,12 @@ class _FolderSyncPairEditScreenState
 
   void _showWarning(String message) {
     if (!mounted) return;
-    showToneToast(context, message: message, type: ToneToastType.warning);
+    showToneToast(
+      context,
+      message: message,
+      type: ToneToastType.error,
+      icon: 'triangle-alert',
+    );
   }
 
   void _showError(String message) {
@@ -298,62 +416,73 @@ class _FolderSyncPairEditScreenState
 
   @override
   Widget build(BuildContext context) {
-    return QuietPage(
-      maxWidth: 1192,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          QuietHeader(
-            title: widget.pair == null ? 'New sync pair' : 'Edit sync pair',
-            subtitle: widget.repository.name,
-            onBack: () => Navigator.of(context).maybePop(),
-          ),
-          const SizedBox(height: 24),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 860;
-              final pairFields = _buildPairFields(context, wide: wide);
-              final behaviorFields = _buildBehaviorFields(context, wide: wide);
-              if (!wide) {
-                return Column(
+    return IgnoreAskPresenter(
+      child: QuietPage(
+        maxWidth: 1200,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TonePushedHeader(
+              title: widget.pair == null ? 'New sync pair' : 'Edit sync pair',
+              subtitle: widget.repository.name,
+              onBack: () => Navigator.of(context).maybePop(),
+              wideEdgeOutset: 80,
+              wideSubtitleGap: 4,
+            ),
+            SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 28 : 21),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 860;
+                final pairFields = _buildPairFields(context, wide: wide);
+                final behaviorFields = _buildBehaviorFields(
+                  context,
+                  wide: wide,
+                );
+                if (!wide) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ...pairFields,
+                      const SizedBox(height: 24),
+                      ...behaviorFields,
+                      const SizedBox(height: 28),
+                      _buildSaveButtons(),
+                      const SizedBox(height: 32),
+                    ],
+                  );
+                }
+                final editing = widget.pair != null;
+                final pairColumn = Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: pairFields,
+                );
+                final behaviorColumn = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ...pairFields,
-                    const SizedBox(height: 24),
                     ...behaviorFields,
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 16),
                     _buildSaveButtons(),
-                    const SizedBox(height: 32),
                   ],
                 );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: pairFields,
-                    ),
-                  ),
-                  const SizedBox(width: 32),
-                  SizedBox(
-                    width: 400,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ...behaviorFields,
-                        const SizedBox(height: 28),
-                        _buildSaveButtons(),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 32),
-        ],
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (editing) ...[
+                      Expanded(child: behaviorColumn),
+                      const SizedBox(width: 40),
+                      SizedBox(width: 400, child: pairColumn),
+                    ] else ...[
+                      Expanded(child: pairColumn),
+                      const SizedBox(width: 40),
+                      SizedBox(width: 400, child: behaviorColumn),
+                    ],
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 32),
+          ],
+        ),
       ),
     );
   }
@@ -363,7 +492,7 @@ class _FolderSyncPairEditScreenState
     return [
       const ToneSectionLabel('Pair'),
       ToneField(label: 'Name', controller: _name, hint: 'Documents mirror'),
-      const SizedBox(height: 20),
+      const SizedBox(height: 16),
       const ToneSectionLabel('Source'),
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
@@ -385,26 +514,33 @@ class _FolderSyncPairEditScreenState
       ),
       const SizedBox(height: 16),
       if (_sourceKind == 'local') ...[
-        const ToneSectionLabel('Local folder'),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _sourcePath ?? 'No folder selected',
-                style: context.toneBody.copyWith(
-                  fontSize: 13.5,
-                  color: _sourcePath == null ? mono.faint : mono.ink,
+        const SizedBox(height: 16),
+        Text('LOCAL FOLDER', style: context.toneSectionLabel),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 20,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _sourcePath ?? 'No folder selected',
+                  style: context.toneBody.copyWith(
+                    fontSize: 13.5,
+                    color: _sourcePath == null ? mono.faint : mono.ink,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            ToneLink(
-              color: context.mono.ink,
-              label: 'Choose',
-              onTap: _pickSource,
-            ),
-          ],
+              ToneLink(
+                color: context.mono.ink,
+                label: 'Choose',
+                padding: EdgeInsets.zero,
+                onTap: _pickSource,
+              ),
+            ],
+          ),
         ),
+        const SizedBox(height: 20),
       ] else ...[
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -429,7 +565,7 @@ class _FolderSyncPairEditScreenState
           hint: 'path/on/backend',
         ),
       ],
-      const SizedBox(height: 20),
+      if (_sourceKind != 'local') const SizedBox(height: 20),
       const ToneSectionLabel('Destination'),
       if (_loading)
         const Padding(
@@ -469,11 +605,51 @@ class _FolderSyncPairEditScreenState
           note: 'A prefix in backup storage. Never the backup storage path.',
         ),
       ],
-      if (wide) ...[
+    ];
+  }
+
+  Widget _neverSyncSection(BuildContext context) {
+    final folder = (_sourcePath ?? '').trim();
+    final query = folder.isEmpty || _sourceKind != 'local'
+        ? const IgnoreDetectionQuery.folders(<String>[])
+        : IgnoreDetectionQuery.folders([folder]);
+    final detection = ref
+        .watch(ignoreDetectionControllerProvider(query))
+        .asData
+        ?.value;
+    final known = detection != null && !detection.isLoading;
+    return Column(
+      key: _neverSyncKey,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionLabel('Never sync'),
+        ToneIgnoreRulesCard(
+          entries: _excludeRules.entries,
+          // Design `_rules_card`: 52 px entries on phones, 56 px only on the
+          // desktop designs (the same rule the Never back up section applies).
+          entryHeight: MediaQuery.sizeOf(context).width >= 760 ? 56 : 52,
+          semanticPrefix: 'Never sync',
+          onAddPath: _addPath,
+          onRemove: _removeRule,
+          showGitignore: known && detection.result.hasGitignore,
+          showStignore: known && detection.result.hasStignore,
+          followGitignore: _excludeRules.followGitignore ?? false,
+          followStignore: _excludeRules.followStignore ?? false,
+          onFollowGitignoreChanged: (value) => setState(
+            () => _excludeRules = _excludeRules.withFollowGitignore(value),
+          ),
+          onFollowStignoreChanged: (value) => setState(
+            () => _excludeRules = _excludeRules.withFollowStignore(value),
+          ),
+        ),
+        const SizedBox(height: 16),
+        ToneIgnoreRulesNote(
+          onHowItWorks: () => unawaited(ToneIgnoreRulesNote.openDocs()),
+        ),
         const SizedBox(height: 24),
         ..._buildAdvancedFields(context),
       ],
-    ];
+    );
   }
 
   List<Widget> _buildBehaviorFields(
@@ -513,7 +689,7 @@ class _FolderSyncPairEditScreenState
               'deferred by the operating system.',
         ),
       ],
-      const SizedBox(height: 20),
+      const SizedBox(height: 16),
       const ToneSectionLabel('Behavior'),
       Wrap(
         spacing: 8,
@@ -527,7 +703,7 @@ class _FolderSyncPairEditScreenState
             ),
         ],
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 8),
       Text(
         _mode == SyncMode.copy
             ? 'Copy is additive and never overwrites existing files.'
@@ -535,7 +711,7 @@ class _FolderSyncPairEditScreenState
                   'backup directory; keep it enabled for safe runs.',
         style: context.toneBody.copyWith(fontSize: 12, height: 17 / 12),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 9),
       ToneGroupCard(
         children: [
           ToneToggleRow(
@@ -559,10 +735,8 @@ class _FolderSyncPairEditScreenState
         keyboardType: TextInputType.number,
         note: 'Mirror safety guard. 0 means unlimited.',
       ),
-      if (!wide) ...[
-        const SizedBox(height: 24),
-        ..._buildAdvancedFields(context),
-      ],
+      const SizedBox(height: 24),
+      _neverSyncSection(context),
     ];
   }
 
@@ -578,7 +752,7 @@ class _FolderSyncPairEditScreenState
       const SizedBox(height: 16),
       Text(
         'Files and their names are encrypted before they leave this '
-        'device. The key is kept safe with your Syncter password.',
+        'device. The key is kept in your vault.',
         style: context.toneBody.copyWith(fontSize: 12, height: 17 / 12),
       ),
     ];
@@ -587,7 +761,7 @@ class _FolderSyncPairEditScreenState
   Widget _buildSaveButtons() {
     final save = ToneButton(
       key: folderSyncSavePairKey,
-      label: _saving ? 'Saving…' : 'Save pair',
+      label: 'Save pair',
       loading: _saving,
       expand: true,
       onPressed: _saving ? null : _save,
@@ -606,6 +780,15 @@ class _FolderSyncPairEditScreenState
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [save, const SizedBox(height: 8), cancel],
+          );
+        }
+        if (constraints.maxWidth >= 420) {
+          return Row(
+            children: [
+              SizedBox(width: 200, child: save),
+              const SizedBox(width: 16),
+              SizedBox(width: 160, child: cancel),
+            ],
           );
         }
         return Row(

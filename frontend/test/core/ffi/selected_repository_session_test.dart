@@ -5,6 +5,7 @@ import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:test/test.dart';
 
 class _FakeRepositoryConfigService implements RepositoryConfigService {
+
   _FakeRepositoryConfigService(this.selectedRepository);
 
   RepositoryConfig? selectedRepository;
@@ -44,7 +45,6 @@ void main() {
     id: 'local-repo',
     name: 'Local Repo',
     path: '/var/backups/local',
-    password: 'secret',
     type: 'local',
   );
 
@@ -52,7 +52,6 @@ void main() {
     id: 'remote-repo',
     name: 'Remote Repo',
     path: 'bucket:/snapshots',
-    password: 'secret',
     type: 's3',
     remoteName: 'prod-s3',
     rcloneConfig: '{"type":"s3"}',

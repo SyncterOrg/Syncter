@@ -5,16 +5,17 @@ import 'package:window_manager/window_manager.dart';
 
 import 'src/app.dart';
 import 'src/core/ffi/bridge_platform.dart';
+import 'src/core/ffi/scheduler_lifecycle.dart';
+import 'src/core/notifications/local_notification_service.dart';
+import 'src/core/notifications/root_navigator_key.dart';
 import 'src/core/observers/riverpod_observer.dart';
 import 'src/core/vault/vault_providers.dart';
-import 'src/core/vault/background_vault_store.dart';
-import 'src/core/vault/vault_service.dart';
-import 'src/core/vault/vault_store_platform.dart';
-import 'src/features/folder_sync/application/folder_sync_background.dart';
+import 'src/features/folder_sync/application/folder_sync_stop_watcher.dart';
+import 'src/features/folder_sync/presentation/folder_sync_pair_detail_screen.dart';
 
 /// Whether the app is running on a native desktop platform.
 ///
-/// Used to decide whether to initialise [windowManager] and hide the
+/// Used to decide whether to initialise [WindowManager] and hide the
 /// native title bar.
 bool get _isDesktopPlatform {
   if (kIsWeb) return false;
@@ -32,42 +33,76 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   if (_isDesktopPlatform) {
-    await windowManager.ensureInitialized();
+    final window = WindowManager.instance.getCurrent()!;
+    final systemBrightness =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
 
-    final windowOptions = WindowOptions(
-      size: const Size(1280, 720),
-      // Low enough to exercise the compact/tab-bar layout while still
-      // leaving the settings and backup forms usable.
-      minimumSize: const Size(640, 480),
-      center: true,
-      skipTaskbar: false,
-      title: 'Syncter — Encrypted Backup',
-      titleBarStyle: TitleBarStyle.hidden,
-      windowButtonVisibility: false,
-    );
-
-    await windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    });
+    window.titleBarStyle = TitleBarStyle.hidden;
+    window.isWindowControlButtonsVisible = false;
+    window.setSize(const Size(1280, 720).toNative(), false);
+    window.center();
+    // Low enough to exercise the compact/tab-bar layout while still
+    // leaving the settings and backup forms usable.
+    window.minimumSize = const Size(640, 480).toNative();
+    // Paint the launch canvas, not white, before Flutter's first frame.
+    window.backgroundColor =
+        (systemBrightness == Brightness.dark
+                ? const Color(0xFF000000)
+                : const Color(0xFFFFFFFF))
+            .toNative();
+    window.isVisibleInTaskbar = true;
+    window.title = 'Syncter — Encrypted Backup';
+    window.show();
+    window.focus();
   }
 
   await FFIBridge.configure();
-  await initializeFolderSyncBackground();
 
-  final store = await openVaultStore();
-  final vault = VaultService(
-    store: store,
-    backgroundStore: BackgroundVaultStore(),
+  final container = ProviderContainer(
+    // Logs every provider change: debug builds only.
+    observers: [if (kDebugMode) SyncterRiverpodObserver()],
   );
-  await vault.init();
+  await container.read(schedulerLifecycleProvider).initialize();
+  // Opens the local vault, or routes to first setup or the locked screen.
+  await container.read(vaultGateControllerProvider.notifier).start();
 
-  runApp(
-    ProviderScope(
-      // Logs every provider change: debug builds only.
-      observers: [if (kDebugMode) SyncterRiverpodObserver()],
-      overrides: [vaultServiceProvider.overrideWithValue(vault)],
-      child: const MyApp(),
-    ),
-  );
+  // A notification tapped while the app was not running is reported to the
+  // plugin at startup, before the stop watcher registers its handler.
+  // The service holds the payload until one exists.
+  try {
+    await container.read(localNotificationServiceProvider).ensureInitialized();
+  } on Object catch (error) {
+    debugPrint('[main] notification init failed: $error');
+  }
+
+  // A tapped "Sync stopped" notification opens the pair page it names.
+  // The route lives here, at app level, so the stop watcher (application
+  // layer) never imports the pair page; the watcher hands over the pair and
+  // its repository. The handler can fire before the first frame is out, so
+  // the push waits for the navigator.
+  openFolderSyncPairPage = (pair, repository) {
+    void push() {
+      rootNavigatorKey.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              FolderSyncPairDetailScreen(pair: pair, repository: repository),
+        ),
+      );
+    }
+
+    void pushWhenReady(int framesLeft) {
+      if (rootNavigatorKey.currentState != null) {
+        push();
+        return;
+      }
+      if (framesLeft <= 0) return;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => pushWhenReady(framesLeft - 1),
+      );
+    }
+
+    pushWhenReady(60);
+  };
+
+  runApp(UncontrolledProviderScope(container: container, child: const MyApp()));
 }

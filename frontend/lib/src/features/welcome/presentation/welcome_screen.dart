@@ -8,7 +8,6 @@ import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
-import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/presentation/gate_ui.dart';
 import '../../connections/presentation/connect_screen.dart';
@@ -50,7 +49,11 @@ class WelcomeScreen extends ConsumerWidget {
         ? 'Not available in the browser.'
         : support.unavailableReason ?? 'Not available on this platform.';
     final deviceDoor = _ToneDoor(
-      icon: const ToneTile(icon: 'laptop', role: ToneRole.device, size: 40),
+      icon: ToneTile(
+        icon: _isPhone ? 'smartphone' : 'laptop',
+        role: ToneRole.device,
+        size: 40,
+      ),
       title: _thisDeviceLabel(),
       // A backup kept only on the phone is lost with the phone; say so.
       description: _isPhone
@@ -71,7 +74,7 @@ class WelcomeScreen extends ConsumerWidget {
     );
 
     return ToneGateScaffold(
-      title: 'Set up your first backup.',
+      title: 'Set up your first backup',
       subtitle: 'Step 1 of 3 · Choose where your backups are kept.',
       wordmark: true,
       art: ToneIllustrationSubject.first,
@@ -83,7 +86,7 @@ class WelcomeScreen extends ConsumerWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 4),
+                const SizedBox(height: 24),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -93,8 +96,7 @@ class WelcomeScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 36),
-                ToneLink(
-                  fontWeight: FontWeight.w500,
+                ToneGateLink(
                   label: 'Connect an existing backup',
                   chevron: true,
                   onTap: openCloud,
@@ -116,8 +118,7 @@ class WelcomeScreen extends ConsumerWidget {
                 cloudDoor,
               ],
               const SizedBox(height: 36),
-              ToneLink(
-                fontWeight: FontWeight.w500,
+              ToneGateLink(
                 label: 'Connect an existing backup',
                 chevron: true,
                 onTap: openCloud,
@@ -163,6 +164,9 @@ class _ToneDoor extends StatelessWidget {
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
             color: mono.surface,
+            borderRadius: BorderRadius.circular(ToneRadius.card),
+          ),
+          foregroundDecoration: BoxDecoration(
             border: Border.all(color: mono.line),
             borderRadius: BorderRadius.circular(ToneRadius.card),
           ),

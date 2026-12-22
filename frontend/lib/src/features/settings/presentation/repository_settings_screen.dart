@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/ffi/repository.dart';
@@ -39,13 +39,17 @@ import '../../dashboard/domain/repository_config.dart';
 import '../../sharing/presentation/rclone_share_screen.dart';
 import '../../sharing/presentation/share_file_screen.dart';
 import '../../sharing/presentation/shares_screen.dart';
-import '../../sync/data/mirrored_repository_sync_service.dart';
+import '../../sync/application/maintenance_runner.dart';
 import '../../sync/data/sync_policy_service.dart';
 import '../../sync/presentation/sync_policy_screen.dart';
 import '../../sync/presentation/sync_settings_screen.dart';
 import '../application/pending_repository_removal_provider.dart';
 import '../data/backup_defaults_service.dart';
-import '../data/sync_preferences_service.dart';
+import '../../activity/application/activity_jobs.dart';
+import 'never_back_up_section.dart';
+import '../../activity/application/inline_jobs.dart';
+import '../../activity/application/job_results.dart';
+import '../../../core/widgets/tone/tone_button_pair.dart';
 
 const _desktopSections = <String>[
   'General',
@@ -57,7 +61,15 @@ const _desktopSections = <String>[
 class RepositorySettingsScreen extends ConsumerStatefulWidget {
   final RepositoryConfig repository;
 
-  const RepositorySettingsScreen({super.key, required this.repository});
+  /// Brings Never back up into view when opened from the problems sheet's
+  /// "Edit rules" link.
+  final bool focusNeverBackUp;
+
+  const RepositorySettingsScreen({
+    super.key,
+    required this.repository,
+    this.focusNeverBackUp = false,
+  });
 
   @override
   ConsumerState<RepositorySettingsScreen> createState() =>
@@ -66,6 +78,7 @@ class RepositorySettingsScreen extends ConsumerStatefulWidget {
 
 class _RepositorySettingsScreenState
     extends ConsumerState<RepositorySettingsScreen> {
+  final _neverBackUpKey = GlobalKey();
   late RepositoryConfig _repository;
   late Future<String> _globalCompressionFuture;
 
@@ -74,16 +87,19 @@ class _RepositorySettingsScreenState
   String? _healthResult;
 
   bool _isPruning = false;
-
-  /// The repository running a health check or cleanup, to cancel it.
-  FFIRepository? _maintenanceFfi;
+  FFIRepository? _pruneFfi;
+  bool _pruneCancelRequested = false;
   String? _pruneResult;
+
+  FFIRepository? _checkFfi;
+  bool _checkCancelRequested = false;
 
   bool _isRepairingVersions = false;
   FFIRepository? _repairFfi;
 
   bool _isRepairingIndex = false;
   FFIRepository? _repairIndexFfi;
+  bool _repairIndexCancelRequested = false;
   bool _repairIndexReadAll = false;
 
   bool _isUnlocking = false;
@@ -97,6 +113,7 @@ class _RepositorySettingsScreenState
   Future<void> Function()? _upgradeCancel;
 
   bool _isCopying = false;
+  bool _copyPreparing = false;
   Map<String, dynamic> _copyStats = const {};
   Timer? _copyPoll;
   bool _copyPolling = false;
@@ -105,6 +122,7 @@ class _RepositorySettingsScreenState
   String? _webDavUrl;
   String? _webDavResult;
   FFIRepository? _webDavFfi;
+  bool _startingWebDav = false;
 
   int _sectionIndex = 0;
 
@@ -120,6 +138,21 @@ class _RepositorySettingsScreenState
         .read(backupDefaultsServiceProvider)
         .getGlobalCompression();
     _loadKeys();
+    if (widget.focusNeverBackUp) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final context = _neverBackUpKey.currentContext;
+        if (context == null) return;
+        unawaited(
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.05,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      });
+    }
   }
 
   @override
@@ -132,73 +165,106 @@ class _RepositorySettingsScreenState
   @override
   Widget build(BuildContext context) {
     final repository = _repository;
-    final isLocal = repository.type == 'local';
     final operations = RepositoryCapabilities.operationsFor(repository);
     final availability = operations.availability;
-    final subtitle =
-        '${isLocal ? 'This device' : 'Cloud storage'} '
-        '· ${repository.path}';
+    final storageKind = switch (repository.type) {
+      'local' => 'This device',
+      'google' => 'Google Drive',
+      'onedrive' => 'OneDrive',
+      'sftp' || 'smb' || 'webdav' => 'Network folder',
+      's3' || 'b2' => 'Cloud storage',
+      _ => 'Backup',
+    };
+    final subtitle = '$storageKind · ${repository.path}';
     final queries = MediaQuery.sizeOf(context);
     final wide = queries.width >= toneSheetBreakpoint;
 
-    return QuietPage(
-      maxWidth: wide ? 1200 : 560,
-      vertical: wide ? 84 : 56,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final desktop = constraints.maxWidth >= toneSheetBreakpoint;
-          final body = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _header(context, desktop: desktop, subtitle: subtitle),
-              SizedBox(height: desktop ? 29 : 40),
-              if (!desktop && !availability.isAvailable) ...[
-                _HairlineNotice(
-                  message:
-                      availability.reason ??
-                      'This backup is unavailable in the current app variant.',
-                ),
-                const SizedBox(height: 24),
-              ],
-              if (desktop)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 300, child: _buildSectionNav(context)),
-                    const SizedBox(width: 40),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (!availability.isAvailable) ...[
-                            _HairlineNotice(
-                              message:
-                                  availability.reason ??
-                                  'This backup is unavailable in the current '
-                                      'app variant.',
+    final activeJobs = ref.watch(activityJobsProvider);
+    final inlineJobIds = <String>[
+      for (final job in activeJobs)
+        if ((job.id.startsWith('maintenance-') &&
+                job.id.endsWith('-${repository.id}')) ||
+            (job.id.startsWith('cancellable-') &&
+                const {
+                  'Repairing versions',
+                  'Upgrading backup format',
+                  'Copying versions',
+                }.contains(job.title)))
+          job.id,
+    ];
+    return InlineJobRegistration(
+      jobIds: inlineJobIds,
+      child: QuietPage(
+        maxWidth: wide ? 1200 : 560,
+        vertical: wide ? 40 : 56,
+        // Desktop keeps the section list and the header fixed and scrolls the
+        // section content on its own, the way the design draws it (the section
+        // list stays put while "Never back up" sits at the content top). The
+        // narrow layout scrolls itself below, so both layouts scroll at every
+        // window size; the desktop layout needs a bounded height from the page.
+        scrollable: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final desktop = constraints.maxWidth >= toneSheetBreakpoint;
+            final body = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _header(context, desktop: desktop, subtitle: subtitle),
+                SizedBox(height: desktop ? 29 : 51),
+                if (!desktop && !availability.isAvailable) ...[
+                  _HairlineNotice(
+                    message: availability.reason ?? 'This backup is unavailable in the current app variant.',
+                  ),
+                  const SizedBox(height: 24),
+                ],
+                if (desktop)
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(width: 300, child: _buildSectionNav(context)),
+                        const SizedBox(width: 40),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (!availability.isAvailable) ...[
+                                  _HairlineNotice(
+                                    message:
+                                        availability.reason ??
+                                        'This backup is unavailable in the current '
+                                            'app variant.',
+                                  ),
+                                  const SizedBox(height: 24),
+                                ],
+                                _buildSelectedSection(desktop: true),
+                                // "Never back up" is the section content
+                                // scrolled to the top of its column; the tail
+                                // keeps that scroll reachable.
+                                const SizedBox(height: 35),
+                              ],
                             ),
-                            const SizedBox(height: 24),
-                          ],
-                          _buildSelectedSection(desktop: true),
-                        ],
-                      ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                )
-              else ...[
-                _generalSection(desktop: false),
-                const SizedBox(height: 32),
-                _sharingSyncSection(),
-                const SizedBox(height: 32),
-                _maintenanceSection(),
-                const SizedBox(height: 32),
-                _dangerSection(),
-                const SizedBox(height: 48),
+                  )
+                else ...[
+                  _generalSection(desktop: false),
+                  const SizedBox(height: 32),
+                  _sharingSyncSection(),
+                  const SizedBox(height: 32),
+                  _maintenanceSection(),
+                  const SizedBox(height: 32),
+                  _dangerSection(),
+                  const SizedBox(height: 48),
+                ],
               ],
-            ],
-          );
-          return body;
-        },
+            );
+            return desktop ? body : SingleChildScrollView(child: body);
+          },
+        ),
       ),
     );
   }
@@ -241,7 +307,10 @@ class _RepositorySettingsScreenState
             ],
           ),
         ),
-        QuietBackRow(onBack: onBack),
+        Transform.translate(
+          offset: const Offset(0, -8),
+          child: QuietBackRow(onBack: onBack),
+        ),
       ],
     );
   }
@@ -315,11 +384,6 @@ class _RepositorySettingsScreenState
           children: [
             ToneListRow(title: 'Rename', onTap: _showRenameDialog),
             ToneListRow(
-              title: 'Password',
-              subtitle: 'Update the saved password for this backup.',
-              onTap: _showPasswordDialog,
-            ),
-            ToneListRow(
               title: 'Use this backup',
               subtitle: availability.isAvailable
                   ? 'Make this the active backup.'
@@ -351,6 +415,8 @@ class _RepositorySettingsScreenState
             ),
           ],
         ),
+        const SizedBox(height: 32),
+        NeverBackUpSection(key: _neverBackUpKey, repository: _repository),
         const SizedBox(height: 32),
         const ToneSectionHeader('Keys'),
         const SizedBox(height: 8),
@@ -439,14 +505,17 @@ class _RepositorySettingsScreenState
       final fraction = packsTotal > 0
           ? (packsCopied / packsTotal).clamp(0.0, 1.0).toDouble()
           : null;
-      return ToneListRow(
-        title: 'Copy versions to another backup',
-        subtitle: '$snapshots versions · $dataBlobs data blocks',
-        progress: fraction,
-        progressRole: ToneRole.cloud,
-        value: 'Cancel',
-        valueSemanticsLabel: 'Cancel copy',
-        onValueTap: () => _cancelCopyAction?.call(),
+      return _withProgressLabel(
+        'Copy versions progress',
+        ToneListRow(
+          title: 'Copy versions to another backup',
+          subtitle: '$snapshots versions · $dataBlobs data blocks',
+          progress: fraction,
+          progressRole: ToneRole.cloud,
+          value: 'Cancel',
+          valueSemanticsLabel: 'Cancel copy',
+          onValueTap: () => _cancelCopyAction?.call(),
+        ),
       );
     }
     return ToneListRow(
@@ -515,14 +584,18 @@ class _RepositorySettingsScreenState
 
     if (_isRepairingVersions) {
       rows.add(
-        ToneListRow(
-          title: 'Repair damaged versions',
-          subtitle: 'Repairing versions',
-          progressIndeterminate: true,
-          progressRole: ToneRole.teal,
-          value: 'Cancel',
-          valueSemanticsLabel: 'Cancel version repair',
-          onValueTap: () => _repairFfi?.cancelOperation(EngineOperation.repair),
+        _withProgressLabel(
+          'Repair versions progress',
+          ToneListRow(
+            title: 'Repair damaged versions',
+            subtitle: 'Repairing versions',
+            progressIndeterminate: true,
+            progressRole: ToneRole.teal,
+            value: 'Cancel',
+            valueSemanticsLabel: 'Cancel version repair',
+            onValueTap: () =>
+                _repairFfi?.cancelOperation(EngineOperation.repair),
+          ),
         ),
       );
     } else {
@@ -537,14 +610,16 @@ class _RepositorySettingsScreenState
 
     if (_isRepairingIndex) {
       rows.add(
-        ToneListRow(
-          title: 'Repair index',
-          subtitle: 'Rebuilding the index…',
-          progressIndeterminate: true,
-          value: 'Cancel',
-          valueSemanticsLabel: 'Cancel index repair',
-          onValueTap: () =>
-              _repairIndexFfi?.cancelOperation(EngineOperation.repair),
+        _withProgressLabel(
+          'Index repair progress',
+          ToneListRow(
+            title: 'Repair index',
+            subtitle: 'Rebuilding the index…',
+            progressIndeterminate: true,
+            value: 'Cancel',
+            valueSemanticsLabel: 'Cancel index repair',
+            onValueTap: _cancelRepairIndex,
+          ),
         ),
       );
     } else {
@@ -567,10 +642,17 @@ class _RepositorySettingsScreenState
 
     if (_isUnlocking) {
       rows.add(
-        const ToneListRow(
-          title: 'Unlock backup',
-          subtitle: 'Removing locks…',
-          progressIndeterminate: true,
+        _withProgressLabel(
+          'Unlock progress',
+          ToneListRow(
+            title: 'Unlock backup',
+            subtitle: 'Removing locks…',
+            progressIndeterminate: true,
+            value: 'Cancel',
+            valueSemanticsLabel: 'Cancel unlock',
+            onValueTap: () =>
+                unawaited(ref.read(maintenanceRunnerProvider).cancelCurrent()),
+          ),
         ),
       );
     } else {
@@ -590,15 +672,18 @@ class _RepositorySettingsScreenState
           ? (_upgradeMoved / _upgradeTotal).clamp(0.0, 1.0).toDouble()
           : null;
       rows.add(
-        ToneListRow(
-          title: 'Upgrade backup format',
-          subtitle: _upgradeTotal > 0
-              ? '$_upgradeMoved of $_upgradeTotal files moved'
-              : 'Preparing…',
-          progress: fraction,
-          value: _upgradeCancelling ? 'Cancelling…' : 'Cancel',
-          valueSemanticsLabel: 'Cancel upgrade',
-          onValueTap: _upgradeCancelling ? null : _cancelUpgrade,
+        _withProgressLabel(
+          'Backup format upgrade progress',
+          ToneListRow(
+            title: 'Upgrade backup format',
+            subtitle: _upgradeTotal > 0
+                ? '$_upgradeMoved of $_upgradeTotal files moved'
+                : 'Preparing…',
+            progress: fraction,
+            value: _upgradeCancelling ? 'Cancelling…' : 'Cancel',
+            valueSemanticsLabel: 'Cancel upgrade',
+            onValueTap: _upgradeCancelling ? null : _cancelUpgrade,
+          ),
         ),
       );
     } else {
@@ -619,33 +704,38 @@ class _RepositorySettingsScreenState
         : (_healthResult == null
               ? 'Verify this backup.'
               : 'Status: $_healthResult');
+    final healthRow = ToneListRow(
+      title: 'Health check',
+      subtitle: healthSubtitle,
+      progressIndeterminate: checkingHealth,
+      value: checkingHealth ? 'Cancel' : 'Check',
+      valueSemanticsLabel: checkingHealth
+          ? 'Cancel health check'
+          : 'Run backup health check',
+      onValueTap: checkingHealth
+          ? _cancelCheck
+          : (availability.isAvailable && !_isCheckingHealth
+                ? () => _runHealthCheck()
+                : null),
+    );
     rows.add(
-      ToneListRow(
-        title: 'Health check',
-        subtitle: healthSubtitle,
-        progressIndeterminate: checkingHealth,
-        value: checkingHealth ? 'Cancel' : 'Check',
-        valueSemanticsLabel: checkingHealth
-            ? 'Cancel health check'
-            : 'Run backup health check',
-        onValueTap: checkingHealth
-            ? () => _maintenanceFfi?.cancelOperation(EngineOperation.check)
-            : (availability.isAvailable && !_isCheckingHealth
-                  ? () => _runHealthCheck()
-                  : null),
-      ),
+      checkingHealth
+          ? _withProgressLabel('Health check progress', healthRow)
+          : healthRow,
     );
 
     if (_isCheckingHealth && _checkingDeep) {
       rows.add(
-        ToneListRow(
-          title: 'Deep health check',
-          subtitle: 'Read all stored data. This can take a long time.',
-          progressIndeterminate: true,
-          value: 'Cancel',
-          valueSemanticsLabel: 'Cancel deep health check',
-          onValueTap: () =>
-              _maintenanceFfi?.cancelOperation(EngineOperation.check),
+        _withProgressLabel(
+          'Deep health check progress',
+          ToneListRow(
+            title: 'Deep health check',
+            subtitle: 'Read all stored data. This can take a long time.',
+            progressIndeterminate: true,
+            value: 'Cancel',
+            valueSemanticsLabel: 'Cancel deep health check',
+            onValueTap: _cancelCheck,
+          ),
         ),
       );
     } else {
@@ -664,14 +754,16 @@ class _RepositorySettingsScreenState
 
     if (_isPruning) {
       rows.add(
-        ToneListRow(
-          title: 'Clean up old versions',
-          subtitle: 'Cleaning up…',
-          progressIndeterminate: true,
-          value: 'Cancel',
-          valueSemanticsLabel: 'Cancel cleanup',
-          onValueTap: () =>
-              _maintenanceFfi?.cancelOperation(EngineOperation.prune),
+        _withProgressLabel(
+          'Cleanup progress',
+          ToneListRow(
+            title: 'Clean up old versions',
+            subtitle: 'Cleaning up…',
+            progressIndeterminate: true,
+            value: 'Cancel',
+            valueSemanticsLabel: 'Cancel cleanup',
+            onValueTap: _cancelPrune,
+          ),
         ),
       );
     } else {
@@ -806,39 +898,18 @@ class _RepositorySettingsScreenState
     final updated = _repository.copyWith(name: name);
     await ref.read(repositoryConfigServiceProvider).addRepository(updated);
     ref.invalidate(repositoriesProvider);
-    await _pushRepositoryUpdate(updated);
     if (!mounted) return;
     setState(() => _repository = updated);
   }
 
-  Future<void> _showPasswordDialog() async {
-    final password = await showToneSheet<String>(
-      context,
-      title: 'Backup password',
-      subtitle:
-          'The saved password unlocks this backup location. Changing it does '
-          'not re-encrypt existing backups, so it must match the backup\'s '
-          'password.',
-      builder: (_) => const _PasswordSheet(),
-    );
-    if (!mounted || password == null || password == _repository.password) {
-      return;
-    }
-
-    final updated = _repository.copyWith(password: password);
-    await ref.read(repositoryConfigServiceProvider).addRepository(updated);
-    ref.invalidate(repositoriesProvider);
-    await _pushRepositoryUpdate(updated);
-    if (!mounted) return;
-    setState(() => _repository = updated);
-    showToneToast(
-      context,
-      message: 'Backup password updated',
-      type: ToneToastType.success,
-    );
+  void _cancelCheck() {
+    _checkCancelRequested = true;
+    final ffi = _checkFfi;
+    if (ffi != null) unawaited(ffi.cancelOperation(EngineOperation.check));
   }
 
   Future<void> _runHealthCheck({bool readData = false}) async {
+    if (_isCheckingHealth) return;
     final availability = RepositoryCapabilities.operationsFor(_repository)
         .availability;
     if (!availability.isAvailable) {
@@ -848,6 +919,9 @@ class _RepositorySettingsScreenState
       return;
     }
 
+    final results = ref.read(jobResultsProvider.notifier);
+    _checkCancelRequested = false;
+    _checkFfi = null;
     setState(() {
       _isCheckingHealth = true;
       _checkingDeep = readData;
@@ -858,40 +932,67 @@ class _RepositorySettingsScreenState
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
-      _maintenanceFfi = session.ffiRepository;
+      if (_checkCancelRequested) {
+        throw const FfiException('cancelled', code: 'CANCELLED');
+      }
+      final ffi = session.ffiRepository;
+      _checkFfi = ffi;
 
-      final result = await session.ffiRepository.check(
-        session.repository.password,
-        readData: readData,
-      );
+      final result = await ffi.check(session.repository.id, readData: readData);
       final healthy = result['healthy'] ?? result['data']?['healthy'] ?? false;
-      if (!mounted) return;
-      setState(() {
-        _isCheckingHealth = false;
-        _checkingDeep = false;
-        _healthResult = healthy ? 'healthy' : 'issues found';
-      });
-    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _isCheckingHealth = false;
+          _checkingDeep = false;
+          _healthResult = healthy ? 'healthy' : 'issues found';
+        });
+      }
+      unawaited(
+        results.report(
+          message: healthy ? 'Status: healthy' : 'Status: issues found',
+          sub: _repository.name,
+          type: healthy ? ToneToastType.success : ToneToastType.warning,
+        ),
+      );
+    } on Object catch (error) {
       debugPrint('[RepositorySettings] health check failed: $error');
-      if (!mounted) return;
-      setState(() {
-        _isCheckingHealth = false;
-        _checkingDeep = false;
-        _healthResult = uiErrorMessage(
-          error,
-          fallback: 'The health check could not finish. Please try again.',
-        );
-      });
+      final cancelled = isCancelledError(error);
+      final message = cancelled
+          ? 'Health check cancelled.'
+          : uiErrorMessage(
+              error,
+              fallback: 'The health check could not finish. Please try again.',
+            );
+      if (mounted) {
+        setState(() {
+          _isCheckingHealth = false;
+          _checkingDeep = false;
+          _healthResult = message;
+        });
+      }
+      unawaited(
+        results.report(
+          message: message,
+          sub: _repository.name,
+          type: cancelled ? ToneToastType.info : ToneToastType.error,
+          icon: cancelled ? null : 'triangle-alert',
+        ),
+      );
+    } finally {
+      _checkFfi = null;
+      _checkCancelRequested = false;
     }
   }
 
   Future<void> _startWebDav() async {
+    if (_startingWebDav) return;
+    setState(() => _startingWebDav = true);
     try {
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
       final result = await session.ffiRepository.startWebDav(
-        session.repository.password,
+        session.repository.id,
       );
       final baseUrl = (result['url'] ?? '').toString();
       final token = (result['token'] ?? '').toString();
@@ -916,6 +1017,8 @@ class _RepositorySettingsScreenState
         type: ToneToastType.error,
         icon: 'triangle-alert',
       );
+    } finally {
+      if (mounted) setState(() => _startingWebDav = false);
     }
   }
 
@@ -943,6 +1046,7 @@ class _RepositorySettingsScreenState
   }
 
   Future<void> _repairSnapshots() async {
+    if (_isRepairingVersions) return;
     final settings = await showToneSheet<_RepairSnapshotsSettings>(
       context,
       title: 'Repair damaged versions',
@@ -953,6 +1057,7 @@ class _RepositorySettingsScreenState
       builder: (_) => const _RepairSnapshotsSheet(),
     );
     if (settings == null || !mounted) return;
+    final results = ref.read(jobResultsProvider.notifier);
     try {
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
@@ -965,30 +1070,30 @@ class _RepositorySettingsScreenState
         context,
         title: 'Repairing versions',
         task: ffi.repairSnapshots(
-          password: session.repository.password,
+          backupId: session.repository.id,
           dryRun: settings.dryRun,
           forget: settings.forget,
           confirm: settings.forget,
         ),
         onCancel: () => ffi.cancelOperation(EngineOperation.repair),
       );
-      final results = result['results'];
-      final count = results is List ? results.length : 0;
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: settings.dryRun
-            ? 'Would inspect $count version(s).'
-            : 'Repaired $count version(s).',
-        type: settings.dryRun ? ToneToastType.info : ToneToastType.success,
+      final inspected = result['results'];
+      final count = inspected is List ? inspected.length : 0;
+      unawaited(
+        results.report(
+          message: settings.dryRun
+              ? 'Would inspect $count version(s).'
+              : 'Repaired $count version(s).',
+          type: settings.dryRun ? ToneToastType.info : ToneToastType.success,
+        ),
       );
     } on Object catch (error) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(error, fallback: 'Version repair failed.'),
-        type: ToneToastType.error,
-        icon: 'triangle-alert',
+      unawaited(
+        results.report(
+          message: uiErrorMessage(error, fallback: 'Version repair failed.'),
+          type: ToneToastType.error,
+          icon: 'triangle-alert',
+        ),
       );
     } finally {
       _repairFfi = null;
@@ -996,40 +1101,58 @@ class _RepositorySettingsScreenState
     }
   }
 
+  void _cancelRepairIndex() {
+    _repairIndexCancelRequested = true;
+    final ffi = _repairIndexFfi;
+    if (ffi != null) unawaited(ffi.cancelOperation(EngineOperation.repair));
+  }
+
   Future<void> _repairIndex() async {
+    if (_isRepairingIndex) return;
+    final results = ref.read(jobResultsProvider.notifier);
+    _repairIndexCancelRequested = false;
+    _repairIndexFfi = null;
     setState(() => _isRepairingIndex = true);
     try {
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
+      if (_repairIndexCancelRequested) {
+        throw const FfiException('cancelled', code: 'CANCELLED');
+      }
       final ffi = session.ffiRepository;
       _repairIndexFfi = ffi;
       await ffi.repairIndex(
-        session.repository.password,
+        session.repository.id,
         readAllPacks: _repairIndexReadAll,
         confirm: true,
       );
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: 'Backup index repaired.',
-        type: ToneToastType.success,
+      unawaited(
+        results.report(
+          message: 'Backup index repaired.',
+          type: ToneToastType.success,
+        ),
       );
     } on Object catch (error) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(error, fallback: 'Index repair failed.'),
-        type: ToneToastType.error,
-        icon: 'triangle-alert',
+      final cancelled = isCancelledError(error);
+      unawaited(
+        results.report(
+          message: cancelled
+              ? 'Index repair cancelled.'
+              : uiErrorMessage(error, fallback: 'Index repair failed.'),
+          type: cancelled ? ToneToastType.info : ToneToastType.error,
+          icon: cancelled ? null : 'triangle-alert',
+        ),
       );
     } finally {
       _repairIndexFfi = null;
+      _repairIndexCancelRequested = false;
       if (mounted) setState(() => _isRepairingIndex = false);
     }
   }
 
   Future<void> _unlockRepository() async {
+    if (_isUnlocking) return;
     final settings = await showToneSheet<_UnlockSettings>(
       context,
       title: 'Unlock backup',
@@ -1039,32 +1162,35 @@ class _RepositorySettingsScreenState
       builder: (_) => const _UnlockSheet(),
     );
     if (settings == null || !mounted) return;
+    final results = ref.read(jobResultsProvider.notifier);
     setState(() => _isUnlocking = true);
     try {
-      final session = await ref
-          .read(selectedRepositorySessionFacadeProvider)
-          .connectRepository(_repository);
-      _maintenanceFfi = session.ffiRepository;
-      final removed = await session.ffiRepository.unlockRepository(
-        session.repository.password,
-        removeAll: settings.removeAll,
-        confirm: settings.removeAll && settings.confirm,
-      );
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: removed == 0
-            ? 'No locks removed.'
-            : 'Removed $removed lock${removed == 1 ? '' : 's'}.',
-        type: removed == 0 ? ToneToastType.info : ToneToastType.success,
+      final removed = await ref
+          .read(maintenanceRunnerProvider)
+          .unlockRepository(
+            _repository,
+            removeAll: settings.removeAll,
+            confirm: settings.removeAll && settings.confirm,
+          );
+      unawaited(
+        results.report(
+          message: removed == 0
+              ? 'No locks removed.'
+              : 'Removed $removed lock${removed == 1 ? '' : 's'}.',
+          type: removed == 0 ? ToneToastType.info : ToneToastType.success,
+        ),
       );
     } on Object catch (error) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(error, fallback: 'Unlock failed.'),
-        type: ToneToastType.error,
-        icon: 'triangle-alert',
+      unawaited(
+        results.report(
+          message: isCancelledError(error)
+              ? 'Unlock cancelled.'
+              : uiErrorMessage(error, fallback: 'Unlock failed.'),
+          type: isCancelledError(error)
+              ? ToneToastType.info
+              : ToneToastType.error,
+          icon: isCancelledError(error) ? null : 'triangle-alert',
+        ),
       );
     } finally {
       if (mounted) setState(() => _isUnlocking = false);
@@ -1072,6 +1198,8 @@ class _RepositorySettingsScreenState
   }
 
   Future<void> _upgradeRepositoryLayout() async {
+    if (_isUpgrading) return;
+    final results = ref.read(jobResultsProvider.notifier);
     try {
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
@@ -1112,24 +1240,25 @@ class _RepositorySettingsScreenState
       final result = await showCancellableProgress<Map<String, dynamic>>(
         context,
         title: 'Upgrading backup format',
-        task: ffi.upgradeRepositoryLayout(session.repository.password),
+        task: ffi.upgradeRepositoryLayout(session.repository.id),
         onCancel: () => ffi.cancelOperation(EngineOperation.layout),
       );
-      if (!mounted) return;
       final moved = (result['moved'] as num?)?.toInt() ?? 0;
-      showToneToast(
-        context,
-        message: 'Backup upgraded to the standard format ($moved files moved).',
-        type: ToneToastType.success,
+      unawaited(
+        results.report(
+          message:
+              'Backup upgraded to the standard format ($moved files moved).',
+          type: ToneToastType.success,
+        ),
       );
     } on Object catch (error) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(error, fallback: 'Upgrade failed.'),
-        sub: 'The backup stays readable. Run the upgrade again.',
-        type: ToneToastType.error,
-        icon: 'triangle-alert',
+      unawaited(
+        results.report(
+          message: uiErrorMessage(error, fallback: 'Upgrade failed.'),
+          sub: 'The backup stays readable. Run the upgrade again.',
+          type: ToneToastType.error,
+          icon: 'triangle-alert',
+        ),
       );
     } finally {
       _upgradePoll?.cancel();
@@ -1169,12 +1298,15 @@ class _RepositorySettingsScreenState
   }
 
   Future<void> _copySnapshots() async {
+    if (_isCopying || _copyPreparing) return;
+    _copyPreparing = true;
     List<Connection> connections;
     try {
       connections = await ref
           .read(connectionServiceProvider)
           .getAllConnections();
     } on Object catch (error) {
+      _copyPreparing = false;
       if (!mounted) return;
       showToneToast(
         context,
@@ -1186,6 +1318,7 @@ class _RepositorySettingsScreenState
       );
       return;
     }
+    _copyPreparing = false;
     if (!mounted) return;
     final settings = await showToneSheet<_CopySnapshotsSettings>(
       context,
@@ -1208,19 +1341,22 @@ class _RepositorySettingsScreenState
       );
       return;
     }
+    final results = ref.read(jobResultsProvider.notifier);
     try {
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
-      final decoded = jsonDecode(connection.rcloneConfig);
-      if (decoded is! Map) {
-        throw const FormatException('Invalid rclone config.');
-      }
-      final config = <String, String>{};
-      decoded.forEach((key, value) {
-        config[key.toString()] = value.toString();
-      });
-      await session.ffiRepository.registerRemote(connection.id, config);
+      await session.ffiRepository.registerRemoteFromLogin(connection.id);
+      // The destination's key is stored once under an ID derived from its
+      // connection and path, so a repeat copy reuses the same entry.
+      final destinationBackupId = const Uuid().v5(
+        Uuid.NAMESPACE_URL,
+        'syncter-copy:${connection.id}:${settings.path}',
+      );
+      await session.ffiRepository.connectBackupKey(
+        backupId: destinationBackupId,
+        password: settings.password,
+      );
       if (!mounted) return;
       final ffi = session.ffiRepository;
       setState(() {
@@ -1234,10 +1370,10 @@ class _RepositorySettingsScreenState
               ? ''
               : _repository.remoteName,
           sourcePath: _repository.path,
-          sourcePassword: _repository.password,
+          sourceBackupId: _repository.id,
           destinationRemote: connection.id,
           destinationPath: settings.path,
-          destinationPassword: settings.password,
+          destinationBackupId: destinationBackupId,
           host: settings.host,
           tags: settings.tags,
         ),
@@ -1253,21 +1389,21 @@ class _RepositorySettingsScreenState
         task: copyFuture,
         onCancel: ffi.cancelCopy,
       );
-      if (!mounted) return;
       final copied = (result['copied'] as List?)?.length ?? 0;
       final skipped = (result['skipped'] as List?)?.length ?? 0;
-      showToneToast(
-        context,
-        message: 'Copied $copied version(s); skipped $skipped.',
-        type: ToneToastType.success,
+      unawaited(
+        results.report(
+          message: 'Copied $copied version(s); skipped $skipped.',
+          type: ToneToastType.success,
+        ),
       );
     } on Object catch (error) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(error, fallback: 'Version copy failed.'),
-        type: ToneToastType.error,
-        icon: 'triangle-alert',
+      unawaited(
+        results.report(
+          message: uiErrorMessage(error, fallback: 'Version copy failed.'),
+          type: ToneToastType.error,
+          icon: 'triangle-alert',
+        ),
       );
     } finally {
       _copyPoll?.cancel();
@@ -1308,9 +1444,7 @@ class _RepositorySettingsScreenState
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
-      final keys = await session.ffiRepository.listKeys(
-        session.repository.password,
-      );
+      final keys = await session.ffiRepository.listKeys(session.repository.id);
       if (!mounted) return;
       setState(() {
         _keys = keys;
@@ -1340,7 +1474,7 @@ class _RepositorySettingsScreenState
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
       final id = await session.ffiRepository.addKey(
-        password: session.repository.password,
+        backupId: session.repository.id,
         newPassword: value.password,
         username: value.username,
         hostname: value.hostname,
@@ -1404,7 +1538,7 @@ class _RepositorySettingsScreenState
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
       await session.ffiRepository.removeKey(
-        password: session.repository.password,
+        backupId: session.repository.id,
         id: key.id,
       );
       if (!mounted) return;
@@ -1441,7 +1575,6 @@ class _RepositorySettingsScreenState
     final updated = _repository.copyWith(defaultCompression: selected);
     await ref.read(repositoryConfigServiceProvider).addRepository(updated);
     ref.invalidate(repositoriesProvider);
-    await _pushRepositoryUpdate(updated);
     if (!mounted) return;
     setState(() => _repository = updated);
   }
@@ -1459,7 +1592,14 @@ class _RepositorySettingsScreenState
     await _runPrune(settings);
   }
 
+  void _cancelPrune() {
+    _pruneCancelRequested = true;
+    final ffi = _pruneFfi;
+    if (ffi != null) unawaited(ffi.cancelOperation(EngineOperation.prune));
+  }
+
   Future<void> _runPrune(_PruneSettings settings) async {
+    if (_isPruning) return;
     final pruneSupport = RepositoryCapabilities.operationsFor(_repository)
         .prune;
     if (!pruneSupport.isAvailable) {
@@ -1471,6 +1611,10 @@ class _RepositorySettingsScreenState
       return;
     }
 
+    final results = ref.read(jobResultsProvider.notifier);
+    final metadataStore = ref.read(repositoryMetadataStoreProvider);
+    _pruneCancelRequested = false;
+    _pruneFfi = null;
     setState(() {
       _isPruning = true;
       _pruneResult = null;
@@ -1480,38 +1624,62 @@ class _RepositorySettingsScreenState
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
-      _maintenanceFfi = session.ffiRepository;
+      if (_pruneCancelRequested) {
+        throw const FfiException('cancelled', code: 'CANCELLED');
+      }
+      final ffi = session.ffiRepository;
+      _pruneFfi = ffi;
 
-      await session.ffiRepository.prune(
-        session.repository.password,
+      await ffi.prune(
+        session.repository.id,
         settings.unusedPercent.toStringAsFixed(0),
         dryRun: settings.dryRun,
         repackCacheableOnly: settings.repackCacheableOnly,
         repackUncompressed: settings.repackUncompressed,
       );
-      await ref
-          .read(repositoryMetadataStoreProvider)
-          .removeRepositoryStats(session.repository.id);
-      ref.invalidate(repositoryStatsProvider(session.repository));
-      if (!mounted) return;
-      setState(() {
-        _isPruning = false;
-        _pruneResult = settings.dryRun
-            ? 'Cleanup preview complete. No data was removed.'
-            : 'Cleanup completed successfully';
-      });
+      _pruneFfi = null;
+      await metadataStore.removeRepositoryStats(session.repository.id);
+      if (mounted) ref.invalidate(repositoryStatsProvider(session.repository));
+      final message = settings.dryRun
+          ? 'Cleanup preview complete. No data was removed.'
+          : 'Cleanup completed successfully';
+      if (mounted) {
+        setState(() {
+          _isPruning = false;
+          _pruneResult = message;
+        });
+      }
+      unawaited(
+        results.report(
+          message: message,
+          type: settings.dryRun ? ToneToastType.info : ToneToastType.success,
+        ),
+      );
     } catch (error) {
       debugPrint('[RepositorySettings] prune failed: $error');
-      if (!mounted) return;
-      setState(() {
-        _isPruning = false;
-        _pruneResult = isCancelledError(error)
-            ? 'Cleanup cancelled. Unused data stays until the next cleanup.'
-            : uiErrorMessage(
-                error,
-                fallback: 'Could not finish the cleanup. Please try again.',
-              );
-      });
+      final cancelled = isCancelledError(error);
+      final message = cancelled
+          ? 'Cleanup cancelled. Unused data stays until the next cleanup.'
+          : uiErrorMessage(
+              error,
+              fallback: 'Could not finish the cleanup. Please try again.',
+            );
+      if (mounted) {
+        setState(() {
+          _isPruning = false;
+          _pruneResult = message;
+        });
+      }
+      unawaited(
+        results.report(
+          message: message,
+          type: cancelled ? ToneToastType.info : ToneToastType.error,
+          icon: cancelled ? null : 'triangle-alert',
+        ),
+      );
+    } finally {
+      _pruneFfi = null;
+      _pruneCancelRequested = false;
     }
   }
 
@@ -1549,40 +1717,24 @@ class _RepositorySettingsScreenState
     try {
       final configService = container.read(repositoryConfigServiceProvider);
       final syncPolicyService = container.read(syncPolicyServiceProvider);
-      final syncPreferences = await container
-          .read(syncPreferencesServiceProvider)
-          .getSettings();
+      // The access key stays in the key store, so the backup can be connected
+      // again. Only the settings entry goes. The app has no option to delete
+      // the backup's storage data, so the key is always kept.
+      try {
+        await container
+            .read(ffiRepositoryProvider)
+            .deleteBackupSettings(repository.id, forgetKey: false);
+      } on Object catch (error) {
+        debugPrint('[RepositorySettings] backup settings not removed: $error');
+      }
       await configService.removeRepository(repository.id);
       // Its schedule would keep queueing backups.
       await syncPolicyService.deletePolicy(repository.id);
       container.invalidate(repositoriesProvider);
-      if (syncPreferences.syncOnConfigurationChange) {
-        try {
-          await container
-              .read(mirroredRepositorySyncServiceProvider)
-              .pushLocalRepositories();
-        } catch (_) {
-          // Ignore backend sync failures during local removal.
-        }
-      }
     } on Object catch (error) {
       debugPrint('[RepositorySettings] remove backup failed: $error');
     } finally {
       pendingRemoval.clear(repository.id);
-    }
-  }
-
-  Future<void> _pushRepositoryUpdate(RepositoryConfig updated) async {
-    final syncPreferences = await ref
-        .read(syncPreferencesServiceProvider)
-        .getSettings();
-    if (!syncPreferences.syncOnConfigurationChange) return;
-    try {
-      await ref
-          .read(mirroredRepositorySyncServiceProvider)
-          .pushLocalRepositories(onlyRepository: updated);
-    } catch (_) {
-      // Ignore backend sync failures during local edits.
     }
   }
 }
@@ -1590,6 +1742,15 @@ class _RepositorySettingsScreenState
 // ---------------------------------------------------------------------------
 // Screen-tone settings primitives
 // ---------------------------------------------------------------------------
+
+Widget _withProgressLabel(String label, Widget child) {
+  return Semantics(
+    container: true,
+    explicitChildNodes: true,
+    label: label,
+    child: child,
+  );
+}
 
 class _InsetHairline extends StatelessWidget {
   const _InsetHairline({required this.color, this.inset = 16});
@@ -1624,7 +1785,9 @@ class _SectionNavRow extends StatelessWidget {
       onTap: onTap,
       selected: selected,
       child: Container(
-        height: 64,
+        // 63 px plus the 1 px hairline between rows keeps the 64 px pitch the
+        // The section list draws.
+        height: 63,
         color: selected ? mono.raised : null,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
@@ -1727,22 +1890,10 @@ class _DavExpandedBlock extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: wide
-                  ? Align(
-                      alignment: Alignment.centerLeft,
-                      child: SizedBox(
-                        width: 160,
-                        child: ToneButton(
-                          label: 'Stop server',
-                          onPressed: onStop,
-                          kind: ToneButtonKind.danger,
-                          compact: true,
-                          expand: true,
-                        ),
-                      ),
-                    )
-                  : Row(
+                  ? Row(
                       children: [
-                        Expanded(
+                        SizedBox(
+                          width: 160,
                           child: ToneButton(
                             label: 'Open',
                             onPressed: onOpen,
@@ -1752,16 +1903,33 @@ class _DavExpandedBlock extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        Expanded(
+                        SizedBox(
+                          width: 160,
                           child: ToneButton(
                             label: 'Stop server',
                             onPressed: onStop,
-                            kind: ToneButtonKind.secondary,
+                            kind: ToneButtonKind.danger,
                             compact: true,
                             expand: true,
                           ),
                         ),
                       ],
+                    )
+                  : ToneButtonPair(
+                      first: ToneButton(
+                        label: 'Open',
+                        onPressed: onOpen,
+                        kind: ToneButtonKind.secondary,
+                        compact: true,
+                        expand: true,
+                      ),
+                      second: ToneButton(
+                        label: 'Stop server',
+                        onPressed: onStop,
+                        kind: ToneButtonKind.secondary,
+                        compact: true,
+                        expand: true,
+                      ),
                     ),
             ),
           ],
@@ -1812,7 +1980,7 @@ class _SheetActions extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Input sheets (D-07, D-08, D-18, D-22)
+// Input sheets
 // ---------------------------------------------------------------------------
 
 class _RenameSheet extends StatefulWidget {
@@ -1876,51 +2044,6 @@ class _RenameSheetState extends State<_RenameSheet> {
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 24),
-        _SheetActions(commitLabel: 'Save', onCommit: _submit),
-      ],
-    );
-  }
-}
-
-class _PasswordSheet extends StatefulWidget {
-  const _PasswordSheet();
-
-  @override
-  State<_PasswordSheet> createState() => _PasswordSheetState();
-}
-
-class _PasswordSheetState extends State<_PasswordSheet> {
-  final TextEditingController _controller = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (_controller.text.isEmpty) {
-      setState(() => _error = 'Please enter the backup password');
-      return;
-    }
-    Navigator.of(context).pop(_controller.text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ToneField(
-          label: 'New password',
-          controller: _controller,
-          autofocus: true,
-          obscureText: true,
-          errorText: _error,
-          onFieldSubmitted: (_) => _submit(),
         ),
         const SizedBox(height: 24),
         _SheetActions(commitLabel: 'Save', onCommit: _submit),
@@ -2044,12 +2167,14 @@ class _CompressionSheetState extends State<_CompressionSheet> {
             ToneChoiceRow(
               title: 'Use global default',
               selected: _selected.isEmpty,
+              height: 44,
               onTap: () => setState(() => _selected = ''),
             ),
             for (final mode in backupCompressionModes)
               ToneChoiceRow(
                 title: backupCompressionLabel(mode),
                 selected: _selected == mode,
+                height: 44,
                 onTap: () => setState(() => _selected = mode),
               ),
           ],
@@ -2076,7 +2201,7 @@ class _CompressionSheetState extends State<_CompressionSheet> {
 }
 
 // ---------------------------------------------------------------------------
-// Review sheets (D-11, D-13, D-14, D-16, D-20)
+// Review sheets
 // ---------------------------------------------------------------------------
 
 class _RepairSnapshotsSettings {
@@ -2365,7 +2490,7 @@ class _CopySnapshotsSheetState extends State<_CopySnapshotsSheet> {
           const ToneBanner(
             role: ToneRole.rose,
             icon: 'triangle-alert',
-            title: 'Choose a connection, path and destination password.',
+            title: 'Choose a connection, path and destination password',
           ),
         ],
         const SizedBox(height: 20),
@@ -2458,6 +2583,7 @@ class _PruneSheetState extends State<_PruneSheet> {
         const SizedBox(height: 20),
         ToneButton(
           label: _dryRun ? 'Preview cleanup' : 'Clean up',
+          kind: _dryRun ? ToneButtonKind.primary : ToneButtonKind.danger,
           expand: true,
           onPressed: () => Navigator.of(context).pop(
             _PruneSettings(

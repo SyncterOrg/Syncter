@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_toast.dart';
@@ -39,11 +40,12 @@ void main() {
       onAction: () => retries++,
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.text('RETRY'), findsOneWidget);
 
     await tester.tap(find.text('RETRY'));
     await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 240));
     expect(retries, 1);
     expect(find.text("Couldn't refresh"), findsNothing);
 
@@ -67,7 +69,7 @@ void main() {
     );
     await tester.pump();
     // First frame after the overlay entry mounts starts the ticker.
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.text('Backup deleted'), findsOneWidget);
     expect(find.text('UNDO'), findsOneWidget);
     expect(commits, 0);
@@ -76,6 +78,7 @@ void main() {
     await tester.pump();
     expect(commits, 1);
     expect(undos, 0);
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.text('Backup deleted'), findsNothing);
     await expectLater(closed, completes);
   });
@@ -91,7 +94,7 @@ void main() {
       onUndo: () => undos++,
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
     await tester.tap(find.text('UNDO'));
     await tester.pump();
     expect(undos, 1);
@@ -122,45 +125,102 @@ void main() {
     await expectLater(closed, completes);
   });
 
-  testWidgets('toasts stack newest on top and keep at most three', (
+  testWidgets('a newer toast replaces the older one and commits it', (
     tester,
   ) async {
     final context = await _pumpHost(tester);
-    final futures = <Future<void>>[];
-    for (final name in ['one', 'two', 'three', 'four']) {
-      futures.add(
-        showUndoToast(
-          context,
-          message: name,
-          duration: const Duration(seconds: 6),
-          onCommit: () {},
-        ),
-      );
-      await tester.pump();
-    }
+    var commits = 0;
+    final first = showUndoToast(
+      context,
+      message: 'one',
+      duration: const Duration(seconds: 6),
+      onCommit: () => commits++,
+    );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(find.text('one'), findsOneWidget);
+
+    final second = showUndoToast(
+      context,
+      message: 'two',
+      duration: const Duration(seconds: 6),
+      onCommit: () {},
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(commits, 1);
     expect(find.text('one'), findsNothing);
     expect(find.text('two'), findsOneWidget);
-    expect(find.text('three'), findsOneWidget);
-    expect(find.text('four'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text('four')).dy,
-      lessThan(tester.getTopLeft(find.text('two')).dy),
+    await expectLater(first, completes);
+
+    // Another show replaces the second too; only newest stays on screen.
+    unawaited(
+      showUndoToast(
+        context,
+        message: 'three',
+        duration: const Duration(seconds: 6),
+        onCommit: () {},
+      ),
     );
-    await expectLater(futures.first, completes);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(find.text('two'), findsNothing);
+    expect(find.text('three'), findsOneWidget);
+    await expectLater(second, completes);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('phone toast sits above the tab bar at 358 px wide', (
+  testWidgets('phone toast without a tab bar sits 24 px above the bottom', (
     tester,
   ) async {
     final context = await _pumpHost(tester, size: const Size(390, 844));
     unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
     final rect = tester.getRect(find.byType(ToneToast));
     expect(rect.width, 358);
     expect(rect.left, 16);
-    expect(rect.bottom, 844 - 84);
+    expect(rect.bottom, 844 - 24);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('phone toast in the shell sits above the tab bar or the pill', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    Future<BuildContext> pumpScope({required bool pillVisible}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeBuilder.build(
+            preset: AppThemeCatalog.presets.first,
+            brightness: Brightness.dark,
+          ),
+          home: ToneToastScope(
+            tabBar: true,
+            pillVisible: pillVisible,
+            child: const Scaffold(body: Center(child: Text('host'))),
+          ),
+        ),
+      );
+      return tester.element(find.byType(Scaffold));
+    }
+
+    var context = await pumpScope(pillVisible: false);
+    unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(tester.getRect(find.byType(ToneToast)).bottom, 844 - 84);
+    await tester.pumpWidget(const SizedBox());
+
+    context = await pumpScope(pillVisible: true);
+    unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
+    await tester.pump();
+    // The shell pill top is safeBottom + 86 + 58 = 144; the toast clears it
+    // by 16 px (design).
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(tester.getRect(find.byType(ToneToast)).bottom, 844 - 160);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -170,10 +230,12 @@ void main() {
     final context = await _pumpHost(tester, size: const Size(1200, 800));
     unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
     final rect = tester.getRect(find.byType(ToneToast));
     expect(rect.width, 390);
     expect(rect.left, 1200 - 420);
     expect(rect.right, 1200 - 30);
+    expect(rect.top, 800 - 100);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -181,21 +243,21 @@ void main() {
     final context = await _pumpHost(tester);
     showToneToast(context, message: 'Saved', type: ToneToastType.success);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.text('Saved'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(milliseconds: 50));
 
     showToneToast(context, message: 'Heads up', type: ToneToastType.warning);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.text('Heads up'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 50));
 
     showToneToast(context, message: 'Failed', type: ToneToastType.error);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.text('Failed'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -203,34 +265,29 @@ void main() {
   test('ToneRole is available to toast callers', () {
     expect(ToneRole.rose.accent(Brightness.dark), ToneRole.rose.start);
   });
-  testWidgets('a fourth toast commits the pushed-out oldest exactly once', (
-    tester,
-  ) async {
+  testWidgets('a replaced toast commits exactly once', (tester) async {
     final context = await _pumpHost(tester);
     var commits = 0;
-    final futures = <Future<void>>[];
-    futures.add(
+    final first = showUndoToast(
+      context,
+      message: 'one',
+      duration: const Duration(seconds: 6),
+      onCommit: () => commits++,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    unawaited(
       showUndoToast(
         context,
-        message: 'one',
+        message: 'two',
         duration: const Duration(seconds: 6),
-        onCommit: () => commits++,
+        onCommit: () {},
       ),
     );
     await tester.pump();
-    for (final name in ['two', 'three', 'four']) {
-      futures.add(
-        showUndoToast(
-          context,
-          message: name,
-          duration: const Duration(seconds: 6),
-          onCommit: () {},
-        ),
-      );
-      await tester.pump();
-    }
+    await tester.pump(const Duration(milliseconds: 240));
     expect(commits, 1);
-    await expectLater(futures.first, completes);
+    await expectLater(first, completes);
     await tester.pump(const Duration(seconds: 7));
     await tester.pump();
     expect(commits, 1);
@@ -251,7 +308,7 @@ void main() {
       onUndo: () => undos++,
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
     await tester.tap(find.text('UNDO'));
     await tester.pump();
     expect([commits, undos], [0, 1]);
@@ -276,7 +333,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
     expect(
       tester.getSemantics(find.bySemanticsLabel('Undo')),
       isSemantics(
@@ -306,10 +363,190 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 240));
     final rect = tester.getRect(find.byType(ToneToast));
     expect(rect.height, 60);
-    expect(rect.bottom, 844 - 84);
+    expect(rect.bottom, 844 - 24);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a pill that appears while a toast shows lifts it clear', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    Future<void> pumpScope({required bool pillVisible}) => tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: ToneToastScope(
+          tabBar: true,
+          pillVisible: pillVisible,
+          child: const Scaffold(body: Center(child: Text('host'))),
+        ),
+      ),
+    );
+
+    await pumpScope(pillVisible: false);
+    final context = tester.element(find.byType(Scaffold));
+    unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(tester.getRect(find.byType(ToneToast)).bottom, 844 - 84);
+
+    // The pill shows while the toast is still on screen: the toast moves up.
+    await pumpScope(pillVisible: true);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(tester.getRect(find.byType(ToneToast)).bottom, 844 - 160);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a toast on a root-pushed screen ignores the shell scope', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: ToneToastScope(
+          tabBar: true,
+          pillVisible: true,
+          child: const Scaffold(body: Center(child: Text('shell'))),
+        ),
+      ),
+    );
+    final rootNavigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    rootNavigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Center(child: Text('pushed'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final context = tester.element(find.text('pushed'));
+    unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(tester.getRect(find.byType(ToneToast)).bottom, 844 - 24);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('desktop toast with the pill clears it by 16 px', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: ToneToastScope(
+          tabBar: true,
+          pillVisible: true,
+          child: const Scaffold(body: Center(child: Text('host'))),
+        ),
+      ),
+    );
+    final context = tester.element(find.byType(Scaffold));
+    unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 240));
+    final rect = tester.getRect(find.byType(ToneToast));
+    expect(rect.right, 1440 - 30);
+    // Desktop pill: 58 px tall, 34 px above the bottom -> top at 900 - 92.
+    expect(rect.bottom, 900 - 108);
+    expect(900 - 92 - rect.bottom, 16);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('phone toast sits above the keyboard', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(viewInsets: const EdgeInsets.only(bottom: 300)),
+          child: child!,
+        ),
+        home: const Scaffold(body: Center(child: Text('host'))),
+      ),
+    );
+    final context = tester.element(find.byType(Scaffold));
+    unawaited(showUndoToast(context, message: 'Deleted', onCommit: () {}));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(tester.getRect(find.byType(ToneToast)).bottom, 844 - 300 - 24);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('toast is a live region and Undo works from the keyboard', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppThemeBuilder.build(
+          preset: AppThemeCatalog.presets.first,
+          brightness: Brightness.dark,
+        ),
+        home: const Scaffold(body: Center(child: TextField())),
+      ),
+    );
+    final context = tester.element(find.byType(Scaffold));
+    var commits = 0;
+    var undos = 0;
+    unawaited(
+      showUndoToast(
+        context,
+        message: 'Backup deleted',
+        sub: 'Old laptop · 12 versions',
+        onCommit: () => commits++,
+        onUndo: () => undos++,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+
+    final node = tester.getSemantics(
+      find.bySemanticsLabel('Backup deleted. Old laptop · 12 versions'),
+    );
+    expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+
+    // Focus the field; one Tab reaches the toast's Undo button.
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect([commits, undos], [0, 1]);
+    await tester.pumpWidget(const SizedBox());
+    semantics.dispose();
   });
 }

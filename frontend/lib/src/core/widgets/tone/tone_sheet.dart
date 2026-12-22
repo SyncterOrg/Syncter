@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../theme/app_tokens.dart';
 import '../app_icons.dart';
 import 'tone_button.dart';
 import 'tone_link.dart';
@@ -26,8 +27,8 @@ const double toneSidePanelWidth = 440;
 /// edge under a scrim. Sheets only collect input or review a choice before
 /// data changes — a plain "are you sure?" is an undo toast instead.
 ///
-/// [showClose] draws the phone title-row `Close` link used by the D-44 and
-/// D-45 provider and backup-location sheets; desktop panels always draw X.
+/// [showClose] draws the phone title-row `Close` link used by the provider and
+/// backup-location sheets; desktop panels always draw X.
 Future<T?> showToneSheet<T>(
   BuildContext context, {
   String? title,
@@ -36,108 +37,296 @@ Future<T?> showToneSheet<T>(
   bool barrierDismissible = true,
   bool showClose = false,
 }) {
-  // Phone D-44/D-45 sheets draw a title-row Close link; desktop panels
+  // Phone sheets draw a title-row Close link; desktop panels
   // already draw the X in _ToneSheetHeader.
   final mono = context.mono;
   final wide = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint;
 
+  // Reduced motion: every move becomes a fade.
+  final reduced = MediaQuery.disableAnimationsOf(context);
   if (wide) {
-    return showDialog<T>(
-      context: context,
-      barrierDismissible: barrierDismissible,
-      barrierColor: mono.scrim,
-      builder: (sheetContext) => Dialog(
-        insetPadding: EdgeInsets.zero,
-        alignment: Alignment.centerRight,
-        backgroundColor: mono.sheet,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
-        child: Container(
-          key: toneSidePanelKey,
-          width: toneSidePanelWidth,
-          decoration: BoxDecoration(
-            color: mono.sheet,
-            border: Border.all(color: mono.line),
-            boxShadow: sheetContext.toneFloatShadow,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ToneSheetHeader(
-                title: title,
-                subtitle: subtitle,
-                onClose: () => Navigator.of(sheetContext).pop(),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    32,
-                    subtitle == null ? 26 : 20,
-                    32,
-                    32,
-                  ),
-                  child: builder(sheetContext),
+    // The panel slides in from the trailing edge over 240 ms and leaves in
+    // 160 ms. The scrim is painted here, not by the route barrier, so it can
+    // fade over 160 ms while the panel is still moving.
+    return Navigator.of(context, rootNavigator: true).push<T>(
+      _ToneSidePanelRoute<T>(
+        barrierDismissible: barrierDismissible,
+        barrierLabel: MaterialLocalizations.of(context)
+            .modalBarrierDismissLabel,
+        transitionBuilder: (sheetContext, animation, _, child) =>
+            _ToneSheetScrim(
+              animation: animation,
+              color: mono.scrim,
+              child: reduced
+                  ? FadeTransition(
+                      opacity: CurvedAnimation(
+                        parent: animation,
+                        curve: AppMotion.standardCurve,
+                        reverseCurve: AppMotion.standardCurve,
+                      ),
+                      child: child,
+                    )
+                  : SlideTransition(
+                      position:
+                          Tween<Offset>(
+                            begin: const Offset(1, 0),
+                            end: Offset.zero,
+                          ).animate(
+                            CurvedAnimation(
+                              parent: animation,
+                              curve: AppMotion.standardCurve,
+                              reverseCurve: AppMotion.standardCurve,
+                            ),
+                          ),
+                      child: child,
+                    ),
+            ),
+        pageBuilder: (sheetContext, _, _) => Dialog(
+          insetPadding: EdgeInsets.zero,
+          alignment: Alignment.centerRight,
+          backgroundColor: mono.sheet,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+          child: Container(
+            key: toneSidePanelKey,
+            width: toneSidePanelWidth,
+            decoration: BoxDecoration(
+              color: mono.sheet,
+              boxShadow: sheetContext.toneFloatShadow,
+            ),
+            foregroundDecoration: BoxDecoration(
+              border: Border.all(color: mono.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ToneSheetHeader(
+                  title: title,
+                  subtitle: subtitle,
+                  onClose: () => Navigator.of(sheetContext).pop(),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      32,
+                      subtitle == null ? 26 : 20,
+                      32,
+                      32,
+                    ),
+                    child: builder(sheetContext),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  return showModalBottomSheet<T>(
-    context: context,
-    // The sheet and its scrim cover the floating tab bar, as the design draws it.
-    useRootNavigator: true,
-    isScrollControlled: true,
-    useSafeArea: true,
-    isDismissible: barrierDismissible,
-    enableDrag: barrierDismissible,
-    barrierColor: mono.scrim,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    builder: (sheetContext) => Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+  // The sheet and its scrim cover the floating tab bar, as the design draws it.
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final localizations = MaterialLocalizations.of(context);
+  return navigator.push<T>(
+    _ToneSheetRoute<T>(
+      sheetAnimationStyle: reduced ? AnimationStyle.noAnimation : null,
+      capturedThemes: InheritedTheme.capture(
+        from: context,
+        to: navigator.context,
       ),
-      child: Container(
-        key: toneSheetKey,
-        decoration: BoxDecoration(
-          color: mono.sheet,
-          border: Border.all(color: mono.line),
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(ToneRadius.sheet),
+      barrierLabel: localizations.scrimLabel,
+      barrierOnTapHint: localizations.scrimOnTapHint(
+        localizations.bottomSheetLabel,
+      ),
+      modalBarrierColor: mono.scrim,
+      isDismissible: barrierDismissible,
+      enableDrag: barrierDismissible,
+      builder: (sheetContext) => _ToneSheetFade(
+        enabled: reduced,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
           ),
-          boxShadow: sheetContext.toneFloatShadow,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const _Grabber(),
-            _ToneSheetHeader(
-              title: title,
-              subtitle: subtitle,
-              showClose: showClose,
-              onClose: () => Navigator.of(sheetContext).pop(),
+          child: Container(
+            key: toneSheetKey,
+            decoration: BoxDecoration(
+              color: mono.sheet,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(ToneRadius.sheet),
+              ),
+              boxShadow: sheetContext.toneFloatShadow,
             ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  subtitle == null ? 18 : 16,
-                  24,
-                  24,
-                ),
-                child: builder(sheetContext),
+            foregroundDecoration: BoxDecoration(
+              border: Border.all(color: mono.line),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(ToneRadius.sheet),
               ),
             ),
-          ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _Grabber(),
+                _ToneSheetHeader(
+                  title: title,
+                  subtitle: subtitle,
+                  showClose: showClose,
+                  onClose: () => Navigator.of(sheetContext).pop(),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      24,
+                      subtitle == null ? 18 : 16,
+                      24,
+                      16,
+                    ),
+                    child: builder(sheetContext),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     ),
   );
+}
+
+/// Desktop side panel route: the panel slides in over 240 ms and leaves in
+/// 160 ms. The barrier is transparent because [_ToneSheetScrim] paints the
+/// scrim.
+class _ToneSidePanelRoute<T> extends RawDialogRoute<T> {
+  _ToneSidePanelRoute({
+    required super.barrierDismissible,
+    required super.barrierLabel,
+    required super.transitionBuilder,
+    required super.pageBuilder,
+  }) : super(
+         barrierColor: Colors.transparent,
+         transitionDuration: AppMotion.slow,
+       );
+
+  @override
+  Duration get reverseTransitionDuration => AppMotion.standard;
+}
+
+/// Phone sheet route: 240 ms slide up, 160 ms dismissal. Its barrier reaches
+/// full scrim within the first 160 ms of the enter, so the scrim fades faster
+/// than the sheet arrives.
+class _ToneSheetRoute<T> extends ModalBottomSheetRoute<T> {
+  _ToneSheetRoute({
+    required super.builder,
+    required super.capturedThemes,
+    required super.barrierLabel,
+    required super.barrierOnTapHint,
+    required super.modalBarrierColor,
+    required super.isDismissible,
+    required super.enableDrag,
+    AnimationStyle? sheetAnimationStyle,
+  }) : super(
+         isScrollControlled: true,
+         useSafeArea: true,
+         backgroundColor: Colors.transparent,
+         elevation: 0,
+         sheetAnimationStyle:
+             sheetAnimationStyle ??
+             AnimationStyle(
+               duration: AppMotion.slow,
+               reverseDuration: AppMotion.standard,
+               curve: AppMotion.standardCurve,
+               reverseCurve: AppMotion.standardCurve,
+             ),
+       );
+
+  @override
+  Curve get barrierCurve => Interval(
+    0,
+    AppMotion.standard.inMilliseconds / AppMotion.slow.inMilliseconds,
+    curve: AppMotion.standardCurve,
+  );
+}
+
+/// Reduced motion: the sheet content fades in over 160 ms instead of sliding.
+class _ToneSheetFade extends StatefulWidget {
+  const _ToneSheetFade({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<_ToneSheetFade> createState() => _ToneSheetFadeState();
+}
+
+class _ToneSheetFadeState extends State<_ToneSheetFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: AppMotion.standard,
+    value: widget.enabled ? 0 : 1,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled) _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return FadeTransition(
+      opacity: CurvedAnimation(
+        parent: _controller,
+        curve: AppMotion.standardCurve,
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+/// Fades the scrim behind a desktop panel in over 160 ms of its 240 ms enter.
+class _ToneSheetScrim extends StatelessWidget {
+  const _ToneSheetScrim({
+    required this.animation,
+    required this.color,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final fade = CurvedAnimation(
+      parent: animation,
+      curve: Interval(
+        0,
+        AppMotion.standard.inMilliseconds / AppMotion.slow.inMilliseconds,
+        curve: AppMotion.standardCurve,
+      ),
+      reverseCurve: AppMotion.standardCurve,
+    );
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: FadeTransition(
+            opacity: fade,
+            child: ColoredBox(color: color),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
 }
 
 /// One summary line of a review sheet.
@@ -177,6 +366,7 @@ Future<bool> showReviewSheet(
   ToneRole role = ToneRole.device,
   bool danger = false,
   bool barrierDismissible = true,
+  double rowHeight = 44,
 }) async {
   final result = await showToneSheet<bool>(
     context,
@@ -190,6 +380,7 @@ Future<bool> showReviewSheet(
       commitIcon: commitIcon,
       role: role,
       danger: danger,
+      rowHeight: rowHeight,
     ),
   );
   return result ?? false;
@@ -203,6 +394,7 @@ class _ReviewBody extends StatelessWidget {
     required this.commitIcon,
     required this.role,
     required this.danger,
+    required this.rowHeight,
   });
 
   final List<ToneReviewRow> rows;
@@ -211,6 +403,7 @@ class _ReviewBody extends StatelessWidget {
   final String? commitIcon;
   final ToneRole role;
   final bool danger;
+  final double rowHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -223,56 +416,70 @@ class _ReviewBody extends StatelessWidget {
       children: [
         Container(
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: mono.surface,
+          decoration: BoxDecoration(color: mono.surface, borderRadius: radius),
+          foregroundDecoration: BoxDecoration(
             border: Border.all(color: mono.line),
             borderRadius: radius,
           ),
           child: Column(
             children: [
-              for (var i = 0; i < rows.length; i++) ...[
-                if (i > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: Divider(height: 1, thickness: 1, color: mono.line),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 16,
-                  ),
-                  child: Row(
-                    children: [
-                      Text(
-                        rows[i].label,
-                        style: context.toneRowTitle.copyWith(
-                          fontWeight: FontWeight.w500,
+              for (var i = 0; i < rows.length; i++)
+                Stack(
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: rowHeight),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: (rowHeight - 20) / 2 < 0
+                              ? 0
+                              : (rowHeight - 20) / 2,
+                        ),
+                        child: Row(
+                          children: [
+                            Text(
+                              rows[i].label,
+                              style: context.toneRowTitle.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              rows[i].value,
+                              style: context.toneBody.copyWith(
+                                fontSize: 13,
+                                height: 18 / 13,
+                              ),
+                            ),
+                            if (rows[i].chevron) ...[
+                              const SizedBox(width: 6),
+                              QuietGlyph(
+                                'chevron-right',
+                                size: 16,
+                                color: mono.faint,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                      const Spacer(),
-                      Text(
-                        rows[i].value,
-                        style: context.toneBody.copyWith(
-                          fontSize: 13,
-                          height: 18 / 13,
+                    ),
+                    if (i > 0)
+                      Positioned(
+                        top: 0,
+                        left: 16,
+                        right: 0,
+                        child: Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: mono.line,
                         ),
                       ),
-                      if (rows[i].chevron) ...[
-                        const SizedBox(width: 6),
-                        QuietGlyph(
-                          'chevron-right',
-                          size: 16,
-                          color: mono.faint,
-                        ),
-                      ],
-                    ],
-                  ),
+                  ],
                 ),
-              ],
             ],
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         ToneButton(
           label: commitLabel,
           icon: commitIcon,
@@ -285,6 +492,7 @@ class _ReviewBody extends StatelessWidget {
         ToneButton(
           label: cancelLabel,
           kind: ToneButtonKind.quiet,
+          height: 44,
           expand: true,
           onPressed: () => Navigator.of(context).pop(false),
         ),
@@ -298,14 +506,18 @@ class _Grabber extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Container(
-        width: 36,
-        height: 5,
-        decoration: BoxDecoration(
-          color: context.mono.faint,
-          borderRadius: BorderRadius.circular(3),
+    // The sheet column stretches its children, so the pill needs its own
+    // centring: stretched, it paints as a full-width bar instead of a handle.
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Container(
+          width: 36,
+          height: 5,
+          decoration: BoxDecoration(
+            color: context.mono.faint,
+            borderRadius: BorderRadius.circular(3),
+          ),
         ),
       ),
     );
@@ -324,7 +536,7 @@ class _ToneSheetHeader extends StatelessWidget {
   final String? subtitle;
 
   /// Desktop panels close with an X; phone sheets rely on the scrim unless
-  /// [showClose] draws the D-44/D-45 title-row Close action.
+  /// [showClose] draws the title-row Close action.
   final VoidCallback? onClose;
   final bool showClose;
 

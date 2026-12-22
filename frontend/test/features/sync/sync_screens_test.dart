@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/features/folder_sync/application/folder_sync_conflicts.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
-import 'package:syncter/src/features/sync/data/synced_settings_sync_service.dart';
 import 'package:syncter/src/features/sync/presentation/sync_home_screen.dart';
 
 const _repository = RepositoryConfig(
   id: 'repo-1',
   name: 'Work files',
   path: '/backup/workfiles',
-  password: 'test-password',
 );
 
 ThemeData _theme() => AppThemeBuilder.build(

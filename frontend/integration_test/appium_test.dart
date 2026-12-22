@@ -2,6 +2,8 @@ import 'package:appium_flutter_server/appium_flutter_server.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:syncter/src/app.dart';
 
+import 'support/temp_app_data.dart';
+
 /// Entry point for the Appium Flutter Integration Driver
 /// (`appium-flutter-integration-driver`).
 ///
@@ -12,6 +14,7 @@ import 'package:syncter/src/app.dart';
 void main() {
   initializeTest(
     callback: (tester) async {
+      await useTemporaryAppData();
       await tester.pumpWidget(const ProviderScope(child: MyApp()));
     },
   );

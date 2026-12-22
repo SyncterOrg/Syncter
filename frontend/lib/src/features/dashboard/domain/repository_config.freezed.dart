@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$RepositoryConfig {
 
- String get id; String get name; String get path;@JsonKey(includeToJson: false) String get password; String? get rcloneConfig; String get type; String get remoteName; String get defaultCompression; String? get connectionId;
+ String get id; String get name; String get path; String? get rcloneConfig; String get type; String get remoteName; String get defaultCompression; String? get connectionId;@JsonKey(includeFromJson: false, includeToJson: false) ExcludeRules get excludeRules;
 /// Create a copy of RepositoryConfig
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +30,20 @@ $RepositoryConfigCopyWith<RepositoryConfig> get copyWith => _$RepositoryConfigCo
 @override
 bool operator ==(Object other) {
   final _this = this as RepositoryConfig;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RepositoryConfig&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.path, _this.path) || other.path == _this.path)&&(identical(other.password, _this.password) || other.password == _this.password)&&(identical(other.rcloneConfig, _this.rcloneConfig) || other.rcloneConfig == _this.rcloneConfig)&&(identical(other.type, _this.type) || other.type == _this.type)&&(identical(other.remoteName, _this.remoteName) || other.remoteName == _this.remoteName)&&(identical(other.defaultCompression, _this.defaultCompression) || other.defaultCompression == _this.defaultCompression)&&(identical(other.connectionId, _this.connectionId) || other.connectionId == _this.connectionId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is RepositoryConfig&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.path, _this.path) || other.path == _this.path)&&(identical(other.rcloneConfig, _this.rcloneConfig) || other.rcloneConfig == _this.rcloneConfig)&&(identical(other.type, _this.type) || other.type == _this.type)&&(identical(other.remoteName, _this.remoteName) || other.remoteName == _this.remoteName)&&(identical(other.defaultCompression, _this.defaultCompression) || other.defaultCompression == _this.defaultCompression)&&(identical(other.connectionId, _this.connectionId) || other.connectionId == _this.connectionId)&&(identical(other.excludeRules, _this.excludeRules) || other.excludeRules == _this.excludeRules));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as RepositoryConfig;
-  return Object.hash(runtimeType,_this.id,_this.name,_this.path,_this.password,_this.rcloneConfig,_this.type,_this.remoteName,_this.defaultCompression,_this.connectionId);
+  return Object.hash(runtimeType,_this.id,_this.name,_this.path,_this.rcloneConfig,_this.type,_this.remoteName,_this.defaultCompression,_this.connectionId,_this.excludeRules);
 }
 
 @override
 String toString() {
   final _this = this as RepositoryConfig;
-  return 'RepositoryConfig(id: ${_this.id}, name: ${_this.name}, path: ${_this.path}, password: ${_this.password}, rcloneConfig: ${_this.rcloneConfig}, type: ${_this.type}, remoteName: ${_this.remoteName}, defaultCompression: ${_this.defaultCompression}, connectionId: ${_this.connectionId})';
+  return 'RepositoryConfig(id: ${_this.id}, name: ${_this.name}, path: ${_this.path}, rcloneConfig: ${_this.rcloneConfig}, type: ${_this.type}, remoteName: ${_this.remoteName}, defaultCompression: ${_this.defaultCompression}, connectionId: ${_this.connectionId}, excludeRules: ${_this.excludeRules})';
 }
 
 
@@ -54,7 +54,7 @@ abstract mixin class $RepositoryConfigCopyWith<$Res>  {
   factory $RepositoryConfigCopyWith(RepositoryConfig value, $Res Function(RepositoryConfig) _then) = _$RepositoryConfigCopyWithImpl;
 @useResult
 $Res call({
- String id, String name, String path,@JsonKey(includeToJson: false) String password, String? rcloneConfig, String type, String remoteName, String defaultCompression, String? connectionId
+ String id, String name, String path, String? rcloneConfig, String type, String remoteName, String defaultCompression, String? connectionId,@JsonKey(includeFromJson: false, includeToJson: false) ExcludeRules excludeRules
 });
 
 
@@ -71,18 +71,18 @@ class _$RepositoryConfigCopyWithImpl<$Res>
 
 /// Create a copy of RepositoryConfig
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? path = null,Object? password = null,Object? rcloneConfig = freezed,Object? type = null,Object? remoteName = null,Object? defaultCompression = null,Object? connectionId = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? path = null,Object? rcloneConfig = freezed,Object? type = null,Object? remoteName = null,Object? defaultCompression = null,Object? connectionId = freezed,Object? excludeRules = null,}) {
   return _then(RepositoryConfig(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,path: null == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
-as String,password: null == password ? _self.password : password // ignore: cast_nullable_to_non_nullable
 as String,rcloneConfig: freezed == rcloneConfig ? _self.rcloneConfig : rcloneConfig // ignore: cast_nullable_to_non_nullable
 as String?,type: null == type ? _self.type : type // ignore: cast_nullable_to_non_nullable
 as String,remoteName: null == remoteName ? _self.remoteName : remoteName // ignore: cast_nullable_to_non_nullable
 as String,defaultCompression: null == defaultCompression ? _self.defaultCompression : defaultCompression // ignore: cast_nullable_to_non_nullable
 as String,connectionId: freezed == connectionId ? _self.connectionId : connectionId // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,excludeRules: null == excludeRules ? _self.excludeRules : excludeRules // ignore: cast_nullable_to_non_nullable
+as ExcludeRules,
   ));
 }
 
@@ -167,10 +167,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String path, @JsonKey(includeToJson: false)  String password,  String? rcloneConfig,  String type,  String remoteName,  String defaultCompression,  String? connectionId)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String path,  String? rcloneConfig,  String type,  String remoteName,  String defaultCompression,  String? connectionId, @JsonKey(includeFromJson: false, includeToJson: false)  ExcludeRules excludeRules)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _RepositoryConfig() when $default != null:
-return $default(_that.id,_that.name,_that.path,_that.password,_that.rcloneConfig,_that.type,_that.remoteName,_that.defaultCompression,_that.connectionId);case _:
+return $default(_that.id,_that.name,_that.path,_that.rcloneConfig,_that.type,_that.remoteName,_that.defaultCompression,_that.connectionId,_that.excludeRules);case _:
   return orElse();
 
 }
@@ -188,10 +188,10 @@ return $default(_that.id,_that.name,_that.path,_that.password,_that.rcloneConfig
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String path, @JsonKey(includeToJson: false)  String password,  String? rcloneConfig,  String type,  String remoteName,  String defaultCompression,  String? connectionId)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String path,  String? rcloneConfig,  String type,  String remoteName,  String defaultCompression,  String? connectionId, @JsonKey(includeFromJson: false, includeToJson: false)  ExcludeRules excludeRules)  $default,) {final _that = this;
 switch (_that) {
 case _RepositoryConfig():
-return $default(_that.id,_that.name,_that.path,_that.password,_that.rcloneConfig,_that.type,_that.remoteName,_that.defaultCompression,_that.connectionId);case _:
+return $default(_that.id,_that.name,_that.path,_that.rcloneConfig,_that.type,_that.remoteName,_that.defaultCompression,_that.connectionId,_that.excludeRules);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -208,10 +208,10 @@ return $default(_that.id,_that.name,_that.path,_that.password,_that.rcloneConfig
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String path, @JsonKey(includeToJson: false)  String password,  String? rcloneConfig,  String type,  String remoteName,  String defaultCompression,  String? connectionId)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String path,  String? rcloneConfig,  String type,  String remoteName,  String defaultCompression,  String? connectionId, @JsonKey(includeFromJson: false, includeToJson: false)  ExcludeRules excludeRules)?  $default,) {final _that = this;
 switch (_that) {
 case _RepositoryConfig() when $default != null:
-return $default(_that.id,_that.name,_that.path,_that.password,_that.rcloneConfig,_that.type,_that.remoteName,_that.defaultCompression,_that.connectionId);case _:
+return $default(_that.id,_that.name,_that.path,_that.rcloneConfig,_that.type,_that.remoteName,_that.defaultCompression,_that.connectionId,_that.excludeRules);case _:
   return null;
 
 }
@@ -223,18 +223,18 @@ return $default(_that.id,_that.name,_that.path,_that.password,_that.rcloneConfig
 @JsonSerializable()
 
 class _RepositoryConfig implements RepositoryConfig {
-  const _RepositoryConfig({required this.id, required this.name, required this.path, @JsonKey(includeToJson: false) required this.password, this.rcloneConfig, this.type = 'local', this.remoteName = '', this.defaultCompression = '', this.connectionId});
+  const _RepositoryConfig({required this.id, required this.name, required this.path, this.rcloneConfig, this.type = 'local', this.remoteName = '', this.defaultCompression = '', this.connectionId, @JsonKey(includeFromJson: false, includeToJson: false) this.excludeRules = const ExcludeRules.empty()});
   factory _RepositoryConfig.fromJson(Map<String, dynamic> json) => _$RepositoryConfigFromJson(json);
 
 @override final  String id;
 @override final  String name;
 @override final  String path;
-@override@JsonKey(includeToJson: false) final  String password;
 @override final  String? rcloneConfig;
 @override@JsonKey() final  String type;
 @override@JsonKey() final  String remoteName;
 @override@JsonKey() final  String defaultCompression;
 @override final  String? connectionId;
+@override@JsonKey(includeFromJson: false, includeToJson: false) final  ExcludeRules excludeRules;
 
 /// Create a copy of RepositoryConfig
 /// with the given fields replaced by the non-null parameter values.
@@ -249,18 +249,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _RepositoryConfig&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.path, path) || other.path == path)&&(identical(other.password, password) || other.password == password)&&(identical(other.rcloneConfig, rcloneConfig) || other.rcloneConfig == rcloneConfig)&&(identical(other.type, type) || other.type == type)&&(identical(other.remoteName, remoteName) || other.remoteName == remoteName)&&(identical(other.defaultCompression, defaultCompression) || other.defaultCompression == defaultCompression)&&(identical(other.connectionId, connectionId) || other.connectionId == connectionId));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _RepositoryConfig&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.path, path) || other.path == path)&&(identical(other.rcloneConfig, rcloneConfig) || other.rcloneConfig == rcloneConfig)&&(identical(other.type, type) || other.type == type)&&(identical(other.remoteName, remoteName) || other.remoteName == remoteName)&&(identical(other.defaultCompression, defaultCompression) || other.defaultCompression == defaultCompression)&&(identical(other.connectionId, connectionId) || other.connectionId == connectionId)&&(identical(other.excludeRules, excludeRules) || other.excludeRules == excludeRules));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,name,path,password,rcloneConfig,type,remoteName,defaultCompression,connectionId);
+    return Object.hash(runtimeType,id,name,path,rcloneConfig,type,remoteName,defaultCompression,connectionId,excludeRules);
 }
 
 @override
 String toString() {
-    return 'RepositoryConfig(id: $id, name: $name, path: $path, password: $password, rcloneConfig: $rcloneConfig, type: $type, remoteName: $remoteName, defaultCompression: $defaultCompression, connectionId: $connectionId)';
+    return 'RepositoryConfig(id: $id, name: $name, path: $path, rcloneConfig: $rcloneConfig, type: $type, remoteName: $remoteName, defaultCompression: $defaultCompression, connectionId: $connectionId, excludeRules: $excludeRules)';
 }
 
 
@@ -271,7 +271,7 @@ abstract mixin class _$RepositoryConfigCopyWith<$Res> implements $RepositoryConf
   factory _$RepositoryConfigCopyWith(_RepositoryConfig value, $Res Function(_RepositoryConfig) _then) = __$RepositoryConfigCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name, String path,@JsonKey(includeToJson: false) String password, String? rcloneConfig, String type, String remoteName, String defaultCompression, String? connectionId
+ String id, String name, String path, String? rcloneConfig, String type, String remoteName, String defaultCompression, String? connectionId,@JsonKey(includeFromJson: false, includeToJson: false) ExcludeRules excludeRules
 });
 
 
@@ -288,18 +288,18 @@ class __$RepositoryConfigCopyWithImpl<$Res>
 
 /// Create a copy of RepositoryConfig
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? path = null,Object? password = null,Object? rcloneConfig = freezed,Object? type = null,Object? remoteName = null,Object? defaultCompression = null,Object? connectionId = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? path = null,Object? rcloneConfig = freezed,Object? type = null,Object? remoteName = null,Object? defaultCompression = null,Object? connectionId = freezed,Object? excludeRules = null,}) {
   return _then(_RepositoryConfig(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,path: null == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
-as String,password: null == password ? _self.password : password // ignore: cast_nullable_to_non_nullable
 as String,rcloneConfig: freezed == rcloneConfig ? _self.rcloneConfig : rcloneConfig // ignore: cast_nullable_to_non_nullable
 as String?,type: null == type ? _self.type : type // ignore: cast_nullable_to_non_nullable
 as String,remoteName: null == remoteName ? _self.remoteName : remoteName // ignore: cast_nullable_to_non_nullable
 as String,defaultCompression: null == defaultCompression ? _self.defaultCompression : defaultCompression // ignore: cast_nullable_to_non_nullable
 as String,connectionId: freezed == connectionId ? _self.connectionId : connectionId // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,excludeRules: null == excludeRules ? _self.excludeRules : excludeRules // ignore: cast_nullable_to_non_nullable
+as ExcludeRules,
   ));
 }
 

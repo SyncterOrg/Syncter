@@ -205,8 +205,11 @@ void main() {
     semantics.dispose();
   });
 
-  test('all 17 illustration subjects exist in both themes on disk', () {
-    expect(ToneIllustrationSubject.values, hasLength(17));
+  test('all 18 illustration subjects are declared', () {
+    // The amber empty-side card carries the "skipped" art, so
+    // its subject joined the 17 the Screen tone shipped with.
+    expect(ToneIllustrationSubject.values, hasLength(18));
+    expect(ToneIllustrationSubject.values, contains(ToneIllustrationSubject.skipped));
   });
 
   testWidgets('ToneButton fires, blocks disabled and shows loading', (
@@ -224,15 +227,29 @@ void main() {
           const ToneButton(label: 'Off', onPressed: null),
           const SizedBox(height: 16),
           const ToneButton(label: 'Busy', onPressed: null, loading: true),
+          const SizedBox(height: 12),
+          const ToneButton(
+            label: 'Saving changes',
+            onPressed: null,
+            loading: true,
+            expand: true,
+          ),
         ],
       ),
     );
     expect(tester.getSize(find.byType(ToneButton).first).height, 50);
+    expect(find.text('SAVING CHANGES'), findsOneWidget);
     await tester.tap(find.text('GO'));
     expect(taps, 1);
     await tester.tap(find.text('OFF'), warnIfMissed: false);
     expect(taps, 1);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('BUSY'), findsOneWidget);
+    expect(find.byType(ToneLoader), findsNWidgets(2));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    final busyButton = tester.getRect(find.byType(ToneButton).last);
+    expect(find.text('SAVING CHANGES'), findsOneWidget);
+    final loader = tester.getRect(find.byType(ToneLoader).last);
+    expect(loader.right, closeTo(busyButton.right - 16, 0.5));
   });
 
   testWidgets('ToneButton compact is 40 px and semantics label is exposed', (

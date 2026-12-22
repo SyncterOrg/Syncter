@@ -2,15 +2,15 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/ignore/exclude_rules.dart' show slashFormPath;
 import '../../../core/platform/browser_upload_picker.dart';
 import '../../../core/platform/browser_upload_registry.dart';
-import '../../../core/platform/folder_access.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
@@ -21,6 +21,7 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_choice_chip.dart';
 import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_icon_button.dart';
@@ -38,12 +39,16 @@ import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
+import '../../dashboard/presentation/app_runtime_profile_provider.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../permissions/application/folder_permissions_controller.dart';
 import '../../settings/data/backup_defaults_service.dart';
 import '../../sync/data/sync_policy_service.dart';
 import '../application/backup_queue_controller.dart';
 import '../domain/backup_plan.dart';
 import 'backup_queue_panel.dart';
+import '../../activity/application/inline_jobs.dart';
+import '../../../core/widgets/tone/tone_button_pair.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
   final RepositoryConfig? repository;
@@ -57,7 +62,6 @@ class BackupScreen extends ConsumerStatefulWidget {
 class _BackupScreenState extends ConsumerState<BackupScreen> {
   final _formKey = GlobalKey<FormState>();
   final _sourceFieldKey = GlobalKey<FormFieldState<int>>();
-  final _passwordController = TextEditingController();
   final _includePatternController = TextEditingController();
   final _excludePatternController = TextEditingController();
   final _excludeIfPresentController = TextEditingController();
@@ -73,7 +77,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   final List<String> _selectedTags = [];
   final Set<String> _availableTags = <String>{};
 
-  bool _obscurePassword = true;
   bool _skipIfUnchanged = true;
   bool _dryRun = false;
   bool _oneFileSystem = false;
@@ -100,9 +103,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     r'^\d+(?:\.\d+)?\s*(?:[kKmMgGtTpP]i?[bB]?|[bB])?$',
   );
 
-  BackupUiCapabilities get _backupUi => RepositoryCapabilities.backupUiFor(
-    _resolvedRepository ?? widget.repository,
-  );
+  BackupUiCapabilities get _backupUi =>
+      RepositoryCapabilities.backupUiForProfile(
+        _resolvedRepository ?? widget.repository,
+        ref.read(appRuntimeProfileProvider),
+      );
 
   bool get _usesBrowserUploadMode => _backupUi.usesBrowserUploadMode;
 
@@ -112,10 +117,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   @override
   void initState() {
     super.initState();
-    _prefillPassword();
+    _loadRepository();
   }
 
-  Future<void> _prefillPassword() async {
+  Future<void> _loadRepository() async {
     try {
       var repository = widget.repository;
       repository ??= await ref
@@ -126,9 +131,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       setState(() {
         _resolvedRepository = repository;
         _repositoryResolved = true;
-        if (_passwordController.text.isEmpty && repository != null) {
-          _passwordController.text = repository.password;
-        }
       });
       if (repository == null) return;
 
@@ -142,7 +144,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       _showFailure(
         title: "Couldn't load this backup",
         error: error,
-        retry: _prefillPassword,
+        retry: _loadRepository,
       );
     }
   }
@@ -159,7 +161,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       // Compression defaults are optional; keep the current value on failure.
     }
     await _prefillPlanFolders(repository);
-    await _loadTagSuggestions(repository.password);
+    await _loadTagSuggestions(repository.id);
   }
 
   /// Starts from the location's saved plan so a one-time run needs no picking.
@@ -256,7 +258,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     setState(() {
       _resolvedRepository = chosen;
       _repositoryResolved = true;
-      _passwordController.text = chosen.password;
       _availableTags.clear();
       _operationError = null;
       _operationErrorMessage = null;
@@ -316,7 +317,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           .map((file) => file.browserFileToken)
           .where((token) => token.trim().isNotEmpty),
     );
-    _passwordController.dispose();
     _includePatternController.dispose();
     _excludePatternController.dispose();
     _excludeIfPresentController.dispose();
@@ -331,9 +331,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
 
-    final dir = await FilePicker.getDirectoryPath(
-      dialogTitle: 'Select folder to include in the backup',
-    );
+    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final String? dir;
+    if (ios) {
+      dir =
+          (await ref
+                  .read(folderPermissionsControllerProvider.notifier)
+                  .pickFolder())
+              ?.path;
+    } else {
+      dir = await FilePicker.getDirectoryPath(
+        dialogTitle: 'Select folder to include in the backup',
+      );
+    }
     if (dir != null && mounted) {
       final target = _resolvedRepository ?? widget.repository;
       final problem = target == null
@@ -349,7 +359,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       }
       setState(() => _showSourceRequirement = false);
       _addUniqueValue(_sources, dir);
-      unawaited(ref.read(folderAccessServiceProvider).remember(dir));
+      if (!ios) {
+        unawaited(
+          ref.read(folderPermissionsControllerProvider.notifier).remember(dir),
+        );
+      }
     }
   }
 
@@ -393,7 +407,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       dialogTitle: 'Select folder to exclude from the backup',
     );
     if (dir != null && mounted) {
-      _addUniqueValue(_excludePaths, dir);
+      // Never-list paths are stored and shown in slash form.
+      _addUniqueValue(_excludePaths, slashFormPath(dir));
     }
   }
 
@@ -405,14 +420,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     for (final file in result) {
       final value = _usesBrowserUploadMode ? file.name : file.path;
       if (value == null || value.trim().isEmpty) continue;
-      _addUniqueValue(_excludePaths, value, callSetState: false);
+      _addUniqueValue(_excludePaths, slashFormPath(value), callSetState: false);
     }
     setState(() {});
   }
 
-  Future<void> _loadTagSuggestions(String password) async {
-    final effectivePassword = password.trim();
-    if (effectivePassword.isEmpty || _loadingTags) return;
+  Future<void> _loadTagSuggestions(String backupId) async {
+    if (backupId.isEmpty || _loadingTags) return;
 
     setState(() => _loadingTags = true);
     try {
@@ -427,7 +441,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final foundTags = <String>{};
       for (final snapshotId in snapshotIds) {
         try {
-          final result = await repo.getSnapshot(snapshotId, effectivePassword);
+          final result = await repo.getSnapshot(snapshotId, backupId);
           final snapshot = Map<String, dynamic>.from(
             result['data'] as Map? ?? result,
           );
@@ -497,12 +511,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     return _usesBrowserUploadMode
         ? 'Add at least one local file to upload.'
         : 'Add at least one source folder.';
-  }
-
-  String? _validateRequiredValue(String? value, String label) {
-    return (value == null || value.trim().isEmpty)
-        ? '$label is required.'
-        : null;
   }
 
   String? _validatePendingAddField(
@@ -615,7 +623,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     _clearFailure();
     final request = BackupRequest(
       sources: List<String>.from(_sources),
-      password: _passwordController.text,
+      backupId: (_resolvedRepository ?? widget.repository)?.id ?? '',
       tags: List<String>.from(_selectedTags),
       includePatterns: List<String>.from(_includePatterns),
       excludePatterns: List<String>.from(_excludePatterns),
@@ -734,6 +742,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     );
   }
 
+  String _protectedSub(BackupQueueJob job) {
+    final data = job.resultData;
+    final size =
+        (data?['size'] as num?)?.toInt() ??
+        (data?['data_added'] as num?)?.toInt() ??
+        0;
+    if (size > 0) {
+      return '${job.repository.name} · '
+          '${TransferFormatters.formatBytes(size)} protected';
+    }
+    return job.repository.name;
+  }
+
   BackupQueueJob? _jobById(List<BackupQueueJob> jobs, String? id) {
     if (id == null) return null;
     for (final job in jobs) {
@@ -835,13 +856,16 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           ),
         );
       } else {
+        final paused = currentJob.isPaused;
         final hasProgress =
             currentJob.progress.totalBytes > 0 ||
             currentJob.progress.totalFiles > 0;
         final percent = currentJob.activeProgressPercent;
         final detailParts = <String>[];
         final transferParts = <String>[];
-        if (currentJob.progress.phase.isNotEmpty) {
+        if (paused) {
+          detailParts.add('Paused');
+        } else if (currentJob.progress.phase.isNotEmpty) {
           detailParts.add(currentJob.progress.phase);
         }
         if (hasProgress) detailParts.add('$percent%');
@@ -876,14 +900,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             'eta ${_formatDuration(currentJob.progress.secondsRemaining)}',
           );
         }
-        final running = currentJob.isQueued
+        final running = paused
+            ? 'Backup paused'
+            : currentJob.isQueued
             ? 'Backup queued'
             : 'Backup in progress';
         widgets.add(
           ToneBanner(
-            role: ToneRole.device,
-            icon: 'hard-drive-upload',
-            title: queuedCount > 0 ? '$running · $queuedCount queued' : running,
+            role: paused ? ToneRole.amber : ToneRole.device,
+            icon: paused ? 'pause' : 'hard-drive-upload',
+            title: queuedCount > 0 && !paused
+                ? '$running · $queuedCount queued'
+                : running,
             body: location,
           ),
         );
@@ -891,8 +919,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         widgets.add(
           ToneProgressBar(
             value: hasProgress ? currentJob.activeProgressValue : 0,
-            indeterminate: !hasProgress,
-            role: ToneRole.device,
+            indeterminate: !hasProgress && !paused,
+            role: paused ? ToneRole.amber : ToneRole.device,
             height: 6,
             semanticLabel: 'Backup progress for ${currentJob.title}',
           ),
@@ -902,7 +930,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           ToneNote(
             detailParts.isNotEmpty
                 ? detailParts.join(' · ')
-                : 'Preparing backup…',
+                : (paused ? 'Paused' : 'Preparing backup…'),
           ),
         );
         if (transferParts.isNotEmpty) {
@@ -911,21 +939,47 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         }
         widgets.add(const SizedBox(height: 12));
         widgets.add(
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (paused)
+                ToneButton(
+                  label: 'Resume',
+                  icon: 'play',
+                  kind: ToneButtonKind.secondary,
+                  compact: true,
+                  height: 44,
+                  onPressed: () => ref
+                      .read(backupQueueControllerProvider.notifier)
+                      .resume(currentJob.id),
+                )
+              else
+                ToneButton(
+                  label: 'Pause',
+                  icon: 'pause',
+                  kind: ToneButtonKind.secondary,
+                  compact: true,
+                  height: 44,
+                  onPressed: () => ref
+                      .read(backupQueueControllerProvider.notifier)
+                      .pause(currentJob.id),
+                ),
               ToneButton(
                 label: 'Cancel',
                 kind: ToneButtonKind.quiet,
                 compact: true,
+                height: 44,
                 onPressed: () => ref
                     .read(backupQueueControllerProvider.notifier)
                     .cancel(currentJob.id),
               ),
-              const SizedBox(width: 12),
               ToneButton(
                 label: 'Details',
                 kind: ToneButtonKind.quiet,
                 compact: true,
+                height: 44,
                 onPressed: onOpenQueue,
               ),
             ],
@@ -962,30 +1016,39 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       );
       widgets.add(const SizedBox(height: 8));
       widgets.add(
-        Row(
-          children: [
-            if (onRetry != null) ...[
-              ToneButton(
-                label: retrying ? 'Retrying…' : 'Retry failed',
+        onRetry != null
+            ? ToneButtonPair(
+                first: ToneButton(
+                  label: retrying ? 'Retrying…' : 'Retry failed',
+                  kind: ToneButtonKind.quiet,
+                  compact: true,
+                  height: 44,
+                  onPressed: retrying ? null : onRetry,
+                ),
+                second: ToneButton(
+                  label: 'Details',
+                  kind: ToneButtonKind.quiet,
+                  compact: true,
+                  height: 44,
+                  onPressed: onOpenQueue,
+                ),
+              )
+            : ToneButton(
+                label: 'Details',
                 kind: ToneButtonKind.quiet,
                 compact: true,
-                onPressed: retrying ? null : onRetry,
+                height: 44,
+                onPressed: onOpenQueue,
               ),
-              const SizedBox(width: 12),
-            ],
-            ToneButton(
-              label: 'Details',
-              kind: ToneButtonKind.quiet,
-              compact: true,
-              onPressed: onOpenQueue,
-            ),
-          ],
-        ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: widgets,
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: widgets,
+      ),
     );
   }
 
@@ -1044,6 +1107,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   Widget _buildTagsSection(bool isLoading) {
     final mono = context.mono;
+    final wide = MediaQuery.sizeOf(context).width >= 760;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1053,13 +1117,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             if (_loadingTags)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 8),
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    semanticsLabel: 'Loading tag suggestions',
-                  ),
+                child: ToneLoader(
+                  size: 16,
+                  semanticLabel: 'Loading tag suggestions',
                 ),
               )
             else
@@ -1067,20 +1127,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 label: 'Refresh suggestions',
                 onTap: isLoading
                     ? null
-                    : () => _loadTagSuggestions(_passwordController.text),
+                    : () => _loadTagSuggestions(_resolvedRepository?.id ?? ''),
               ),
           ],
         ),
         const SizedBox(height: 8),
-        const ToneFieldLabel('Tag'),
-        const SizedBox(height: 8),
+        if (!wide) ...[const ToneFieldLabel('Tag'), const SizedBox(height: 8)],
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: TextFormField(
                 controller: _tagController,
-                enabled: !isLoading,
+                readOnly: isLoading,
                 validator: (value) => _validatePendingAddField(
                   value,
                   label: 'tag',
@@ -1088,6 +1147,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   validateValue: _validateTagValue,
                 ),
                 textInputAction: TextInputAction.done,
+                onChanged: (_) {
+                  if (wide) setState(() {});
+                },
                 onFieldSubmitted: (_) => _tryAddTagValue(),
                 style: TextStyle(
                   fontFamily: 'Inter',
@@ -1142,18 +1204,28 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            ToneLink(label: 'Add', onTap: isLoading ? null : _tryAddTagValue),
+            if (!wide || _tagController.text.trim().isNotEmpty) ...[
+              const SizedBox(width: 8),
+              ToneLink(label: 'Add', onTap: isLoading ? null : _tryAddTagValue),
+            ],
           ],
         ),
         if (_selectedTags.isNotEmpty) ...[
           const SizedBox(height: 8),
-          _QuietList(
-            values: _selectedTags,
-            emptyLabel: 'No tags selected',
-            onRemove: isLoading
-                ? null
-                : (value) => _removeValue(_selectedTags, value),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final tag in _selectedTags)
+                ToneChoiceChip(
+                  label: tag,
+                  icon: 'tag',
+                  selected: true,
+                  onTap: isLoading
+                      ? null
+                      : () => setState(() => _removeValue(_selectedTags, tag)),
+                ),
+            ],
           ),
         ],
       ],
@@ -1242,34 +1314,50 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     bool showIncludePatterns = true,
   }) {
     final mono = context.mono;
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final toggleLabel = _showAdvanced
+        ? 'Hide advanced options'
+        : 'Advanced options';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ToneGroupCard(
-          children: [
-            ToneListRow(
-              title: _showAdvanced
-                  ? 'Hide advanced options'
-                  : 'Advanced options',
-              minHeight: 48,
-              showChevron: false,
-              trailing: QuietGlyph(
-                _showAdvanced ? 'chevron-up' : 'chevron-down',
-                size: 16,
-                color: mono.muted,
+        if (wide)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: _showAdvanced ? 210 : 180,
+              child: ToneButton(
+                label: toggleLabel,
+                kind: ToneButtonKind.secondary,
+                compact: true,
+                height: 36,
+                expand: true,
+                onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
               ),
-              onTap: () => setState(() => _showAdvanced = !_showAdvanced),
             ),
-          ],
-        ),
+          )
+        else
+          ToneGroupCard(
+            children: [
+              ToneListRow(
+                title: toggleLabel,
+                minHeight: 48,
+                showChevron: false,
+                trailing: QuietGlyph(
+                  _showAdvanced ? 'chevron-up' : 'chevron-down',
+                  size: 16,
+                  color: mono.muted,
+                ),
+                onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+              ),
+            ],
+          ),
         if (_showAdvanced) ...[
           const SizedBox(height: 24),
           if (showTags) ...[
             _buildTagsSection(isLoading),
             const SizedBox(height: 32),
           ],
-          _buildFiltersSection(isLoading, includePatterns: showIncludePatterns),
-          const SizedBox(height: 24),
           ToneGroupCard(
             children: [
               ToneToggleRow(
@@ -1334,7 +1422,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           const SizedBox(height: 8),
           TextFormField(
             controller: _excludeLargerThanController,
-            enabled: !isLoading,
+            readOnly: isLoading,
             validator: _validateExcludeLargerThan,
             style: TextStyle(
               fontFamily: 'Inter',
@@ -1344,6 +1432,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ),
             decoration: toneInputDecoration(context, hintText: '10M, 500K, 2G'),
           ),
+          const SizedBox(height: 24),
+          _buildFiltersSection(isLoading, includePatterns: showIncludePatterns),
           const SizedBox(height: 24),
           _PatternEditor(
             controller: _excludeIfPresentController,
@@ -1370,7 +1460,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Widget _buildReviewSection(bool isLoading, RepositoryConfig? repository) {
-    final mono = context.mono;
     final tagSummary = _selectedTags.join(', ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1382,56 +1471,33 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ToneValueRow(
               label: 'Target',
               value: repository?.name ?? 'Choose a backup first',
+              minHeight: 64,
             ),
             ToneValueRow(
               label: 'Sources',
               value: _sourceCountLabel(_selectedSourceCount),
+              minHeight: 64,
             ),
             if (tagSummary.isNotEmpty)
-              ToneValueRow(label: 'Tags', value: tagSummary),
+              ToneValueRow(label: 'Tags', value: tagSummary, minHeight: 64),
           ],
         ),
-        // The vault already holds this location's password; only ask when it
-        // is missing.
-        if (repository == null || repository.password.isEmpty) ...[
-          const SizedBox(height: 24),
-          const ToneFieldLabel('Backup password'),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _passwordController,
-            obscureText: _obscurePassword,
-            enabled: !isLoading,
-            validator: (value) =>
-                _validateRequiredValue(value, 'Backup password'),
-            onChanged: (value) {
-              if (_availableTags.isEmpty && value.trim().isNotEmpty) {
-                _loadTagSuggestions(value);
-              }
-            },
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 15,
-              height: 20 / 15,
-              color: mono.ink,
-            ),
-            decoration: toneInputDecoration(
-              context,
-              suffixIcon: IconButton(
-                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-                icon: QuietGlyph('eye', size: 18, color: mono.muted),
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-              ),
-            ),
-          ),
-        ],
         const SizedBox(height: 24),
-        ToneButton(
-          label: 'Run backup',
-          icon: 'hard-drive-upload',
-          expand: true,
-          loading: _submitting,
-          onPressed: isLoading || _selectedSourceCount == 0 ? null : _submit,
+        Builder(
+          builder: (context) {
+            final button = ToneButton(
+              label: 'Run backup',
+              icon: 'hard-drive-upload',
+              expand: true,
+              loading: _submitting,
+              onPressed: isLoading ? null : _submit,
+            );
+            if (MediaQuery.sizeOf(context).width < 760) return button;
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(width: 260, child: button),
+            );
+          },
         ),
         if (_selectedSourceCount == 0) ...[
           const SizedBox(height: 12),
@@ -1447,6 +1513,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appRuntimeProfileProvider);
     final isLoading = _submitting;
     final queueState = ref.watch(backupQueueControllerProvider);
     final jobs = queueState.jobs;
@@ -1461,7 +1528,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           showToneToast(
             context,
             message: job.statusMessage,
-            sub: job.repository.name,
+            sub: _protectedSub(job),
             type: ToneToastType.success,
           );
         });
@@ -1469,13 +1536,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     });
     final activeCount = jobs.where((job) => job.isActive).length;
     final queuedCount = jobs.where((job) => job.isQueued).length;
+    final pausedCount = jobs.where((job) => job.isPaused).length;
     final failedCount = jobs
         .where((job) => job.status == BackupQueueJobStatus.failed)
         .length;
-    final attentionCount = activeCount + queuedCount + failedCount;
+    final attentionCount =
+        activeCount + queuedCount + failedCount + pausedCount;
     BackupQueueJob? currentQueueJob;
     for (final job in jobs.reversed) {
-      if (job.isActive || job.isQueued) {
+      if (job.isActive || job.isQueued || job.isPaused) {
         currentQueueJob = job;
         break;
       }
@@ -1498,6 +1567,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         !isDone &&
         activeCount == 0 &&
         queuedCount == 0 &&
+        pausedCount == 0 &&
         latestFailedJob != null;
 
     final queueButton = jobs.isEmpty
@@ -1537,8 +1607,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             lastQueuedJob.repository.name,
             if (_finishedLabel(lastQueuedJob.finishedAt).isNotEmpty)
               _finishedLabel(lastQueuedJob.finishedAt),
-            if (lastQueuedJob.progress.totalFiles > 0)
-              '${lastQueuedJob.progress.totalFiles} files',
+            if ((lastQueuedJob.progress.totalFiles > 0
+                    ? lastQueuedJob.progress.totalFiles
+                    : (lastQueuedJob.resultData?['files'] as num?)?.toInt() ??
+                          0) >
+                0)
+              '${lastQueuedJob.progress.totalFiles > 0 ? lastQueuedJob.progress.totalFiles : (lastQueuedJob.resultData?['files'] as num?)?.toInt()} files',
           ].join(' · '),
         ),
       ] else if (isFailureOnly && failedJob != null) ...[
@@ -1598,7 +1672,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           showTags: !wide,
           showIncludePatterns: !wide,
         ),
-        const SizedBox(height: 32),
+        const SizedBox(height: 16),
         _buildReviewSection(isLoading, repository),
       ],
     ];
@@ -1634,26 +1708,35 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             children: mainChildren,
           );
 
-    return QuietPage(
-      maxWidth: wide ? 1160 : 720,
-      child: Form(
-        key: _formKey,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TonePushedHeader(
-              title: 'Back up',
-              subtitle: repository == null
-                  ? 'Choose a backup first'
-                  : 'One-time backup to ${repository.name}',
-              onBack: () => Navigator.of(context).maybePop(),
-              trailing: queueButton,
-            ),
-            const SizedBox(height: 24),
-            body,
-            const SizedBox(height: 48),
-          ],
+    final inlineJobIds = <String>[
+      for (final job in jobs)
+        if (!job.isTerminal) 'backup-${job.id}',
+    ];
+    return InlineJobRegistration(
+      jobIds: inlineJobIds,
+      child: QuietPage(
+        maxWidth: wide ? 1200 : 720,
+        child: Form(
+          key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TonePushedHeader(
+                title: 'Back up',
+                subtitle: repository == null
+                    ? 'Choose a backup first'
+                    : 'One-time backup to ${repository.name}',
+                onBack: () => Navigator.of(context).maybePop(),
+                trailing: queueButton,
+                wideEdgeOutset: 80,
+                wideSubtitleGap: 4,
+              ),
+              const SizedBox(height: 24),
+              body,
+              const SizedBox(height: 48),
+            ],
+          ),
         ),
       ),
     );
@@ -1686,8 +1769,8 @@ class _QuietList extends StatelessWidget {
           .map(
             (value) => ToneListRow(
               title: showPathSubtitle ? friendlyFolderName(value) : value,
-              subtitle: showPathSubtitle ? value : null,
-              minHeight: 56,
+              subtitle: showPathSubtitle ? friendlyFolderPath(value) : null,
+              minHeight: 64,
               showChevron: false,
               trailing: onRemove == null
                   ? null
@@ -1726,30 +1809,25 @@ class _PatternEditor extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ToneFieldLabel(label),
-        const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: controller,
-                enabled: enabled,
-                validator: validator,
-                textInputAction: TextInputAction.done,
-                onFieldSubmitted: (_) => onAdd(),
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 15,
-                  height: 20 / 15,
-                  color: mono.ink,
-                ),
-                decoration: toneInputDecoration(context, hintText: hintText),
-              ),
-            ),
-            const SizedBox(width: 8),
-            ToneLink(label: 'Add', onTap: enabled ? onAdd : null),
-          ],
+        ToneSectionHeader(
+          label,
+          actionLabel: 'Add',
+          onAction: enabled ? onAdd : null,
+        ),
+        const SizedBox(height: 2),
+        TextFormField(
+          controller: controller,
+          readOnly: !enabled,
+          validator: validator,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => onAdd(),
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 15,
+            height: 20 / 15,
+            color: mono.ink,
+          ),
+          decoration: toneInputDecoration(context, hintText: hintText),
         ),
         if (values.isNotEmpty) ...[
           const SizedBox(height: 8),

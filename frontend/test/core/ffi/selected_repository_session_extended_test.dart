@@ -42,8 +42,13 @@ class _SpyFfiRepository implements FFIRepository {
   }
 
   @override
-  Future<void> registerRemote(String name, Map<String, String> config) async {
+  Future<String> registerRemote(
+    String name,
+    Map<String, String> config, {
+    String workspaceId = '',
+  }) async {
     registers++;
+    return '{"loginToken":"test-token"}';
   }
 
   @override
@@ -61,7 +66,6 @@ const localRepo = RepositoryConfig(
   id: '1',
   name: 'Local',
   path: '/var/data',
-  password: 'pw',
   type: 'local',
 );
 
@@ -69,7 +73,6 @@ const s3Repo = RepositoryConfig(
   id: '2',
   name: 'S3',
   path: 'my-bucket/backups',
-  password: 'pw',
   type: 's3',
   remoteName: 'prod-minio',
   rcloneConfig: '{"type":"s3"}',
@@ -79,7 +82,6 @@ const driveRepo = RepositoryConfig(
   id: '3',
   name: 'Drive',
   path: 'folder/backups',
-  password: 'pw',
   type: 'drive',
   remoteName: 'gdrive-main',
   rcloneConfig: '{"type":"drive","token":"stale"}',
@@ -153,13 +155,7 @@ void main() {
     );
 
     test('effectiveRemoteForRepository returns type for non-local without remoteName', () {
-      const r = RepositoryConfig(
-        id: '4',
-        name: 'X',
-        path: '/p',
-        password: 'pw',
-        type: 's3',
-      );
+      const r = RepositoryConfig(id: '4', name: 'X', path: '/p', type: 's3');
       expect(
         SelectedRepositorySessionFacade.effectiveRemoteForRepository(r),
         's3',

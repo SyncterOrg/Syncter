@@ -9,6 +9,7 @@ import 'package:syncter/src/core/widgets/tone/tone_checkbox.dart';
 import 'package:syncter/src/core/widgets/tone/tone_choice_chip.dart';
 import 'package:syncter/src/core/widgets/tone/tone_code_input.dart';
 import 'package:syncter/src/core/widgets/tone/tone_field.dart';
+import 'package:syncter/src/core/widgets/tone/tone_icon.dart';
 import 'package:syncter/src/core/widgets/tone/tone_icon_button.dart';
 import 'package:syncter/src/core/widgets/tone/tone_link.dart';
 import 'package:syncter/src/core/widgets/tone/tone_pushed_header.dart';
@@ -227,10 +228,10 @@ void main() {
         ),
       ),
     );
-    expect(tester.widget<Checkbox>(find.byKey(key)).value, isFalse);
+    expect(tester.widget<ToneCheckbox>(find.byKey(key)).value, isFalse);
     await tester.tap(find.byKey(key));
     await tester.pump();
-    expect(tester.widget<Checkbox>(find.byKey(key)).value, isTrue);
+    expect(tester.widget<ToneCheckbox>(find.byKey(key)).value, isTrue);
     expect(find.text('I saved it'), findsOneWidget);
   });
 
@@ -426,6 +427,121 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+
+  testWidgets('ToneGroupCard hairlines do not add height and ToneCard has no inset', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      SizedBox(
+        width: 300,
+        child: ToneGroupCard(
+          children: const [
+            SizedBox(height: 56, child: Align(alignment: Alignment.topLeft, child: Text('one'))),
+            SizedBox(height: 56, child: Align(alignment: Alignment.topLeft, child: Text('two'))),
+          ],
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(ToneGroupCard)).height, 112);
+    final card = tester.getRect(find.byType(ToneCard).first);
+    final one = tester.getRect(find.text('one'));
+    expect(one.left, card.left);
+    final two = tester.getRect(find.text('two'));
+    expect(two.top - one.top, 56);
+  });
+
+  testWidgets('ToneListRow matches the design leading offsets and fixed heights', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      SizedBox(
+        width: 520,
+        child: ToneGroupCard(
+          children: [
+            ToneListRow(
+              title: 'Edit pair',
+              leading: const ToneRowGlyph('pencil'),
+              height: 56,
+              showChevron: true,
+              onTap: () {},
+            ),
+            ToneListRow(
+              title: 'Delete pair',
+              leading: const ToneRowGlyph('trash', danger: true),
+              height: 56,
+              showChevron: false,
+              onTap: () {},
+            ),
+            ToneListRow(
+              title: 'Schedule',
+              subtitle: 'Daily at 13:00',
+              leading: const ToneTile(role: ToneRole.amber, icon: 'calendar', size: 40),
+              showChevron: true,
+            ),
+          ],
+        ),
+      ),
+    );
+    final card = tester.getRect(find.byType(ToneCard).first);
+    final edit = tester.getRect(find.text('Edit pair'));
+    final delete = tester.getRect(find.text('Delete pair'));
+    final schedule = tester.getRect(find.text('Schedule'));
+    expect(edit.left - card.left, 56);
+    expect(delete.left - card.left, 56);
+    expect(delete.top - edit.top, 56);
+    expect(schedule.left - card.left, 68);
+    final row = tester.getRect(find.byType(ToneListRow).first);
+    expect(row.height, 56);
+  });
+
+  testWidgets('section captions and button labels use the design typography', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      Column(
+        children: [
+          ToneSectionHeader('Recent runs', actionLabel: 'See all', onAction: () {}),
+          ToneButton(label: 'Run now', onPressed: () {}),
+        ],
+      ),
+    );
+    final caption = tester.widget<Text>(find.text('RECENT RUNS'));
+    expect(caption.style?.fontSize, 10);
+    expect(caption.style?.fontWeight, FontWeight.w400);
+    expect(caption.style?.letterSpacing, 1.4);
+    final action = tester.widget<Text>(find.text('See all'));
+    expect(action.style?.fontSize, 12.5);
+    expect(action.style?.fontWeight, FontWeight.w400);
+    final button = tester.widget<Text>(find.text('RUN NOW'));
+    expect(button.style?.fontSize, 11.5);
+    expect(button.style?.fontWeight, FontWeight.w400);
+    expect(button.style?.letterSpacing, 1.4);
+  });
+
+  testWidgets('ToneLink muted uses 500 and accent uses 600', (tester) async {
+    final accent = ToneRole.device.accent(Brightness.dark);
+    await _pump(
+      tester,
+      Column(
+        children: [
+          ToneLink(label: 'Muted link', onTap: () {}),
+          ToneLink(label: 'Accent link', color: accent, onTap: () {}),
+        ],
+      ),
+    );
+    expect(
+      tester.widget<Text>(find.text('Muted link')).style?.fontWeight,
+      FontWeight.w500,
+    );
+    expect(
+      tester.widget<Text>(find.text('Accent link')).style?.fontWeight,
+      FontWeight.w600,
+    );
+  });
+
   testWidgets('ToneBanner action button keeps its 88 px minimum width', (
     tester,
   ) async {
@@ -466,4 +582,37 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('busy form fields keep their normal, undimmed look', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await _pump(
+      tester,
+      Column(
+        children: [
+          ToneField(controller: controller, label: 'Email', enabled: false),
+          const SizedBox(height: 12),
+          const ToneSelectField<String>(
+            label: 'Role',
+            value: 'Read',
+            options: [ToneSelectOption(value: 'Read', label: 'Read')],
+            onChanged: null,
+          ),
+          const SizedBox(height: 12),
+          const ToneToggleRow(
+            title: 'Dry run',
+            value: false,
+            enabled: false,
+            onChanged: _noopToggle,
+          ),
+        ],
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Opacity), findsNothing);
+  });
 }
+
+void _noopToggle(bool value) {}

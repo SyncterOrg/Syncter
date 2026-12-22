@@ -4,7 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/scheduler.dart';
+import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/ignore/ignore_problem.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/utils/user_facing_errors.dart';
@@ -14,8 +17,11 @@ import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
-import '../../settings/data/sync_preferences_service.dart';
-import '../../sync/data/mirrored_repository_sync_service.dart';
+import '../../permissions/application/folder_permissions_controller.dart';
+import '../../permissions/application/notification_permission_controller.dart';
+import '../../permissions/data/folder_permission_service.dart';
+import '../../permissions/data/storage_access_service.dart';
+import '../../permissions/domain/folder_access.dart';
 import '../data/pending_backup_store.dart';
 import '../domain/backup_plan.dart';
 
@@ -65,9 +71,25 @@ class BackupQueueJob {
   final String? errorMessage;
   final DateTime? finishedAt;
 
+  /// Files the engine skipped inside readable sources, and the chosen folders
+  /// that were empty (kept in the version when other folders had files).
+  final int skippedCount;
+  final List<BackupPathIssue> skipped;
+  final List<String> emptySources;
+  final bool allExcluded;
+  final List<IgnoreProblem> ignoreProblems;
+
+  /// Exact problem total when [ignoreProblems] is capped (contract section 5).
+  final int? ignoreProblemsCount;
+
   /// Retry temporary failures on its own. Scheduled backups leave retries
   /// to the sync job queue, which owns their schedule.
   final bool autoRetry;
+
+  /// True while the user paused the job. Its status stays
+  /// [BackupQueueJobStatus.cancelled] as the closest existing UI state; the
+  /// separate flag keeps pause distinct from Cancel, which drops the job.
+  final bool paused;
 
   /// Failed attempts so far.
   final int attempt;
@@ -92,8 +114,17 @@ class BackupQueueJob {
     this.autoRetry = true,
     this.attempt = 0,
     this.retryAt,
+    this.paused = false,
     this.error,
+    this.skippedCount = 0,
+    this.skipped = const [],
+    this.emptySources = const [],
+    this.allExcluded = false,
+    this.ignoreProblems = const [],
+    this.ignoreProblemsCount,
   });
+
+  bool get hasSkippedFiles => skippedCount > 0;
 
   BackupQueueJob copyWith({
     BackupQueueJobStatus? status,
@@ -104,8 +135,15 @@ class BackupQueueJob {
     DateTime? finishedAt,
     int? attempt,
     DateTime? retryAt,
+    bool? paused,
     Object? error,
     bool clearError = false,
+    int? skippedCount,
+    List<BackupPathIssue>? skipped,
+    List<String>? emptySources,
+    bool? allExcluded,
+    List<IgnoreProblem>? ignoreProblems,
+    int? ignoreProblemsCount,
   }) => BackupQueueJob(
     id: id,
     repository: repository,
@@ -120,7 +158,14 @@ class BackupQueueJob {
     autoRetry: autoRetry,
     attempt: attempt ?? this.attempt,
     retryAt: retryAt ?? this.retryAt,
+    paused: paused ?? this.paused,
     error: error ?? this.error,
+    skippedCount: skippedCount ?? this.skippedCount,
+    skipped: skipped ?? this.skipped,
+    emptySources: emptySources ?? this.emptySources,
+    allExcluded: allExcluded ?? this.allExcluded,
+    ignoreProblems: ignoreProblems ?? this.ignoreProblems,
+    ignoreProblemsCount: ignoreProblemsCount ?? this.ignoreProblemsCount,
   );
 
   bool get isActive =>
@@ -129,13 +174,18 @@ class BackupQueueJob {
       status == BackupQueueJobStatus.finalizing;
 
   bool get isTerminal =>
-      status == BackupQueueJobStatus.succeeded ||
-      status == BackupQueueJobStatus.failed ||
-      status == BackupQueueJobStatus.cancelled;
+      !paused &&
+      (status == BackupQueueJobStatus.succeeded ||
+          status == BackupQueueJobStatus.failed ||
+          status == BackupQueueJobStatus.cancelled);
 
   bool get isQueued => status == BackupQueueJobStatus.queued;
 
-  /// Not started yet, or waiting out a retry: cancelling needs no engine.
+  /// Paused by the user; resumes on Resume or the next app launch.
+  bool get isPaused => paused;
+
+  /// Not started yet, or waiting out a retry: pausing or cancelling needs no
+  /// engine.
   bool get isPending =>
       isQueued || status == BackupQueueJobStatus.waitingToRetry;
 
@@ -165,12 +215,17 @@ class BackupQueueJob {
   }
 
   String get statusMessage {
+    if (paused) {
+      return 'Paused. Resume to continue; most data already uploaded is reused.';
+    }
     if (status == BackupQueueJobStatus.cancelled) {
-      return 'Stopped before it finished. Resume to continue; '
-          'most data already uploaded is reused.';
+      return 'Cancelled. The next backup reuses what was already uploaded.';
     }
     if (errorMessage?.trim().isNotEmpty == true) {
       return errorMessage!.trim();
+    }
+    if (hasSkippedFiles && status == BackupQueueJobStatus.succeeded) {
+      return 'Backed up, $skippedCount ${skippedCount == 1 ? 'file' : 'files'} skipped';
     }
     if (dryRun && isTerminal && status == BackupQueueJobStatus.succeeded) {
       return 'Dry run finished. No version was created.';
@@ -216,16 +271,29 @@ final backupQueueControllerProvider =
 /// Automatic retries of a temporary failure before a manual backup fails.
 const backupAutoRetries = 5;
 
+/// How often a manual backup waiting for the shared backup slot tries again.
+@visibleForTesting
+Duration backupSlotRetryInterval = const Duration(milliseconds: 200);
+
 /// Wait before automatic retry [attempt] (1-based): 30 s, 1, 2, 4, 8 min.
 Duration backupRetryDelay(int attempt) =>
     Duration(seconds: 30 * (1 << (attempt - 1).clamp(0, 4)));
 
-/// Thrown by [BackupQueueController.runAndWait] when the backup was cancelled.
+/// Thrown by [BackupQueueController.runAndWait] when the backup was cancelled
+/// or dropped.
 class BackupCancelledException implements Exception {
   const BackupCancelledException();
 
   @override
   String toString() => 'Backup cancelled';
+}
+
+/// Thrown by [BackupQueueController.runAndWait] when the backup was paused.
+class BackupPausedException implements Exception {
+  const BackupPausedException();
+
+  @override
+  String toString() => 'Backup paused';
 }
 
 class BackupQueueController extends Notifier<BackupQueueState> {
@@ -235,6 +303,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
   DateTime? _lastNotificationUpdateAt;
   FFIRepository? _activeRepo;
   final _cancelRequested = <String>{};
+  final _pauseRequested = <String>{};
   final _waiters = <String, Completer<BackupQueueJob>>{};
 
   @override
@@ -256,13 +325,26 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     if (!kIsWeb &&
         !request.dryRun &&
         request.browserUploadSessionId.trim().isEmpty) {
-      await _pending(
-        (store) => store.put(
-          PendingBackup(id: id, repositoryId: repository.id, request: request),
+      await _recordPending(
+        PendingBackup(
+          id: id,
+          repositoryId: repository.id,
+          request: _jobById(id)?.request ?? request,
         ),
       );
     }
     return id;
+  }
+
+  /// Writes a job's resume record. The job may have settled while the record
+  /// was being written, before the record existed; it is removed again then,
+  /// so a finished or cancelled backup cannot resume.
+  Future<void> _recordPending(PendingBackup backup) async {
+    await _pending((store) => store.put(backup));
+    final job = _jobById(backup.id);
+    if (job == null || job.isTerminal) {
+      await _pending((store) => store.remove(backup.id));
+    }
   }
 
   /// Queues a backup and completes when it ends: with the finished job, or
@@ -282,6 +364,9 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     );
     unawaited(cancelWhen?.then((_) => cancel(id)));
     final job = await done.future;
+    if (job.isPaused) {
+      throw const BackupPausedException();
+    }
     if (job.status == BackupQueueJobStatus.cancelled) {
       throw const BackupCancelledException();
     }
@@ -291,22 +376,67 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     return job;
   }
 
-  /// Stops a job: a pending one at once, a running one through the engine.
-  /// The partial upload is kept, so running it again resumes cheaply.
+  /// Pauses a job. The engine stops gracefully and keeps what it uploaded, so
+  /// Resume (or the next app launch) continues cheaply.
+  void pause(String jobId) {
+    final job = _jobById(jobId);
+    if (job == null || job.isTerminal || job.isPaused) return;
+    // A user pause must not count towards the crash-loop guard.
+    unawaited(_pending((store) => store.resetLaunches(jobId)));
+    if (job.isPending) {
+      _updateJob(jobId, status: BackupQueueJobStatus.cancelled, paused: true);
+      return;
+    }
+    _pauseRequested.add(jobId);
+    _cancelRequested.remove(jobId);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      unawaited(ref.read(icloudDownloadControllerProvider.notifier).cancel());
+    }
+    unawaited(_cancelEngineJob(jobId));
+  }
+
+  /// Pauses every pausable job (Pause all).
+  void pauseAll() {
+    for (final job in [...state.jobs]) {
+      if (!job.isTerminal && !job.isPaused) pause(job.id);
+    }
+  }
+
+  /// Resumes a paused job where it stopped.
+  void resume(String jobId) {
+    final job = _jobById(jobId);
+    if (job == null || !job.isPaused) return;
+    _updateJob(
+      jobId,
+      status: BackupQueueJobStatus.queued,
+      paused: false,
+      clearError: true,
+      retryAt: null,
+    );
+    _ensureProcessing();
+  }
+
+  /// Drops a job: a pending or paused one at once, a running one through the
+  /// engine. It never resumes; the next backup still reuses what it uploaded.
   void cancel(String jobId) {
     final job = _jobById(jobId);
     if (job == null || job.isTerminal) return;
-    if (job.isPending) {
+    if (job.isPending || job.isPaused) {
       _updateJob(
         jobId,
         status: BackupQueueJobStatus.cancelled,
+        paused: false,
         finishedAt: DateTime.now(),
       );
       unawaited(_settle(jobId));
       return;
     }
     _cancelRequested.add(jobId);
-    unawaited(_activeRepo?.cancelBackup());
+    _pauseRequested.remove(jobId);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      unawaited(ref.read(icloudDownloadControllerProvider.notifier).cancel());
+    }
+    unawaited(_cancelEngineJob(jobId));
   }
 
   /// Re-queues manual backups that had not finished when the app last ran.
@@ -327,11 +457,11 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       final repository = repositories[entry.repositoryId];
       if (repository == null || entry.launches >= 2) continue;
       final id = await _enqueue(
-        entry.request.copyWith(password: repository.password),
+        entry.request.copyWith(backupId: repository.id),
         repository,
         autoRetry: true,
       );
-      await store.put(
+      await _recordPending(
         PendingBackup(
           id: id,
           repositoryId: repository.id,
@@ -348,7 +478,12 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     required bool autoRetry,
     Completer<BackupQueueJob>? waiter,
   }) async {
-    if (request.sources
+    // Every runner sends the saved rules: Backup now, Retry, the manual queue
+    // and the web Dart scheduler all pass through here.
+    final effectiveRequest = request.copyWith(
+      excludeRules: repository.excludeRules,
+    );
+    if (effectiveRequest.sources
         .map((path) => path.trim())
         .where((path) => path.isNotEmpty)
         .isEmpty) {
@@ -358,9 +493,9 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       );
     }
 
-    if (request.password.trim().isEmpty) {
+    if (effectiveRequest.backupId.trim().isEmpty) {
       throw const FfiException(
-        'Password must not be empty',
+        'No backup configured. Please choose a backup first.',
         code: 'INVALID_INPUT',
       );
     }
@@ -368,7 +503,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     final job = BackupQueueJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       repository: repository,
-      request: request,
+      request: effectiveRequest,
       status: BackupQueueJobStatus.queued,
       createdAt: DateTime.now(),
       autoRetry: autoRetry,
@@ -442,33 +577,154 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     _retryTimer = Timer(next.difference(DateTime.now()), _ensureProcessing);
   }
 
+  void _completeWaiter(String jobId, BackupQueueJob job) {
+    final waiter = _waiters.remove(jobId);
+    if (waiter != null && !waiter.isCompleted) waiter.complete(job);
+  }
+
   /// A job reached a final state: wake its waiter, forget it for resume.
   Future<void> _settle(String jobId) async {
     _cancelRequested.remove(jobId);
+    _pauseRequested.remove(jobId);
     final job = _jobById(jobId);
-    final waiter = _waiters.remove(jobId);
-    if (job != null && waiter != null && !waiter.isCompleted) {
-      waiter.complete(job);
+    if (job != null) _completeWaiter(jobId, job);
+    await _removePending(jobId);
+  }
+
+  /// A finished backup must leave the resume list, or the next launch runs it
+  /// again. One retry covers a failed write; a second failure is logged only.
+  Future<void> _removePending(String jobId) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await ref.read(pendingBackupStoreProvider).remove(jobId);
+        return;
+      } on Object catch (error) {
+        if (attempt == 1) {
+          debugPrint(
+            '[BackupQueue] finished backup not removed from resume list: '
+            '${error.runtimeType}',
+          );
+        }
+      }
     }
-    await _pending((store) => store.remove(jobId));
   }
 
   Future<void> _pending(Future<void> Function(PendingBackupStore) op) async {
     try {
       await op(ref.read(pendingBackupStoreProvider));
     } on Object catch (error) {
-      // Resume after a restart is best effort; the backup itself goes on.
-      debugPrint('[BackupQueue] pending backup record skipped: $error');
+      // Resume after a restart is best effort; the backup itself goes on. The
+      // error type only: its text may name a path.
+      debugPrint(
+        '[BackupQueue] pending backup record skipped: ${error.runtimeType}',
+      );
     }
   }
 
   Future<void> _runJob(String jobId) async {
+    final scheduler = kIsWeb ? null : ref.read(schedulerTransportProvider);
+    final repositoryId = _jobById(jobId)?.repository.id ?? '';
+    var slotHeld = false;
+    if (scheduler != null) {
+      final bool acquired;
+      try {
+        acquired = await _acquireBackupSlot(scheduler, jobId);
+      } on Object catch (error) {
+        if (!ref.mounted) return;
+        await _handleFailure(jobId, error, repositoryId);
+        if (_jobById(jobId)?.isTerminal ?? true) await _settle(jobId);
+        return;
+      }
+      if (!acquired) {
+        if (!ref.mounted) return;
+        final latest = _jobById(jobId);
+        if (latest != null) {
+          _completeWaiter(jobId, latest);
+          if (latest.isTerminal) await _settle(jobId);
+        }
+        return;
+      }
+      slotHeld = true;
+      if (!ref.mounted) {
+        await _releaseBackupSlot(scheduler, jobId);
+        return;
+      }
+    }
+    try {
+      await _runJobWithSlot(jobId);
+    } finally {
+      if (slotHeld && scheduler != null) {
+        await _releaseBackupSlot(scheduler, jobId);
+      }
+    }
+  }
+
+  /// Waits for the shared Go backup slot without blocking the UI isolate.
+  /// The job stays `queued` while waiting, and pause/cancel stops the wait
+  /// before any engine call is made.
+  Future<bool> _acquireBackupSlot(
+    SchedulerTransport scheduler,
+    String jobId,
+  ) async {
+    while (true) {
+      if (!ref.mounted) return false;
+      final job = _jobById(jobId);
+      if (job == null ||
+          job.isPaused ||
+          job.status != BackupQueueJobStatus.queued ||
+          _cancelRequested.contains(jobId) ||
+          _pauseRequested.contains(jobId)) {
+        return false;
+      }
+      try {
+        final result = scheduler.acquireBackupSlot(jobId: jobId);
+        if (result.acquired) return true;
+      } on SchedulerException catch (error) {
+        if (!error.isBackupBusy) rethrow;
+      }
+      await Future<void>.delayed(backupSlotRetryInterval);
+    }
+  }
+
+  Future<void> _releaseBackupSlot(
+    SchedulerTransport scheduler,
+    String jobId,
+  ) async {
+    try {
+      scheduler.releaseBackupSlot(jobId);
+    } on SchedulerException catch (error) {
+      if (!error.isNotOwner) {
+        debugPrint('[BackupQueue] release slot failed: ${error.code}');
+      }
+    } on Object catch (error) {
+      debugPrint('[BackupQueue] release slot failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _cancelEngineJob(String jobId) async {
+    if (kIsWeb) {
+      await _activeRepo?.cancelBackup();
+      return;
+    }
+    try {
+      ref.read(schedulerTransportProvider).cancelBackupJob(jobId);
+    } on SchedulerException catch (error) {
+      if (error.code != SchedulerErrorCodes.notRunning) {
+        debugPrint('[BackupQueue] cancel job failed: ${error.code}');
+      }
+    } on Object catch (error) {
+      debugPrint('[BackupQueue] cancel job failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _runJobWithSlot(String jobId) async {
     final repositorySessionFacade = ref.read(
       selectedRepositorySessionFacadeProvider,
     );
     final notificationService = ref.read(localNotificationServiceProvider);
     FFIRepository? connectedRepository;
     final repositoryId = _jobById(jobId)?.repository.id ?? '';
+    final grantedAccess = <String>[];
 
     _setActiveJob(jobId);
     _updateJob(jobId, clearError: true);
@@ -491,6 +747,74 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       if (_cancelRequested.contains(jobId)) {
         throw const FfiException('backup cancelled', code: 'CANCELLED');
       }
+      if (_pauseRequested.contains(jobId)) {
+        throw const FfiException('backup paused', code: 'CANCELLED');
+      }
+
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        final storage = await ref.read(storageAccessServiceProvider).status();
+        if (!storage.isAllowed) {
+          final folder = job.request.sources.isEmpty
+              ? null
+              : friendlyFolderName(job.request.sources.first);
+          throw FfiException(
+            'Allow access to your files to back up ${folder ?? 'your folders'}.',
+            code: 'PERMISSION_DENIED',
+          );
+        }
+      }
+
+      var backupRequest = job.request.copyWith(
+        jobId: jobId,
+        excludePaths: excludeBackupLocation(
+          job.request.excludePaths,
+          backupPath: repoConfig.path,
+          backupType: repoConfig.type,
+        ),
+      );
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final permissions = ref.read(
+          folderPermissionsControllerProvider.notifier,
+        );
+        for (final source in job.request.sources) {
+          if (await permissions.beginAccess(source)) {
+            grantedAccess.add(source);
+          }
+        }
+        if (_pauseRequested.contains(jobId) ||
+            _cancelRequested.contains(jobId)) {
+          throw const FfiException('backup cancelled', code: 'CANCELLED');
+        }
+        final IcloudDownloadResult downloaded;
+        try {
+          downloaded = await ref
+              .read(icloudDownloadControllerProvider.notifier)
+              .download(job.request.sources);
+        } on IcloudDownloadException catch (error) {
+          debugPrint('[BackupQueue] iCloud download failed: ${error.code}');
+          throw const FfiException(
+            'A chosen folder could not be read before the backup.',
+            code: 'SOURCE_UNREADABLE',
+          );
+        }
+        if (downloaded.cancelled ||
+            _pauseRequested.contains(jobId) ||
+            _cancelRequested.contains(jobId)) {
+          throw const FfiException('backup cancelled', code: 'CANCELLED');
+        }
+        if (downloaded.failedPaths.isNotEmpty) {
+          backupRequest = backupRequest.copyWith(
+            preSkipped: [
+              ...backupRequest.preSkipped,
+              for (final path in downloaded.failedPaths)
+                BackupPathIssue(path: path, reason: 'other'),
+            ],
+          );
+        }
+      }
+      if (_pauseRequested.contains(jobId) || _cancelRequested.contains(jobId)) {
+        throw const FfiException('backup cancelled', code: 'CANCELLED');
+      }
 
       await _setManualProgressPhase(
         jobId,
@@ -501,26 +825,19 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       await _refreshProgress(jobId, repo, forceNotification: true);
       _startProgressPolling(jobId, repo);
 
-      final data = await repo.backup(
-        job.request.copyWith(
-          excludePaths: excludeBackupLocation(
-            job.request.excludePaths,
-            backupPath: repoConfig.path,
-            backupType: repoConfig.type,
-          ),
-        ),
-      );
+      final result = await repo.backup(backupRequest);
+      final data = result.data;
       await _refreshProgress(jobId, repo, forceNotification: true);
       _stopProgressPolling();
 
-      final snapshotId = data['snapshot_id'] as String?;
+      final snapshotId = result.snapshotId;
       final store = ref.read(repositoryMetadataStoreProvider);
 
       final postSteps = <({String label, Future<void> Function() action})>[];
 
       if (snapshotId != null &&
           snapshotId.isNotEmpty &&
-          data['snapshot_skipped'] != true) {
+          !result.snapshotSkipped) {
         // Fetch only the new snapshot's summary while the connection is still
         // open, then append it to the store so the next provider reload sees
         // the correct fingerprint and returns from the store with zero
@@ -531,7 +848,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
             try {
               final rawEntries = await repo.getSnapshotSummariesBatch([
                 snapshotId,
-              ], repoConfig.password);
+              ], repoConfig.id);
               if (rawEntries.isNotEmpty) {
                 final newSummary = SnapshotSummary.fromJson(rawEntries.first);
                 await store.appendSnapshotToStore(
@@ -640,44 +957,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         },
       ));
 
-      final syncPreferences = await ref
-          .read(syncPreferencesServiceProvider)
-          .getSettings();
-      if (syncPreferences.syncAfterBackup &&
-          !job.dryRun &&
-          !job.snapshotSkipped) {
-        postSteps.add((
-          label: 'Syncing backup details',
-          action: () async {
-            try {
-              await ref
-                  .read(mirroredRepositorySyncServiceProvider)
-                  .pushLocalRepositories(
-                    onlyRepository: repoConfig,
-                    backupConfig: {
-                      'snapshotId': snapshotId,
-                      'snapshotSkipped': job.snapshotSkipped,
-                      'dryRun': job.dryRun,
-                      'completedAt': DateTime.now().toUtc().toIso8601String(),
-                      if (data['data_added'] != null)
-                        'dataAdded': data['data_added'],
-                      if (data['files_new'] != null)
-                        'filesNew': data['files_new'],
-                      if (data['files_changed'] != null)
-                        'filesChanged': data['files_changed'],
-                      if (data['files_unmodified'] != null)
-                        'filesUnmodified': data['files_unmodified'],
-                    },
-                  );
-            } catch (error) {
-              debugPrint(
-                '[BackupQueue] mirrored post-backup sync skipped: $error',
-              );
-            }
-          },
-        ));
-      }
-
       for (var index = 0; index < postSteps.length; index++) {
         final step = postSteps[index];
         await _setManualProgressPhase(
@@ -695,6 +974,12 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         status: BackupQueueJobStatus.succeeded,
         snapshotId: snapshotId,
         resultData: data,
+        skippedCount: result.skippedCount,
+        skipped: result.skipped,
+        emptySources: result.emptySources,
+        allExcluded: result.allExcluded,
+        ignoreProblems: result.ignoreProblems,
+        ignoreProblemsCount: result.ignoreProblemsCount,
         progress: progress.copyWith(
           running: false,
           phase: 'done',
@@ -706,13 +991,27 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       // Ask for notification permission once a backup has finished, when
       // the user has seen what they would be told about — not when they
       // tap "Start first backup" (an unexplained prompt reads as spam).
-      unawaited(notificationService.requestPermission());
+      // The permission service records that the prompt was shown, so a
+      // refusal reaches Settings' refused row.
+      unawaited(
+        ref
+            .read(notificationPermissionControllerProvider.notifier)
+            .requestPermission(),
+      );
+      final skippedFiles = finishedJob.hasSkippedFiles;
+      final successTitle = skippedFiles
+          ? 'Backed up, ${finishedJob.skippedCount} '
+                '${finishedJob.skippedCount == 1 ? 'file' : 'files'} skipped'
+          : finishedJob.snapshotSkipped
+          ? 'Backup skipped'
+          : 'Backup completed';
+      final successDetail = skippedFiles
+          ? finishedJob.repository.name
+          : finishedJob.statusMessage;
       await notificationService.showResult(
         notificationId: _notificationIdFor(jobId),
-        title: finishedJob.snapshotSkipped
-            ? 'Backup skipped'
-            : 'Backup completed',
-        body: finishedJob.statusMessage,
+        title: successTitle,
+        body: successDetail,
         success: true,
       );
       await ref
@@ -720,11 +1019,17 @@ class BackupQueueController extends Notifier<BackupQueueState> {
           .record(
             repositoryId: repositoryId,
             kind: 'backup',
-            status: finishedJob.snapshotSkipped ? 'info' : 'success',
-            title: finishedJob.snapshotSkipped
-                ? 'Backup skipped'
-                : 'Backup completed',
-            detail: finishedJob.statusMessage,
+            status: skippedFiles || finishedJob.snapshotSkipped
+                ? 'info'
+                : 'success',
+            title: successTitle,
+            detail: successDetail,
+            runComplete: true,
+            ignoreProblems: finishedJob.ignoreProblems,
+            ignoreProblemsCount: finishedJob.ignoreProblemsCount,
+            skippedCount: finishedJob.skippedCount,
+            skipped: finishedJob.skipped,
+            emptySources: finishedJob.emptySources,
           )
           .catchError((Object error) {
             debugPrint('[BackupQueue] activity ledger skipped: $error');
@@ -738,6 +1043,14 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       if (connectedRepository != null) {
         await connectedRepository.disconnect();
       }
+      if (grantedAccess.isNotEmpty && ref.mounted) {
+        final permissions = ref.read(
+          folderPermissionsControllerProvider.notifier,
+        );
+        for (final path in grantedAccess) {
+          await permissions.endAccess(path);
+        }
+      }
     }
     if (!ref.mounted) return;
     if (_jobById(jobId)?.isTerminal ?? true) await _settle(jobId);
@@ -749,26 +1062,51 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     Object error,
     String repositoryId,
   ) async {
-    debugPrint('[BackupQueue] backup failed: $error');
+    final logDetail = error is FfiException
+        ? '${error.code ?? 'FFI_ERROR'}${error.exitCode == null ? '' : ' (exit ${error.exitCode})'}'
+        : error.runtimeType.toString();
+    debugPrint('[BackupQueue] backup failed: $logDetail');
     final notificationService = ref.read(localNotificationServiceProvider);
     final job = _jobById(jobId)!;
+    if (_pauseRequested.contains(jobId) && !_cancelRequested.contains(jobId)) {
+      _pauseRequested.remove(jobId);
+      final paused = _updateJob(
+        jobId,
+        status: BackupQueueJobStatus.cancelled,
+        paused: true,
+      );
+      _completeWaiter(jobId, paused);
+      await notificationService.showResult(
+        notificationId: _notificationIdFor(jobId),
+        title: 'Backup paused',
+        body: '${job.title} is paused. Resume it to continue.',
+        success: false,
+      );
+      return;
+    }
     if (_cancelRequested.contains(jobId) ||
         (error is FfiException && error.isCancelled)) {
       _updateJob(
         jobId,
         status: BackupQueueJobStatus.cancelled,
+        paused: false,
         finishedAt: DateTime.now(),
       );
       await notificationService.showResult(
         notificationId: _notificationIdFor(jobId),
         title: 'Backup cancelled',
-        body: '${job.title} stopped. Resume it to continue.',
+        body:
+            '${job.title} cancelled. The next backup reuses what was uploaded.',
         success: false,
       );
       return;
     }
     final attempt = job.attempt + 1;
+    final sourceUnavailable =
+        error is FfiException &&
+        (error.code == 'SOURCE_UNREADABLE' || error.code == 'SOURCE_EMPTY');
     if (job.autoRetry &&
+        !sourceUnavailable &&
         isRetryableError(error) &&
         attempt <= backupAutoRetries) {
       final delay = backupRetryDelay(attempt);
@@ -797,10 +1135,32 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       errorMessage: uiErrorMessage(error),
       finishedAt: DateTime.now(),
     );
+    final failureCopy = uiErrorCopy(error);
+    final permissionDenied =
+        error is FfiException && error.code == 'PERMISSION_DENIED';
+    final failureTitle = permissionDenied
+        ? 'Backup stopped'
+        : failureCopy.label ?? 'Backup failed';
+    final failureBody = permissionDenied
+        ? backupStoppedFileAccessNotificationCopy().message
+        : failureCopy.title == null
+        ? failedJob.statusMessage
+        : failureCopy.message;
+    final stopReason = error is FfiException
+        ? switch (error.code) {
+            'SOURCE_UNREADABLE' => "A folder can't be read",
+            'SOURCE_EMPTY' =>
+              error.allExcluded
+                  ? 'No files left to back up'
+                  : 'This folder has no files',
+            'PERMISSION_DENIED' => 'File access is off',
+            _ => failureCopy.title,
+          }
+        : failureCopy.title;
     await notificationService.showResult(
       notificationId: _notificationIdFor(jobId),
-      title: 'Backup failed',
-      body: failedJob.statusMessage,
+      title: failureTitle,
+      body: failureBody,
       success: false,
     );
     await ref
@@ -809,8 +1169,10 @@ class BackupQueueController extends Notifier<BackupQueueState> {
           repositoryId: repositoryId,
           kind: 'backup',
           status: 'error',
-          title: 'Backup failed',
-          detail: failedJob.statusMessage,
+          title: failureTitle,
+          detail: stopReason == null
+              ? failedJob.statusMessage
+              : '${job.repository.name} · $stopReason',
         )
         .catchError((Object error) {
           debugPrint('[BackupQueue] activity ledger skipped: $error');
@@ -843,8 +1205,15 @@ class BackupQueueController extends Notifier<BackupQueueState> {
 
       // A cancel sent before the engine registered the backup is lost;
       // repeat it until the backup stops.
-      if (_cancelRequested.contains(jobId)) unawaited(repo.cancelBackup());
+      if (_cancelRequested.contains(jobId) || _pauseRequested.contains(jobId)) {
+        unawaited(_cancelEngineJob(jobId));
+      }
       final progress = await repo.getBackupProgress();
+      // Never attribute a scheduled or other job's engine progress to this
+      // manual job.
+      if (!kIsWeb && progress.jobId.isNotEmpty && progress.jobId != jobId) {
+        return;
+      }
       final latestJob = _jobById(jobId);
       if (latestJob == null ||
           latestJob.status != BackupQueueJobStatus.archiving) {
@@ -935,8 +1304,15 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     DateTime? finishedAt,
     int? attempt,
     DateTime? retryAt,
+    bool? paused,
     Object? error,
     bool clearError = false,
+    int? skippedCount,
+    List<BackupPathIssue>? skipped,
+    List<String>? emptySources,
+    bool? allExcluded,
+    List<IgnoreProblem>? ignoreProblems,
+    int? ignoreProblemsCount,
   }) {
     late BackupQueueJob updatedJob;
 
@@ -951,8 +1327,15 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         finishedAt: finishedAt,
         attempt: attempt,
         retryAt: retryAt,
+        paused: paused,
         error: error,
         clearError: clearError,
+        skippedCount: skippedCount,
+        skipped: skipped,
+        emptySources: emptySources,
+        allExcluded: allExcluded,
+        ignoreProblems: ignoreProblems,
+        ignoreProblemsCount: ignoreProblemsCount,
       );
       return updatedJob;
     }).toList();

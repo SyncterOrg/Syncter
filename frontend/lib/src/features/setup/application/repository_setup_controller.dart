@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -7,17 +6,21 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/utils/user_facing_errors.dart';
-import '../../auth/data/sync_client_service.dart';
-import '../../connections/data/connection_service.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/application/workspace_providers.dart';
+import '../../activity/application/activity_jobs.dart';
 import '../../connections/domain/connection.dart';
+import '../../backup/data/backup_settings_writer.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../../settings/data/sync_preferences_service.dart';
-import '../data/cloud_folder_repository.dart';
-import '../data/oauth_service.dart';
+import '../../sync/domain/sync_types.dart';
+import '../data/engine_cloud_folders.dart';
 import '../domain/cloud_folder.dart';
 
 part 'repository_setup_controller.g.dart';
+
+/// Job id of the "Creating backup location" activity job.
+const creatingBackupLocationJobId = 'creating-backup-location';
 
 // ============================================================================
 // STATE
@@ -70,12 +73,15 @@ class RepoSetupProgressState {
 @riverpod
 class RepositorySetupController extends _$RepositorySetupController {
   String? _pendingConnectionId;
+
+  /// The backup password or recovery key the person typed to connect an
+  /// existing backup. Null when a new backup is created: the engine makes its key.
   String? _pendingPassword;
+  bool _pendingUsesRecoveryKey = false;
   String? _pendingPath;
   // A double click on a folder must not create the repository twice (the
   // second init fails with "already initialized").
   bool _selectingFolder = false;
-  Map<String, String>? _pendingRcloneConfig;
   List<CloudFolder> _pendingFolders = [];
 
   void _log(String message) {
@@ -93,8 +99,8 @@ class RepositorySetupController extends _$RepositorySetupController {
     _cachedConnection = null;
     _pendingConnectionId = null;
     _pendingPassword = null;
+    _pendingUsesRecoveryKey = false;
     _pendingPath = null;
-    _pendingRcloneConfig = null;
     _pendingFolders = [];
     state = const AsyncData(RepoSetupProgressState.idle());
   }
@@ -105,16 +111,16 @@ class RepositorySetupController extends _$RepositorySetupController {
 
   Future<void> setup({
     required Connection connection,
-    required String password,
+    String? password,
     String? path,
   }) async {
     _cachedConnection = connection;
     _pendingConnectionId = connection.id;
     _pendingPassword = password;
+    _pendingUsesRecoveryKey = false;
     // The folder name typed on the create screen; it was dropped before, so
     // every cloud-drive backup was named "restic-backups".
     _pendingPath = path;
-    _pendingRcloneConfig = _decodeRcloneConfig(connection.rcloneConfig);
 
     final provider = connection.provider;
     if (provider != 'google' &&
@@ -130,10 +136,16 @@ class RepositorySetupController extends _$RepositorySetupController {
     );
 
     try {
-      final folders = await _withAccessToken(
-        (repository, accessToken) =>
-            repository.listFolders(accessToken: accessToken),
-      );
+      final remoteName = connection.id;
+      await ref
+          .read(ffiRepositoryProvider)
+          .registerRemoteFromLogin(
+            remoteName,
+            workspaceId: ref.read(activeSpaceProvider),
+          );
+      final folders = await ref
+          .read(engineCloudFoldersProvider)
+          .listFolders(remoteName);
 
       _pendingFolders = folders;
       _log('Fetched ${folders.length} folders for provider=$provider');
@@ -198,12 +210,9 @@ class RepositorySetupController extends _$RepositorySetupController {
     _showFolderPicker(detail: 'Creating "$normalizedName".', isBusy: true);
 
     try {
-      final folder = await _withAccessToken(
-        (repository, accessToken) => repository.createFolder(
-          accessToken: accessToken,
-          name: normalizedName,
-        ),
-      );
+      final folder = await ref
+          .read(engineCloudFoldersProvider)
+          .createFolder(connection.id, normalizedName);
 
       _pendingFolders = [..._pendingFolders, folder]
         ..sort(
@@ -220,63 +229,6 @@ class RepositorySetupController extends _$RepositorySetupController {
     }
   }
 
-  /// Calls the provider's folder API with the cached connection's access
-  /// token, refreshed first when it is about to expire and once more if the
-  /// provider still rejects it. Access tokens last about an hour and a saved
-  /// connection is often reused much later; without this, adding a Google
-  /// Drive or OneDrive location an hour after signing in failed with 401.
-  /// The refreshed connection is saved and also used to register the remote.
-  Future<T> _withAccessToken<T>(
-    Future<T> Function(CloudFolderRepository repository, String accessToken)
-    call,
-  ) async {
-    var connection = await _withFreshToken(_cachedConnection!);
-    final repository = ref.read(
-      cloudFolderRepositoryProvider(connection.provider),
-    );
-    try {
-      return await call(repository, _accessToken(connection));
-    } on OAuthApiException catch (error) {
-      if (!error.authRejected) rethrow;
-      _log('access token rejected; refreshing and retrying');
-      connection = await _withFreshToken(connection, force: true);
-      return call(repository, _accessToken(connection));
-    }
-  }
-
-  Future<Connection> _withFreshToken(
-    Connection connection, {
-    bool force = false,
-  }) async {
-    final oauth = ref.read(oAuthServiceProvider);
-    final config = _decodeRcloneConfig(connection.rcloneConfig);
-    final due = force
-        ? oauth.canSilentlyRefreshRcloneConfig(config)
-        : oauth.shouldRefreshRcloneConfig(config);
-    if (!due) return connection;
-    final refreshed = await oauth.refreshRcloneConfig(config);
-    final tokens = oauth.tokensFromRcloneConfig(refreshed);
-    final updated = await ref
-        .read(connectionServiceProvider)
-        .addOrUpdateConnection(
-          connection.copyWith(
-            rcloneConfig: jsonEncode(refreshed),
-            refreshToken: tokens?.refreshToken ?? connection.refreshToken,
-            tokenExpiresAt: tokens?.expiresAt ?? connection.tokenExpiresAt,
-          ),
-        );
-    _log('access token refreshed provider=${connection.provider}');
-    _cachedConnection = updated;
-    _pendingRcloneConfig = refreshed;
-    return updated;
-  }
-
-  static String _accessToken(Connection connection) {
-    final config = _decodeRcloneConfig(connection.rcloneConfig);
-    final token = jsonDecode(config['token'] ?? '{}') as Map<String, dynamic>;
-    return token['access_token'] as String;
-  }
-
   // --------------------------------------------------------------------------
   // Public API: repo creation from static config (non-OAuth backends)
   // --------------------------------------------------------------------------
@@ -284,15 +236,16 @@ class RepositorySetupController extends _$RepositorySetupController {
   Future<RepositoryConfig> createFromConnection({
     required Connection connection,
     required String path,
-    required String password,
+    String? password,
+    bool connectExisting = false,
+    bool usesRecoveryKey = false,
   }) async {
     _cachedConnection = connection;
     _pendingConnectionId = connection.id;
     _pendingPassword = password;
+    _pendingUsesRecoveryKey = usesRecoveryKey;
     _pendingPath = path;
-    _pendingRcloneConfig = _decodeRcloneConfig(connection.rcloneConfig);
-
-    return _registerRemote(_pendingRcloneConfig!);
+    return _registerRemote(connectExisting: connectExisting);
   }
 
   // --------------------------------------------------------------------------
@@ -304,142 +257,201 @@ class RepositorySetupController extends _$RepositorySetupController {
       detail: 'Connecting and preparing the repository.',
       isBusy: true,
     );
+    await _withCreateJob(() async {
+      final connection = _cachedConnection!;
+      final provider = connection.provider;
+      final typedPassword = _pendingPassword;
+      final backupId = const Uuid().v4();
+      final repoName = _pendingPath ?? 'restic-backups';
+      final effectivePath = parentPath != null
+          ? CloudFolder.joinPath(parentPath, repoName)
+          : repoName;
+      // The connection's login is named after the connection (its token).
+      final remoteName = connection.id;
 
-    final config = _pendingRcloneConfig;
-    if (config == null) throw StateError('No rclone config pending');
+      _log(
+        'Using login remote=$remoteName path=$effectivePath provider=$provider',
+      );
+      final repository = ref.read(ffiRepositoryProvider);
+      final workspaceId = ref.read(activeSpaceProvider);
+      await repository.registerRemoteFromLogin(
+        remoteName,
+        workspaceId: workspaceId,
+      );
+      // Settings name the workspace, so a workspace backup is listed in its
+      // space and its key lands in the workspace bundle.
+      await writeBackupSettings(
+        repository: repository,
+        backupId: backupId,
+        name: '$remoteName:$effectivePath',
+        policy: const SyncPolicy(),
+        storedConfig: connection.rcloneConfig,
+        storageName: connection.displayName,
+        path: effectivePath,
+        workspaceId: workspaceId,
+      );
 
-    final connection = _cachedConnection!;
-    final provider = connection.provider;
-    final password = _pendingPassword!;
-    final repoName = _pendingPath ?? 'restic-backups';
-    final effectivePath = parentPath != null
-        ? CloudFolder.joinPath(parentPath, repoName)
-        : repoName;
-    final remoteName =
-        '${provider}_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
+      final connectedExistingRepository = await _initializeOrConnectRepository(
+        repository: repository,
+        remoteName: remoteName,
+        path: effectivePath,
+        backupId: backupId,
+        password: typedPassword,
+        usesRecoveryKey: _pendingUsesRecoveryKey,
+      );
 
-    _log('Writing rclone config remoteName=$remoteName path=$effectivePath');
-    final repository = ref.read(ffiRepositoryProvider);
-    await repository.registerRemote(remoteName, config);
-
-    final connectedExistingRepository = await _initializeOrConnectRepository(
-      repository: repository,
-      remoteName: remoteName,
-      path: effectivePath,
-      password: password,
-    );
-
-    final repositoryConfig = await _persistRepositoryConfig(
-      remoteName: remoteName,
-      path: effectivePath,
-      password: password,
-      rcloneConfig: config,
-      connectedExistingRepository: connectedExistingRepository,
-      doneTitle: 'Backup ready',
-      doneDetail: connectedExistingRepository
-          ? 'The existing backup was connected and is ready to use.'
-          : 'The connection succeeded and the backup is available to use.',
-    );
-
-    _mirrorToServer(
-      provider: provider,
-      remoteName: remoteName,
-      rcloneConfig: config,
-      repository: repositoryConfig,
-    );
+      await _persistRepositoryConfig(
+        backupId: backupId,
+        remoteName: remoteName,
+        path: effectivePath,
+        storedConfig: connection.rcloneConfig,
+        connectedExistingRepository: connectedExistingRepository,
+        doneTitle: 'Backup ready',
+        doneDetail: connectedExistingRepository
+            ? 'The existing backup was connected and is ready to use.'
+            : 'The connection succeeded and the backup is available to use.',
+      );
+    });
   }
 
   // --------------------------------------------------------------------------
   // Internal: register remote and create repo
   // --------------------------------------------------------------------------
 
-  Future<RepositoryConfig> _registerRemote(
-    Map<String, String> rcloneConfig,
-  ) async {
-    final connection = _cachedConnection!;
-    final provider = connection.provider;
-    final password = _pendingPassword!;
-    final rawPath = _pendingPath ?? '';
+  Future<RepositoryConfig> _registerRemote({
+    bool connectExisting = false,
+  }) async {
+    return _withCreateJob(() async {
+      final connection = _cachedConnection!;
+      final typedPassword = _pendingPassword;
+      final backupId = const Uuid().v4();
+      final rawPath = _pendingPath ?? '';
 
-    final remoteName =
-        '${provider}_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
-    final effectivePath = rawPath;
+      // The connection's login is named after the connection (its token).
+      final remoteName = connection.id;
+      final effectivePath = rawPath;
 
-    _setProgress(
-      RepoSetupStep.registeringRemote,
-      title: 'Connecting cloud backend',
-      detail: 'Writing the cloud remote configuration.',
-    );
+      _setProgress(
+        RepoSetupStep.registeringRemote,
+        title: 'Connecting cloud backend',
+        detail: 'Using the saved sign-in for this storage.',
+      );
 
-    final repository = ref.read(ffiRepositoryProvider);
-    await repository.registerRemote(remoteName, rcloneConfig);
+      final repository = ref.read(ffiRepositoryProvider);
+      await repository.registerRemoteFromLogin(
+        remoteName,
+        workspaceId: ref.read(activeSpaceProvider),
+      );
+      if (!connectExisting) {
+        await writeBackupSettings(
+          repository: repository,
+          backupId: backupId,
+          name: '$remoteName:$effectivePath',
+          policy: const SyncPolicy(),
+          storedConfig: connection.rcloneConfig,
+          storageName: connection.displayName,
+          path: effectivePath,
+          workspaceId: ref.read(activeSpaceProvider),
+        );
+      }
 
-    _setProgress(
-      RepoSetupStep.initializingRepository,
-      title: 'Creating encrypted backup',
-      detail: 'Preparing the encrypted backup in cloud storage.',
-    );
+      _setProgress(
+        RepoSetupStep.initializingRepository,
+        title: 'Creating encrypted backup',
+        detail: 'Preparing the encrypted backup in cloud storage.',
+      );
 
-    final connectedExistingRepository = await _initializeOrConnectRepository(
-      repository: repository,
-      remoteName: remoteName,
-      path: effectivePath,
-      password: password,
-    );
+      final connectedExistingRepository = await _initializeOrConnectRepository(
+        repository: repository,
+        remoteName: remoteName,
+        path: effectivePath,
+        backupId: backupId,
+        password: typedPassword,
+        connectExisting: connectExisting,
+        usesRecoveryKey: _pendingUsesRecoveryKey,
+      );
 
-    final repositoryConfig = await _persistRepositoryConfig(
-      remoteName: remoteName,
-      path: effectivePath,
-      password: password,
-      rcloneConfig: rcloneConfig,
-      connectedExistingRepository: connectedExistingRepository,
-      doneTitle: 'Backup ready',
-      doneDetail: connectedExistingRepository
-          ? 'The existing backup was connected and is ready to use.'
-          : 'The connection succeeded and the backup is available to use.',
-    );
+      final repositoryConfig = await _persistRepositoryConfig(
+        backupId: backupId,
+        remoteName: remoteName,
+        path: effectivePath,
+        storedConfig: connection.rcloneConfig,
+        connectedExistingRepository: connectedExistingRepository,
+        doneTitle: 'Backup ready',
+        doneDetail: connectedExistingRepository
+            ? 'The existing backup was connected and is ready to use.'
+            : 'The connection succeeded and the backup is available to use.',
+      );
 
-    _mirrorToServer(
-      provider: provider,
-      remoteName: remoteName,
-      rcloneConfig: rcloneConfig,
-      repository: repositoryConfig,
-    );
-
-    return repositoryConfig;
+      return repositoryConfig;
+    });
   }
 
+  Future<T> _withCreateJob<T>(Future<T> Function() action) async {
+    final jobs = ref.read(activityJobsProvider.notifier);
+    jobs.register(
+      const ActivityJob(
+        id: creatingBackupLocationJobId,
+        role: ToneRole.device,
+        icon: 'hard-drive-upload',
+        title: 'Creating backup location',
+        subtitle: 'Running in the background',
+      ),
+    );
+    try {
+      return await action();
+    } finally {
+      jobs.remove(creatingBackupLocationJobId);
+    }
+  }
+
+  /// Creates the repository, or checks the one already there when
+  /// [connectExisting]. Create on a location that already holds a backup
+  /// fails with REPOSITORY_EXISTS: the screen offers Connect existing backup
+  /// instead of connecting silently.
   Future<bool> _initializeOrConnectRepository({
     required FFIRepository repository,
     required String remoteName,
     required String path,
-    required String password,
+    required String backupId,
+    String? password,
+    bool connectExisting = false,
+    bool usesRecoveryKey = false,
   }) async {
-    try {
-      _log('Initializing restic repository remoteName=$remoteName path=$path');
-      await repository.initRepository(remoteName, path, password);
-      _log('Restic repository initialized remoteName=$remoteName');
-      return false;
-    } catch (error) {
-      if (!_isExistingRepositoryError(error)) rethrow;
-
-      _log(
-        'Repository already exists; validating credentials remoteName=$remoteName path=$path',
-      );
+    if (connectExisting) {
+      _log('Connecting existing repository remoteName=$remoteName path=$path');
+      final typed = password;
+      if (typed == null || typed.isEmpty) {
+        throw StateError('A backup password or recovery key is needed.');
+      }
+      if (usesRecoveryKey) {
+        await repository.connectBackupWithRecoveryKey(
+          backupId: backupId,
+          recoveryKey: typed,
+          remote: remoteName,
+          path: path,
+        );
+      } else {
+        await repository.connectBackupKey(backupId: backupId, password: typed);
+      }
       // Bound handle: the shared instance can be switched by another screen
       // between connecting and checking.
       final connected = await repository.connectedHandle(remoteName, path);
-      await connected.check(password);
+      await connected.check(backupId);
       _log('Existing repository connected successfully remoteName=$remoteName');
       return true;
     }
+    _log('Initializing restic repository remoteName=$remoteName path=$path');
+    await repository.initRepository(remoteName, path, backupId);
+    _log('Restic repository initialized remoteName=$remoteName');
+    return false;
   }
 
   Future<RepositoryConfig> _persistRepositoryConfig({
+    required String backupId,
     required String remoteName,
     required String path,
-    required String password,
-    required Map<String, String> rcloneConfig,
+    required String storedConfig,
     required bool connectedExistingRepository,
     required String doneTitle,
     required String doneDetail,
@@ -455,11 +467,10 @@ class RepositorySetupController extends _$RepositorySetupController {
     );
 
     final repoConfig = RepositoryConfig(
-      id: const Uuid().v4(),
+      id: backupId,
       name: '$remoteName:$path',
       path: path,
-      password: password,
-      rcloneConfig: jsonEncode(rcloneConfig),
+      rcloneConfig: storedConfig,
       type: 'rclone',
       remoteName: remoteName,
       connectionId: _pendingConnectionId,
@@ -470,50 +481,6 @@ class RepositorySetupController extends _$RepositorySetupController {
 
     _setProgress(RepoSetupStep.done, title: doneTitle, detail: doneDetail);
     return repoConfig;
-  }
-
-  void _mirrorToServer({
-    required String provider,
-    required String remoteName,
-    required Map<String, String> rcloneConfig,
-    required RepositoryConfig repository,
-  }) {
-    Future(() async {
-      try {
-        final syncPreferences = await ref
-            .read(syncPreferencesServiceProvider)
-            .getSettings();
-        if (!syncPreferences.syncOnConfigurationChange) return;
-
-        final syncService = ref.read(syncClientServiceProvider);
-        if (!syncService.isLoggedIn) return;
-
-        final connection = _cachedConnection;
-        if (connection == null) return;
-
-        final decoded =
-            jsonDecode(connection.rcloneConfig) as Map<String, dynamic>;
-        final tokenDataStr = decoded['token'] as String?;
-        final tokenData =
-            jsonDecode(tokenDataStr ?? '{}') as Map<String, dynamic>;
-        final accessToken = tokenData['access_token'] as String? ?? '';
-
-        await syncService.storeOAuthCredentials(
-          provider: provider,
-          remoteName: remoteName,
-          rcloneConfig: jsonEncode(rcloneConfig),
-          oauthToken: accessToken,
-          refreshToken: connection.refreshToken ?? '',
-          repositoryName: repository.name,
-          repositoryPath: repository.path,
-          repositoryType: repository.type,
-        );
-      } catch (e) {
-        debugPrint(
-          '[RepositorySetupController] sync mirror failed (ignored): $e',
-        );
-      }
-    });
   }
 
   // --------------------------------------------------------------------------
@@ -532,12 +499,6 @@ class RepositorySetupController extends _$RepositorySetupController {
       isBusy: isBusy,
       actionError: actionError,
     );
-  }
-
-  bool _isExistingRepositoryError(Object error) {
-    return error is FfiException &&
-        error.code == 'INIT_ERROR' &&
-        error.message.toLowerCase().contains('backup already contains keys');
   }
 
   String _describeError(Object error) {
@@ -587,21 +548,4 @@ class RepositorySetupController extends _$RepositorySetupController {
         return 0;
     }
   }
-}
-
-Map<String, String> _decodeRcloneConfig(String encoded) {
-  final decoded = jsonDecode(encoded);
-  if (decoded is! Map) {
-    throw const FormatException('Saved rclone config must be a JSON object');
-  }
-
-  final result = <String, String>{};
-  for (final entry in decoded.entries) {
-    final key = entry.key;
-    if (key is! String) {
-      throw const FormatException('Saved rclone config keys must be strings');
-    }
-    result[key] = entry.value.toString();
-  }
-  return result;
 }

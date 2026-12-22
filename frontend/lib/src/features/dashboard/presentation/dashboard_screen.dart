@@ -1,11 +1,21 @@
 import 'dart:async';
 
+import 'package:animations/animations.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../account/application/space_repositories_provider.dart';
+import '../../account/application/workspace_providers.dart';
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/scheduler_transport.dart';
+import '../../../core/ignore/pending_ignore_ask.dart';
+import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
@@ -17,30 +27,44 @@ import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_glow_card.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_icon_button.dart';
+import '../../../core/widgets/tone/tone_ignore_sheets.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
-import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
+import '../../../core/widgets/tone/tone_tap_target.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../activity/application/activity_jobs.dart';
+import '../../activity/application/inline_jobs.dart';
+import '../../activity/application/latest_run_providers.dart';
+import '../../backup/application/backup_exclude_rules_editor.dart';
 import '../../backup/application/backup_plan_provider.dart';
+import '../../backup/data/backup_settings_writer.dart';
+import '../application/other_device_backups.dart';
 import '../../backup/application/backup_queue_controller.dart';
 import '../../backup/domain/backup_plan.dart';
 import '../../backup/presentation/backup_plan_screen.dart';
 import '../../backup/presentation/backup_screen.dart';
+import '../../folder_sync/data/sync_pair_service.dart';
 import '../../folder_sync/presentation/folder_sync_screen.dart';
+import '../../permissions/application/folder_permissions_controller.dart';
+import '../../permissions/application/storage_access_controller.dart';
+import '../../permissions/domain/folder_access.dart';
+import '../../permissions/presentation/permission_widgets.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../../snapshot_browser/presentation/files_screen.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../../sync/application/sync_job_queue.dart';
 import '../../sync/data/device_conditions.dart';
+import '../../sync/data/sync_policy_service.dart';
+import '../../sync/domain/sync_types.dart';
 import '../../sync/presentation/sync_home_screen.dart';
+import '../application/device_name_provider.dart';
 import '../application/recent_files_controller.dart';
 import '../application/repository_browser_controller.dart';
 import '../data/repository_config_service.dart';
@@ -52,8 +76,13 @@ import 'activity_screen.dart';
 import 'repository_detail_screen.dart';
 import 'version_history_screen.dart';
 
+/// The selected backup pane sits beside the list only when the content column
+/// is at least this wide: 560 px list, 40 px gap, and a pane whose fact rows
+/// fit (853 px windows gave the pane about 150 px and clipped them).
+const double _sideBySideMinWidth = 820;
+
 /// Consumer home: status card, quick actions and the list of backups, in the
-/// Screen tone layout (S-14). On wide screens the selected backup's summary and
+/// Screen tone layout. On wide screens the selected backup's summary and
 /// version groups sit to the right.
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key, this.embedded = false});
@@ -68,10 +97,33 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   String? _pausedReason;
   String? _pausedForKey;
+  bool _askedOnOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askPendingOnOpen());
+  }
+
+  /// Asked once per app open on the Backup tab, after unlock.
+  Future<void> _askPendingOnOpen() async {
+    if (_askedOnOpen) return;
+    _askedOnOpen = true;
+    try {
+      final repositories = await ref.read(repositoriesProvider.future);
+      final pairs = await ref.read(syncPairServiceProvider).all();
+      if (!mounted) return;
+      await ref
+          .read(pendingIgnoreAskControllerProvider.notifier)
+          .askPendingOnOpen(repositories: repositories, pairs: pairs);
+    } on Object catch (error) {
+      debugPrint('[Dashboard] pending ignore asks skipped: $error');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final repositoriesAsync = ref.watch(repositoriesProvider);
+    final repositoriesAsync = ref.watch(spaceRepositoriesProvider);
     final storedSelectedRepositoryIdAsync = ref.watch(
       storedSelectedRepositoryIdProvider,
     );
@@ -80,14 +132,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final selected = selectedAsync.value;
     final queueState = ref.watch(backupQueueControllerProvider);
     final activeJobCount = ref.watch(activeJobCountProvider);
+    final deviceName =
+        ref.watch(deviceNameProvider).value ?? fallbackDeviceName;
     final runningJobs = queueState.jobs.where((job) => job.isActive).length;
-    final failedForSelected = selected == null
+    final pausedForSelected = selected == null
         ? false
         : queueState.jobs.any(
-            (job) =>
-                job.repository.id == selected.id &&
-                job.status == BackupQueueJobStatus.failed,
+            (job) => job.repository.id == selected.id && job.isPaused,
           );
+    final failedForSelected =
+        selected != null &&
+        _latestTerminalJob(queueState, selected.id)?.status ==
+            BackupQueueJobStatus.failed;
 
     repositoriesAsync.whenData((repositories) {
       if (repositories.isEmpty) return;
@@ -139,7 +195,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               .length +
           (selected != null &&
                   RepositoryCapabilities.describe(selected).isAvailable &&
-                  ((statsAsync?.hasError ?? false) ||
+                  ((statsAsync?.hasError ?? false) &&
+                          !(statsAsync?.error is FfiException &&
+                              (statsAsync!.error as FfiException).code ==
+                                  'LOCAL_NETWORK_DENIED') ||
                       (!_hasActiveJob(queueState, selected) &&
                           failedForSelected))
               ? 1
@@ -153,7 +212,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         final base = '$count ${count == 1 ? 'backup' : 'backups'}';
         if (runningJobs > 0) {
           subtitle = '$base · $runningJobs running';
-        } else if (paused != null) {
+        } else if (pausedForSelected || paused != null) {
           subtitle = '$base · paused';
         } else {
           subtitle = base;
@@ -166,6 +225,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           .push(MaterialPageRoute(builder: (_) => const SetupScreen()))
           .then((_) => ref.invalidate(repositoriesProvider));
     }
+
+    // A workspace space offers a new backup only to a role that creates
+    // backups, and only once this device holds the team key.
+    final canAddBackup = ref.watch(activeSpaceProvider).isEmpty
+        ? true
+        : (ref.watch(canStartBackupInSpaceProvider).asData?.value ?? false);
+    final VoidCallback? addBackupAction = canAddBackup ? openAddBackup : null;
+
+    void openEmptyActivity() => _push(context, const ActivityScreen());
+    void openEmptyFolderSync() => _push(context, const FolderSyncScreen());
+    void openEmptySync() => _push(context, const SyncHomeScreen());
+    void openEmptyRecover() =>
+        _push(context, const RestoreScreen(openPickerWhenEmpty: true));
 
     void refresh() {
       ref.invalidate(repositoriesProvider);
@@ -195,13 +267,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                KeyedSubtree(
-                  key: AppTestKeys.addRepository,
-                  child: ToneLink(label: 'Add location', onTap: openAddBackup),
-                ),
-                const SizedBox(width: 4),
                 _HomeMenuButton(
-                  onAddBackup: openAddBackup,
+                  onAddBackup: addBackupAction,
                   onRefresh: refresh,
                   repository: selected,
                   available: selected == null
@@ -229,7 +296,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         : _HomeGreeting(
             hasBackups: repositories.isNotEmpty,
             subtitle: subtitle,
-            onAddBackup: openAddBackup,
+            onAddBackup: addBackupAction,
           );
 
     Widget leftColumn = Column(
@@ -251,10 +318,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             repository: selected,
             statsAsync: statsAsync,
             onRetry: refresh,
+            onRetryFailedJob: _retryBackupJob,
             onBackUpNow: () => _backUpNow(context, ref, selected),
             onPausedChanged: setPaused,
           ),
-        if (selected != null) const SizedBox(height: 16),
+        if (selected != null) const SizedBox(height: 20),
         if (selected != null)
           _QuickActions(
             repository: selected,
@@ -267,22 +335,39 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 _push(context, FolderSyncScreen(repository: selected)),
             onSync: () => _push(context, SyncHomeScreen(repository: selected)),
           ),
-        const SizedBox(height: 24),
+        SizedBox(height: wide ? 10 : 26),
         ToneSectionHeader(
           'Your backups',
           actionLabel: '+ New',
-          onAction: openAddBackup,
+          onAction: addBackupAction,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 2),
         ToneGroupCard(
           children: [
+            // A backup card grows into its detail page (container transform).
             for (final repository in repositories)
-              _RepositoryRow(
-                repository: repository,
-                onOpen: () => _openRepository(context, ref, repository),
+              OpenContainer<void>(
+                transitionDuration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : AppMotion.page,
+                closedElevation: 0,
+                openElevation: 0,
+                closedColor: context.mono.surface,
+                openColor: context.quietCanvas,
+                closedShape: const RoundedRectangleBorder(),
+                closedBuilder: (context, open) => _RepositoryRow(
+                  repository: repository,
+                  onOpen: () {
+                    _selectRepository(ref, repository);
+                    open();
+                  },
+                ),
+                openBuilder: (context, _) =>
+                    RepositoryDetailScreen(repository: repository),
               ),
           ],
         ),
+        const OtherDeviceBackupsSection(),
         if (!widget.embedded && selected != null && recentAsync != null) ...[
           const SizedBox(height: 32),
           _RecentFilesSection(
@@ -297,36 +382,40 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
 
     final content = loading
-        ? (wide
-              ? const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 520,
-                      child: Column(
-                        children: [
-                          ToneSkeleton(rows: 3),
-                          SizedBox(height: 20),
-                          ToneSkeleton(rows: 5),
-                        ],
+        ? LayoutBuilder(
+            builder: (context, constraints) => constraints.maxWidth >= 1200
+                // The two skeleton columns need 1200 px: 520 + 280 + 400.
+                ? const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 520,
+                        child: Column(
+                          children: [
+                            ToneSkeleton(rows: 3),
+                            SizedBox(height: 24),
+                            ToneSkeleton(rows: 5),
+                          ],
+                        ),
                       ),
-                    ),
-                    SizedBox(width: 40),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          ToneSkeleton(rows: 3),
-                          SizedBox(height: 20),
-                          ToneSkeleton(rows: 4),
-                        ],
+                      SizedBox(width: 280),
+                      SizedBox(
+                        width: 400,
+                        child: Column(
+                          children: [
+                            ToneSkeleton(rows: 3),
+                            SizedBox(height: 24),
+                            ToneSkeleton(rows: 4),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                )
-              : const _DashboardSkeleton())
+                    ],
+                  )
+                : const _DashboardSkeleton(),
+          )
         : repositoriesAsync.hasError
         ? ToneEmptyState(
-            subject: ToneIllustrationSubject.error,
+            subject: ToneIllustrationSubject.offline,
             title: "Couldn't load backups",
             body: uiErrorMessage(
               repositoriesAsync.error!,
@@ -336,50 +425,106 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             onAction: refresh,
           )
         : repositories.isEmpty
-        ? ToneEmptyState(
-            subject: ToneIllustrationSubject.first,
-            title: 'No backups yet',
-            body: 'Create your first backup to protect your files.',
-            actionLabel: 'New backup',
-            actionIcon: 'plus',
-            onAction: openAddBackup,
-          )
-        : wide
-        ? Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 520, child: leftColumn),
-              const SizedBox(width: 40),
-              Expanded(
-                child: _SelectedBackupPane(
-                  repository: selected,
-                  statsAsync: statsAsync,
-                  onRestore: selected == null
-                      ? null
-                      : () => _openRestore(context, ref, selected),
-                  onBackup: selected == null
-                      ? null
-                      : () => _openBackup(context, ref, selected),
-                ),
-              ),
-            ],
-          )
-        : leftColumn;
+        ? (wide
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 128),
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: ToneEmptyState(
+                            subject: ToneIllustrationSubject.first,
+                            title: 'No backups yet',
+                            body: 'Create your first backup to protect your files.',
+                            actionLabel: addBackupAction == null
+                                ? null
+                                : 'New backup',
+                            actionIcon: 'plus',
+                            onAction: addBackupAction,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 40),
+                    SizedBox(
+                      width: 400,
+                      child: _EmptyBackupSidebar(
+                        deviceName: deviceName,
+                        onRecover: openEmptyRecover,
+                        onActivity: openEmptyActivity,
+                        onFolderSync: openEmptyFolderSync,
+                        onSync: openEmptySync,
+                      ),
+                    ),
+                  ],
+                )
+              : Padding(
+                  padding: const EdgeInsets.only(top: 22),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: ToneEmptyState(
+                      subject: ToneIllustrationSubject.first,
+                      title: 'No backups yet',
+                      body: 'Create your first backup to protect your files.',
+                      actionLabel: addBackupAction == null
+                          ? null
+                          : 'New backup',
+                      actionIcon: 'plus',
+                      onAction: addBackupAction,
+                    ),
+                  ),
+                ))
+        : LayoutBuilder(
+            builder: (context, constraints) {
+              // Gate on the room the content gets, not the window width.
+              if (constraints.maxWidth < _sideBySideMinWidth) return leftColumn;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 520, child: leftColumn),
+                  const SizedBox(width: 40),
+                  Expanded(
+                    child: _SelectedBackupPane(
+                      repository: selected,
+                      statsAsync: statsAsync,
+                      onRestore: selected == null
+                          ? null
+                          : () => _openRestore(context, ref, selected),
+                      onBackup: selected == null
+                          ? null
+                          : () => _openBackup(context, ref, selected),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
 
-    return QuietPage(
-      maxWidth: 1160,
-      vertical: 40,
-      scrollable: false,
-      child: RefreshIndicator(
-        onRefresh: () async => refresh(),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            header,
-            const SizedBox(height: 24),
-            content,
-            const SizedBox(height: 40),
-          ],
+    final inlineJobIds = <String>[
+      for (final job in queueState.jobs)
+        if (job.isActive || job.isPaused) 'backup-${job.id}',
+    ];
+    return IgnoreAskPresenter(
+      child: InlineJobRegistration(
+        jobIds: inlineJobIds,
+        child: QuietPage(
+          maxWidth: 1200,
+          vertical: 40,
+          scrollable: false,
+          child: RefreshIndicator(
+            onRefresh: () async => refresh(),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                header,
+                SizedBox(height: wide ? 30 : 16),
+                content,
+                const SizedBox(height: 40),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -398,6 +543,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   void _push(BuildContext context, Widget screen) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+  }
+
+  Future<void> _retryBackupJob(BackupQueueJob job) async {
+    try {
+      await ref
+          .read(backupQueueControllerProvider.notifier)
+          .enqueue(job.request, repository: job.repository);
+    } catch (error) {
+      if (!mounted) return;
+      showToneToast(
+        context,
+        message: uiErrorMessage(error, fallback: 'The backup could not start.'),
+        type: ToneToastType.error,
+      );
+    }
   }
 
   Future<void> _backUpNow(
@@ -433,21 +593,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
   }
 
-  Future<void> _openRepository(
-    BuildContext context,
-    WidgetRef ref,
-    RepositoryConfig repository,
-  ) async {
+  /// Selects the backup before its page opens, and saves the choice in the
+  /// background so the card's grow animation is not held up by the write.
+  void _selectRepository(WidgetRef ref, RepositoryConfig repository) {
     ref.read(selectedRepositoryIdProvider.notifier).set(repository.id);
-    await ref
-        .read(repositoryConfigServiceProvider)
-        .setSelectedRepositoryId(repository.id);
-    if (!context.mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => RepositoryDetailScreen(repository: repository),
-      ),
-    );
+    unawaited(_saveSelection(ref, repository.id));
+  }
+
+  Future<void> _saveSelection(WidgetRef ref, String repositoryId) async {
+    try {
+      await ref
+          .read(repositoryConfigServiceProvider)
+          .setSelectedRepositoryId(repositoryId);
+    } catch (error) {
+      debugPrint('[DashboardScreen] could not save selected backup: $error');
+    }
   }
 
   Future<void> _openRestore(
@@ -489,6 +649,7 @@ class _ToneHomeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
+    final wide = MediaQuery.sizeOf(context).width >= 760;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -498,14 +659,21 @@ class _ToneHomeHeader extends StatelessWidget {
             Expanded(
               child: Semantics(
                 header: true,
-                child: Text(title, style: context.toneTabTitle),
+                child: Text(
+                  title,
+                  style: wide
+                      ? context.toneTabTitle.copyWith(
+                          fontSize: 30,
+                          height: 36 / 30,
+                        )
+                      : context.toneTabTitle,
+                ),
               ),
             ),
-            if (trailing != null)
-              Padding(padding: const EdgeInsets.only(top: 2), child: trailing!),
+            if (trailing != null) trailing!,
           ],
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: wide ? 4 : 8),
         Text(
           subtitle,
           style: TextStyle(
@@ -530,7 +698,7 @@ class _HomeMenuButton extends StatelessWidget {
     this.onOpenOneTime,
   });
 
-  final VoidCallback onAddBackup;
+  final VoidCallback? onAddBackup;
   final VoidCallback onRefresh;
   final RepositoryConfig? repository;
   final bool available;
@@ -547,11 +715,14 @@ class _HomeMenuButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(ToneRadius.card),
         side: BorderSide(color: context.mono.line),
       ),
-      icon: QuietIcon('ellipsis', size: 22, color: context.mono.ink),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 10, left: 8),
+        child: QuietIcon('ellipsis', size: 22, color: context.mono.ink),
+      ),
       onSelected: (value) {
         switch (value) {
           case 'add':
-            onAddBackup();
+            onAddBackup?.call();
           case 'refresh':
             onRefresh();
           case 'plan':
@@ -580,6 +751,7 @@ class _BackupStatusCard extends ConsumerStatefulWidget {
     required this.repository,
     required this.statsAsync,
     required this.onRetry,
+    required this.onRetryFailedJob,
     required this.onBackUpNow,
     this.onPausedChanged,
   });
@@ -587,6 +759,7 @@ class _BackupStatusCard extends ConsumerStatefulWidget {
   final RepositoryConfig repository;
   final AsyncValue<DashboardStats>? statsAsync;
   final VoidCallback onRetry;
+  final ValueChanged<BackupQueueJob> onRetryFailedJob;
   final VoidCallback onBackUpNow;
   final ValueChanged<String?>? onPausedChanged;
 
@@ -597,6 +770,28 @@ class _BackupStatusCard extends ConsumerStatefulWidget {
 class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
   Future<String?>? _pausedFuture;
   String? _pausedPolicyKey;
+
+  /// "Always skip these files": appends the paths to Never back up and lets
+  /// the card refresh.
+  Future<void> _alwaysSkip(List<String> paths) async {
+    if (paths.isEmpty) return;
+    try {
+      await ref
+          .read(backupExcludeRulesEditorProvider)
+          .skipPaths(widget.repository, paths);
+      ref.invalidate(repositoriesProvider);
+      ref.invalidate(latestBackupRunProvider(widget.repository.id));
+    } on Object catch (error) {
+      debugPrint('[BackupStatusCard] always-skip failed: $error');
+      if (!mounted) return;
+      showToneToast(
+        context,
+        message: 'Your changes were not saved. Try again.',
+        type: ToneToastType.error,
+        icon: 'triangle-alert',
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -615,6 +810,11 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
     final policyAsync = ref.watch(backupPolicyProvider(repository.id));
     final policy = policyAsync.asData?.value;
     final hasPlan = policy != null && hasBackupPlan(policy);
+    final icloud = ref.watch(icloudDownloadControllerProvider);
+    final storageStatus = ref.watch(storageAccessControllerProvider).value;
+    final folderStatuses =
+        ref.watch(folderPermissionsControllerProvider).asData?.value ??
+        const <String, FolderAccessStatus>{};
 
     BackupQueueJob? activeJob;
     for (final job in queueState.jobs.reversed) {
@@ -623,13 +823,44 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
         break;
       }
     }
-    BackupQueueJob? failedJob;
-    for (final job in queueState.jobs) {
-      if (job.repository.id == repository.id &&
-          job.status == BackupQueueJobStatus.failed) {
-        failedJob = job;
+    BackupQueueJob? pausedJob;
+    for (final job in queueState.jobs.reversed) {
+      if (job.repository.id == repository.id && job.isPaused) {
+        pausedJob = job;
+        break;
       }
     }
+    final latestTerminal = _latestTerminalJob(queueState, repository.id);
+    final failedJob = latestTerminal?.status == BackupQueueJobStatus.failed
+        ? latestTerminal
+        : null;
+    // The skipped card follows the newest finished run, so it
+    // survives a restart and clears after a clean run or "Always skip".
+    final latestRun = ref
+        .watch(latestBackupRunProvider(repository.id))
+        .asData
+        ?.value;
+    final excludedPaths = {
+      for (final entry in repository.excludeRules.entries) entry.value,
+    };
+    final pendingSkipped = latestRun?.skipped
+        .where((item) => !excludedPaths.contains(item.path))
+        .toList(growable: false);
+    final showSkipped =
+        latestRun != null &&
+        latestRun.hasSkippedFiles &&
+        (latestRun.skipped.isEmpty || (pendingSkipped?.isNotEmpty ?? false));
+    final failedError = failedJob?.error is FfiException
+        ? failedJob!.error as FfiException
+        : null;
+    final permissionBlocked =
+        storageStatus?.isNeedsAccess == true ||
+        failedError?.code == 'PERMISSION_DENIED';
+    final lostFolderPath = _lostFolderPath(policy, folderStatuses);
+    final icloudForThisRepository =
+        icloud.running &&
+        pausedJob == null &&
+        (activeJob == null || activeJob.repository.id == repository.id);
 
     if (policy != null) {
       final policyKey =
@@ -671,13 +902,83 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
         final String title;
         final String sub;
         final ToneRole glowRole;
-        final ToneIllustrationSubject art;
+        ToneIllustrationSubject? art;
+        var skippedArt = false;
+        var permissionSub = false;
         final String? buttonLabel;
         final String? buttonIcon;
         final VoidCallback? buttonAction;
+        final String? secondaryButtonLabel;
+        final String? secondaryButtonIcon;
+        final VoidCallback? secondaryButtonAction;
         final double? progressValue;
+        var primaryButtonHeight = 40.0;
 
-        if (activeJob != null) {
+        if (icloudForThisRepository) {
+          glowRole = ToneRole.device;
+          label = 'Backing up';
+          labelColor = ToneRole.device.accent(brightness);
+          title = 'Getting files\nfrom iCloud';
+          sub = icloud.total > 0
+              ? '${icloud.downloaded} of ${icloud.total} downloaded'
+              : 'Downloading files';
+          art = ToneIllustrationSubject.sync;
+          buttonLabel = 'Pause';
+          buttonIcon = 'pause';
+          final icloudJobId = activeJob?.id;
+          buttonAction = () => icloudJobId != null
+              ? ref
+                    .read(backupQueueControllerProvider.notifier)
+                    .pause(icloudJobId)
+              : ref.read(icloudDownloadControllerProvider.notifier).cancel();
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
+          progressValue = icloud.total > 0
+              ? (icloud.downloaded / icloud.total).clamp(0.0, 1.0)
+              : null;
+        } else if (permissionBlocked) {
+          final copy = fileAccessOffCardCopy();
+          glowRole = ToneRole.amber;
+          label = copy.label!;
+          labelColor = ToneRole.amber.accent(brightness);
+          title = 'File access\nis off';
+          sub = 'Allow it again to keep\nbacking up.';
+          art = ToneIllustrationSubject.locked;
+          buttonLabel = copy.actionLabel;
+          buttonIcon = 'folder-cog';
+          buttonAction = storageStatus?.isPermanentlyDenied == true
+              ? () => ref
+                    .read(storageAccessControllerProvider.notifier)
+                    .openAppSettings()
+              : () => ref
+                    .read(storageAccessControllerProvider.notifier)
+                    .requestAccess();
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
+          progressValue = null;
+        } else if (lostFolderPath != null) {
+          final subject = friendlyFolderName(lostFolderPath);
+          final isIPhone =
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+          final copy = isIPhone
+              ? iphoneFolderLostCardCopy(subject)
+              : macFolderLostCardCopy(subject);
+          glowRole = ToneRole.amber;
+          label = copy.label!;
+          labelColor = ToneRole.amber.accent(brightness);
+          title = 'Choose the\nfolder again';
+          sub = copy.message;
+          art = ToneIllustrationSubject.locked;
+          buttonLabel = copy.actionLabel;
+          buttonIcon = 'folder';
+          buttonAction = () => unawaited(_renewFolder(lostFolderPath));
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
+          progressValue = null;
+        } else if (activeJob != null) {
           glowRole = ToneRole.device;
           label = 'Backing up';
           labelColor = ToneRole.device.accent(brightness);
@@ -701,7 +1002,86 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           buttonLabel = 'Back up now';
           buttonIcon = 'hard-drive-upload';
           buttonAction = widget.onBackUpNow;
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
           progressValue = activeJob.activeProgressValue;
+        } else if (pausedJob != null) {
+          final progress = pausedJob.progress;
+          glowRole = ToneRole.amber;
+          label = 'Paused';
+          labelColor = ToneRole.amber.accent(brightness);
+          title = 'Backup paused\n${repository.name}';
+          sub = progress.totalFiles > 0
+              ? '${progress.filesDone} of ${progress.totalFiles} files'
+              : 'Resume to continue.';
+          art = ToneIllustrationSubject.paused;
+          buttonLabel = 'Resume';
+          buttonIcon = 'play';
+          buttonAction = () => ref
+              .read(backupQueueControllerProvider.notifier)
+              .resume(pausedJob!.id);
+          secondaryButtonLabel = 'Cancel';
+          secondaryButtonIcon = 'x';
+          secondaryButtonAction = () => ref
+              .read(backupQueueControllerProvider.notifier)
+              .cancel(pausedJob!.id);
+          progressValue = progress.totalBytes > 0 || progress.totalFiles > 0
+              ? pausedJob.activeProgressValue
+              : null;
+        } else if (failedJob != null &&
+            failedError?.code == 'SOURCE_UNREADABLE') {
+          permissionSub = true;
+          glowRole = ToneRole.rose;
+          label = 'Backup stopped';
+          labelColor = ToneRole.rose.accent(brightness);
+          title = "A folder can't\nbe read";
+          sub = 'Nothing was saved.\n${repository.name}';
+          art = ToneIllustrationSubject.error;
+          buttonLabel = 'View folder';
+          buttonIcon = 'folder';
+          final unreadableFolders =
+              failedError?.unreadable ?? const <BackupPathIssue>[];
+          buttonAction = () => showUnreadableFoldersSheet(
+            context,
+            unreadable: unreadableFolders,
+            onTryAgain: () => widget.onRetryFailedJob(failedJob),
+            onChangeFolders: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BackupPlanScreen(repository: repository),
+              ),
+            ),
+          );
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
+          progressValue = null;
+        } else if (failedJob != null && failedError?.code == 'SOURCE_EMPTY') {
+          permissionSub = true;
+          glowRole = ToneRole.amber;
+          label = 'Nothing saved';
+          labelColor = ToneRole.amber.accent(brightness);
+          final excluded = failedError!.allExcluded;
+          title = excluded
+              ? 'Your filters\nexclude every file'
+              : 'This folder\nhas no files';
+          sub = excluded
+              ? '${repository.name}. Change the\nfilters to back up.'
+              : '${repository.name}. Choose a folder\nthat contains files.';
+          art = excluded
+              ? ToneIllustrationSubject.search
+              : ToneIllustrationSubject.files;
+          buttonLabel = excluded ? 'Edit filters' : 'Choose folder';
+          buttonIcon = excluded ? 'list-filter' : 'folder';
+          buttonAction = () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => BackupPlanScreen(repository: repository),
+            ),
+          );
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
+          progressValue = null;
         } else if (failedJob != null) {
           glowRole = ToneRole.rose;
           label = 'Backup failed';
@@ -711,7 +1091,10 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           art = ToneIllustrationSubject.error;
           buttonLabel = 'Retry';
           buttonIcon = 'refresh-cw';
-          buttonAction = widget.onRetry;
+          buttonAction = () => widget.onRetryFailedJob(failedJob);
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
           progressValue = null;
         } else if (paused) {
           glowRole = ToneRole.amber;
@@ -728,22 +1111,43 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           buttonLabel = 'Back up now';
           buttonIcon = 'hard-drive-upload';
           buttonAction = widget.onBackUpNow;
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
           progressValue = null;
         } else if (isOffline) {
+          permissionSub = true;
+          final statsError = statsAsync?.error;
+          final localNetworkDenied =
+              failedError?.code == 'LOCAL_NETWORK_DENIED' ||
+              (statsError is FfiException &&
+                  statsError.code == 'LOCAL_NETWORK_DENIED');
           glowRole = ToneRole.amber;
           label = 'Offline';
           labelColor = ToneRole.amber.accent(brightness);
-          title = !availability.isAvailable
-              ? 'Unavailable\nin this app'
-              : "${repository.name} can't\nbe reached";
-          sub = !availability.isAvailable
-              ? (availability.reason ??
-                    'Open this on the device that created it.')
-              : "Retries when it's back\nonline.";
-          art = ToneIllustrationSubject.offline;
-          buttonLabel = 'Retry';
-          buttonIcon = 'refresh-cw';
-          buttonAction = widget.onRetry;
+          if (localNetworkDenied) {
+            title = 'Local network\naccess is off';
+            sub = "${repository.name} can't\nbe reached.";
+            art = ToneIllustrationSubject.offline;
+            buttonLabel = 'Open settings';
+            buttonIcon = 'settings';
+            buttonAction = () => unawaited(openLocalNetworkSettings());
+          } else {
+            title = !availability.isAvailable
+                ? 'Unavailable\nin this app'
+                : "${repository.name} can't\nbe reached";
+            sub = !availability.isAvailable
+                ? (availability.reason ??
+                      'Open this on the device that created it.')
+                : "Retries when it's back\nonline.";
+            art = ToneIllustrationSubject.offline;
+            buttonLabel = 'Retry';
+            buttonIcon = 'refresh-cw';
+            buttonAction = widget.onRetry;
+          }
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
           progressValue = null;
         } else if (loading) {
           glowRole = ToneRole.cloud;
@@ -755,18 +1159,54 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           buttonLabel = null;
           buttonIcon = null;
           buttonAction = null;
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
+          progressValue = null;
+        } else if (showSkipped) {
+          permissionSub = true;
+          skippedArt = true;
+          glowRole = ToneRole.amber;
+          label = 'Files skipped';
+          labelColor = ToneRole.amber.accent(brightness);
+          title = skippedCardTitle(latestRun.skippedCount);
+          sub = skippedCardSubtitle(
+            formatFriendlyDateTime(latestRun.finishedAt),
+            repository.name,
+          );
+          buttonLabel = 'View files';
+          buttonIcon = 'list';
+          buttonAction = () => showSkippedFilesSheet(
+            context,
+            skipped: latestRun.skipped,
+            skippedCount: latestRun.skippedCount,
+            backupName: repository.name,
+            onTryAgain: widget.onBackUpNow,
+            onAlwaysSkip: () => _alwaysSkip(
+              latestRun.skipped
+                  .map((item) => item.path)
+                  .toList(growable: false),
+            ),
+          );
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
           progressValue = null;
         } else if (hasVersions) {
           glowRole = ToneRole.cloud;
           label = 'Protected';
           labelColor = mono.ok;
           title = 'Your files\nare protected';
-          sub = _lastBackupLine(stats?.daysSinceLastBackup);
+          sub = _lastBackupLine(stats);
           art = ToneIllustrationSubject.protected;
           buttonLabel = 'Back up now';
           buttonIcon = 'hard-drive-upload';
           buttonAction = widget.onBackUpNow;
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
           progressValue = null;
+          primaryButtonHeight = 44;
         } else if (authExpired) {
           glowRole = ToneRole.cloud;
           label = 'Protected';
@@ -777,7 +1217,11 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           buttonLabel = 'Back up now';
           buttonIcon = 'hard-drive-upload';
           buttonAction = widget.onBackUpNow;
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
           progressValue = null;
+          primaryButtonHeight = 44;
         } else {
           glowRole = ToneRole.cloud;
           label = 'No versions yet';
@@ -788,14 +1232,12 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           buttonLabel = hasPlan ? 'Back up now' : 'Choose what to back up';
           buttonIcon = 'hard-drive-upload';
           buttonAction = widget.onBackUpNow;
+          secondaryButtonLabel = null;
+          secondaryButtonIcon = null;
+          secondaryButtonAction = null;
           progressValue = null;
         }
 
-        final desiredButtonWidth = buttonLabel == 'Retry'
-            ? 110.0
-            : buttonLabel == 'Choose what to back up'
-            ? 196.0
-            : 156.0;
         return ToneGlowCard(
           role: glowRole,
           glowAlignment: const Alignment(1.18, -0.05),
@@ -803,8 +1245,34 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           padding: EdgeInsets.zero,
           child: LayoutBuilder(
             builder: (context, constraints) {
+              final wideCard = constraints.maxWidth >= 460;
+              const permissionButtons = {
+                'Allow access',
+                'Allow',
+                'Choose folder',
+                'View folder',
+                'View files',
+                'Edit filters',
+                'Open settings',
+              };
+              final desiredButtonWidth =
+                  buttonLabel == 'Retry' ||
+                      buttonLabel == 'Resume' ||
+                      buttonLabel == 'Cancel' ||
+                      buttonLabel == 'Pause'
+                  ? 110.0
+                  : buttonLabel != null &&
+                        permissionButtons.contains(buttonLabel)
+                  ? (wideCard ? 60.0 : 46.0) + 9.2 * buttonLabel.length
+                  : buttonLabel == 'Choose what to back up'
+                  ? 196.0
+                  : wideCard
+                  ? 180.0
+                  : 156.0;
               final cardWidth = constraints.maxWidth;
-              final desiredArt = (cardWidth * 0.44).clamp(120.0, 170.0);
+              final desiredArt = wideCard
+                  ? 170.0
+                  : (cardWidth * 0.44).clamp(120.0, 170.0);
               final maxArt = cardWidth - 20 - desiredButtonWidth - 12;
               final artSize = maxArt < desiredArt
                   ? maxArt.clamp(72.0, desiredArt)
@@ -813,19 +1281,38 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
                 96.0,
                 cardWidth - 40,
               );
+              final shownSub = wideCard
+                  ? sub.replaceAll(
+                      '\n',
+                      activeJob != null || permissionSub ? ' · ' : ' ',
+                    )
+                  : sub;
+              final twoLineSub = shownSub.contains('\n');
+              final gapAfterSub = progressValue != null
+                  ? (wideCard ? 13.0 : 10.0)
+                  : (wideCard || !twoLineSub ? 11.0 : 18.0);
               return Stack(
                 children: [
                   Positioned(
-                    right: 0,
-                    top: 30,
+                    right: wideCard ? 30 : 10,
+                    top: wideCard ? 30 : 40,
                     child: IgnorePointer(
-                      child: ToneIllustration(art, size: artSize),
+                      child: skippedArt
+                          ? SkippedIllustration(size: artSize)
+                          : ToneIllustration(art!, size: artSize),
                     ),
                   ),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 196),
+                    constraints: BoxConstraints(
+                      minHeight: wideCard ? 200 : 196,
+                    ),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 21, 12, 8),
+                      padding: EdgeInsets.fromLTRB(
+                        wideCard ? 24 : 20,
+                        wideCard ? 25 : 21,
+                        12,
+                        0,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -854,16 +1341,26 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 11),
+                          SizedBox(height: wideCard ? 9 : 11),
                           SizedBox(
-                            width: textWidth,
-                            child: Text(title, style: context.toneCardTitle),
+                            width: cardWidth - 40,
+                            child: Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: wideCard
+                                  ? context.toneCardTitle.copyWith(
+                                      fontSize: 23,
+                                      height: 28 / 23,
+                                    )
+                                  : context.toneCardTitle,
+                            ),
                           ),
-                          const SizedBox(height: 4),
+                          SizedBox(height: wideCard ? 8 : 4),
                           SizedBox(
                             width: textWidth,
                             child: Text(
-                              sub,
+                              shownSub,
                               style: TextStyle(
                                 fontFamily: 'Inter',
                                 fontSize: 13,
@@ -872,10 +1369,12 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
                               ),
                             ),
                           ),
+                          SizedBox(height: gapAfterSub),
                           if (progressValue != null) ...[
-                            const SizedBox(height: 6),
                             SizedBox(
-                              width: textWidth < 150 ? textWidth : 150,
+                              width: wideCard
+                                  ? 200
+                                  : (textWidth < 150 ? textWidth : 150),
                               child: ToneProgressBar(
                                 value: progressValue,
                                 role: glowRole,
@@ -883,8 +1382,8 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
                                 backgroundColor: mono.surface,
                               ),
                             ),
+                            SizedBox(height: wideCard ? 8 : 4),
                           ],
-                          SizedBox(height: progressValue != null ? 8 : 12),
                           if (buttonLabel != null)
                             SizedBox(
                               width: desiredButtonWidth > textWidth
@@ -894,10 +1393,27 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
                                 label: buttonLabel,
                                 icon: buttonIcon,
                                 compact: true,
+                                height: primaryButtonHeight,
                                 expand: true,
                                 onPressed: buttonAction,
                               ),
                             ),
+                          if (secondaryButtonLabel != null) ...[
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: desiredButtonWidth > textWidth
+                                  ? textWidth
+                                  : desiredButtonWidth,
+                              child: ToneButton(
+                                label: secondaryButtonLabel,
+                                icon: secondaryButtonIcon,
+                                kind: ToneButtonKind.quiet,
+                                compact: true,
+                                expand: true,
+                                onPressed: secondaryButtonAction,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -910,13 +1426,205 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
       },
     );
   }
+
+  Future<void> _renewFolder(String oldPath) async {
+    final isIPhone = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    String? newPath;
+    if (isIPhone) {
+      final status = await ref
+          .read(folderPermissionsControllerProvider.notifier)
+          .pickFolder();
+      newPath = status?.path;
+    } else {
+      final dir = await FilePicker.getDirectoryPath(
+        dialogTitle: 'Choose ${friendlyFolderName(oldPath)}',
+      );
+      if (dir != null && mounted) {
+        newPath = dir;
+        await ref
+            .read(folderPermissionsControllerProvider.notifier)
+            .remember(dir);
+      }
+    }
+    if (newPath == null || !mounted) return;
+    try {
+      final policies = ref.read(syncPolicyServiceProvider);
+      final current = await policies.getPolicy(widget.repository.id);
+      final sources = [
+        for (final source in current.syncSources)
+          source == oldPath ? newPath : source,
+      ];
+      await policies.savePolicy(
+        widget.repository.id,
+        withBackupPlan(
+          current,
+          folders: sources,
+          frequency: BackupFrequency.of(current),
+        ),
+      );
+      await ref
+          .read(backupSettingsWriterProvider)
+          .writeSaved(widget.repository.id);
+      if (!kIsWeb) {
+        try {
+          ref.read(schedulerTransportProvider).wake();
+        } on Object catch (error) {
+          debugPrint('[BackupStatus] scheduler wake failed: $error');
+        }
+      }
+      ref.invalidate(backupPolicyProvider(widget.repository.id));
+    } on Object catch (error) {
+      debugPrint('[BackupStatus] folder renewal not saved: $error');
+    }
+  }
 }
 
-String _lastBackupLine(int? days) {
+String? _lostFolderPath(
+  SyncPolicy? policy,
+  Map<String, FolderAccessStatus> statuses,
+) {
+  if (policy == null) return null;
+  for (final source in policy.syncSources) {
+    final status = statuses[source];
+    if (status != null && status.needsRenewal) return source;
+  }
+  return null;
+}
+
+String _lastBackupLine(DashboardStats? stats) {
+  final time = stats?.lastBackupTime;
+  if (time != null) {
+    final friendly = formatFriendlyDateTime(time);
+    final lower = friendly.isEmpty
+        ? friendly
+        : '${friendly[0].toLowerCase()}${friendly.substring(1)}';
+    return 'Last backup $lower';
+  }
+  final days = stats?.daysSinceLastBackup;
   if (days == null || days < 0) return 'No backups yet';
   if (days == 0) return 'Last backup today';
   if (days == 1) return 'Last backup yesterday';
   return 'Last backup $days days ago';
+}
+
+/// Desktop empty state: the Quick actions list and a Backup context
+/// card in the right sidebar, with no backup selected.
+class _EmptyBackupSidebar extends StatelessWidget {
+  const _EmptyBackupSidebar({
+    required this.deviceName,
+    required this.onRecover,
+    required this.onActivity,
+    required this.onFolderSync,
+    required this.onSync,
+  });
+
+  final String deviceName;
+  final VoidCallback onRecover;
+  final VoidCallback onActivity;
+  final VoidCallback onFolderSync;
+  final VoidCallback onSync;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    Widget factRow(String label) => SizedBox(
+      height: 44,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 12.5,
+                height: 16 / 12.5,
+                color: mono.muted,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '—',
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13,
+                height: 18 / 13,
+                color: mono.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final actions = [
+      (ToneRole.teal, 'rotate-ccw', 'Recover', onRecover),
+      (ToneRole.amber, 'history', 'Activity', onActivity),
+      (ToneRole.violet, 'folders', 'Folder sync', onFolderSync),
+      (ToneRole.cloud, 'refresh-cw', 'Sync', onSync),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const ToneSectionHeader('Quick actions'),
+        const SizedBox(height: 8),
+        ToneGroupCard(
+          children: [
+            for (final (role, icon, name, onTap) in actions)
+              ToneListRow(
+                title: name,
+                leading: ToneTile(role: role, icon: icon, size: 40),
+                showChevron: true,
+                onTap: onTap,
+              ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        const ToneSectionHeader('Backup'),
+        const SizedBox(height: 8),
+        ToneGroupCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  const ToneTile(
+                    role: ToneRole.device,
+                    icon: 'laptop',
+                    size: 40,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          deviceName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.toneRowTitle,
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          'This device · No backup yet',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.toneBody.copyWith(fontSize: 12.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            factRow('Versions'),
+            factRow('Last backup'),
+            factRow('Size'),
+            factRow('Saved'),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 class _QuickActions extends StatelessWidget {
@@ -973,7 +1681,7 @@ class _QuickActions extends StatelessWidget {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Text(
                         name,
                         textAlign: TextAlign.center,
@@ -1083,10 +1791,7 @@ class _ReconnectBanner extends ConsumerWidget {
   Future<void> _startReconnect(BuildContext context, WidgetRef ref) async {
     final updated = await Navigator.of(context).push<RepositoryConfig>(
       MaterialPageRoute(
-        builder: (_) => SetupScreen(
-          reconnectRepository: repository,
-          reconnectPassword: repository.password,
-        ),
+        builder: (_) => SetupScreen(reconnectRepository: repository),
       ),
     );
     if (!context.mounted) return;
@@ -1121,6 +1826,12 @@ class _RepositoryRow extends ConsumerWidget {
         ? ref.watch(repositoryStatsProvider(repository))
         : null;
     final queueState = ref.watch(backupQueueControllerProvider);
+    final policy = ref.watch(backupPolicyProvider(repository.id)).asData?.value;
+    final folderStatuses =
+        ref.watch(folderPermissionsControllerProvider).asData?.value ??
+        const <String, FolderAccessStatus>{};
+    final storageStatus = ref.watch(storageAccessControllerProvider).value;
+    final icloud = ref.watch(icloudDownloadControllerProvider);
     BackupQueueJob? activeJob;
     for (final job in queueState.jobs.reversed) {
       if (job.repository.id == repository.id && job.isActive) {
@@ -1128,9 +1839,33 @@ class _RepositoryRow extends ConsumerWidget {
         break;
       }
     }
+    BackupQueueJob? pausedJob;
+    for (final job in queueState.jobs.reversed) {
+      if (job.repository.id == repository.id && job.isPaused) {
+        pausedJob = job;
+        break;
+      }
+    }
+    final latestTerminal = _latestTerminalJob(queueState, repository.id);
     final isLocal = repository.type == 'local';
+    final isPhone =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android) &&
+        MediaQuery.sizeOf(context).width < 760;
+    final deviceTitle = isLocal && isPhone
+        ? ref.watch(deviceNameProvider).value ?? fallbackDeviceName
+        : repository.name;
+    final wide = MediaQuery.sizeOf(context).width >= 760;
     final unavailableReason = availability.reason;
     final kind = _backupKind(repository);
+    final lostFolderPath = _lostFolderPath(policy, folderStatuses);
+    final latestError = latestTerminal?.error is FfiException
+        ? latestTerminal!.error as FfiException
+        : null;
+    final statsError = statsAsync?.error;
+    final localNetworkDenied =
+        statsError is FfiException && statsError.code == 'LOCAL_NETWORK_DENIED';
 
     void handleTap() {
       if (isAvailable) {
@@ -1146,48 +1881,117 @@ class _RepositoryRow extends ConsumerWidget {
     }
 
     final semanticsLabel = isAvailable
-        ? 'Open ${repository.name}, $kind'
-        : '${repository.name}, unavailable. '
+        ? 'Open $deviceTitle, $kind'
+        : '$deviceTitle, unavailable. '
               '${unavailableReason ?? 'Tap for availability details.'}';
 
     final provider = _providerBrand(repository);
     final Widget leading;
+    final isNetwork =
+        repository.type == 'sftp' ||
+        repository.type == 'smb' ||
+        repository.type == 'webdav';
     if (!isAvailable) {
       leading = const ToneTile(role: ToneRole.amber, icon: 'server', size: 40);
     } else if (provider != null) {
       leading = ToneTile(provider: provider, size: 40);
+    } else if (isNetwork) {
+      leading = const ToneTile(role: ToneRole.amber, icon: 'server', size: 40);
     } else if (isLocal) {
-      leading = const ToneTile(role: ToneRole.device, icon: 'laptop', size: 40);
+      leading = ToneTile(
+        role: ToneRole.device,
+        icon: isPhone ? 'smartphone' : 'laptop',
+        size: 40,
+      );
     } else {
       leading = const ToneTile(role: ToneRole.cloud, icon: 'cloud', size: 40);
     }
 
-    final subtitle = !isAvailable
-        ? '$kind · Offline'
-        : activeJob != null
-        ? '$kind · backing up'
-        : _rowSubtitle(repository, statsAsync, isAvailable: isAvailable);
+    final String subtitle;
+    if (!isAvailable) {
+      subtitle = '$kind · Offline';
+    } else if (icloud.running &&
+        (activeJob == null || activeJob.repository.id == repository.id)) {
+      subtitle = '$kind · Getting files from iCloud';
+    } else if (activeJob != null) {
+      subtitle = '$kind · backing up';
+    } else if (pausedJob != null) {
+      subtitle = '$kind · paused';
+    } else if (storageStatus?.isNeedsAccess == true ||
+        latestError?.code == 'PERMISSION_DENIED') {
+      subtitle = '$kind · Waiting for file access';
+    } else if (lostFolderPath != null) {
+      subtitle = '$kind · Choose the folder again';
+    } else if (latestError?.code == 'LOCAL_NETWORK_DENIED' ||
+        localNetworkDenied) {
+      subtitle = '$kind · Local network access is off';
+    } else if (latestTerminal?.status == BackupQueueJobStatus.succeeded &&
+        latestTerminal!.hasSkippedFiles) {
+      final count = latestTerminal.skippedCount;
+      subtitle = '$kind · $count ${count == 1 ? 'file' : 'files'} skipped';
+    } else if (latestError?.code == 'SOURCE_UNREADABLE') {
+      subtitle = '$kind · Backup stopped';
+    } else if (latestError?.code == 'SOURCE_EMPTY') {
+      subtitle = latestError!.allExcluded
+          ? '$kind · No files left to back up'
+          : '$kind · This folder has no files';
+    } else {
+      subtitle = _rowSubtitle(repository, statsAsync, isAvailable: isAvailable);
+    }
     final progressRole = isLocal ? ToneRole.device : ToneRole.cloud;
+    final pausedActions = pausedJob == null
+        ? null
+        : SizedBox(
+            height: 44,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _PausedBackupAction(
+                  icon: 'play',
+                  tooltip: 'Resume backup',
+                  // The 4 px gap is split evenly between the two tap areas.
+                  maxExtendRight: 2,
+                  onPressed: () => ref
+                      .read(backupQueueControllerProvider.notifier)
+                      .resume(pausedJob!.id),
+                ),
+                const SizedBox(width: 4),
+                _PausedBackupAction(
+                  icon: 'x',
+                  tooltip: 'Cancel backup',
+                  maxExtendLeft: 2,
+                  onPressed: () => ref
+                      .read(backupQueueControllerProvider.notifier)
+                      .cancel(pausedJob!.id),
+                ),
+              ],
+            ),
+          );
 
-    return Semantics(
-      button: true,
-      excludeSemantics: true,
-      label: semanticsLabel,
-      onTap: handleTap,
-      child: Opacity(
-        opacity: isAvailable ? 1 : 0.74,
-        child: ToneListRow(
-          title: repository.name,
-          subtitle: subtitle,
-          leading: leading,
-          onTap: handleTap,
-          showChevron: activeJob == null,
-          progress: activeJob?.activeProgressValue,
-          progressRole: progressRole,
-          trailing: activeJob == null
-              ? null
-              : Text(
+    final row = Opacity(
+      opacity: isAvailable ? 1 : 0.74,
+      child: ToneListRow(
+        title: deviceTitle,
+        subtitle: subtitle,
+        leading: leading,
+        onTap: handleTap,
+        showChevron: activeJob == null && pausedJob == null,
+        progress:
+            activeJob?.activeProgressValue ??
+            (pausedJob != null &&
+                    (pausedJob.progress.totalBytes > 0 ||
+                        pausedJob.progress.totalFiles > 0)
+                ? pausedJob.activeProgressValue
+                : null),
+        progressRole: progressRole,
+        progressWidth: wide ? 310 : null,
+        trailingGap: 12,
+        trailing: activeJob != null
+            ? SizedBox(
+                width: 44,
+                child: Text(
                   '${activeJob.activeProgressPercent}%',
+                  textAlign: TextAlign.right,
                   style: TextStyle(
                     fontFamily: 'Inter',
                     fontSize: 11,
@@ -1195,10 +1999,43 @@ class _RepositoryRow extends ConsumerWidget {
                     color: context.mono.ink,
                   ),
                 ),
-        ),
+              )
+            : pausedActions,
       ),
     );
+
+    if (pausedJob != null) {
+      return Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: semanticsLabel,
+        child: row,
+      );
+    }
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: semanticsLabel,
+      onTap: handleTap,
+      child: row,
+    );
   }
+}
+
+/// The newest finished backup job for one location. Older failures must not
+/// keep the failed card after a later run saved a version.
+BackupQueueJob? _latestTerminalJob(
+  BackupQueueState state,
+  String repositoryId,
+) {
+  for (final job in state.jobs.reversed) {
+    if (job.repository.id != repositoryId) continue;
+    if (job.status == BackupQueueJobStatus.succeeded ||
+        job.status == BackupQueueJobStatus.failed) {
+      return job;
+    }
+  }
+  return null;
 }
 
 String? _providerBrand(RepositoryConfig repository) {
@@ -1264,14 +2101,20 @@ class _SelectedBackupPane extends ConsumerWidget {
               color: mono.muted,
             ),
           ),
-          const Spacer(),
-          Text(
-            value,
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 13,
-              height: 18 / 13,
-              color: mono.ink,
+          // Expanded, not Flexible beside a Spacer: both would share the free
+          // space, and a short value would stop short of the row's end.
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13,
+                height: 18 / 13,
+                color: mono.ink,
+              ),
             ),
           ),
         ],
@@ -1286,7 +2129,7 @@ class _SelectedBackupPane extends ConsumerWidget {
         ToneGroupCard(
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
                   provider != null
@@ -1298,15 +2141,17 @@ class _SelectedBackupPane extends ConsumerWidget {
                           icon: repo.type == 'local' ? 'laptop' : 'cloud',
                           size: 40,
                         ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(repo.name, style: context.toneRowTitle),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 1),
                         Text(
-                          '$kind · ${repo.path}',
+                          repo.type == 'local'
+                              ? 'This device · Local disk'
+                              : '$kind · ${repo.path}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: context.toneBody.copyWith(fontSize: 12.5),
@@ -1320,7 +2165,9 @@ class _SelectedBackupPane extends ConsumerWidget {
             factRow('Versions', count == null ? '—' : '$count'),
             factRow(
               'Last backup',
-              _lastBackupLabel(stats?.daysSinceLastBackup),
+              stats?.lastBackupTime != null
+                  ? formatFriendlyDateTime(stats!.lastBackupTime!)
+                  : _lastBackupLabel(stats?.daysSinceLastBackup),
             ),
             factRow(
               'Size',
@@ -1336,23 +2183,28 @@ class _SelectedBackupPane extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        Row(
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 16,
+          runSpacing: 12,
           children: [
-            Expanded(
+            SizedBox(
+              width: 150,
               child: ToneButton(
                 label: 'Recover',
                 kind: ToneButtonKind.secondary,
                 icon: 'rotate-ccw',
+                height: 48,
                 expand: true,
                 onPressed: onRestore,
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
+            SizedBox(
+              width: 150,
               child: ToneButton(
                 label: 'Back up',
                 icon: 'hard-drive-upload',
+                height: 48,
                 expand: true,
                 onPressed: onBackup,
               ),
@@ -1374,7 +2226,7 @@ class _SelectedBackupPane extends ConsumerWidget {
                   ),
                 ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 2),
         if (snapshotsAsync.isLoading && snapshots.isEmpty)
           const ToneSkeleton(rows: 3)
         else if (groups.isEmpty)
@@ -1411,7 +2263,6 @@ class _SelectedBackupPane extends ConsumerWidget {
                     MaterialPageRoute<void>(
                       builder: (_) => SnapshotBrowserScreen(
                         snapshotID: group.latest.id,
-                        password: repo.password,
                         snapshotLabel: formatVersionTime(
                           context,
                           group.latest.time,
@@ -1455,7 +2306,7 @@ class _HomeGreeting extends StatelessWidget {
 
   final bool hasBackups;
   final String subtitle;
-  final VoidCallback onAddBackup;
+  final VoidCallback? onAddBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -1498,12 +2349,13 @@ class _HomeGreeting extends StatelessWidget {
                 ],
               ),
             ),
-            IconButton(
-              key: AppTestKeys.addRepository,
-              tooltip: 'New backup',
-              onPressed: onAddBackup,
-              icon: QuietIcon('plus', size: 22, color: mono.ink),
-            ),
+            if (onAddBackup != null)
+              IconButton(
+                key: AppTestKeys.addRepository,
+                tooltip: 'New backup',
+                onPressed: onAddBackup,
+                icon: QuietIcon('plus', size: 22, color: mono.ink),
+              ),
           ],
         ),
         const SizedBox(height: 22),
@@ -1523,7 +2375,7 @@ class _DashboardSkeleton extends StatelessWidget {
     return Column(
       children: const [
         ToneSkeleton(rows: 3),
-        SizedBox(height: 20),
+        SizedBox(height: 32),
         ToneSkeleton(rows: 5),
       ],
     );
@@ -1556,18 +2408,22 @@ class _RecentFilesSection extends StatelessWidget {
           actionLabel: files.isEmpty ? null : 'See all',
           onAction: files.isEmpty ? null : onSeeAll,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 2),
         SizedBox(
           height: 112,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: files.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 9),
-            itemBuilder: (context, index) => SizedBox(
-              width: 132,
-              child: _RecentFileCard(
-                file: files[index],
-                repository: repository,
+          // Keyed by backup: switching backups fades the new files in.
+          child: ToneListFade(
+            key: ValueKey(repository.id),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: files.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 9),
+              itemBuilder: (context, index) => SizedBox(
+                width: 132,
+                child: _RecentFileCard(
+                  file: files[index],
+                  repository: repository,
+                ),
               ),
             ),
           ),
@@ -1593,7 +2449,6 @@ class _RecentFileCard extends StatelessWidget {
           MaterialPageRoute(
             builder: (_) => SnapshotBrowserScreen(
               snapshotID: file.snapshotId,
-              password: repository.password,
               snapshotLabel: file.snapshotTime == null
                   ? _shortId(file.snapshotId)
                   : formatVersionTime(context, file.snapshotTime!),
@@ -1639,16 +2494,24 @@ String? _backupKind(RepositoryConfig repository) {
     case 'local':
       return 'This device';
     case 'google':
+    case 'drive':
       return 'Google Drive';
     case 'onedrive':
       return 'OneDrive';
+    case 'dropbox':
+      return 'Dropbox';
+    case 'cloudflare':
+      return 'Cloudflare R2';
     case 'sftp':
+      return 'SFTP';
     case 'smb':
+      return 'SMB';
     case 'webdav':
-      return 'Network folder';
-    case 's3':
+      return 'WebDAV';
     case 'b2':
-      return 'Cloud storage';
+      return 'Backblaze B2';
+    case 's3':
+      return 'S3-compatible storage';
     default:
       return repository.remoteName.isEmpty ? 'Backup' : 'Cloud storage';
   }
@@ -1667,6 +2530,67 @@ String _rowSubtitle(
     loading: () => '$kind · Checking status…',
     error: (_, _) => '$kind · Status unavailable',
   );
+}
+
+/// 30 px circular row action with a 44 px hit area capped on the side that
+/// faces a close neighbour, so two actions never overlap invisibly.
+class _PausedBackupAction extends StatelessWidget {
+  const _PausedBackupAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.maxExtendLeft,
+    this.maxExtendRight,
+  });
+
+  final String icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final double? maxExtendLeft;
+  final double? maxExtendRight;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    return ToneTapTarget(
+      minSize: 44,
+      layoutWidth: 30,
+      layoutHeight: 30,
+      maxExtendLeft: maxExtendLeft,
+      maxExtendRight: maxExtendRight,
+      child: Tooltip(
+        message: tooltip,
+        excludeFromSemantics: true,
+        child: Semantics(
+          button: true,
+          label: tooltip,
+          onTap: onPressed,
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: onPressed,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: mono.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: mono.line),
+                  ),
+                  child: QuietGlyph(icon, size: 14, color: mono.muted),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 String _statsSummary(DashboardStats stats) {
@@ -1747,4 +2671,113 @@ String? _resolveRepositorySelection(
   if (storedRepository != null) return storedRepository.id;
 
   return RepositoryCapabilities.firstUsableRepository(repositories)?.id;
+}
+
+/// Backups other devices of this account made. Browse and restore only: runs,
+/// edits and deletes stay on the device that owns the backup.
+class OtherDeviceBackupsSection extends ConsumerStatefulWidget {
+  const OtherDeviceBackupsSection({super.key});
+
+  @override
+  ConsumerState<OtherDeviceBackupsSection> createState() =>
+      _OtherDeviceBackupsSectionState();
+}
+
+class _OtherDeviceBackupsSectionState
+    extends ConsumerState<OtherDeviceBackupsSection> {
+  /// Backups the engine says are stored only on their device's own disk.
+  final _onlyOnDevice = <String>{};
+  final _opening = <String>{};
+
+  Future<void> _open(OtherDeviceBackup backup) async {
+    if (_opening.contains(backup.id)) return;
+    setState(() => _opening.add(backup.id));
+    try {
+      final target = await ref
+          .read(ffiRepositoryProvider)
+          .openBackup(backup.id);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => RestoreScreen(
+            repository: backup.toRepositoryConfig(
+              remote: target.remote,
+              path: target.path,
+            ),
+          ),
+        ),
+      );
+    } on FfiException catch (error) {
+      debugPrint('[OtherDeviceBackups] open failed: ${error.code}');
+      if (!mounted) return;
+      if (error.code == 'BACKUP_ON_OTHER_DEVICE') {
+        setState(() => _onlyOnDevice.add(backup.id));
+        return;
+      }
+      showToneToast(
+        context,
+        message: error.code == 'LOGIN_NOT_FOUND'
+            ? "Couldn't open ${backup.name}. This device doesn't have the login "
+                  'for its storage. ${_deviceOf(backup)} has it.'
+            : "Couldn't open this backup. Try again.",
+        type: ToneToastType.error,
+      );
+    } finally {
+      if (mounted) setState(() => _opening.remove(backup.id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final backups =
+        ref.watch(otherDeviceBackupsProvider).asData?.value ??
+        const <OtherDeviceBackup>[];
+    if (backups.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 26),
+        const ToneSectionHeader('On other devices'),
+        const SizedBox(height: 2),
+        ToneGroupCard(
+          children: [
+            for (final backup in backups)
+              ToneListRow(
+                title: backup.name,
+                subtitle: _onlyOnDevice.contains(backup.id)
+                    ? _onlyOnSubtitle(backup)
+                    : _otherDeviceSubtitle(backup),
+                onTap: _onlyOnDevice.contains(backup.id)
+                    ? null
+                    : () => _open(backup),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+String _onlyOnSubtitle(OtherDeviceBackup backup) {
+  final device = backup.ownerDeviceName.trim();
+  return 'Only on ${device.isEmpty ? 'another device' : device}';
+}
+
+String _deviceOf(OtherDeviceBackup backup) {
+  final device = backup.ownerDeviceName.trim();
+  return device.isEmpty ? 'The device that made it' : device;
+}
+
+String _otherDeviceSubtitle(OtherDeviceBackup backup) {
+  final device = backup.ownerDeviceName.trim().isEmpty
+      ? 'Another device'
+      : backup.ownerDeviceName.trim();
+  final result = switch (backup.lastResult) {
+    'ok' => 'Last backup finished',
+    'warnings' => 'Last backup finished with warnings',
+    'cancelled' => 'Last backup cancelled',
+    'failed' => "Last backup couldn't finish",
+    _ => 'No backup run yet',
+  };
+  return '$device · $result';
 }

@@ -11,11 +11,16 @@ import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/snapshot_browser/presentation/snapshot_browser_screen.dart';
 
 class _FakeRepositoryConfigService implements RepositoryConfigService {
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeFfiRepository implements FFIRepository {
+  // No backup is in a workspace here; the copy-out approval check reads this.
+  @override
+  Future<List<Map<String, dynamic>>> listBackupSettings() async => const [];
+
   final Completer<String> extract = Completer<String>();
   int cancels = 0;
 
@@ -57,7 +62,7 @@ class _FakeFfiRepository implements FFIRepository {
   Future<String> extractFileWithProgress({
     required String snapshotId,
     required String filePath,
-    required String password,
+    required String backupId,
     String? parentTreeId,
   }) => extract.future;
 
@@ -79,11 +84,10 @@ void main() {
     id: 'local-backup',
     name: 'MacBook Pro',
     path: '/Users/maa/Backups',
-    password: 'test-password',
   );
 
   testWidgets(
-    'opening a file shows N2 progress on its row and never a blocking dialog',
+    'opening a file shows progress on its row and never a blocking dialog',
     (tester) async {
       final database = AppDatabase.test(NativeDatabase.memory());
       addTearDown(database.close);
@@ -101,7 +105,6 @@ void main() {
           child: const MaterialApp(
             home: SnapshotBrowserScreen(
               snapshotID: 'snapshot-1',
-              password: 'test-password',
               snapshotLabel: 'Fri, Dec 11, 6:12 PM',
               repository: repository,
             ),

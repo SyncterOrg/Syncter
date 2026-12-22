@@ -16,24 +16,42 @@ class BackupState {
   final String? snapshotId;
   final BackupProgress progress;
   final Map<String, dynamic>? resultData;
+  final int skippedCount;
+  final List<BackupPathIssue> skipped;
+  final List<String> emptySources;
+  final bool allExcluded;
 
   const BackupState({
     this.step = BackupStep.idle,
     this.snapshotId,
     this.progress = const BackupProgress(),
     this.resultData,
+    this.skippedCount = 0,
+    this.skipped = const [],
+    this.emptySources = const [],
+    this.allExcluded = false,
   });
+
+  bool get hasSkippedFiles => skippedCount > 0;
 
   BackupState copyWith({
     BackupStep? step,
     String? snapshotId,
     BackupProgress? progress,
     Map<String, dynamic>? resultData,
+    int? skippedCount,
+    List<BackupPathIssue>? skipped,
+    List<String>? emptySources,
+    bool? allExcluded,
   }) => BackupState(
     step: step ?? this.step,
     snapshotId: snapshotId ?? this.snapshotId,
     progress: progress ?? this.progress,
     resultData: resultData ?? this.resultData,
+    skippedCount: skippedCount ?? this.skippedCount,
+    skipped: skipped ?? this.skipped,
+    emptySources: emptySources ?? this.emptySources,
+    allExcluded: allExcluded ?? this.allExcluded,
   );
 }
 
@@ -62,9 +80,12 @@ class BackupController extends _$BackupController {
       );
       return;
     }
-    if (request.password.trim().isEmpty) {
+    if (request.backupId.trim().isEmpty) {
       state = AsyncError(
-        const FfiException('Password must not be empty', code: 'INVALID_INPUT'),
+        const FfiException(
+          'No backup configured. Please choose a backup first.',
+          code: 'INVALID_INPUT',
+        ),
         StackTrace.current,
       );
       return;
@@ -89,7 +110,7 @@ class BackupController extends _$BackupController {
       await _refreshProgress(repo);
       _startProgressPolling(repo);
       final location = session.repository;
-      final data = await repo.backup(
+      final result = await repo.backup(
         request.copyWith(
           excludePaths: excludeBackupLocation(
             request.excludePaths,
@@ -98,16 +119,21 @@ class BackupController extends _$BackupController {
           ),
         ),
       );
+      final data = result.data;
       await _refreshProgress(repo);
       _stopProgressPolling();
 
-      final snapshotId = data['snapshot_id'] as String?;
+      final snapshotId = result.snapshotId;
       final currentProgress = state.value?.progress ?? const BackupProgress();
       state = AsyncData(
         BackupState(
           step: BackupStep.done,
           snapshotId: snapshotId,
           resultData: data,
+          skippedCount: result.skippedCount,
+          skipped: result.skipped,
+          emptySources: result.emptySources,
+          allExcluded: result.allExcluded,
           progress: currentProgress.copyWith(
             running: false,
             phase: 'done',

@@ -9,11 +9,16 @@ import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/snapshot_browser/presentation/snapshot_browser_screen.dart';
 
 class _FakeRepositoryConfigService implements RepositoryConfigService {
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeFfiRepository implements FFIRepository {
+  // No backup is in a workspace here; the copy-out approval check reads this.
+  @override
+  Future<List<Map<String, dynamic>>> listBackupSettings() async => const [];
+
   @override
   bool isConnectedTo(String remote, String path) => true;
 
@@ -47,7 +52,6 @@ void main() {
     id: 'local-backup',
     name: 'MacBook Pro',
     path: '/Users/maa/Backups',
-    password: 'test-password',
   );
 
   Future<void> pumpBrowser(WidgetTester tester) async {
@@ -65,7 +69,6 @@ void main() {
         child: const MaterialApp(
           home: SnapshotBrowserScreen(
             snapshotID: 'snapshot-1',
-            password: 'test-password',
             snapshotLabel: 'Fri, Dec 11, 6:12 PM',
             repository: repository,
           ),

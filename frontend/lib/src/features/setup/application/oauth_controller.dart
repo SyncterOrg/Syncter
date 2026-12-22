@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
@@ -9,14 +8,15 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/ffi/storage_login.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/oauth/oauth_loopback_server.dart';
 import '../../../core/utils/user_facing_errors.dart';
-import '../../auth/data/sync_client_service.dart';
+import '../../backup/data/backup_settings_writer.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../../settings/data/sync_preferences_service.dart';
-import '../data/cloud_folder_repository.dart';
+import '../../sync/domain/sync_types.dart';
+import '../data/engine_cloud_folders.dart';
 import '../data/oauth_service.dart';
 import '../data/pending_oauth_session_service.dart';
 import '../domain/cloud_folder.dart';
@@ -97,79 +97,20 @@ class OAuthController extends _$OAuthController {
     return '${value.substring(0, visible)}...';
   }
 
-  Future<String> _ensurePendingAccessToken({bool forceRefresh = false}) async {
-    final provider = _pendingProvider;
-    final tokens = _pendingTokens;
-    if (provider == null || tokens == null || tokens.accessToken.isEmpty) {
-      throw Exception('Cloud session expired. Start the sign-in flow again.');
-    }
+  /// Name of the engine login for the sign-in in progress. The folder picker
+  /// lists through it, so it is set before the folders are read.
+  String? _pendingRemoteName;
 
-    final service = ref.read(oAuthServiceProvider);
-    final refreshToken = tokens.refreshToken?.trim();
-    final canRefresh =
-        (provider == 'google' ||
-            provider == 'onedrive' ||
-            provider == 'dropbox') &&
-        refreshToken != null &&
-        refreshToken.isNotEmpty;
-    final needsRefresh = forceRefresh || service.shouldRefreshTokens(tokens);
-    if (!needsRefresh || !canRefresh) {
-      return tokens.accessToken;
-    }
+  /// The login as the engine stored it (token and non-secret fields).
+  String? _pendingStoredConfig;
 
-    try {
-      final refreshed = await service.refreshTokens(
-        provider: provider,
-        refreshToken: refreshToken,
-        clientIdHint:
-            _pendingRcloneConfig?['client_id']?.trim() ?? tokens.clientIdHint,
-      );
-      _pendingTokens = refreshed;
-
-      final currentConfig = _pendingRcloneConfig;
-      if (currentConfig != null) {
-        _pendingRcloneConfig = service.withTokensOnRcloneConfig(
-          currentConfig,
-          refreshed,
-        );
-      }
-
-      _log(
-        'Silently refreshed pending tokens provider=$provider expiresAt=${refreshed.expiresAt}',
-      );
-      return refreshed.accessToken;
-    } on OAuthRefreshException catch (error) {
-      _log(
-        'Pending token refresh failed provider=$provider requires_ui=${error.userInteractionRequired} error=$error',
-      );
-      if (!forceRefresh) {
-        return tokens.accessToken;
-      }
-      throw Exception(
-        'Cloud session expired. Reconnect the account and try again.',
-      );
-    }
-  }
-
-  Future<T> _runWithPendingCloudSession<T>(
-    Future<T> Function(String accessToken) action,
-  ) async {
-    var accessToken = await _ensurePendingAccessToken();
-    try {
-      return await action(accessToken);
-    } on OAuthApiException catch (error) {
-      if (!error.authRejected) {
-        rethrow;
-      }
-      accessToken = await _ensurePendingAccessToken(forceRefresh: true);
-      return action(accessToken);
-    }
+  static String _newRemoteName(String provider) {
+    return '${provider}_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
   }
 
   // State held between async steps
   String? _pendingState;
   String? _pendingProvider;
-  String? _pendingPassword;
   String? _pendingPath; // repo name / folder name for OAuth providers
   String? _pendingRedirectUri;
   OAuthTokens? _pendingTokens;
@@ -207,7 +148,6 @@ class OAuthController extends _$OAuthController {
 
   Future<void> startOAuth({
     required String provider,
-    required String password,
     required String path,
     RepositoryConfig? reconnectRepository,
     Map<String, String>? existingRcloneConfig,
@@ -222,7 +162,6 @@ class OAuthController extends _$OAuthController {
         : existingRcloneConfig?['client_id']?.trim();
 
     _pendingProvider = provider;
-    _pendingPassword = password;
     _pendingPath = path;
     _pendingReconnectRepository = reconnectRepository;
     _pendingRcloneConfig = existingRcloneConfig;
@@ -311,10 +250,7 @@ class OAuthController extends _$OAuthController {
     }
   }
 
-  Future<void> startReconnect({
-    required RepositoryConfig repository,
-    required String password,
-  }) async {
+  Future<void> startReconnect({required RepositoryConfig repository}) async {
     final rawConfig = repository.rcloneConfig?.trim();
     if (rawConfig == null || rawConfig.isEmpty) {
       throw Exception(
@@ -322,22 +258,16 @@ class OAuthController extends _$OAuthController {
       );
     }
 
-    final decoded = jsonDecode(rawConfig);
-    if (decoded is! Map<String, dynamic>) {
+    // The row keeps no secret: the display fields name the provider, and the
+    // engine keeps the login the new sign-in replaces.
+    final existingConfig = storageLoginDisplayOf(rawConfig);
+    if (existingConfig.isEmpty) {
       throw Exception('Stored cloud configuration is invalid.');
     }
 
-    final existingConfig = <String, String>{};
-    for (final entry in decoded.entries) {
-      final value = entry.value;
-      if (value == null) {
-        continue;
-      }
-      existingConfig[entry.key] = value.toString();
-    }
-
-    final service = ref.read(oAuthServiceProvider);
-    final provider = service.providerForRcloneConfig(existingConfig);
+    final provider = ref
+        .read(oAuthServiceProvider)
+        .providerForRcloneConfig(existingConfig);
     if (provider != 'google' &&
         provider != 'onedrive' &&
         provider != 'dropbox') {
@@ -348,7 +278,6 @@ class OAuthController extends _$OAuthController {
 
     await startOAuth(
       provider: provider!,
-      password: password,
       path: repository.path,
       reconnectRepository: repository,
       existingRcloneConfig: existingConfig,
@@ -375,7 +304,6 @@ class OAuthController extends _$OAuthController {
 
     _reset();
     _pendingProvider = pending.provider;
-    _pendingPassword = pending.password;
     _pendingPath = pending.path;
     _pendingUseCustomProviderCredentials = pending.useCustomProviderCredentials;
     _pendingClientIdHint = pending.clientIdHint;
@@ -392,13 +320,7 @@ class OAuthController extends _$OAuthController {
 
       final rawConfig = repository?.rcloneConfig?.trim();
       if (rawConfig != null && rawConfig.isNotEmpty) {
-        final decoded = jsonDecode(rawConfig);
-        if (decoded is Map<String, dynamic>) {
-          _pendingRcloneConfig = {
-            for (final entry in decoded.entries)
-              if (entry.value != null) entry.key: entry.value.toString(),
-          };
-        }
+        _pendingRcloneConfig = storageLoginDisplayOf(rawConfig);
       }
     }
 
@@ -443,13 +365,11 @@ class OAuthController extends _$OAuthController {
 
   Future<void> startCloudflareGuided({
     required String apiToken,
-    required String password,
     required String path,
   }) async {
     _reset();
 
     _pendingProvider = 'cloudflare';
-    _pendingPassword = password;
     _pendingPath = path;
     _pendingCfApiToken = apiToken;
 
@@ -499,12 +419,10 @@ class OAuthController extends _$OAuthController {
   Future<void> startWithStaticConfig({
     required String provider,
     required Map<String, String> rcloneConfig,
-    required String password,
     required String path,
   }) async {
     _reset();
     _pendingProvider = provider;
-    _pendingPassword = password;
     _pendingPath = path;
     await _registerRemote(rcloneConfig);
   }
@@ -577,7 +495,8 @@ class OAuthController extends _$OAuthController {
     }
 
     final provider = _pendingProvider;
-    if (provider == null || _pendingTokens?.accessToken.isEmpty != false) {
+    final remoteName = _pendingRemoteName;
+    if (provider == null || remoteName == null) {
       _showFolderPicker(
         actionError: 'Cloud session expired. Start the sign-in flow again.',
       );
@@ -593,13 +512,9 @@ class OAuthController extends _$OAuthController {
     );
 
     try {
-      final folders = ref.read(cloudFolderRepositoryProvider(provider));
-      final folder = await _runWithPendingCloudSession(
-        (accessToken) => folders.createFolder(
-          accessToken: accessToken,
-          name: normalizedName,
-        ),
-      );
+      final folder = await ref
+          .read(engineCloudFoldersProvider)
+          .createFolder(remoteName, normalizedName);
 
       _pendingFolders = [..._pendingFolders, folder]
         ..sort(
@@ -819,7 +734,7 @@ class OAuthController extends _$OAuthController {
           provider: 'google',
           tokens: tokens,
         );
-        await _fetchFoldersAndPrompt(config, tokens.accessToken);
+        await _fetchFoldersAndPrompt(config);
         return;
       }
 
@@ -864,7 +779,7 @@ class OAuthController extends _$OAuthController {
           driveId: driveInfo.driveId,
           driveType: driveInfo.driveType,
         );
-        await _fetchFoldersAndPrompt(config, tokens.accessToken);
+        await _fetchFoldersAndPrompt(config);
         return;
       }
 
@@ -888,7 +803,7 @@ class OAuthController extends _$OAuthController {
           provider: 'dropbox',
           tokens: tokens,
         );
-        await _fetchFoldersAndPrompt(config, tokens.accessToken);
+        await _fetchFoldersAndPrompt(config);
         return;
       }
 
@@ -906,10 +821,9 @@ class OAuthController extends _$OAuthController {
   // Internal: fetch cloud folders and present picker
   // --------------------------------------------------------------------------
 
-  Future<void> _fetchFoldersAndPrompt(
-    Map<String, String> config,
-    String _,
-  ) async {
+  /// Stores the login in the engine, registers its remote, then lists the top
+  /// folders through the engine. The app holds no access token for this.
+  Future<void> _fetchFoldersAndPrompt(Map<String, String> config) async {
     final provider = _pendingProvider!;
     _pendingRcloneConfig = config;
 
@@ -921,10 +835,16 @@ class OAuthController extends _$OAuthController {
     );
 
     try {
-      final repository = ref.read(cloudFolderRepositoryProvider(provider));
-      final folders = await _runWithPendingCloudSession(
-        (accessToken) => repository.listFolders(accessToken: accessToken),
+      final remoteName = _pendingRemoteName ??= _newRemoteName(provider);
+      final repository = ref.read(ffiRepositoryProvider);
+      _pendingStoredConfig = await repository.registerRemote(
+        remoteName,
+        config,
       );
+      await repository.registerRemoteFromLogin(remoteName);
+      final folders = await ref
+          .read(engineCloudFoldersProvider)
+          .listFolders(remoteName);
 
       _pendingFolders = folders;
       _log('Fetched ${folders.length} folders for provider=$provider');
@@ -990,7 +910,7 @@ class OAuthController extends _$OAuthController {
     );
 
     final provider = _pendingProvider!;
-    final password = _pendingPassword!;
+    final backupId = const Uuid().v4();
     final rawPath = _pendingPath ?? '';
 
     final remoteName =
@@ -1003,7 +923,20 @@ class OAuthController extends _$OAuthController {
     try {
       _log('Writing rclone config remoteName=$remoteName path=$effectivePath');
       final repository = ref.read(ffiRepositoryProvider);
-      await repository.registerRemote(remoteName, rcloneConfig);
+      final storedConfig = await repository.registerRemote(
+        remoteName,
+        rcloneConfig,
+      );
+
+      await writeBackupSettings(
+        repository: repository,
+        backupId: backupId,
+        name: '$remoteName:$effectivePath',
+        policy: const SyncPolicy(),
+        storedConfig: storedConfig,
+        storageName: provider,
+        path: effectivePath,
+      );
 
       _setProgress(
         OAuthStep.initializingRepository,
@@ -1011,33 +944,25 @@ class OAuthController extends _$OAuthController {
         detail: 'Preparing the encrypted backup in cloud storage.',
       );
 
-      final connectedExistingRepository = await _initializeOrConnectRepository(
+      await _initializeRepository(
         repository: repository,
         remoteName: remoteName,
         path: effectivePath,
-        password: password,
+        backupId: backupId,
       );
 
-      final repositoryConfig = await _persistRepositoryConfig(
+      await _persistRepositoryConfig(
         remoteName: remoteName,
         path: effectivePath,
-        password: password,
-        rcloneConfig: rcloneConfig,
-        connectedExistingRepository: connectedExistingRepository,
+        backupId: backupId,
+        storedConfig: storedConfig,
+        connectedExistingRepository: false,
         doneTitle: 'Backup ready',
-        doneDetail: connectedExistingRepository
-            ? 'The existing backup was connected and is ready to use.'
-            : 'The connection succeeded and the backup is available to use.',
+        doneDetail:
+            'The connection succeeded and the backup is available to use.',
       );
 
       _log('OAuth flow completed successfully remoteName=$remoteName');
-
-      _mirrorToServer(
-        provider: provider,
-        remoteName: remoteName,
-        rcloneConfig: rcloneConfig,
-        repository: repositoryConfig,
-      );
     } catch (e, st) {
       _log('Remote registration failed provider=$provider error=$e');
       state = AsyncError(e, st);
@@ -1050,8 +975,8 @@ class OAuthController extends _$OAuthController {
       throw StateError('No repository is pending reconnect.');
     }
 
-    final provider = _pendingProvider!;
-    final password = _pendingPassword ?? reconnectRepository.password;
+    _pendingProvider!;
+    final backupId = reconnectRepository.id;
     final remoteName = reconnectRepository.remoteName.trim();
     final path = reconnectRepository.path.trim();
     final repository = ref.read(ffiRepositoryProvider);
@@ -1064,7 +989,10 @@ class OAuthController extends _$OAuthController {
       title: 'Updating cloud connection',
       detail: 'Writing the refreshed cloud credentials locally.',
     );
-    await repository.registerRemote(remoteName, rcloneConfig);
+    final storedConfig = await repository.registerRemote(
+      remoteName,
+      rcloneConfig,
+    );
 
     _setProgress(
       OAuthStep.initializingRepository,
@@ -1073,67 +1001,21 @@ class OAuthController extends _$OAuthController {
     );
     final session = await repositorySessionFacade.connectRepository(
       reconnectRepository,
-      serializedRemoteConfig: jsonEncode(rcloneConfig),
+      serializedRemoteConfig: storedConfig,
     );
-    if (password.trim().isNotEmpty) {
-      await session.ffiRepository.check(password);
-    }
+    await session.ffiRepository.check(backupId);
 
-    final repositoryConfig = await _persistRepositoryConfig(
+    await _persistRepositoryConfig(
       remoteName: remoteName,
       path: path,
-      password: password,
-      rcloneConfig: rcloneConfig,
+      backupId: backupId,
+      storedConfig: storedConfig,
       connectedExistingRepository: true,
       doneTitle: 'Cloud account reconnected',
       doneDetail: 'The cloud account was reconnected. You can continue on the same repository.',
       savingDetail: 'Saving the refreshed cloud credentials locally so reconnect is not needed again after restart.',
       existingRepository: reconnectRepository,
     );
-
-    _mirrorToServer(
-      provider: provider,
-      remoteName: remoteName,
-      rcloneConfig: rcloneConfig,
-      repository: repositoryConfig,
-    );
-  }
-
-  void _mirrorToServer({
-    required String provider,
-    required String remoteName,
-    required Map<String, String> rcloneConfig,
-    required RepositoryConfig repository,
-  }) {
-    final accessToken = _pendingTokens?.accessToken ?? '';
-    final refreshToken = _pendingTokens?.refreshToken ?? '';
-    Future(() async {
-      try {
-        final syncPreferences = await ref
-            .read(syncPreferencesServiceProvider)
-            .getSettings();
-        if (!syncPreferences.syncOnConfigurationChange) {
-          return;
-        }
-
-        final syncService = ref.read(syncClientServiceProvider);
-        if (!syncService.isLoggedIn) return;
-
-        await syncService.storeOAuthCredentials(
-          provider: provider,
-          remoteName: remoteName,
-          rcloneConfig: jsonEncode(rcloneConfig),
-          oauthToken: accessToken,
-          refreshToken: refreshToken,
-          repositoryName: repository.name,
-          repositoryPath: repository.path,
-          repositoryType: repository.type,
-        );
-      } catch (e) {
-        // ignore: avoid_print
-        debugPrint('[OAuthController] sync mirror failed (ignored): $e');
-      }
-    });
   }
 
   // --------------------------------------------------------------------------
@@ -1142,8 +1024,19 @@ class OAuthController extends _$OAuthController {
 
   void cancel() {
     unawaited(_clearPendingWebSession());
+    // A login stored for this flow is still unused: no backup config was saved.
+    final unusedLogin = storageLoginTokenOf(_pendingStoredConfig);
     _reset();
     state = const AsyncData(OAuthProgressState.idle());
+    if (unusedLogin != null) unawaited(_forgetUnusedLogin(unusedLogin));
+  }
+
+  Future<void> _forgetUnusedLogin(String token) async {
+    try {
+      await ref.read(ffiRepositoryProvider).forgetStorageLogin(token);
+    } on Object catch (error) {
+      debugPrint('[OAuthController] forget unused login failed: $error');
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1160,10 +1053,7 @@ class OAuthController extends _$OAuthController {
   String get pendingRepoName => _pendingPath ?? 'restic-backups';
 
   Future<void> _savePendingWebSession() async {
-    if (!kIsWeb ||
-        _pendingProvider == null ||
-        _pendingPassword == null ||
-        _pendingPath == null) {
+    if (!kIsWeb || _pendingProvider == null || _pendingPath == null) {
       return;
     }
 
@@ -1172,7 +1062,6 @@ class OAuthController extends _$OAuthController {
         .save(
           PendingOAuthSession(
             provider: _pendingProvider!,
-            password: _pendingPassword!,
             path: _pendingPath!,
             reconnectRepositoryId: _pendingReconnectRepository?.id,
             useCustomProviderCredentials: _pendingUseCustomProviderCredentials,
@@ -1205,7 +1094,6 @@ class OAuthController extends _$OAuthController {
     _closeLoopbackServer();
     _pendingState = null;
     _pendingProvider = null;
-    _pendingPassword = null;
     _pendingPath = null;
     _pendingRedirectUri = null;
     _pendingTokens = null;
@@ -1215,6 +1103,8 @@ class OAuthController extends _$OAuthController {
     _pendingBuckets = [];
     _pendingFolders = [];
     _pendingRcloneConfig = null;
+    _pendingRemoteName = null;
+    _pendingStoredConfig = null;
     _pendingReconnectRepository = null;
   }
 
@@ -1270,80 +1160,68 @@ class OAuthController extends _$OAuthController {
     if (config == null) throw StateError('No rclone config pending');
 
     final provider = _pendingProvider!;
-    final password = _pendingPassword!;
+    final backupId = const Uuid().v4();
     final repoName = _pendingPath ?? 'restic-backups';
     final effectivePath = parentPath != null
         ? CloudFolder.joinPath(parentPath, repoName)
         : repoName;
-    final remoteName =
-        '${provider}_${const Uuid().v4().replaceAll('-', '').substring(0, 8)}';
+    // The picker already stored the login and registered its remote.
+    final remoteName = _pendingRemoteName ?? _newRemoteName(provider);
 
-    _log('Writing rclone config remoteName=$remoteName path=$effectivePath');
+    _log('Using login remoteName=$remoteName path=$effectivePath');
     final repository = ref.read(ffiRepositoryProvider);
-    await repository.registerRemote(remoteName, config);
+    final storedConfig =
+        _pendingStoredConfig ??
+        await repository.registerRemote(remoteName, config);
 
-    final connectedExistingRepository = await _initializeOrConnectRepository(
+    await writeBackupSettings(
+      repository: repository,
+      backupId: backupId,
+      name: '$remoteName:$effectivePath',
+      policy: const SyncPolicy(),
+      storedConfig: storedConfig,
+      storageName: provider,
+      path: effectivePath,
+    );
+
+    await _initializeRepository(
       repository: repository,
       remoteName: remoteName,
       path: effectivePath,
-      password: password,
+      backupId: backupId,
     );
 
-    final repositoryConfig = await _persistRepositoryConfig(
+    await _persistRepositoryConfig(
       remoteName: remoteName,
       path: effectivePath,
-      password: password,
-      rcloneConfig: config,
-      connectedExistingRepository: connectedExistingRepository,
+      backupId: backupId,
+      storedConfig: storedConfig,
+      connectedExistingRepository: false,
       doneTitle: 'Backup ready',
-      doneDetail: connectedExistingRepository
-          ? 'The existing backup was connected and is ready to use.'
-          : 'The connection succeeded and the backup is available to use.',
+      doneDetail:
+          'The connection succeeded and the backup is available to use.',
     );
     _log('OAuth flow completed successfully remoteName=$remoteName');
-
-    _mirrorToServer(
-      provider: provider,
-      remoteName: remoteName,
-      rcloneConfig: config,
-      repository: repositoryConfig,
-    );
   }
 
-  Future<bool> _initializeOrConnectRepository({
+  /// Creates the repository only. A location that already holds a backup
+  /// fails with REPOSITORY_EXISTS and is not connected silently.
+  Future<void> _initializeRepository({
     required FFIRepository repository,
     required String remoteName,
     required String path,
-    required String password,
+    required String backupId,
   }) async {
-    try {
-      _log('Initializing restic repository remoteName=$remoteName path=$path');
-      await repository.initRepository(remoteName, path, password);
-      _log('Restic repository initialized remoteName=$remoteName');
-      return false;
-    } catch (error) {
-      if (!_isExistingRepositoryError(error)) {
-        rethrow;
-      }
-
-      _log(
-        'Repository already exists; validating credentials '
-        'remoteName=$remoteName path=$path',
-      );
-      // Bound handle: the shared instance can be switched by another screen
-      // between connecting and checking.
-      final connected = await repository.connectedHandle(remoteName, path);
-      await connected.check(password);
-      _log('Existing repository connected successfully remoteName=$remoteName');
-      return true;
-    }
+    _log('Initializing restic repository remoteName=$remoteName path=$path');
+    await repository.initRepository(remoteName, path, backupId);
+    _log('Restic repository initialized remoteName=$remoteName');
   }
 
   Future<RepositoryConfig> _persistRepositoryConfig({
     required String remoteName,
     required String path,
-    required String password,
-    required Map<String, String> rcloneConfig,
+    required String backupId,
+    required String storedConfig,
     required bool connectedExistingRepository,
     required String doneTitle,
     required String doneDetail,
@@ -1363,33 +1241,27 @@ class OAuthController extends _$OAuthController {
     final repoConfig =
         existingRepository?.copyWith(
           path: path,
-          password: existingRepository.password.isNotEmpty
-              ? existingRepository.password
-              : password,
-          rcloneConfig: jsonEncode(rcloneConfig),
+          rcloneConfig: storedConfig,
           remoteName: remoteName,
         ) ??
         RepositoryConfig(
-          id: const Uuid().v4(),
+          id: backupId,
           name: '$remoteName:$path',
           path: path,
-          password: password,
-          rcloneConfig: jsonEncode(rcloneConfig),
+          rcloneConfig: storedConfig,
           type: 'rclone',
           remoteName: remoteName,
         );
     await ref.read(repositoryConfigServiceProvider).addRepository(repoConfig);
+    // The login now lives in the engine. Drop the tokens held for the flow.
+    _pendingRcloneConfig = null;
+    _pendingTokens = null;
+    _pendingStoredConfig = null;
 
     _log('Repository config stored remoteName=$remoteName');
 
     _setProgress(OAuthStep.done, title: doneTitle, detail: doneDetail);
     return repoConfig;
-  }
-
-  bool _isExistingRepositoryError(Object error) {
-    return error is FfiException &&
-        error.code == 'INIT_ERROR' &&
-        error.message.toLowerCase().contains('backup already contains keys');
   }
 
   String _describeError(Object error) {

@@ -1,0 +1,939 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../../core/vault/vault_providers.dart';
+import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_row.dart';
+import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_text.dart';
+import '../../account/application/account_status_provider.dart';
+import '../../account/data/engine_account.dart';
+import '../../account/presentation/gate_ui.dart';
+import '../application/app_lock_controller.dart';
+import '../data/app_lock_biometrics.dart';
+import '../data/app_lock_store.dart';
+
+abstract final class AppLockKeys {
+  static const pin = ValueKey('app-lock.pin');
+  static const secret = ValueKey('app-lock.secret');
+  static const confirm = ValueKey('app-lock.confirm');
+  static const unlock = ValueKey('app-lock.unlock');
+  static const save = ValueKey('app-lock.save');
+  static const autoLock = ValueKey('app-lock.auto-lock');
+  static const off = ValueKey('app-lock.off');
+  static const biometric = ValueKey('app-lock.biometric');
+  static const pinOption = ValueKey('app-lock.pin-option');
+  static const passwordOption = ValueKey('app-lock.password-option');
+  static const forgot = ValueKey('app-lock.forgot');
+  static const forgotField = ValueKey('app-lock.forgot-field');
+  static const forgotContinue = ValueKey('app-lock.forgot-continue');
+  static const forgotBack = ValueKey('app-lock.forgot-back');
+  static const confirmField = ValueKey('app-lock.confirm-field');
+  static const confirmContinue = ValueKey('app-lock.confirm-continue');
+  static const confirmBiometrics = ValueKey('app-lock.confirm-biometrics');
+}
+
+/// Covers the app's screens while the lock is on and locked. The app keeps
+/// running underneath, so backups carry on.
+class AppLockGate extends ConsumerStatefulWidget {
+  const AppLockGate({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<AppLockGate> createState() => _AppLockGateState();
+}
+
+class _AppLockGateState extends ConsumerState<AppLockGate>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = ref.read(appLockControllerProvider.notifier);
+    if (state == AppLifecycleState.paused) {
+      controller.onPaused(DateTime.now());
+    } else if (state == AppLifecycleState.resumed) {
+      controller.onResumed(DateTime.now());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final locked = ref.watch(appLockControllerProvider).locked;
+    return Stack(
+      children: [
+        widget.child,
+        if (locked) const Positioned.fill(child: AppLockScreen()),
+      ],
+    );
+  }
+}
+
+/// The lock screen: a PIN or app password, or the biometric check.
+class AppLockScreen extends ConsumerStatefulWidget {
+  const AppLockScreen({super.key});
+
+  @override
+  ConsumerState<AppLockScreen> createState() => _AppLockScreenState();
+}
+
+class _AppLockScreenState extends ConsumerState<AppLockScreen> {
+  final _secret = TextEditingController();
+  final _forgotField = TextEditingController();
+  String? _error;
+  bool _busy = false;
+  bool _askedBiometrics = false;
+  bool _forgot = false;
+
+  @override
+  void dispose() {
+    _secret.dispose();
+    _forgotField.dispose();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoBiometrics());
+  }
+
+  AppLockState get _lock => ref.read(appLockControllerProvider);
+
+  /// Biometrics prompt once on the lock screen; the button asks again.
+  void _autoBiometrics() {
+    if (!mounted || _askedBiometrics) return;
+    if (_lock.mode != AppLockMode.biometric) return;
+    _askedBiometrics = true;
+    unawaited(_unlockWithBiometrics());
+  }
+
+  Future<void> _unlockWithBiometrics() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final passed = await ref
+        .read(appLockControllerProvider.notifier)
+        .unlockWithBiometrics();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (!passed) _error = "Couldn't check your biometrics. Try again.";
+    });
+  }
+
+  Future<void> _unlockWithSecret() async {
+    if (_busy) return;
+    final value = _secret.text;
+    if (value.isEmpty) {
+      setState(() => _error = 'Enter your PIN to continue.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final opened = await ref
+        .read(appLockControllerProvider.notifier)
+        .unlockWithSecret(value);
+    if (!mounted) return;
+    if (opened) {
+      _secret.clear();
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _secret.clear();
+      _error = _lock.mode == AppLockMode.pin
+          ? "That PIN isn't right. Try again."
+          : "That password isn't right. Try again.";
+    });
+  }
+
+  void _openForgot() {
+    setState(() {
+      _forgot = true;
+      _error = null;
+      _secret.clear();
+    });
+  }
+
+  void _closeForgot() {
+    setState(() {
+      _forgot = false;
+      _error = null;
+      _forgotField.clear();
+    });
+  }
+
+  /// Proves the person with the account password when signed in, or with the
+  /// recovery key when there is no account. The lock is then off.
+  Future<void> _forgotContinue() async {
+    if (_busy) return;
+    final value = _forgotField.text;
+    final status = await _status();
+    if (!mounted) return;
+    final signedIn = status.signedIn;
+    // An account without a password proves itself with its recovery key.
+    final usePassword = signedIn && status.hasPassword;
+    if (value.isEmpty) {
+      setState(() {
+        _error = usePassword
+            ? 'Enter your account password to continue.'
+            : 'Enter your recovery key to continue.';
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final controller = ref.read(appLockControllerProvider.notifier);
+    try {
+      final bool opened;
+      if (usePassword) {
+        opened = await ref
+            .read(engineAccountProvider)
+            .unlockWithPassword(value);
+      } else if (signedIn) {
+        opened = await ref
+            .read(engineAccountProvider)
+            .unlockWithRecoveryKey(value);
+      } else {
+        await ref
+            .read(vaultGateControllerProvider.notifier)
+            .reopenWithRecoveryKey(value);
+        opened = true;
+      }
+      if (!mounted) return;
+      if (!opened) {
+        setState(() {
+          _busy = false;
+          _forgotField.clear();
+          _error = "That password isn't right. Try again.";
+        });
+        return;
+      }
+      await controller.clearAfterRecovery();
+    } on Object catch (error) {
+      debugPrint('[AppLockScreen] forgot check failed: ${error.runtimeType}');
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _forgotField.clear();
+        _error = usePassword
+            ? "Couldn't check your password. Try again."
+            : "That recovery key isn't right. Try again.";
+      });
+    }
+  }
+
+  Future<EngineAccountStatus> _status() async {
+    try {
+      return await ref.read(engineAccountStatusProvider.future);
+    } on Object {
+      return const EngineAccountStatus(
+        vaultOpen: false,
+        signedIn: false,
+        email: '',
+        emailVerified: false,
+        bundleOpen: false,
+        setupPending: false,
+        mfaPending: false,
+        recoveryKeyUnconfirmed: false,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = ref.watch(appLockControllerProvider).mode;
+    if (_forgot) return _forgotView();
+    final biometric = mode == AppLockMode.biometric;
+    return ToneGateScaffold(
+      title: 'Syncter is locked',
+      subtitle: 'Unlock to see your backups and settings.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!biometric) ...[
+            _SecretField(
+              controller: _secret,
+              fieldKey: AppLockKeys.secret,
+              pin: mode == AppLockMode.pin,
+              label: mode == AppLockMode.pin ? 'PIN' : 'Password',
+              errorText: _error,
+              onSubmitted: _unlockWithSecret,
+            ),
+            const SizedBox(height: 24),
+          ] else if (_error != null) ...[
+            ToneErrorNote(_error!, size: 13),
+            const SizedBox(height: 16),
+          ],
+          ToneButton(
+            key: AppLockKeys.unlock,
+            label: 'Unlock',
+            expand: true,
+            loading: _busy,
+            onPressed: _busy
+                ? null
+                : (biometric ? _unlockWithBiometrics : _unlockWithSecret),
+          ),
+          if (!biometric) ...[
+            const SizedBox(height: 12),
+            ToneLink(
+              key: AppLockKeys.forgot,
+              label: 'Forgot PIN?',
+              centered: true,
+              onTap: _busy ? null : _openForgot,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Replaces the PIN or app password: the account password when signed in,
+  /// else the recovery key.
+  Widget _forgotView() {
+    final status = ref.watch(engineAccountStatusProvider).asData?.value;
+    final usePassword =
+        (status?.signedIn ?? false) && (status?.hasPassword ?? true);
+    return ToneGateScaffold(
+      title: 'Forgot PIN?',
+      subtitle: usePassword
+          ? 'Enter your account password. The app lock is then off until you set a new one.'
+          : 'Enter your recovery key. The app lock is then off until you set a new one.',
+      onBack: _busy ? null : _closeForgot,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ToneField(
+            fieldKey: AppLockKeys.forgotField,
+            controller: _forgotField,
+            label: usePassword ? 'Account password' : 'Recovery key',
+            obscureText: true,
+            autofocus: true,
+            errorText: _error,
+            onFieldSubmitted: (_) => _forgotContinue(),
+          ),
+          const SizedBox(height: 24),
+          ToneButton(
+            key: AppLockKeys.forgotContinue,
+            label: 'Continue',
+            expand: true,
+            loading: _busy,
+            onPressed: _busy ? null : _forgotContinue,
+          ),
+          const SizedBox(height: 12),
+          ToneLink(
+            key: AppLockKeys.forgotBack,
+            label: 'Back to the lock',
+            centered: true,
+            onTap: _busy ? null : _closeForgot,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A PIN or app password field. A PIN shows six dots; the keyboard types in
+/// the same field.
+class _SecretField extends StatelessWidget {
+  const _SecretField({
+    required this.controller,
+    required this.fieldKey,
+    required this.pin,
+    required this.label,
+    required this.onSubmitted,
+    this.errorText,
+  });
+
+  final TextEditingController controller;
+  final ValueKey<String> fieldKey;
+  final bool pin;
+  final String label;
+  final String? errorText;
+  final VoidCallback onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!pin) {
+      return ToneField(
+        fieldKey: fieldKey,
+        controller: controller,
+        label: label,
+        obscureText: true,
+        autofocus: true,
+        errorText: errorText,
+        onFieldSubmitted: (_) => onSubmitted(),
+      );
+    }
+    final mono = context.mono;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (context, value, _) {
+            final typed = value.text.length;
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                Row(
+                  children: [
+                    for (var i = 0; i < 6; i++)
+                      Expanded(
+                        child: Container(
+                          height: 52,
+                          margin: EdgeInsets.only(left: i == 0 ? 0 : 8),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: i == typed && errorText == null
+                                  ? mono.ink
+                                  : mono.line,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: i < typed
+                              ? Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: mono.ink,
+                                    shape: BoxShape.circle,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                  ],
+                ),
+                // Invisible so the keyboard opens from the dots; it still takes
+                // the digits.
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: 0,
+                    child: TextField(
+                      key: fieldKey,
+                      controller: controller,
+                      autofocus: true,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      obscureText: true,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        counterText: '',
+                        border: InputBorder.none,
+                      ),
+                      onSubmitted: (_) => onSubmitted(),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        if (errorText != null) ...[
+          const SizedBox(height: 12),
+          ToneErrorNote(errorText!, size: 13),
+        ],
+      ],
+    );
+  }
+}
+
+/// The App lock settings: Off, Biometrics, App PIN, App password and the
+/// auto-lock time.
+class AppLockSettingsScreen extends ConsumerStatefulWidget {
+  const AppLockSettingsScreen({super.key});
+
+  @override
+  ConsumerState<AppLockSettingsScreen> createState() =>
+      _AppLockSettingsScreenState();
+}
+
+class _AppLockSettingsScreenState extends ConsumerState<AppLockSettingsScreen> {
+  String? _error;
+
+  /// Asks for the current lock before it is turned off or changed. False when
+  /// the person does not pass.
+  Future<bool> _confirmCurrent() async {
+    final passed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) =>
+            _ConfirmLockScreen(mode: ref.read(appLockControllerProvider).mode),
+      ),
+    );
+    return passed == true;
+  }
+
+  Future<void> _turnOff() async {
+    if (!await _confirmCurrent() || !mounted) return;
+    await ref.read(appLockControllerProvider.notifier).turnOff();
+  }
+
+  Future<void> _turnOn(AppLockMode mode) async {
+    final controller = ref.read(appLockControllerProvider.notifier);
+    setState(() => _error = null);
+    if (ref.read(appLockControllerProvider).mode != AppLockMode.off) {
+      if (!await _confirmCurrent() || !mounted) return;
+    }
+    if (mode == AppLockMode.biometric) {
+      final passed = await ref
+          .read(appLockBiometricsProvider)
+          .authenticate('Turn on the app lock');
+      if (!mounted) return;
+      if (!passed) {
+        setState(() => _error = "Couldn't check your biometrics. Try again.");
+        return;
+      }
+      await controller.turnOn(mode);
+      return;
+    }
+    if (mode == AppLockMode.pin) {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => const _PinSetupScreen()),
+      );
+      return;
+    }
+    if (mode == AppLockMode.password) {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => const _PasswordSetupScreen()),
+      );
+    }
+  }
+
+  Future<void> _pickAutoLock() async {
+    final current = ref.read(appLockControllerProvider).autoLock;
+    final picked = await showToneSheet<AppLockAutoLock>(
+      context,
+      title: 'Auto-lock',
+      subtitle: 'Time before Syncter locks again.',
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final option in AppLockAutoLock.values)
+            ToneListRow(
+              title: _autoLockLabel(option),
+              trailing: option == current
+                  ? const Icon(Icons.check, size: 18)
+                  : null,
+              trailingChevron: false,
+              onTap: () => Navigator.of(sheetContext).pop(option),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await ref.read(appLockControllerProvider.notifier).setAutoLock(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lock = ref.watch(appLockControllerProvider);
+    final mode = lock.mode;
+    return ToneGateScaffold(
+      title: 'App lock',
+      subtitle: "Lock Syncter's screens on this device. Backups keep running while it's locked.",
+      onBack: () => Navigator.of(context).maybePop(),
+      maxPhoneWidth: 560,
+      desktopTitleSize: 30,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ToneGroup(
+            children: [
+              _option(
+                key: AppLockKeys.off,
+                title: 'Off',
+                subtitle: 'Default. Syncter opens with no prompt.',
+                selected: mode == AppLockMode.off,
+                onTap: _turnOff,
+              ),
+              if (lock.biometricsAvailable)
+                _option(
+                  key: AppLockKeys.biometric,
+                  title: 'Biometrics',
+                  subtitle: 'Face, fingerprint or Touch ID',
+                  selected: mode == AppLockMode.biometric,
+                  onTap: () => _turnOn(AppLockMode.biometric),
+                ),
+              _option(
+                key: AppLockKeys.pinOption,
+                title: 'App PIN',
+                subtitle: 'A PIN for Syncter only',
+                selected: mode == AppLockMode.pin,
+                onTap: () => _turnOn(AppLockMode.pin),
+              ),
+              _option(
+                key: AppLockKeys.passwordOption,
+                title: 'App password',
+                subtitle: 'A password for Syncter only',
+                selected: mode == AppLockMode.password,
+                onTap: () => _turnOn(AppLockMode.password),
+              ),
+            ],
+          ),
+          if (mode != AppLockMode.off) ...[
+            const SizedBox(height: 16),
+            ToneGroup(
+              children: [
+                ToneListRow(
+                  key: AppLockKeys.autoLock,
+                  title: 'Auto-lock',
+                  subtitle: _autoLockLabel(lock.autoLock),
+                  onTap: _pickAutoLock,
+                ),
+              ],
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            ToneErrorNote(_error!, size: 13),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _option({
+    required ValueKey<String> key,
+    required String title,
+    required String subtitle,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return ToneListRow(
+      key: key,
+      title: title,
+      subtitle: subtitle,
+      trailingChevron: false,
+      trailing: selected ? const Icon(Icons.check, size: 18) : null,
+      onTap: selected ? null : onTap,
+    );
+  }
+}
+
+String _autoLockLabel(AppLockAutoLock value) {
+  return switch (value) {
+    AppLockAutoLock.immediately => 'Immediately',
+    AppLockAutoLock.oneMinute => 'After 1 minute',
+    AppLockAutoLock.fiveMinutes => 'After 5 minutes',
+    AppLockAutoLock.fifteenMinutes => 'After 15 minutes',
+  };
+}
+
+/// Asks for the current PIN, app password or biometrics. Pops true when the
+/// person passes; the lock stays as it is either way.
+class _ConfirmLockScreen extends ConsumerStatefulWidget {
+  const _ConfirmLockScreen({required this.mode});
+
+  final AppLockMode mode;
+
+  @override
+  ConsumerState<_ConfirmLockScreen> createState() => _ConfirmLockScreenState();
+}
+
+class _ConfirmLockScreenState extends ConsumerState<_ConfirmLockScreen> {
+  final _secret = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _secret.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkSecret() async {
+    if (_busy) return;
+    final value = _secret.text;
+    final pin = widget.mode == AppLockMode.pin;
+    if (value.isEmpty) {
+      setState(() {
+        _error = pin
+            ? 'Enter your PIN to continue.'
+            : 'Enter your password to continue.';
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final matches = await ref
+        .read(appLockControllerProvider.notifier)
+        .verifySecret(value);
+    if (!mounted) return;
+    if (matches) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    _secret.clear();
+    setState(() {
+      _busy = false;
+      _error = pin
+          ? "That PIN isn't right. Try again."
+          : "That password isn't right. Try again.";
+    });
+  }
+
+  Future<void> _checkBiometrics() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final passed = await ref
+        .read(appLockControllerProvider.notifier)
+        .verifyBiometrics();
+    if (!mounted) return;
+    if (passed) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = "Couldn't check your biometrics. Try again.";
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final biometric = widget.mode == AppLockMode.biometric;
+    return ToneGateScaffold(
+      title: "Confirm it's you",
+      subtitle: 'Confirm with your current lock before you change it.',
+      onBack: () => Navigator.of(context).pop(false),
+      maxPhoneWidth: 560,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (biometric) ...[
+            if (_error != null) ...[
+              ToneErrorNote(_error!, size: 13),
+              const SizedBox(height: 16),
+            ],
+            ToneButton(
+              key: AppLockKeys.confirmBiometrics,
+              label: 'Check biometrics',
+              expand: true,
+              loading: _busy,
+              onPressed: _busy ? null : _checkBiometrics,
+            ),
+          ] else ...[
+            _SecretField(
+              controller: _secret,
+              fieldKey: AppLockKeys.confirmField,
+              pin: widget.mode == AppLockMode.pin,
+              label: widget.mode == AppLockMode.pin ? 'PIN' : 'Password',
+              errorText: _error,
+              onSubmitted: _checkSecret,
+            ),
+            const SizedBox(height: 24),
+            ToneButton(
+              key: AppLockKeys.confirmContinue,
+              label: 'Continue',
+              expand: true,
+              loading: _busy,
+              onPressed: _busy ? null : _checkSecret,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Sets a 6-digit app PIN: entered twice, saved on the second entry.
+class _PinSetupScreen extends ConsumerStatefulWidget {
+  const _PinSetupScreen();
+
+  @override
+  ConsumerState<_PinSetupScreen> createState() => _PinSetupScreenState();
+}
+
+class _PinSetupScreenState extends ConsumerState<_PinSetupScreen> {
+  final _pin = TextEditingController();
+  String? _first;
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  Future<void> _next() async {
+    if (_busy) return;
+    final value = _pin.text;
+    if (value.length != 6) {
+      setState(() => _error = 'Enter 6 digits.');
+      return;
+    }
+    if (_first == null) {
+      setState(() {
+        _first = value;
+        _error = null;
+        _pin.clear();
+      });
+      return;
+    }
+    if (value != _first) {
+      setState(() {
+        _first = null;
+        _error = "The PINs don't match. Start again.";
+        _pin.clear();
+      });
+      return;
+    }
+    setState(() => _busy = true);
+    await ref
+        .read(appLockControllerProvider.notifier)
+        .turnOn(AppLockMode.pin, secret: value);
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final confirming = _first != null;
+    return ToneGateScaffold(
+      title: confirming ? 'Enter the PIN again' : 'Set an app PIN',
+      subtitle: confirming
+          ? 'Confirm the 6-digit PIN to save it.'
+          : 'Six digits. You enter it to open Syncter on this device.',
+      onBack: () => Navigator.of(context).maybePop(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _SecretField(
+            controller: _pin,
+            fieldKey: AppLockKeys.pin,
+            pin: true,
+            label: 'PIN',
+            errorText: _error,
+            onSubmitted: _next,
+          ),
+          const SizedBox(height: 24),
+          ToneButton(
+            key: confirming ? AppLockKeys.save : null,
+            label: confirming ? 'Save PIN' : 'Continue',
+            expand: true,
+            loading: _busy,
+            onPressed: _busy ? null : _next,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sets an app password, entered twice.
+class _PasswordSetupScreen extends ConsumerStatefulWidget {
+  const _PasswordSetupScreen();
+
+  @override
+  ConsumerState<_PasswordSetupScreen> createState() =>
+      _PasswordSetupScreenState();
+}
+
+class _PasswordSetupScreenState extends ConsumerState<_PasswordSetupScreen> {
+  final _secret = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _secret.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    final value = _secret.text;
+    if (value.trim().length < 12) {
+      setState(() => _error = 'Use at least 12 characters for your password.');
+      return;
+    }
+    if (value != _confirm.text) {
+      setState(() => _error = "The passwords don't match.");
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    await ref
+        .read(appLockControllerProvider.notifier)
+        .turnOn(AppLockMode.password, secret: value);
+    if (!mounted) return;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ToneGateScaffold(
+      title: 'Set an app password',
+      subtitle: 'At least 12 characters. You enter it to open Syncter on this device.',
+      onBack: () => Navigator.of(context).maybePop(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ToneField(
+            fieldKey: AppLockKeys.secret,
+            controller: _secret,
+            label: 'Password',
+            obscureText: true,
+            autofocus: true,
+            textInputAction: TextInputAction.next,
+          ),
+          const SizedBox(height: 16),
+          ToneField(
+            fieldKey: AppLockKeys.confirm,
+            controller: _confirm,
+            label: 'Confirm password',
+            obscureText: true,
+            errorText: _error,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: 24),
+          ToneButton(
+            key: AppLockKeys.save,
+            label: 'Save password',
+            expand: true,
+            loading: _busy,
+            onPressed: _busy ? null : _save,
+          ),
+        ],
+      ),
+    );
+  }
+}

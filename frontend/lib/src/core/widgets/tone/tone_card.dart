@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../theme/app_tokens.dart';
 import 'tone_section_header.dart';
 import 'tone_tokens.dart';
 
@@ -34,8 +35,8 @@ class ToneCard extends StatelessWidget {
     }
     body = Container(
       clipBehavior: clipBehavior,
-      decoration: BoxDecoration(
-        color: mono.surface,
+      decoration: BoxDecoration(color: mono.surface, borderRadius: radius),
+      foregroundDecoration: BoxDecoration(
         border: Border.all(color: mono.line),
         borderRadius: radius,
       ),
@@ -72,17 +73,76 @@ class ToneGroupCard extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0)
-            Padding(
-              padding: EdgeInsets.only(left: dividerIndent),
-              child: Divider(height: 1, thickness: 1, color: line),
-            ),
-          children[i],
-        ],
+        for (var i = 0; i < children.length; i++)
+          Stack(
+            children: [
+              children[i],
+              if (i > 0)
+                Positioned(
+                  top: 0,
+                  left: dividerIndent,
+                  right: 0,
+                  child: Divider(height: 1, thickness: 1, color: line),
+                ),
+            ],
+          ),
       ],
     );
-    return ToneCard(padding: padding ?? EdgeInsets.zero, child: content);
+    return ToneCard(
+      padding: padding ?? EdgeInsets.zero,
+      child: ToneListFade(child: content),
+    );
+  }
+}
+
+/// Rows of a list arrive together: the whole list fades in once over 160 ms
+/// when it first appears. Rows do not stagger.
+class ToneListFade extends StatefulWidget {
+  const ToneListFade({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<ToneListFade> createState() => _ToneListFadeState();
+}
+
+class _ToneListFadeState extends State<ToneListFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: AppMotion.standard,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final curve = CurvedAnimation(
+      parent: _controller,
+      curve: AppMotion.standardCurve,
+    );
+    // Semantics stay in the tree while the rows fade in.
+    // Reduced motion shows the rows at once.
+    final still = MediaQuery.disableAnimationsOf(context);
+    return AnimatedBuilder(
+      animation: curve,
+      builder: (context, child) => Opacity(
+        opacity: still ? 1 : curve.value,
+        alwaysIncludeSemantics: true,
+        child: child,
+      ),
+      child: widget.child,
+    );
   }
 }
 

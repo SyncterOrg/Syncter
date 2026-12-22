@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/transfer_journal.dart';
 import '../../../core/platform/browser_restore_directory.dart';
-import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
@@ -17,12 +19,10 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
-import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
-import '../../../core/widgets/tone/tone_pushed_header.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_select_field.dart';
@@ -30,20 +30,29 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
+import '../../permissions/application/folder_permissions_controller.dart';
+import '../../permissions/domain/folder_access.dart';
 import '../../../core/widgets/tone/tone_toggle.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/application/workspace_admin_providers.dart';
+import '../../account/data/workspace_admin_models.dart';
+import '../../account/presentation/restore_approval_screens.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
-import '../../dashboard/data/activity_ledger_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import '../../dashboard/presentation/activity_screen.dart';
+import '../../dashboard/presentation/app_runtime_profile_provider.dart';
+import '../../dashboard/presentation/tone_pushed_action_header.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../application/restore_controller.dart';
+import '../../activity/application/activity_history.dart';
+import '../../activity/application/inline_jobs.dart';
+import '../../activity/application/job_results.dart';
 
 enum _RestoreAction { restore, downloadZip, exportZip }
 
@@ -51,7 +60,17 @@ class RestoreScreen extends ConsumerStatefulWidget {
   final RepositoryConfig? repository;
   final String? initialSnapshotId;
 
-  const RestoreScreen({super.key, this.repository, this.initialSnapshotId});
+  /// Open the existing backup chooser when no repository is selected (the
+  /// desktop empty-page Recover shortcut lands on its "No backups available"
+  /// state).
+  final bool openPickerWhenEmpty;
+
+  const RestoreScreen({
+    super.key,
+    this.repository,
+    this.initialSnapshotId,
+    this.openPickerWhenEmpty = false,
+  });
 
   @override
   ConsumerState<RestoreScreen> createState() => _RestoreScreenState();
@@ -60,11 +79,9 @@ class RestoreScreen extends ConsumerStatefulWidget {
 class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   final _formKey = GlobalKey<FormState>();
   final _destController = TextEditingController();
-  final _passwordController = TextEditingController();
 
   String? _selectedSnapshotId;
   SnapshotSummary? _selectedSnapshot;
-  bool _obscurePassword = true;
   String _overwrite = 'if-changed';
   bool _dryRun = false;
   bool _deleteNotInVersion = false;
@@ -72,6 +89,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   bool _showAdvanced = false;
   final _destinationKey = GlobalKey();
   bool _repositoryResolved = false;
+
+  /// False while the screen shows another device's backup, which this device
+  /// can restore from but never writes to.
+  bool _ownBackup = true;
+  bool _emptyPickerOpened = false;
   RepositoryConfig? _resolvedRepository;
   String? _browserRestoreDirectoryToken;
   String? _browserRestoreDirectoryLabel;
@@ -84,9 +106,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   String _operationErrorTitle = 'Recovery failed';
   VoidCallback? _retryAction;
 
-  RestoreUiCapabilities get _restoreUi => RepositoryCapabilities.restoreUiFor(
-    _resolvedRepository ?? widget.repository,
-  );
+  RestoreUiCapabilities get _restoreUi =>
+      RepositoryCapabilities.restoreUiForProfile(
+        _resolvedRepository ?? widget.repository,
+        ref.read(appRuntimeProfileProvider),
+      );
 
   bool get _usesBrowserDownloadMode => _restoreUi.usesBrowserDownloadMode;
 
@@ -97,39 +121,46 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   bool get _usesNativeRestore =>
       !_usesBrowserDownloadMode && !_usesDirectRestoreMode;
 
+  /// Kept for failures that arrive after the user left this screen.
+  late final JobResults _jobResults;
+  late final RestoreController _restoreController;
+  late final RepositoryConfigService _configService;
+
   bool get _hasOperationFailure =>
       _operationError != null || _operationErrorMessage != null;
 
   @override
   void initState() {
     super.initState();
-    _prefillPassword();
+    _jobResults = ref.read(jobResultsProvider.notifier);
+    _restoreController = ref.read(restoreControllerProvider.notifier);
+    _configService = ref.read(repositoryConfigServiceProvider);
+    _loadRepository();
   }
 
-  Future<void> _prefillPassword() async {
+  Future<void> _loadRepository() async {
     try {
       var repository = widget.repository;
-      repository ??= await ref
-          .read(repositoryConfigServiceProvider)
-          .getSelectedRepository();
+      repository ??= await _configService.getSelectedRepository();
+      if (!mounted) return;
       if (repository != null) {
-        await ref
-            .read(repositoryConfigServiceProvider)
-            .setSelectedRepositoryId(repository.id);
+        await _remember(repository);
       }
       if (!mounted) return;
 
       setState(() {
         _resolvedRepository = repository;
         _repositoryResolved = true;
-        if (_passwordController.text.isEmpty && repository != null) {
-          _passwordController.text = repository.password;
-        }
       });
       if (repository != null) {
         // Refresh once on entry so a restore point created elsewhere (for
         // example by the backup screen) is present when this screen opens.
         ref.invalidate(repositorySnapshotsProvider(repository));
+      } else if (widget.openPickerWhenEmpty && !_emptyPickerOpened) {
+        _emptyPickerOpened = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _changeRepository();
+        });
       }
     } catch (error) {
       if (!mounted) return;
@@ -137,9 +168,16 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _showFailure(
         title: "Couldn't load this backup",
         error: error,
-        retry: _prefillPassword,
+        retry: _loadRepository,
       );
     }
+  }
+
+  /// Remembers [repository] as the app's selected backup. Another device's
+  /// backup is not one of this app's own, so it is never selected.
+  Future<void> _remember(RepositoryConfig repository) async {
+    _ownBackup = await _configService.getRepository(repository.id) != null;
+    if (_ownBackup) await _configService.setSelectedRepositoryId(repository.id);
   }
 
   Future<RepositoryConfig?> _getActiveRepository() async {
@@ -170,16 +208,50 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     Object? error,
     String? message,
     VoidCallback? retry,
+    bool retryLastTransfer = false,
   }) {
-    if (!mounted) return;
+    if (!mounted) {
+      // The user left while it ran, so the panel below is gone.
+      if (error == null) return;
+      if (isCancelledError(error)) {
+        _jobResults
+            .report(
+              message: title == 'Download failed'
+                  ? 'Download cancelled'
+                  : 'Cancelled. Files already restored stay in place.',
+              type: ToneToastType.info,
+            )
+            .ignore();
+        return;
+      }
+      final canRetry =
+          retryLastTransfer && _restoreController.hasRetryableFailure;
+      _jobResults
+          .report(
+            message: title,
+            sub: uiErrorMessage(error),
+            type: ToneToastType.error,
+            actionLabel: canRetry ? 'Retry' : null,
+            onAction: canRetry
+                ? () =>
+                      _restoreController.retryLast(reportFailure: true).ignore()
+                : null,
+          )
+          .ignore();
+      return;
+    }
     if (error != null && isCancelledError(error)) {
       showToneToast(
         context,
-        message: 'Cancelled. Files already restored stay in place.',
+        message: title == 'Download failed'
+            ? 'Download cancelled'
+            : 'Cancelled. Files already restored stay in place.',
         type: ToneToastType.info,
       );
       return;
     }
+    final repository = _resolvedRepository;
+    if (repository != null) ref.invalidate(activityFeedProvider(repository));
     setState(() {
       _operationErrorTitle = title;
       _operationError = error;
@@ -190,6 +262,111 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
   void _showValidationMessage(String message) {
     showToneToast(context, message: message, type: ToneToastType.warning);
+  }
+
+  _RestoreAction _actionForTransfer(TransferRequest request) {
+    switch (request.kind) {
+      case TransferKinds.downloadArchive:
+        return _RestoreAction.downloadZip;
+      case TransferKinds.exportArchive:
+        return _RestoreAction.exportZip;
+      default:
+        return _RestoreAction.restore;
+    }
+  }
+
+  bool _isPausedCancellation(Object error) {
+    return error is FfiException &&
+        error.isCancelled &&
+        _restoreController.isPaused;
+  }
+
+  VoidCallback _transferRetry(VoidCallback fallback) =>
+      _restoreController.hasRetryableFailure ? _retryLastTransfer : fallback;
+
+  Future<void> _retryLastTransfer() async {
+    if (_activeAction != null) return;
+    _clearFailure();
+    final progressController = ref.read(
+      extractProgressControllerProvider.notifier,
+    );
+    final action = switch (_operationErrorTitle) {
+      'Download failed' => _RestoreAction.downloadZip,
+      'Export failed' => _RestoreAction.exportZip,
+      _ => _RestoreAction.restore,
+    };
+    setState(() => _activeAction = action);
+    progressController.startPolling();
+    try {
+      await _restoreController.retryLast(reportFailure: false);
+      final completed = _restoreController.lastCompleted;
+      if (mounted &&
+          completed != null &&
+          !completed.dryRun &&
+          (completed.kind == TransferKinds.restore ||
+              completed.kind == TransferKinds.restoreToDirectory)) {
+        final destination = friendlyFolderPath(
+          completed.kind == TransferKinds.restoreToDirectory
+              ? completed.outputPath
+              : completed.destPath,
+        );
+        setState(() => _completedDestination = destination);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      if (_isPausedCancellation(error)) return;
+      _showFailure(
+        title: _operationErrorTitle,
+        error: error,
+        retry: _retryLastTransfer,
+        retryLastTransfer: true,
+      );
+    } finally {
+      progressController.stopPolling();
+      if (mounted) setState(() => _activeAction = null);
+    }
+  }
+
+  Future<void> _resumePausedRestore() async {
+    final paused = ref.read(restorePausedProvider);
+    if (paused == null || _activeAction != null) return;
+    final action = _actionForTransfer(paused);
+    final progressController = ref.read(
+      extractProgressControllerProvider.notifier,
+    );
+    _clearFailure();
+    setState(() => _activeAction = action);
+    progressController.startPolling();
+    try {
+      await ref
+          .read(restoreControllerProvider.notifier)
+          .resume(reportFailure: false);
+      if (!mounted) return;
+      if (action == _RestoreAction.restore && !paused.dryRun) {
+        final destination = friendlyFolderPath(
+          paused.kind == TransferKinds.restoreToDirectory
+              ? paused.outputPath
+              : paused.destPath,
+        );
+        setState(() => _completedDestination = destination);
+      }
+    } catch (error) {
+      if (_isPausedCancellation(error)) return;
+      final title = switch (action) {
+        _RestoreAction.downloadZip => 'Download failed',
+        _RestoreAction.exportZip => 'Export failed',
+        _RestoreAction.restore => 'Recovery failed',
+      };
+      _showFailure(
+        title: title,
+        error: error,
+        retry: _transferRetry(_resumePausedRestore),
+        retryLastTransfer: _restoreController.hasRetryableFailure,
+      );
+    } finally {
+      progressController.stopPolling();
+      if (mounted) setState(() => _activeAction = null);
+    }
   }
 
   void _refreshRestorePoints() {
@@ -276,8 +453,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
     setState(() {
       _resolvedRepository = chosen;
+      _ownBackup = true;
       _repositoryResolved = true;
-      _passwordController.text = chosen.password;
       _selectedSnapshotId = null;
       _selectedSnapshot = null;
       _operationError = null;
@@ -303,10 +480,30 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   Future<void> _pickDest() async {
-    final dir = await FilePicker.getDirectoryPath(
+    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final String? dir;
+    if (ios) {
+      dir =
+          (await ref
+                  .read(folderPermissionsControllerProvider.notifier)
+                  .pickFolder())
+              ?.path;
+      final picked = dir;
+      if (picked != null && mounted) {
+        setState(() => _destController.text = picked);
+      }
+      return;
+    }
+    dir = await FilePicker.getDirectoryPath(
       dialogTitle: 'Choose recovery folder',
     );
-    if (dir != null && mounted) setState(() => _destController.text = dir);
+    final folder = dir;
+    if (folder != null && mounted) {
+      setState(() => _destController.text = folder);
+      unawaited(
+        ref.read(folderPermissionsControllerProvider.notifier).remember(folder),
+      );
+    }
   }
 
   Future<void> _pickBrowserRestoreDirectory() async {
@@ -373,9 +570,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     }
 
     try {
-      await ref
-          .read(repositoryConfigServiceProvider)
-          .setSelectedRepositoryId(repository.id);
+      await _remember(repository);
     } catch (error) {
       _showFailure(
         title: "Couldn't select backup",
@@ -394,7 +589,6 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       MaterialPageRoute<void>(
         builder: (_) => SnapshotBrowserScreen(
           snapshotID: _selectedSnapshotId!,
-          password: _passwordController.text,
           snapshotLabel: snapshotLabel,
           repository: repository,
         ),
@@ -461,9 +655,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     }
 
     try {
-      await ref
-          .read(repositoryConfigServiceProvider)
-          .setSelectedRepositoryId(repository.id);
+      await _remember(repository);
     } catch (error) {
       _showFailure(
         title: "Couldn't select backup",
@@ -475,6 +667,39 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     return repository;
   }
 
+  /// Asks an admin first when this backup belongs to a workspace whose policy
+  /// needs approval. Personal backups never ask.
+  Future<bool> _approvedFor(RepositoryConfig repository, String scope) async {
+    try {
+      final workspaceId = await ref.read(
+        backupWorkspaceIdProvider(repository.id).future,
+      );
+      if (!mounted) return false;
+      final snapshot = _selectedSnapshot;
+      return await requireRestoreApproval(
+        context,
+        ref,
+        workspaceId: workspaceId,
+        details: RestoreRequestDetails(
+          backupId: repository.id,
+          backupName: repository.name,
+          scope: scope,
+          versionAt: snapshot?.time,
+        ),
+      );
+    } on Object catch (error) {
+      debugPrint('[RestoreScreen] approval check failed: $error');
+      if (mounted) {
+        _showFailure(
+          title: "Couldn't check approval",
+          error: error,
+          retry: _submit,
+        );
+      }
+      return false;
+    }
+  }
+
   Future<void> _downloadSnapshotArchive() async {
     if (_activeAction != null) return;
     _clearFailure();
@@ -483,6 +708,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return;
     }
 
+    if (!await _approvedFor(repository, 'bulk_download')) return;
     final snapshot = _selectedSnapshot!;
     final progressController = ref.read(
       extractProgressControllerProvider.notifier,
@@ -490,40 +716,16 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     setState(() => _activeAction = _RestoreAction.downloadZip);
     progressController.startPolling();
     try {
-      final result = await ref
+      await ref
           .read(restoreControllerProvider.notifier)
-          .downloadSnapshotArchive(snapshot.id, _passwordController.text);
-      final localPath = (result['local_path'] as String?)?.trim() ?? '';
-      final archiveName =
-          (result['archive_name'] as String?)?.trim() ?? 'version.zip';
-      final openError = localPath.isEmpty
-          ? 'The browser did not receive a download URL for the archive.'
-          : await downloadExtractedFile(localPath, downloadName: archiveName);
-      if (!mounted) {
-        return;
-      }
-      if (openError != null) {
-        showToneToast(
-          context,
-          message: openError,
-          type: ToneToastType.error,
-          actionLabel: 'Retry',
-          onAction: () {
-            if (mounted) _downloadSnapshotArchive();
-          },
-        );
-      } else {
-        showToneToast(
-          context,
-          message: 'Prepared $archiveName for download.',
-          type: ToneToastType.success,
-        );
-      }
+          .downloadSnapshotArchive(snapshot.id, repository: repository);
     } catch (error) {
+      if (_isPausedCancellation(error)) return;
       _showFailure(
         title: 'Download failed',
         error: error,
-        retry: _downloadSnapshotArchive,
+        retry: _transferRetry(_downloadSnapshotArchive),
+        retryLastTransfer: _restoreController.hasRetryableFailure,
       );
     } finally {
       progressController.stopPolling();
@@ -541,6 +743,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return;
     }
 
+    if (!await _approvedFor(repository, 'bulk_download')) return;
     final destinationDir = _destController.text.trim();
     if (destinationDir.isEmpty) {
       _showValidationMessage('Choose a destination folder first.');
@@ -562,27 +765,20 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     setState(() => _activeAction = _RestoreAction.exportZip);
     progressController.startPolling();
     try {
-      final result = await ref
+      await ref
           .read(restoreControllerProvider.notifier)
           .exportSnapshotArchive(
             snapshotId: _selectedSnapshotId!,
-            password: _passwordController.text,
             outputPath: outputPath,
+            repository: repository,
           );
-      if (!mounted) {
-        return;
-      }
-      final savedPath = (result['local_path'] as String?)?.trim() ?? outputPath;
-      showToneToast(
-        context,
-        message: 'Saved version archive to $savedPath.',
-        type: ToneToastType.success,
-      );
     } catch (error) {
+      if (_isPausedCancellation(error)) return;
       _showFailure(
         title: 'Export failed',
         error: error,
-        retry: _exportSnapshotArchive,
+        retry: _transferRetry(_exportSnapshotArchive),
+        retryLastTransfer: _restoreController.hasRetryableFailure,
       );
     } finally {
       progressController.stopPolling();
@@ -620,6 +816,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return;
     }
 
+    if (!await _approvedFor(repository, 'whole_backup')) return;
+
     if (_usesDirectRestoreMode) {
       final directoryToken = (_browserRestoreDirectoryToken ?? '').trim();
       if (directoryToken.isEmpty) {
@@ -638,6 +836,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       );
       if (confirmation == null || !mounted) return;
       await _runDirectRestore(
+        repository: repository,
         snapshot: snapshot,
         directoryToken: directoryToken,
         confirmation: confirmation,
@@ -658,31 +857,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       isDirectBrowser: false,
     );
     if (confirmation == null || !mounted) return;
-    await _runNativeRestore(snapshot: snapshot, confirmation: confirmation);
-  }
-
-  void _recordRestore({
-    required String status,
-    required String title,
-    required String detail,
-  }) {
-    final repository = _resolvedRepository;
-    if (repository == null) return;
-    unawaited(
-      ref
-          .read(activityLedgerServiceProvider)
-          .record(
-            repositoryId: repository.id,
-            kind: 'recovery',
-            status: status,
-            title: title,
-            detail: detail,
-          )
-          .catchError((Object error) {
-            debugPrint('[RestoreScreen] activity ledger skipped: $error');
-          }),
+    await _runNativeRestore(
+      repository: repository,
+      snapshot: snapshot,
+      confirmation: confirmation,
     );
-    ref.invalidate(activityFeedProvider(repository));
   }
 
   Future<_RestoreConfirmation?> _confirmRestore({
@@ -690,7 +869,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     required SnapshotSummary snapshot,
     required String baseDestination,
     required bool isDirectBrowser,
-  }) {
+  }) async {
     final createdAt = DateTime.now();
     return showToneSheet<_RestoreConfirmation>(
       context,
@@ -707,6 +886,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   Future<void> _runNativeRestore({
+    required RepositoryConfig repository,
     required SnapshotSummary snapshot,
     required _RestoreConfirmation confirmation,
   }) async {
@@ -721,55 +901,24 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           .performRestore(
             snapshot.id,
             confirmation.destinationPath,
-            _passwordController.text,
             overwrite: _overwrite,
             dryRun: _dryRun,
             delete: _deleteNotInVersion,
             confirmDelete: _deleteNotInVersion,
             sparse: _sparse,
+            repository: repository,
           );
-      final restoreState = ref.read(restoreControllerProvider);
-      if (restoreState.hasError) {
-        _recordRestore(
-          status: 'error',
-          title: 'Recovery failed',
-          detail: friendlyFolderPath(confirmation.destinationPath),
-        );
-        _showFailure(
-          title: 'Recovery failed',
-          error: restoreState.error,
-          retry: _submit,
-        );
-        return;
-      }
-      if (!mounted) return;
-      _recordRestore(
-        status: _dryRun ? 'info' : 'success',
-        title: _dryRun ? 'Recovery dry run' : 'Recovery completed',
-        detail: friendlyFolderPath(confirmation.destinationPath),
-      );
+      if (!mounted || _dryRun) return;
       final destination = friendlyFolderPath(confirmation.destinationPath);
-      if (_dryRun) {
-        showToneToast(
-          context,
-          message: 'Dry run completed. No files were written.',
-          type: ToneToastType.info,
-        );
-      } else {
-        showToneToast(
-          context,
-          message: 'Files recovered to $destination.',
-          type: ToneToastType.success,
-        );
-        setState(() => _completedDestination = destination);
-      }
+      setState(() => _completedDestination = destination);
     } catch (error) {
-      _recordRestore(
-        status: 'error',
+      if (_isPausedCancellation(error)) return;
+      _showFailure(
         title: 'Recovery failed',
-        detail: friendlyFolderPath(confirmation.destinationPath),
+        error: error,
+        retry: _transferRetry(_submit),
+        retryLastTransfer: _restoreController.hasRetryableFailure,
       );
-      _showFailure(title: 'Recovery failed', error: error, retry: _submit);
     } finally {
       progressController.stopPolling();
       if (mounted) {
@@ -779,6 +928,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   Future<void> _runDirectRestore({
+    required RepositoryConfig repository,
     required SnapshotSummary snapshot,
     required String directoryToken,
     required _RestoreConfirmation confirmation,
@@ -793,30 +943,22 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           .read(restoreControllerProvider.notifier)
           .restoreToDirectory(
             snapshotId: snapshot.id,
-            password: _passwordController.text,
             directoryHandleToken: directoryToken,
+            destinationLabel: confirmation.destinationPath,
             destPath: confirmation.subpath,
+            repository: repository,
           );
       if (!mounted) return;
       final destination = friendlyFolderPath(confirmation.destinationPath);
-      _recordRestore(
-        status: 'success',
-        title: 'Recovery completed',
-        detail: destination,
-      );
-      showToneToast(
-        context,
-        message: 'Files recovered to $destination.',
-        type: ToneToastType.success,
-      );
       setState(() => _completedDestination = destination);
     } catch (error) {
-      _recordRestore(
-        status: 'error',
+      if (_isPausedCancellation(error)) return;
+      _showFailure(
         title: 'Recovery failed',
-        detail: friendlyFolderPath(confirmation.destinationPath),
+        error: error,
+        retry: _transferRetry(_submit),
+        retryLastTransfer: _restoreController.hasRetryableFailure,
       );
-      _showFailure(title: 'Recovery failed', error: error, retry: _submit);
     } finally {
       progressController.stopPolling();
       if (mounted) {
@@ -910,7 +1052,6 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       releaseBrowserRestoreDirectory(token);
     }
     _destController.dispose();
-    _passwordController.dispose();
     super.dispose();
   }
 
@@ -954,7 +1095,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
-          const SizedBox(height: 8),
+          const SizedBox(height: 0),
           const _LoadingRestorePoints(),
         ],
       );
@@ -965,7 +1106,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
-          const SizedBox(height: 8),
+          const SizedBox(height: 0),
           ToneEmptyState(
             subject: ToneIllustrationSubject.first,
             title: 'Choose a backup first',
@@ -995,7 +1136,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
-          const SizedBox(height: 8),
+          const SizedBox(height: 0),
           selectedRow ?? const _LoadingRestorePoints(),
         ],
       );
@@ -1008,9 +1149,12 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               ToneEmptyState(
                 subject: ToneIllustrationSubject.first,
                 title: 'No versions yet',
-                body: 'Run a backup to create your first version.',
-                actionLabel: 'Run a backup',
-                onAction: _openBackupForNewRestorePoint,
+                body: _ownBackup
+                    ? 'Run a backup to create your first version.'
+                    : "The device that makes this backup hasn't finished one "
+                          'yet.',
+                actionLabel: _ownBackup ? 'Run a backup' : null,
+                onAction: _ownBackup ? _openBackupForNewRestorePoint : null,
               );
         }
         if (selectedRow != null) return selectedRow;
@@ -1048,7 +1192,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [header, const SizedBox(height: 8), body],
+      children: [header, const SizedBox(height: 0), body],
     );
   }
 
@@ -1117,6 +1261,21 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       );
     }
 
+    final destPath = _destController.text.trim();
+    final folderStatuses =
+        ref.watch(folderPermissionsControllerProvider).asData?.value ??
+        const <String, FolderAccessStatus>{};
+    final destStatus = destPath.isEmpty ? null : folderStatuses[destPath];
+    final lostDestination = destStatus != null && destStatus.needsRenewal
+        ? destStatus
+        : null;
+    final destinationCopy = lostDestination == null
+        ? null
+        : restoreFolderLostCopy(
+            friendlyFolderName(destPath),
+            macos: defaultTargetPlatform == TargetPlatform.macOS,
+          );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1172,10 +1331,21 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             ],
           ),
         ),
+        if (destinationCopy != null) ...[
+          const SizedBox(height: 12),
+          ToneBanner(
+            role: ToneRole.amber,
+            icon: 'folder',
+            title: destinationCopy.title!,
+            body: destinationCopy.message,
+            actionLabel: destinationCopy.actionLabel,
+            onAction: isLoading ? null : _pickDest,
+          ),
+        ],
         const SizedBox(height: 8),
         const ToneNote('Existing files at the destination may be overwritten.'),
         if (_usesNativeZipExportMode) ...[
-          const SizedBox(height: 20),
+          SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 18 : 16),
           ToneGroupCard(
             children: [
               ToneListRow(
@@ -1282,45 +1452,6 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     return parts.isEmpty ? 'Overwrite changed files' : parts.join(' · ');
   }
 
-  Widget _buildPasswordField(bool isLoading) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const ToneFieldLabel('Backup password'),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _passwordController,
-          obscureText: _obscurePassword,
-          enabled: !isLoading,
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 15,
-            height: 20 / 15,
-            color: context.mono.ink,
-          ),
-          decoration: toneInputDecoration(
-            context,
-            suffixIcon: IconButton(
-              tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-              icon: QuietGlyph('eye', size: 18, color: context.mono.muted),
-              onPressed: () {
-                setState(() {
-                  _obscurePassword = !_obscurePassword;
-                });
-              },
-            ),
-          ),
-          validator: (value) {
-            if (value == null || value.isEmpty) {
-              return 'Please enter the password';
-            }
-            return null;
-          },
-        ),
-      ],
-    );
-  }
-
   Future<void> _showFailureDetails() async {
     final details =
         _operationErrorMessage ??
@@ -1334,12 +1465,23 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appRuntimeProfileProvider);
     final state = ref.watch(restoreControllerProvider);
     final progress = ref.watch(extractProgressControllerProvider);
     final transferSpeed = ref.watch(extractTransferSpeedProvider);
     final isLoading = state.isLoading;
     final currentAction = _currentAction();
     final repository = _resolvedRepository;
+    final restorePaused = ref.watch(restorePausedProvider);
+    final paused =
+        restorePaused != null &&
+        (repository == null ||
+            restorePaused.repositoryId.isEmpty ||
+            restorePaused.repositoryId == repository.id);
+    final pausedAction = restorePaused == null
+        ? null
+        : _actionForTransfer(restorePaused);
+    final panelAction = paused ? pausedAction! : currentAction;
     final snapshotsAsync = repository == null
         ? null
         : ref.watch(repositorySnapshotsProvider(repository));
@@ -1350,20 +1492,23 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         ? 'version.zip'
         : _snapshotArchiveFileName(_selectedSnapshotId!);
     final operationError = _operationError;
+    final busy = isLoading || paused;
     final trailingAction =
         repository == null ||
             (ref.watch(repositoriesProvider).value?.length ?? 0) > 1
         ? ToneAccentLink(
             label: repository == null ? 'Choose a backup' : 'Other backup',
-            onTap: isLoading ? null : _changeRepository,
+            onTap: busy ? null : _changeRepository,
           )
         : null;
 
-    final header = TonePushedHeader(
+    final header = TonePushedActionHeader(
       title: 'Recover',
       subtitle: repository?.name ?? 'Choose a backup first',
       onBack: () => Navigator.of(context).maybePop(),
-      trailing: trailingAction,
+      action: trailingAction,
+      wideEdgeOutset: 80,
+      wideSubtitleGap: 4,
     );
 
     final wide = MediaQuery.sizeOf(context).width >= 760;
@@ -1391,7 +1536,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         ],
       );
       return QuietPage(
-        maxWidth: wide ? 1160 : 560,
+        maxWidth: wide ? 1200 : 560,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1431,101 +1576,153 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             onSecondary: operationError == null ? null : _showFailureDetails,
           ),
         ] else ...[
-          _buildRestorePointsSection(
-            snapshotsAsync: snapshotsAsync,
-            isLoading: isLoading,
-          ),
-          if (_usesBrowserDownloadMode) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
+          Transform.translate(
+            offset: Offset(0, wide ? -5 : -12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!downloadOnly)
-                  ToneButton(
-                    label: 'Download this version',
-                    kind: ToneButtonKind.quiet,
-                    compact: true,
-                    onPressed: isLoading ? null : _downloadSnapshotArchive,
-                  ),
-                ToneButton(
-                  label: 'Browse version files',
-                  kind: ToneButtonKind.quiet,
-                  compact: true,
-                  onPressed: isLoading ? null : _openSnapshotBrowser,
+                _buildRestorePointsSection(
+                  snapshotsAsync: snapshotsAsync,
+                  isLoading: isLoading,
                 ),
+                if (_usesBrowserDownloadMode) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [
+                      if (!downloadOnly)
+                        ToneButton(
+                          label: 'Download this version',
+                          kind: ToneButtonKind.quiet,
+                          compact: true,
+                          height: 36,
+                          onPressed: busy ? null : _downloadSnapshotArchive,
+                        ),
+                      ToneButton(
+                        label: 'Browse version files',
+                        kind: ToneButtonKind.quiet,
+                        compact: true,
+                        height: 36,
+                        onPressed: busy ? null : _openSnapshotBrowser,
+                      ),
+                    ],
+                  ),
+                ],
+                if (!downloadOnly) ...[
+                  SizedBox(height: wide ? 16 : 24),
+                  _buildDestinationSection(isLoading, archiveName),
+                ],
+                if (_usesNativeRestore && !busy) ...[
+                  SizedBox(height: wide ? 16 : 24),
+                  _buildRestoreOptions(busy),
+                ],
+                if (busy) ...[
+                  const SizedBox(height: 20),
+                  _RestoreProgressPanel(
+                    progress: progress,
+                    transferSpeed: transferSpeed,
+                    action: panelAction,
+                    paused: paused,
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (paused)
+                        ToneButton(
+                          label: 'Resume',
+                          icon: 'play',
+                          kind: ToneButtonKind.secondary,
+                          compact: true,
+                          height: 44,
+                          onPressed: isLoading ? null : _resumePausedRestore,
+                        )
+                      else if (panelAction != _RestoreAction.exportZip)
+                        ToneButton(
+                          label: 'Pause',
+                          icon: 'pause',
+                          kind: ToneButtonKind.secondary,
+                          compact: true,
+                          height: 44,
+                          onPressed: () => ref
+                              .read(restoreControllerProvider.notifier)
+                              .pause(),
+                        ),
+                      ToneButton(
+                        label: 'Cancel',
+                        kind: ToneButtonKind.quiet,
+                        compact: true,
+                        height: 44,
+                        onPressed: () => ref
+                            .read(restoreControllerProvider.notifier)
+                            .cancel(),
+                      ),
+                    ],
+                  ),
+                ],
+                if (!paused && (!isLoading || downloadOnly)) ...[
+                  const SizedBox(height: 24),
+                  Builder(
+                    builder: (context) {
+                      final button = ToneButton(
+                        label: downloadOnly
+                            ? 'Download this version'
+                            : 'Review recovery',
+                        icon: downloadOnly ? 'download' : 'rotate-ccw',
+                        expand: true,
+                        loading: isLoading,
+                        onPressed: isLoading ? null : _submit,
+                      );
+                      if (MediaQuery.sizeOf(context).width < 760) return button;
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: downloadOnly ? 280 : 260,
+                          child: button,
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ],
             ),
-          ],
-          if (!downloadOnly) ...[
-            const SizedBox(height: 20),
-            _buildDestinationSection(isLoading, archiveName),
-          ],
-          if (_usesNativeRestore && !isLoading) ...[
-            const SizedBox(height: 20),
-            _buildRestoreOptions(isLoading),
-          ],
-          // Backups created here keep their key in the vault; only ask
-          // when this one has none stored.
-          if ((_resolvedRepository?.password ?? '').isEmpty) ...[
-            const SizedBox(height: 20),
-            _buildPasswordField(isLoading),
-          ],
-          if (isLoading) ...[
-            const SizedBox(height: 20),
-            _RestoreProgressPanel(
-              progress: progress,
-              transferSpeed: transferSpeed,
-              action: currentAction,
-            ),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ToneButton(
-                label: 'Cancel',
-                kind: ToneButtonKind.quiet,
-                compact: true,
-                onPressed: () =>
-                    ref.read(restoreControllerProvider.notifier).cancel(),
-              ),
-            ),
-          ],
-          if (!isLoading || downloadOnly) ...[
-            const SizedBox(height: 24),
-            ToneButton(
-              label: downloadOnly ? 'Download this version' : 'Review recovery',
-              icon: downloadOnly ? 'save' : 'rotate-ccw',
-              expand: true,
-              loading: isLoading,
-              onPressed: isLoading ? null : _submit,
-            ),
-          ],
+          ),
         ],
         const SizedBox(height: 48),
       ],
     );
 
-    return QuietPage(
-      maxWidth: wide ? 1160 : 560,
-      child: Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            header,
-            const SizedBox(height: 24),
-            if (wide)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: content),
-                  const SizedBox(width: 40),
-                  sidebar!,
-                ],
-              )
-            else
-              content,
-          ],
+    final inlineJobIds = <String>[
+      if (progress.active) 'extract',
+      if (isLoading || paused) 'restore',
+    ];
+    return InlineJobRegistration(
+      jobIds: inlineJobIds,
+      child: QuietPage(
+        maxWidth: wide ? 1200 : 560,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              const SizedBox(height: 24),
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: content),
+                    const SizedBox(width: 40),
+                    sidebar!,
+                  ],
+                )
+              else
+                content,
+            ],
+          ),
         ),
       ),
     );
@@ -1559,10 +1756,18 @@ class _RestoreSidebar extends ConsumerWidget {
     final repo = repository;
     final versions = snapshots ?? const <SnapshotSummary>[];
     final recent = versions.take(4).toList();
-    final feed = repo == null
+    final cutoff = repo == null
+        ? null
+        : ref.watch(activityHistoryCutsProvider)[repo.id];
+    final rawFeed = repo == null
         ? const <ActivityFeedItem>[]
         : ref.watch(activityFeedProvider(repo)).asData?.value ??
               const <ActivityFeedItem>[];
+    final feed = cutoff == null
+        ? rawFeed
+        : rawFeed
+              .where((item) => !item.time.isBefore(cutoff))
+              .toList(growable: false);
     final provider = repo == null ? null : _restoreProviderBrand(repo);
 
     return Column(
@@ -1795,7 +2000,7 @@ class _RestoreConfirmation {
   const _RestoreConfirmation({required this.destinationPath, this.subpath});
 }
 
-/// Body of D-38, the export review sheet (review sheet, not a blocking
+/// Body of the export review sheet (a sheet, not a blocking
 /// dialog). Kept public for its widget test.
 @visibleForTesting
 class ExportConfirmationReview extends StatelessWidget {
@@ -1820,11 +2025,17 @@ class ExportConfirmationReview extends StatelessWidget {
               ToneValueRow(
                 label: 'Version',
                 value: _formatRestorePointDateTime(snapshot!.time),
+                minHeight: 56,
               ),
-            ToneValueRow(label: 'File', value: p.basename(outputPath)),
+            ToneValueRow(
+              label: 'File',
+              value: p.basename(outputPath),
+              minHeight: 56,
+            ),
             ToneValueRow(
               label: 'To',
               value: friendlyFolderPath(p.dirname(outputPath)),
+              minHeight: 56,
             ),
           ],
         ),
@@ -1892,6 +2103,18 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
   String? get _subpath =>
       widget.isDirectBrowser && _useNewSubfolder ? _subfolderName : null;
 
+  /// The chosen version's own file count and size from its restic summary.
+  /// Returns null when the snapshot has no summary (older backups), so the
+  /// sheet hides the numbers instead of showing a wrong one.
+  String? _filesSummary() {
+    final count = widget.snapshot.fileCount;
+    final parts = <String>[];
+    if (count != null) parts.add(_formatCount(count));
+    final bytes = widget.snapshot.totalBytes;
+    if (bytes != null) parts.add(TransferFormatters.formatBytes(bytes));
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
@@ -1905,19 +2128,6 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          '${widget.repository.name} · ${_formatRestorePointDateTime(snapshot.time)}',
-          style: context.toneBody.copyWith(fontSize: 13.5),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          friendlyFolderPath(_finalDestination),
-          style: context.toneBody.copyWith(
-            fontSize: 13.5,
-            color: context.mono.ink,
-          ),
-        ),
-        const SizedBox(height: 12),
         Text(
           warningText,
           style: context.toneBody.copyWith(fontSize: 13.5, height: 20 / 13.5),
@@ -1936,6 +2146,16 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
         const SizedBox(height: 16),
         ToneGroupCard(
           children: [
+            ToneValueRow(
+              label: 'Version',
+              value: _formatRestorePointDateTime(snapshot.time),
+            ),
+            if (_filesSummary() case final String summary)
+              ToneValueRow(label: 'Files', value: summary),
+            ToneValueRow(
+              label: 'To',
+              value: friendlyFolderPath(widget.baseDestination),
+            ),
             Semantics(
               container: true,
               button: true,
@@ -1950,7 +2170,6 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
                 subtitle: _useNewSubfolder
                     ? 'Creates "$_subfolderName".'
                     : null,
-                minHeight: 72,
                 showChevron: false,
                 trailing: ToneToggle(
                   value: _useNewSubfolder,
@@ -1996,28 +2215,34 @@ class _RestoreProgressPanel extends StatelessWidget {
   final ExtractProgress progress;
   final double transferSpeed;
   final _RestoreAction action;
+  final bool paused;
 
   const _RestoreProgressPanel({
     required this.progress,
     required this.transferSpeed,
     required this.action,
+    this.paused = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
     final summaryParts = <String>[];
-    final progressTitle = switch (action) {
-      _RestoreAction.downloadZip => 'Download progress',
-      _RestoreAction.exportZip => 'Export progress',
-      _RestoreAction.restore => 'Recovery progress',
-    };
+    final progressTitle = paused
+        ? 'Paused'
+        : switch (action) {
+            _RestoreAction.downloadZip => 'Download progress',
+            _RestoreAction.exportZip => 'Export progress',
+            _RestoreAction.restore => 'Recovery progress',
+          };
     final progressValue = progress.bytesTotal > 0 ? progress.fraction : null;
-    final role = switch (action) {
-      _RestoreAction.downloadZip => ToneRole.cloud,
-      _RestoreAction.exportZip => ToneRole.device,
-      _RestoreAction.restore => ToneRole.teal,
-    };
+    final role = paused
+        ? ToneRole.amber
+        : switch (action) {
+            _RestoreAction.downloadZip => ToneRole.cloud,
+            _RestoreAction.exportZip => ToneRole.device,
+            _RestoreAction.restore => ToneRole.teal,
+          };
 
     if (progress.bytesTotal > 0) {
       summaryParts.add(
@@ -2039,12 +2264,14 @@ class _RestoreProgressPanel extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       child: Stack(
         children: [
-          if (action == _RestoreAction.restore)
-            const Positioned(
+          if (paused || action == _RestoreAction.restore)
+            Positioned(
               right: -4,
               top: -16,
               child: ToneIllustration(
-                ToneIllustrationSubject.restore,
+                paused
+                    ? ToneIllustrationSubject.paused
+                    : ToneIllustrationSubject.restore,
                 size: 84,
               ),
             ),
@@ -2054,7 +2281,13 @@ class _RestoreProgressPanel extends StatelessWidget {
               Text(progressTitle, style: context.toneRowTitle),
               const SizedBox(height: 4),
               Text(
-                progress.bytesTotal > 0
+                paused
+                    ? switch (action) {
+                        _RestoreAction.downloadZip => 'Download paused',
+                        _RestoreAction.exportZip => 'Export paused',
+                        _RestoreAction.restore => 'Recovery paused',
+                      }
+                    : progress.bytesTotal > 0
                     ? '${TransferFormatters.formatPercent(progress.fraction)} complete'
                     : switch (action) {
                         _RestoreAction.downloadZip =>
@@ -2068,7 +2301,7 @@ class _RestoreProgressPanel extends StatelessWidget {
               const SizedBox(height: 16),
               ToneProgressBar(
                 value: progressValue ?? 0,
-                indeterminate: progressValue == null,
+                indeterminate: progressValue == null && !paused,
                 role: role,
                 height: 4,
                 backgroundColor: mono.surface,
@@ -2140,6 +2373,16 @@ String _formatRelative(DateTime time) {
   if (diff.inHours < 24) return '${diff.inHours}h ago';
   if (diff.inDays < 7) return '${diff.inDays}d ago';
   return '${diff.inDays ~/ 7}w ago';
+}
+
+String _formatCount(int value) {
+  final digits = value.toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(digits[i]);
+  }
+  return buffer.toString();
 }
 
 String _backupKind(RepositoryConfig repository) {

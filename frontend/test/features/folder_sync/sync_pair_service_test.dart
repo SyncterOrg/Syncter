@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/ignore/exclude_rules.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_conflict.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
@@ -98,6 +99,17 @@ void main() {
     final loaded = await service.get(pair.id);
     expect(loaded!.name, 'Renamed');
     expect(loaded.createdAt, createdAt);
+  });
+
+  test('a pinned folder\'s hidden pair stays out of the pair lists', () async {
+    await service.save(_pair().copyWith(enabled: true));
+    await service.save(
+      _pair(id: 'pin-p1', repositoryId: '').copyWith(enabled: true),
+    );
+
+    expect((await service.all()).map((pair) => pair.id), ['pair-1']);
+    expect((await service.enabledPairs()).map((pair) => pair.id), ['pair-1']);
+    expect(await service.get('pin-p1'), isNotNull);
   });
 
   test('watchForRepository filters by repository and emits saves', () async {
@@ -264,6 +276,28 @@ void main() {
     final removed = await service.pruneTombstones();
     expect(removed, 1);
     expect(await service.tombstones(), isEmpty);
+  });
+
+  test('exclude rules round-trip through exclude_json', () async {
+    const rules = ExcludeRules(
+      entries: [
+        ExcludeEntry.path('/Users/me/Documents/raw'),
+        ExcludeEntry.pattern('build/**'),
+      ],
+      followGitignore: false,
+    );
+    final pair = _pair(id: 'pair-rules').copyWith(excludeRules: rules);
+    await service.save(pair);
+
+    final row = await database.select(database.syncPairs).getSingle();
+    expect(row.excludeJson, rules.toJsonString());
+    final loaded = await service.get('pair-rules');
+    expect(loaded!.excludeRules, rules);
+
+    // The cloud copy carries the same object.
+    final json = loaded.toJson();
+    expect(json['excludeRules'], rules.toJson());
+    expect(SyncPair.fromJson(json).excludeRules, rules);
   });
 }
 

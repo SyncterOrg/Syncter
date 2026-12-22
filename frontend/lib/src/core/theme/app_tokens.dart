@@ -48,9 +48,8 @@ abstract final class AppEdge {
 /// Shared motion tokens.
 ///
 /// One curve and three durations keep component transitions coherent.
-/// Hover/focus surfaces use [standard]; large reveals and route content can
-/// opt into [slow]. The stock `MaterialPageRoute` still owns its 300 ms route
-/// duration — [slow] is the visual budget, not a route-duration override.
+/// Hover/focus surfaces use [standard]; sheets, toasts and larger reveals use
+/// [slow]; pushed pages and card-to-detail moves use [page].
 abstract final class AppMotion {
   /// 90 ms — micro feedback such as icon tint changes.
   static const Duration fast = Duration(milliseconds: 90);
@@ -58,8 +57,11 @@ abstract final class AppMotion {
   /// 160 ms — hover/focus surfaces, tooltips, small state changes.
   static const Duration standard = Duration(milliseconds: 160);
 
-  /// 240 ms — route transitions and larger reveals.
+  /// 240 ms — sheets, toasts and larger reveals.
   static const Duration slow = Duration(milliseconds: 240);
+
+  /// 280 ms — pushed pages and the card-to-detail container transform.
+  static const Duration page = Duration(milliseconds: 280);
 
   /// Standard decelerating curve (≈ easeOutCubic).
   static const Curve standardCurve = Curves.easeOutCubic;

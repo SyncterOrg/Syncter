@@ -11,6 +11,7 @@ class _FakeBattery implements Battery {
   BatteryState state;
   int level;
   bool throwOnRead = false;
+  bool throwOnLevel = false;
   int reads = 0;
 
   @override
@@ -23,7 +24,7 @@ class _FakeBattery implements Battery {
   @override
   Future<int> get batteryLevel async {
     reads++;
-    if (throwOnRead) throw StateError('battery unreadable');
+    if (throwOnRead || throwOnLevel) throw StateError('battery unreadable');
     return level;
   }
 
@@ -93,8 +94,61 @@ void main() {
       );
     });
 
-    test('a charging-only run on battery waits for a charger first', () async {
-      final battery = _FakeBattery(state: BatteryState.discharging, level: 80);
+    test('a charging-only run waits only when the battery is low', () async {
+      Future<String?> reasonAt(int level) =>
+          DeviceConditions(
+            battery: _FakeBattery(
+              state: BatteryState.discharging,
+              level: level,
+            ),
+          ).blockedReason(
+            batteryAware: false,
+            chargingOnly: true,
+            network: NetworkConstraint.any,
+          );
+
+      expect(await reasonAt(20), isNull);
+      expect(await reasonAt(19), 'battery below 20%');
+    });
+
+    test('both switches wait only below 20% while unplugged', () async {
+      Future<String?> reasonAt(int level, {bool plugged = false}) =>
+          DeviceConditions(
+            battery: _FakeBattery(
+              state: plugged
+                  ? BatteryState.connectedNotCharging
+                  : BatteryState.discharging,
+              level: level,
+            ),
+          ).blockedReason(
+            batteryAware: true,
+            chargingOnly: true,
+            network: NetworkConstraint.any,
+          );
+
+      expect(await reasonAt(15), 'battery below 20%');
+      expect(await reasonAt(19), 'battery below 20%');
+      expect(await reasonAt(20), isNull);
+      expect(await reasonAt(90), isNull);
+      expect(await reasonAt(5, plugged: true), isNull);
+    });
+
+    test('neither battery switch blocks a low battery', () async {
+      final battery = _FakeBattery(state: BatteryState.discharging, level: 5);
+      final conditions = DeviceConditions(battery: battery);
+      expect(
+        await conditions.blockedReason(
+          batteryAware: false,
+          chargingOnly: false,
+          network: NetworkConstraint.any,
+        ),
+        isNull,
+      );
+    });
+
+    test('an unreadable battery percentage blocks nothing', () async {
+      final battery = _FakeBattery(state: BatteryState.discharging, level: 5)
+        ..throwOnLevel = true;
       final conditions = DeviceConditions(battery: battery);
 
       expect(
@@ -103,7 +157,7 @@ void main() {
           chargingOnly: true,
           network: NetworkConstraint.any,
         ),
-        'waiting for a charger',
+        isNull,
       );
     });
 

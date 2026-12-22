@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Syncter</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #0b0d12;
+      color: #e8ecf4;
+      text-align: center;
+      padding: 16px;
+      box-sizing: border-box;
+    }
+    p { font-size: 16px; margin: 0; }
+  </style>
+</head>
+<body>
+  <p>You can close this window.</p>
+  <script>
+    // Hands the sign-in answer to the app that opened this window, then
+    // removes it from the address and closes. Nothing else is loaded.
+    (function () {
+      var answer = window.location.search.slice(1);
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+      if (answer && typeof BroadcastChannel !== 'undefined') {
+        var channel = new BroadcastChannel('syncter-account-signin');
+        channel.postMessage(answer);
+        channel.close();
+      }
+      window.close();
+    })();
+  </script>
+</body>
+</html>

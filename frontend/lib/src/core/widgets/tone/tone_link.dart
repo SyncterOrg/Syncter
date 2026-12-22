@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import '../app_icons.dart';
+import 'tone_tap_target.dart';
 import 'tone_tokens.dart';
 
 /// Inline text action (the design's accent/muted link).
@@ -15,7 +16,7 @@ class ToneLink extends StatelessWidget {
     this.onTap,
     this.color,
     this.fontSize = 13.5,
-    this.fontWeight = FontWeight.w600,
+    this.fontWeight,
     this.padding = const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
     this.chevron = false,
     this.alignEnd = false,
@@ -28,7 +29,7 @@ class ToneLink extends StatelessWidget {
   final VoidCallback? onTap;
   final Color? color;
   final double fontSize;
-  final FontWeight fontWeight;
+  final FontWeight? fontWeight;
   final EdgeInsetsGeometry padding;
   final bool chevron;
   final bool alignEnd;
@@ -45,16 +46,18 @@ class ToneLink extends StatelessWidget {
     final mono = context.mono;
     final enabled = onTap != null;
     final base = muted ? mono.muted : (color ?? mono.muted);
+    final weight =
+        fontWeight ?? (base == mono.muted ? FontWeight.w500 : FontWeight.w600);
     final text = Text(
       label,
-      maxLines: 1,
+      maxLines: 2,
       overflow: TextOverflow.ellipsis,
       textAlign: centered ? TextAlign.center : null,
       style: TextStyle(
         fontFamily: 'Inter',
         fontSize: fontSize,
         height: centered ? 20 / 13.5 : 20 / fontSize,
-        fontWeight: fontWeight,
+        fontWeight: weight,
         color: enabled ? base : mono.faint,
       ),
     );
@@ -73,16 +76,19 @@ class ToneLink extends StatelessWidget {
             ],
           )
         : text;
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: semanticLabel ?? label,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: InkWell(
+    return ToneTapTarget(
+      minSize: 44,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: semanticLabel ?? label,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(padding: padding, child: row),
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(padding: padding, child: row),
+        ),
       ),
     );
   }

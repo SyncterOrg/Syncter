@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/core/widgets/tone/tone_toggle.dart';
 import 'package:syncter/src/features/sync/presentation/sync_policy_screen.dart';
+
+import '../../support/fake_scheduler_ffi.dart';
 
 void main() {
   late AppDatabase database;
@@ -106,5 +109,43 @@ void main() {
 
     expect(find.text('Clean up old versions?'), findsNothing);
     expect(cleanupSwitch(tester).value, isTrue);
+  });
+
+  testWidgets('saving sync rules wakes the native scheduler', (tester) async {
+    final ffi = FakeSchedulerFfi()
+      ..on('SyncterSchedulerWake', (_) => schedulerOk({'woken': true}));
+    final local = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
+      ],
+    );
+    addTearDown(local.dispose);
+    tester.view.physicalSize = const Size(900, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: local,
+        child: const MaterialApp(
+          home: SyncPolicyScreen(repositoryId: 'repo-1'),
+        ),
+      ),
+    );
+    for (var i = 0; i < 60 && find.text('SAVE').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('SAVE'), findsOneWidget);
+    await tester.tap(find.text('SAVE'));
+    for (var i = 0; i < 60 && ffi.callsFor('SyncterSchedulerWake').isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(ffi.callsFor('SyncterSchedulerWake'), hasLength(1));
   });
 }

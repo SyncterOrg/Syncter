@@ -40,6 +40,6 @@ void main() {
           'Drift schema changed. Regenerate go/internal/store/schema.sql '
           'with UPDATE_GO_SCHEMA=1 and bump store.SchemaVersion in Go.',
     );
-    expect(db.schemaVersion, 11, reason: 'bump store.SchemaVersion in Go');
+    expect(db.schemaVersion, 14, reason: 'bump store.SchemaVersion in Go');
   });
 }

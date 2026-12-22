@@ -42,170 +42,35 @@ DirectoryEntriesResult _directoryEntriesResultFromData(dynamic data) {
   return DirectoryEntriesResult(entries: entries, treeId: treeId);
 }
 
-final class _BridgeRemoteConfigState {
-  final Map<String, String> registeredRemoteConfigs = {};
-  final Map<String, String> effectiveRemoteConfigs = {};
-}
+/// Remotes this process has registered from their stored login. The engine
+/// keeps the login and refreshes OAuth tokens, so Dart keeps no config.
+final class _RemoteLoginRegistry {
+  final Set<String> _registered = {};
 
-final class _BridgeRemoteConfigCoordinator {
-  _BridgeRemoteConfigCoordinator(
-    this._oauthService,
-    this._repositoryConfigService,
-    this._state,
-  );
+  /// Marks [remote] registered. `KeyStoreRegisterLogin` registers it itself.
+  void markRegistered(String remote) => _registered.add(remote.trim());
 
-  final OAuthService _oauthService;
-  final RepositoryConfigService _repositoryConfigService;
-  final _BridgeRemoteConfigState _state;
-
-  String? cachedConfigFor(String remote) {
-    return _state.effectiveRemoteConfigs[remote.trim()];
-  }
-
-  Future<String?> prepareForConnect({
-    required String remote,
-    required String path,
-    required String? serializedRemoteConfig,
-    required bool forceRefresh,
-  }) async {
-    final effectiveConfig = await _refreshRemoteConfigIfNeeded(
-      remote: remote,
-      path: path,
-      serializedRemoteConfig: serializedRemoteConfig,
-      forceRefresh: forceRefresh,
-    );
-    // The bridge keeps remote registration as process-local side effects, so a
-    // refreshed or restored config must be replayed before the next connect.
-    await _restoreRemoteConfigIfNeeded(remote, effectiveConfig);
-    return effectiveConfig;
-  }
-
-  Future<String?> _refreshRemoteConfigIfNeeded({
-    required String remote,
-    required String path,
-    required String? serializedRemoteConfig,
-    required bool forceRefresh,
-  }) async {
-    final raw = serializedRemoteConfig?.trim();
-    if (raw == null || raw.isEmpty) {
-      return raw;
-    }
-
-    final config = _decodeSerializedRemoteConfig(raw);
-    if (config == null) {
-      return raw;
-    }
-
-    final shouldRefresh = forceRefresh
-        ? _oauthService.canSilentlyRefreshRcloneConfig(config)
-        : _oauthService.shouldRefreshRcloneConfig(config);
-    if (!shouldRefresh) {
-      _state.effectiveRemoteConfigs[remote] = raw;
-      return raw;
-    }
-
-    try {
-      final refreshedConfig = await _oauthService.refreshRcloneConfig(config);
-      final refreshedRaw = jsonEncode(refreshedConfig);
-      _state.effectiveRemoteConfigs[remote] = refreshedRaw;
-      await _persistRefreshedRemoteConfig(
-        remote: remote,
-        path: path,
-        serializedRemoteConfig: refreshedRaw,
-      );
-      _repoLog(
-        'silent refresh applied remote=$remote force=$forceRefresh keys=${refreshedConfig.length}',
-      );
-      return refreshedRaw;
-    } on OAuthRefreshException catch (error) {
-      _repoLog(
-        'silent refresh unavailable remote=$remote force=$forceRefresh requires_ui=${error.userInteractionRequired} error=$error',
-      );
-      if (forceRefresh) {
-        throw const FfiException(
-          'Cloud authentication expired. Reconnect the cloud account and try again.',
-          code: 'REMOTE_AUTH_EXPIRED',
-        );
-      }
-      return raw;
-    } catch (error) {
-      _repoLog(
-        'silent refresh failed remote=$remote force=$forceRefresh error=$error',
-      );
-      if (forceRefresh) {
-        throw const FfiException(
-          'Cloud authentication expired. Reconnect the cloud account and try again.',
-          code: 'REMOTE_AUTH_EXPIRED',
-        );
-      }
-      return raw;
-    }
-  }
-
-  Future<void> _persistRefreshedRemoteConfig({
-    required String remote,
-    required String path,
-    required String serializedRemoteConfig,
-  }) async {
-    final updated = await _repositoryConfigService
-        .updateRcloneConfigForLocation(
-          remoteName: remote,
-          path: path,
-          rcloneConfig: serializedRemoteConfig,
-        );
-    _repoLog(
-      'persist refreshed config remote=$remote path=$path updated=$updated',
-    );
-  }
-
-  Map<String, String>? _decodeSerializedRemoteConfig(String raw) {
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map<String, dynamic>) {
-      return null;
-    }
-
-    final config = <String, String>{};
-    for (final entry in decoded.entries) {
-      final value = entry.value;
-      if (value == null) {
-        continue;
-      }
-      config[entry.key] = value.toString();
-    }
-    return config.isEmpty ? null : config;
-  }
-
-  Future<void> _restoreRemoteConfigIfNeeded(
-    String remote,
-    String? serializedRemoteConfig,
-  ) async {
-    if (remote.isEmpty || remote == 'local') {
+  /// Registers [remote] from the login the engine holds for it. [stored] is the
+  /// connection's row: it must name a login token. A row with no config is left
+  /// to the engine.
+  Future<void> ensureRegistered(String remote, String? stored) async {
+    final name = remote.trim();
+    if (name.isEmpty || name == 'local' || _registered.contains(name)) {
       return;
     }
-
-    final raw = serializedRemoteConfig?.trim();
-    if (raw == null || raw.isEmpty) {
-      return;
-    }
-
-    _state.effectiveRemoteConfigs[remote] = raw;
-
-    if (_state.registeredRemoteConfigs[remote] == raw) {
-      _repoLog('registerRemote unchanged remote=$remote');
-      return;
-    }
-
-    final config = _decodeSerializedRemoteConfig(raw);
-    if (config == null) {
+    final raw = stored?.trim();
+    if (raw == null || raw.isEmpty) return;
+    if (storageLoginTokenOf(raw) == null) {
       throw const FfiException(
-        'Stored rclone config is invalid',
-        code: 'INVALID_RCLONE_CONFIG',
+        'Sign in to this storage again.',
+        code: 'REMOTE_AUTH_EXPIRED',
       );
     }
 
-    await FFIBridge.registerRemote(remote, config);
-    _state.registeredRemoteConfigs[remote] = raw;
-    _repoLog('registerRemote restored remote=$remote keys=${config.length}');
+    final result = await FFIBridge.registerRemoteByLogin(name);
+    _require(result, 'RcloneRegisterRemoteByLogin');
+    _registered.add(name);
+    _repoLog('registerRemoteByLogin remote=$name');
   }
 }
 
@@ -219,20 +84,20 @@ abstract class _RepositoryTransport {
 
   Future<void> connect({String? serializedRemoteConfig});
 
-  Future<void> initRepository(String password);
+  Future<void> initRepository(String backupId);
 
   Future<List<String>> listSnapshots();
 
-  Future<void> prepareRepository(String password);
+  Future<void> prepareRepository(String backupId);
 
   Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
     List<String> snapshotIDs,
-    String password,
+    String backupId,
   );
 
-  Future<Map<String, dynamic>> getSnapshot(String snapshotID, String password);
+  Future<Map<String, dynamic>> getSnapshot(String snapshotID, String backupId);
 
-  Future<Map<String, dynamic>> backup(BackupRequest request);
+  Future<BackupResult> backup(BackupRequest request);
 
   Future<BackupProgress> getBackupProgress();
 
@@ -246,18 +111,20 @@ abstract class _RepositoryTransport {
   Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password, {
+    String backupId, {
     String overwrite = 'if-changed',
     bool dryRun = false,
     bool delete = false,
     bool confirmDelete = false,
     bool sparse = false,
+    List<String> includePaths = const [],
+    String resumeFile = '',
   });
 
-  Future<Map<String, dynamic>> check(String password, {bool readData = false});
+  Future<Map<String, dynamic>> check(String backupId, {bool readData = false});
 
   Future<void> repairIndex(
-    String password, {
+    String backupId, {
     bool readAllPacks = false,
     bool confirm = false,
   });
@@ -266,13 +133,13 @@ abstract class _RepositoryTransport {
   Future<Map<String, dynamic>> repositoryLayout();
 
   /// Moves a legacy Syncter repository to the standard restic layout.
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password);
+  Future<Map<String, dynamic>> upgradeRepositoryLayout(String backupId);
 
   /// `{active, total, moved}` while [upgradeRepositoryLayout] runs.
   Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress();
 
   Future<int> unlockRepository(
-    String password, {
+    String backupId, {
     bool removeAll = false,
     bool confirm = false,
   });
@@ -289,7 +156,7 @@ abstract class _RepositoryTransport {
   Future<void> stopWebDav();
 
   Future<Map<String, dynamic>> repairSnapshots({
-    required String password,
+    required String backupId,
     List<String> snapshotIds,
     bool dryRun,
     bool forget,
@@ -302,19 +169,19 @@ abstract class _RepositoryTransport {
 
   Future<Map<String, dynamic>> copySnapshots(SnapshotCopyRequest request);
 
-  Future<List<RepositoryKeyInfo>> listKeys(String password);
+  Future<List<RepositoryKeyInfo>> listKeys(String backupId);
 
   Future<String> addKey({
-    required String password,
+    required String backupId,
     required String newPassword,
     String username,
     String hostname,
   });
 
-  Future<void> removeKey({required String password, required String id});
+  Future<void> removeKey({required String backupId, required String id});
 
   Future<void> prune(
-    String password,
+    String backupId,
     String unusedPercent, {
     bool dryRun = false,
     bool repackCacheableOnly = false,
@@ -328,28 +195,28 @@ abstract class _RepositoryTransport {
   Future<DirectoryEntriesResult> listDir(
     String snapshotID,
     String browseDir,
-    String password,
+    String backupId,
   );
 
   Future<String> extractFile(
     String snapshotID,
     String filePath,
-    String password,
+    String backupId,
   );
 
   Future<Map<String, dynamic>> diffSnapshots({
     required String snapshotId1,
     required String snapshotId2,
-    required String password,
+    required String backupId,
   });
 
   Future<List<String>> forgetSnapshots({
     required List<String> snapshotIds,
-    required String password,
+    required String backupId,
   });
 
   Future<Map<String, dynamic>> forgetByPolicy({
-    required String password,
+    required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
     bool dryRun = false,
@@ -358,13 +225,13 @@ abstract class _RepositoryTransport {
   Future<Map<String, dynamic>> rewriteSnapshot({
     required String snapshotId,
     required List<String> excludePaths,
-    required String password,
+    required String backupId,
   });
 
   Future<String> extractFileWithProgress({
     required String snapshotId,
     required String filePath,
-    required String password,
+    required String backupId,
     String? parentTreeId,
   });
 
@@ -373,29 +240,29 @@ abstract class _RepositoryTransport {
   Future<Map<String, dynamic>> extractSelection({
     required String snapshotId,
     required List<String> paths,
-    required String password,
+    required String backupId,
     String? destPath,
   });
 
   Future<Map<String, dynamic>> extractSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
   });
 
   Future<Map<String, dynamic>> restoreSnapshotToDirectory({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String directoryHandleToken,
     String? destPath,
   });
 
   Future<Map<String, dynamic>> exportSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String outputPath,
   });
 
-  Future<Map<String, dynamic>> getRepoStats(String password);
+  Future<Map<String, dynamic>> getRepoStats(String backupId);
 }
 
 /// The native side's one connected repository (Go keeps a single current
@@ -406,9 +273,9 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   _BridgeRepositoryTransport({
     required this.remote,
     required this.path,
-    required _BridgeRemoteConfigCoordinator remoteConfigCoordinator,
+    required _RemoteLoginRegistry loginRegistry,
     required bool Function(String remote, String path) isConnectedTo,
-  }) : _remoteConfigCoordinator = remoteConfigCoordinator,
+  }) : _loginRegistry = loginRegistry,
        _isConnectedTo = isConnectedTo;
 
   @override
@@ -417,22 +284,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   @override
   final String path;
 
-  final _BridgeRemoteConfigCoordinator _remoteConfigCoordinator;
+  final _RemoteLoginRegistry _loginRegistry;
   final bool Function(String remote, String path) _isConnectedTo;
 
   @override
   Future<void> connect({String? serializedRemoteConfig}) async {
     final stopwatch = Stopwatch()..start();
-    var effectiveConfig =
-        _remoteConfigCoordinator.cachedConfigFor(remote) ??
-        serializedRemoteConfig?.trim();
-
-    effectiveConfig = await _remoteConfigCoordinator.prepareForConnect(
-      remote: remote,
-      path: path,
-      serializedRemoteConfig: effectiveConfig,
-      forceRefresh: false,
-    );
+    await _loginRegistry.ensureRegistered(remote, serializedRemoteConfig);
 
     if (_isConnectedTo(remote, path) && _nativeConnection.isCurrent(_key)) {
       _repoLog(
@@ -441,7 +299,6 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
       return;
     }
 
-    _effectiveConfig = effectiveConfig;
     await _nativeConnection.use(_key, _connectNatively, () async {});
 
     _repoLog(
@@ -450,7 +307,6 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   String get _key => ConnectionLock.keyFor(remote, path);
-  String? _effectiveConfig;
 
   /// Runs [call] with the native side connected to this repository.
   Future<T> _onRepository<T>(Future<T> Function() call) =>
@@ -474,42 +330,18 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     );
   }
 
-  /// Connects the native side to this repository, refreshing an expired
-  /// cloud sign-in once. Only [_nativeConnection] calls it.
+  /// Connects the native side to this repository. An expired cloud sign-in is
+  /// refreshed by the engine, so there is no retry here.
   Future<void> _connectNatively() async {
-    final effectiveConfig = _effectiveConfig;
-    try {
-      final result = await FFIBridge.connect(remote, path);
-      _require(result, 'connect');
-    } on FfiException catch (error) {
-      if (!error.isRemoteAuthExpired ||
-          effectiveConfig == null ||
-          effectiveConfig.isEmpty) {
-        rethrow;
-      }
-
-      final refreshedConfig = await _remoteConfigCoordinator.prepareForConnect(
-        remote: remote,
-        path: path,
-        serializedRemoteConfig: effectiveConfig,
-        forceRefresh: true,
-      );
-
-      if (refreshedConfig == null || refreshedConfig == effectiveConfig) {
-        rethrow;
-      }
-
-      _effectiveConfig = refreshedConfig;
-      final retry = await FFIBridge.connect(remote, path);
-      _require(retry, 'connect');
-    }
+    final result = await FFIBridge.connect(remote, path);
+    _require(result, 'connect');
   }
 
   @override
-  Future<void> initRepository(String password) async {
+  Future<void> initRepository(String backupId) async {
     // Creating a repository also connects the native side to it.
     await _nativeConnection.exclusive(() async {
-      final result = await FFIBridge.initRepository(remote, path, password);
+      final result = await FFIBridge.initRepository(remote, path, backupId);
       _require(result, 'initRepository');
       return _key;
     });
@@ -530,10 +362,10 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<void> prepareRepository(String password) async {
+  Future<void> prepareRepository(String backupId) async {
     return _onRepository(() async {
       final stopwatch = Stopwatch()..start();
-      final result = await FFIBridge.prepareRepository(password);
+      final result = await FFIBridge.prepareRepository(backupId);
       _require(result, 'prepareRepository');
       _repoLog('prepareRepository elapsed=${stopwatch.elapsedMilliseconds}ms');
     });
@@ -542,13 +374,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   @override
   Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
     List<String> snapshotIDs,
-    String password,
+    String backupId,
   ) async {
     return _onOwnConnection(() async {
       final stopwatch = Stopwatch()..start();
       final resultMap = await FFIBridge.getSnapshotSummariesBatch(
         snapshotIDs,
-        password,
+        backupId,
       );
       _require(resultMap, 'getSnapshotSummariesBatch');
       final result = List<Map<String, dynamic>>.from(
@@ -566,11 +398,11 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   @override
   Future<Map<String, dynamic>> getSnapshot(
     String snapshotID,
-    String password,
+    String backupId,
   ) async {
     return _onRepository(() async {
       final stopwatch = Stopwatch()..start();
-      final result = await FFIBridge.getSnapshot(snapshotID, password);
+      final result = await FFIBridge.getSnapshot(snapshotID, backupId);
       _require(result, 'getSnapshot');
       _repoLog(
         'getSnapshot loaded id=$snapshotID elapsed=${stopwatch.elapsedMilliseconds}ms',
@@ -580,7 +412,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> backup(BackupRequest request) async {
+  Future<BackupResult> backup(BackupRequest request) async {
     // The native side has one connected repository, which another screen
     // can switch between our connect and this call. Naming the target lets
     // it refuse to back up into the wrong repository; reconnect and retry.
@@ -594,8 +426,8 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
       await _onRepository(() async {});
       result = await FFIBridge.backup(payload);
     }
-    _require(result, 'backup');
-    return _resultDataMap(result);
+    _require(result, 'backup', allowSkippedSourceData: true);
+    return BackupResult.fromData(_resultDataMap(result));
   }
 
   @override
@@ -617,23 +449,27 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password, {
+    String backupId, {
     String overwrite = 'if-changed',
     bool dryRun = false,
     bool delete = false,
     bool confirmDelete = false,
     bool sparse = false,
+    List<String> includePaths = const [],
+    String resumeFile = '',
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.restoreAdvanced(
         snapshotID: snapshotID,
         dest: dest,
-        password: password,
+        backupId: backupId,
         overwrite: overwrite,
         dryRun: dryRun,
         delete: delete,
         confirmDelete: confirmDelete,
         sparse: sparse,
+        includePaths: includePaths,
+        resumeFile: resumeFile,
       );
       _require(result, 'restore');
       return _resultDataMap(result);
@@ -642,12 +478,12 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<Map<String, dynamic>> check(
-    String password, {
+    String backupId, {
     bool readData = false,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.checkAdvanced(
-        password: password,
+        backupId: backupId,
         readData: readData,
       );
       _require(result, 'check');
@@ -665,10 +501,10 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) async {
+  Future<Map<String, dynamic>> upgradeRepositoryLayout(String backupId) async {
     return _onRepository(() async {
       final result = await FFIBridge.upgradeRepositoryLayout(
-        password: password,
+        backupId: backupId,
       );
       _require(result, 'upgradeRepositoryLayout');
       return _resultDataMap(result);
@@ -683,13 +519,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<void> repairIndex(
-    String password, {
+    String backupId, {
     bool readAllPacks = false,
     bool confirm = false,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.repairRepositoryIndex(
-        password: password,
+        backupId: backupId,
         readAllPacks: readAllPacks,
         confirm: confirm,
       );
@@ -699,13 +535,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<int> unlockRepository(
-    String password, {
+    String backupId, {
     bool removeAll = false,
     bool confirm = false,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.unlockRepository(
-        password: password,
+        backupId: backupId,
         removeAll: removeAll,
         confirm: confirm,
       );
@@ -756,7 +592,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<Map<String, dynamic>> repairSnapshots({
-    required String password,
+    required String backupId,
     List<String> snapshotIds = const [],
     bool dryRun = true,
     bool forget = false,
@@ -764,7 +600,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.repairSnapshots(
-        password: password,
+        backupId: backupId,
         snapshotIds: snapshotIds,
         dryRun: dryRun,
         forget: forget,
@@ -790,10 +626,10 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
       final result = await FFIBridge.copySnapshots(
         sourceRemote: request.sourceRemote,
         sourcePath: request.sourcePath,
-        sourcePassword: request.sourcePassword,
+        sourceBackupId: request.sourceBackupId,
         destinationRemote: request.destinationRemote,
         destinationPath: request.destinationPath,
-        destinationPassword: request.destinationPassword,
+        destinationBackupId: request.destinationBackupId,
         snapshotIds: request.snapshotIds,
         host: request.host,
         path: request.path,
@@ -805,9 +641,9 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<List<RepositoryKeyInfo>> listKeys(String password) async {
+  Future<List<RepositoryKeyInfo>> listKeys(String backupId) async {
     return _onOwnConnection(() async {
-      final result = await FFIBridge.listRepositoryKeys(password);
+      final result = await FFIBridge.listRepositoryKeys(backupId);
       _require(result, 'listKeys');
       final data = _resultDataMap(result);
       final raw = data['keys'];
@@ -824,14 +660,14 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<String> addKey({
-    required String password,
+    required String backupId,
     required String newPassword,
     String username = '',
     String hostname = '',
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.addRepositoryKey(
-        password: password,
+        backupId: backupId,
         newPassword: newPassword,
         username: username,
         hostname: hostname,
@@ -842,10 +678,10 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<void> removeKey({required String password, required String id}) async {
+  Future<void> removeKey({required String backupId, required String id}) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.removeRepositoryKey(
-        password: password,
+        backupId: backupId,
         id: id,
       );
       _require(result, 'removeKey');
@@ -854,7 +690,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<void> prune(
-    String password,
+    String backupId,
     String unusedPercent, {
     bool dryRun = false,
     bool repackCacheableOnly = false,
@@ -864,7 +700,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.pruneAdvanced(
-        password: password,
+        backupId: backupId,
         unusedPercent: unusedPercent,
         dryRun: dryRun,
         repackCacheableOnly: repackCacheableOnly,
@@ -892,11 +728,11 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<DirectoryEntriesResult> listDir(
     String snapshotID,
     String browseDir,
-    String password,
+    String backupId,
   ) async {
     return _onRepository(() async {
       final stopwatch = Stopwatch()..start();
-      final result = await FFIBridge.listDir(snapshotID, browseDir, password);
+      final result = await FFIBridge.listDir(snapshotID, browseDir, backupId);
       _require(result, 'listDir');
       final directoryEntries = _directoryEntriesResultFromData(result['data']);
       _repoLog(
@@ -910,13 +746,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<String> extractFile(
     String snapshotID,
     String filePath,
-    String password,
+    String backupId,
   ) async {
     return _onRepository(() async {
       final result = await FFIBridge.extractFile(
         snapshotID,
         filePath,
-        password,
+        backupId,
       );
       _require(result, 'extractFile');
       return _resultDataMap(result)['local_path'] as String;
@@ -927,13 +763,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> diffSnapshots({
     required String snapshotId1,
     required String snapshotId2,
-    required String password,
+    required String backupId,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.diffSnapshots(
         snapshotId1: snapshotId1,
         snapshotId2: snapshotId2,
-        password: password,
+        backupId: backupId,
       );
       _require(result, 'diffSnapshots');
       return _resultDataMap(result);
@@ -943,12 +779,12 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   @override
   Future<List<String>> forgetSnapshots({
     required List<String> snapshotIds,
-    required String password,
+    required String backupId,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.forgetSnapshots(
         snapshotIds: snapshotIds,
-        password: password,
+        backupId: backupId,
       );
       _require(result, 'forgetSnapshots');
       return List<String>.from(_resultDataMap(result)['forgotten'] ?? const []);
@@ -957,14 +793,14 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<Map<String, dynamic>> forgetByPolicy({
-    required String password,
+    required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
     bool dryRun = false,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.forgetByPolicy(
-        password: password,
+        backupId: backupId,
         policy: policy,
         groupBy: groupBy,
         dryRun: dryRun,
@@ -978,13 +814,13 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> rewriteSnapshot({
     required String snapshotId,
     required List<String> excludePaths,
-    required String password,
+    required String backupId,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.rewriteSnapshot(
         snapshotId: snapshotId,
         excludePaths: excludePaths,
-        password: password,
+        backupId: backupId,
       );
       _require(result, 'rewriteSnapshot');
       return _resultDataMap(result);
@@ -995,14 +831,14 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<String> extractFileWithProgress({
     required String snapshotId,
     required String filePath,
-    required String password,
+    required String backupId,
     String? parentTreeId,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.extractFileWithProgress(
         snapshotId: snapshotId,
         filePath: filePath,
-        password: password,
+        backupId: backupId,
         parentTreeId: parentTreeId,
       );
       _require(result, 'extractFileWithProgress');
@@ -1021,14 +857,14 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> extractSelection({
     required String snapshotId,
     required List<String> paths,
-    required String password,
+    required String backupId,
     String? destPath,
   }) async {
     return _onOwnConnection(() async {
       final result = await FFIBridge.extractSelection(
         snapshotId: snapshotId,
         paths: paths,
-        password: password,
+        backupId: backupId,
         destPath: destPath,
       );
       _require(result, 'extractSelection');
@@ -1039,7 +875,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   @override
   Future<Map<String, dynamic>> extractSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
   }) async {
     return _onRepository(() async {
       if (!AppRuntime.isWeb) {
@@ -1051,7 +887,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
       final result = await FFIBridge.extractSnapshotArchive(
         snapshotId: snapshotId,
-        password: password,
+        backupId: backupId,
       );
       _require(result, 'extractSnapshotArchive');
       return _resultDataMap(result);
@@ -1061,7 +897,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   @override
   Future<Map<String, dynamic>> restoreSnapshotToDirectory({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String directoryHandleToken,
     String? destPath,
   }) async {
@@ -1081,7 +917,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
       final result = await FFIBridge.restoreSnapshotToDirectory(
         snapshotId: snapshotId,
-        password: password,
+        backupId: backupId,
         directoryHandleToken: directoryHandleToken,
         destPath: destPath,
       );
@@ -1093,7 +929,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   @override
   Future<Map<String, dynamic>> exportSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String outputPath,
   }) async {
     return _onOwnConnection(() async {
@@ -1106,7 +942,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
 
       final result = await FFIBridge.exportSnapshotArchive(
         snapshotId: snapshotId,
-        password: password,
+        backupId: backupId,
         outputPath: outputPath,
       );
       _require(result, 'exportSnapshotArchive');
@@ -1115,9 +951,9 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> getRepoStats(String password) async {
+  Future<Map<String, dynamic>> getRepoStats(String backupId) async {
     return _onOwnConnection(() async {
-      final result = await FFIBridge.getRepoStats(password);
+      final result = await FFIBridge.getRepoStats(backupId);
       _require(result, 'getRepoStats');
       return _resultDataMap(result);
     });
@@ -1176,10 +1012,10 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<void> initRepository(String password) async {
+  Future<void> initRepository(String backupId) async {
     final result = await _invoke(
       'initRepository',
-      payload: {'remote': remote, 'path': path, 'password': password},
+      payload: {'remote': remote, 'path': path, 'backupId': backupId},
     );
     _require(result, 'initRepository');
   }
@@ -1200,11 +1036,11 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<void> prepareRepository(String password) async {
+  Future<void> prepareRepository(String backupId) async {
     final stopwatch = Stopwatch()..start();
     final result = await _invoke(
       'prepareRepository',
-      payload: _payloadWithPath({'password': password}),
+      payload: _payloadWithPath({'backupId': backupId}),
     );
     _require(result, 'prepareRepository');
     _repoLog(
@@ -1215,14 +1051,14 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   @override
   Future<List<Map<String, dynamic>>> getSnapshotSummariesBatch(
     List<String> snapshotIDs,
-    String password,
+    String backupId,
   ) async {
     final stopwatch = Stopwatch()..start();
     final resultMap = await _invoke(
       'getSnapshotSummariesBatch',
       payload: _payloadWithPath({
         'snapshotIDs': snapshotIDs,
-        'password': password,
+        'backupId': backupId,
       }),
     );
     _require(resultMap, 'getSnapshotSummariesBatch');
@@ -1240,14 +1076,14 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   @override
   Future<Map<String, dynamic>> getSnapshot(
     String snapshotID,
-    String password,
+    String backupId,
   ) async {
     final stopwatch = Stopwatch()..start();
     final result = await _invoke(
       'getSnapshot',
       payload: _payloadWithPath({
         'snapshotID': snapshotID,
-        'password': password,
+        'backupId': backupId,
       }),
     );
     _require(result, 'getSnapshot');
@@ -1258,13 +1094,13 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> backup(BackupRequest request) async {
+  Future<BackupResult> backup(BackupRequest request) async {
     final result = await _invoke(
       'backup',
       payload: _payloadWithPath(request.toMap()),
     );
-    _require(result, 'backup');
-    return _resultDataMap(result);
+    _require(result, 'backup', allowSkippedSourceData: true);
+    return BackupResult.fromData(_resultDataMap(result));
   }
 
   @override
@@ -1286,18 +1122,21 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> restore(
     String snapshotID,
     String dest,
-    String password, {
+    String backupId, {
     String overwrite = 'if-changed',
     bool dryRun = false,
     bool delete = false,
     bool confirmDelete = false,
     bool sparse = false,
+    List<String> includePaths = const [],
+    String resumeFile = '',
   }) async {
     if (overwrite != 'if-changed' ||
         dryRun ||
         delete ||
         confirmDelete ||
-        sparse) {
+        sparse ||
+        includePaths.isNotEmpty) {
       throw const FfiException(
         'Advanced restore options are not available for embedded local repositories.',
         code: 'UNSUPPORTED_PLATFORM',
@@ -1308,7 +1147,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
       payload: _payloadWithPath({
         'snapshotID': snapshotID,
         'dest': dest,
-        'password': password,
+        'backupId': backupId,
       }),
     );
     _require(result, 'restore');
@@ -1317,7 +1156,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<Map<String, dynamic>> check(
-    String password, {
+    String backupId, {
     bool readData = false,
   }) async {
     if (readData) {
@@ -1328,7 +1167,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     }
     final result = await _invoke(
       'check',
-      payload: _payloadWithPath({'password': password}),
+      payload: _payloadWithPath({'backupId': backupId}),
     );
     _require(result, 'check');
     return _resultDataMap(result);
@@ -1345,10 +1184,10 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String password) async {
+  Future<Map<String, dynamic>> upgradeRepositoryLayout(String backupId) async {
     final result = await _invoke(
       'upgradeRepositoryLayout',
-      payload: _payloadWithPath({'password': password, 'confirm': true}),
+      payload: _payloadWithPath({'backupId': backupId, 'confirm': true}),
     );
     _require(result, 'upgradeRepositoryLayout');
     return _resultDataMap(result);
@@ -1361,7 +1200,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<void> repairIndex(
-    String password, {
+    String backupId, {
     bool readAllPacks = false,
     bool confirm = false,
   }) async {
@@ -1373,7 +1212,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<int> unlockRepository(
-    String password, {
+    String backupId, {
     bool removeAll = false,
     bool confirm = false,
   }) async {
@@ -1422,7 +1261,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<Map<String, dynamic>> repairSnapshots({
-    required String password,
+    required String backupId,
     List<String> snapshotIds = const [],
     bool dryRun = true,
     bool forget = false,
@@ -1453,7 +1292,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<List<RepositoryKeyInfo>> listKeys(String password) async {
+  Future<List<RepositoryKeyInfo>> listKeys(String backupId) async {
     throw const FfiException(
       'Repository keys are not available for embedded local repositories.',
       code: 'UNSUPPORTED_PLATFORM',
@@ -1462,7 +1301,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<String> addKey({
-    required String password,
+    required String backupId,
     required String newPassword,
     String username = '',
     String hostname = '',
@@ -1474,7 +1313,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<void> removeKey({required String password, required String id}) async {
+  Future<void> removeKey({required String backupId, required String id}) async {
     throw const FfiException(
       'Repository keys are not available for embedded local repositories.',
       code: 'UNSUPPORTED_PLATFORM',
@@ -1483,7 +1322,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<void> prune(
-    String password,
+    String backupId,
     String unusedPercent, {
     bool dryRun = false,
     bool repackCacheableOnly = false,
@@ -1504,7 +1343,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     final result = await _invoke(
       'prune',
       payload: _payloadWithPath({
-        'password': password,
+        'backupId': backupId,
         'unusedPercent': unusedPercent,
       }),
     );
@@ -1521,7 +1360,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<DirectoryEntriesResult> listDir(
     String snapshotID,
     String browseDir,
-    String password,
+    String backupId,
   ) async {
     final stopwatch = Stopwatch()..start();
     final result = await _invoke(
@@ -1529,7 +1368,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
       payload: _payloadWithPath({
         'snapshotID': snapshotID,
         'browseDir': browseDir,
-        'password': password,
+        'backupId': backupId,
       }),
     );
     _require(result, 'listDir');
@@ -1544,14 +1383,14 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<String> extractFile(
     String snapshotID,
     String filePath,
-    String password,
+    String backupId,
   ) async {
     final result = await _invoke(
       'extractFile',
       payload: _payloadWithPath({
         'snapshotID': snapshotID,
         'filePath': filePath,
-        'password': password,
+        'backupId': backupId,
       }),
     );
     _require(result, 'extractFile');
@@ -1562,14 +1401,14 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> diffSnapshots({
     required String snapshotId1,
     required String snapshotId2,
-    required String password,
+    required String backupId,
   }) async {
     final result = await _invoke(
       'diffSnapshots',
       payload: _payloadWithPath({
         'snapshotId1': snapshotId1,
         'snapshotId2': snapshotId2,
-        'password': password,
+        'backupId': backupId,
       }),
     );
     _require(result, 'diffSnapshots');
@@ -1579,13 +1418,13 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   @override
   Future<List<String>> forgetSnapshots({
     required List<String> snapshotIds,
-    required String password,
+    required String backupId,
   }) async {
     final result = await _invoke(
       'forgetSnapshots',
       payload: _payloadWithPath({
         'snapshotIds': snapshotIds,
-        'password': password,
+        'backupId': backupId,
       }),
     );
     _require(result, 'forgetSnapshots');
@@ -1594,7 +1433,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
 
   @override
   Future<Map<String, dynamic>> forgetByPolicy({
-    required String password,
+    required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
     bool dryRun = false,
@@ -1602,7 +1441,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
     final result = await _invoke(
       'forgetByPolicy',
       payload: _payloadWithPath({
-        'password': password,
+        'backupId': backupId,
         'policy': policy,
         if (groupBy != null) 'groupBy': groupBy,
         'dryRun': dryRun,
@@ -1616,14 +1455,14 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> rewriteSnapshot({
     required String snapshotId,
     required List<String> excludePaths,
-    required String password,
+    required String backupId,
   }) async {
     final result = await _invoke(
       'rewriteSnapshot',
       payload: _payloadWithPath({
         'snapshotId': snapshotId,
         'excludePaths': excludePaths,
-        'password': password,
+        'backupId': backupId,
       }),
     );
     _require(result, 'rewriteSnapshot');
@@ -1634,7 +1473,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<String> extractFileWithProgress({
     required String snapshotId,
     required String filePath,
-    required String password,
+    required String backupId,
     String? parentTreeId,
   }) async {
     final result = await _invoke(
@@ -1642,7 +1481,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
       payload: _payloadWithPath({
         'snapshotID': snapshotId,
         'filePath': filePath,
-        'password': password,
+        'backupId': backupId,
         if (parentTreeId != null) 'parentTreeId': parentTreeId,
       }),
     );
@@ -1661,7 +1500,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   Future<Map<String, dynamic>> extractSelection({
     required String snapshotId,
     required List<String> paths,
-    required String password,
+    required String backupId,
     String? destPath,
   }) async {
     final result = await _invoke(
@@ -1669,7 +1508,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
       payload: _payloadWithPath({
         'snapshotID': snapshotId,
         'paths': paths,
-        'password': password,
+        'backupId': backupId,
         if (destPath != null) 'destPath': destPath,
       }),
     );
@@ -1680,7 +1519,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   @override
   Future<Map<String, dynamic>> extractSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
   }) {
     throw const FfiException(
       'Browser snapshot archive downloads are not available for embedded local repositories.',
@@ -1691,7 +1530,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   @override
   Future<Map<String, dynamic>> restoreSnapshotToDirectory({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String directoryHandleToken,
     String? destPath,
   }) {
@@ -1704,7 +1543,7 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   @override
   Future<Map<String, dynamic>> exportSnapshotArchive({
     required String snapshotId,
-    required String password,
+    required String backupId,
     required String outputPath,
   }) {
     throw const FfiException(
@@ -1714,10 +1553,10 @@ final class _EmbeddedLocalRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> getRepoStats(String password) async {
+  Future<Map<String, dynamic>> getRepoStats(String backupId) async {
     final result = await _invoke(
       'getRepoStats',
-      payload: _payloadWithPath({'password': password}),
+      payload: _payloadWithPath({'backupId': backupId}),
     );
     _require(result, 'getRepoStats');
     return _resultDataMap(result);

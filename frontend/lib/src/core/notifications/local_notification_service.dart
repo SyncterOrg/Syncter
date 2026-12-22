@@ -13,11 +13,47 @@ class LocalNotificationService {
   static const _channelName = 'Backup Status';
   static const _channelDescription =
       'Shows queued backups, live progress, and completion updates.';
+  // Fixed so Windows keeps matching its toast activation entries across runs.
+  static const _windowsActivationGuid = '0BE79A17-C65B-4EA6-AED0-FC6669B347DC';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
   bool _initialized = false;
+
+  /// Called when the user taps a notification, with the payload it was
+  /// posted with; for an empty-side stop it names the pair page.
+  /// Set after [ensureInitialized] too: the plugin reads this field when the
+  /// tap arrives, not when the handler was registered.
+  void Function(String? payload)? _onNotificationTap;
+
+  /// A tap that arrived before a handler was registered — the launch tap of
+  /// an app that was not running. Held until one is set.
+  String? _pendingTapPayload;
+
+  void Function(String? payload)? get onNotificationTap => _onNotificationTap;
+
+  set onNotificationTap(void Function(String? payload)? handler) {
+    _onNotificationTap = handler;
+    if (handler == null || _pendingTapPayload == null) return;
+    final payload = _pendingTapPayload;
+    _pendingTapPayload = null;
+    handler(payload);
+  }
+
+  /// Holds [payload] as the tap to deliver once a handler is registered.
+  /// Test seam for the launch tap [ensureInitialized] reads.
+  @visibleForTesting
+  void holdTapPayload(String? payload) => _deliverTap(payload);
+
+  void _deliverTap(String? payload) {
+    final handler = _onNotificationTap;
+    if (handler != null) {
+      handler(payload);
+      return;
+    }
+    _pendingTapPayload ??= payload;
+  }
 
   /// Whether this platform shows backup notifications at all.
   bool get isSupported => _isSupported;
@@ -37,7 +73,7 @@ class LocalNotificationService {
     final platform = defaultTargetPlatform;
 
     const initializationSettings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('@drawable/ic_stat_syncter'),
       // Darwin initialization requests permissions by default, which shows
       // the OS prompt on first launch. Defer it to requestPermission().
       iOS: DarwinInitializationSettings(
@@ -50,9 +86,36 @@ class LocalNotificationService {
         requestBadgePermission: false,
         requestSoundPermission: false,
       ),
+      // Windows and Linux settings are set up now so the plugin initializes
+      // there; posting stays limited to the platforms in _isSupported.
+      windows: WindowsInitializationSettings(
+        appName: 'Syncter',
+        appUserModelId: 'org.syncter.app',
+        guid: _windowsActivationGuid,
+        groupName: 'Syncter',
+      ),
+      linux: LinuxInitializationSettings(defaultActionName: 'Open'),
     );
 
-    await _plugin.initialize(settings: initializationSettings);
+    await _plugin.initialize(
+      settings: initializationSettings,
+      onDidReceiveNotificationResponse: (response) {
+        _deliverTap(response.payload);
+      },
+    );
+
+    // A notification tapped while the app was not running is reported
+    // through the launch details rather than the tap callback on some
+    // platforms; hold it until the watcher registers its
+    // handler after the first screen is up.
+    try {
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp ?? false) {
+        _deliverTap(launch!.notificationResponse?.payload);
+      }
+    } on Object catch (error) {
+      debugPrint('[LocalNotificationService] launch details failed: $error');
+    }
 
     if (platform == TargetPlatform.android) {
       final androidPlugin = _plugin
@@ -70,6 +133,45 @@ class LocalNotificationService {
     }
 
     _initialized = true;
+  }
+
+  /// Whether the OS currently allows this app to post notifications,
+  /// respecting the user's system notification settings.
+  Future<bool> canPostNotifications() async {
+    if (!_isSupported) return false;
+    await ensureInitialized();
+    final platform = defaultTargetPlatform;
+    try {
+      if (platform == TargetPlatform.android) {
+        final android = _plugin
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
+        return await android?.areNotificationsEnabled() ?? false;
+      }
+      if (platform == TargetPlatform.iOS) {
+        final ios = _plugin
+            .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin
+            >();
+        final options = await ios?.checkPermissions();
+        return options != null &&
+            (options.isEnabled || options.isProvisionalEnabled);
+      }
+      if (platform == TargetPlatform.macOS) {
+        final macos = _plugin
+            .resolvePlatformSpecificImplementation<
+              MacOSFlutterLocalNotificationsPlugin
+            >();
+        final options = await macos?.checkPermissions();
+        return options != null &&
+            (options.isEnabled || options.isProvisionalEnabled);
+      }
+      return false;
+    } on Object catch (error) {
+      debugPrint('[LocalNotificationService] permission check failed: $error');
+      return false;
+    }
   }
 
   /// Asks the OS for notification permission at a moment the user understands:
@@ -189,6 +291,7 @@ class LocalNotificationService {
     required String title,
     required String body,
     required bool success,
+    String? payload,
   }) async {
     if (!_isSupported) return;
     await ensureInitialized();
@@ -197,6 +300,7 @@ class LocalNotificationService {
       id: notificationId,
       title: title,
       body: body,
+      payload: payload,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,

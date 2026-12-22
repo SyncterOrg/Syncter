@@ -4,21 +4,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
+import 'package:syncter/src/features/backup/domain/backup_plan.dart';
+import 'package:syncter/src/features/account/presentation/gate_ui.dart';
 import 'package:syncter/src/features/backup/presentation/backup_plan_screen.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
 
+import '../../support/fake_scheduler_ffi.dart';
+
 const _repository = RepositoryConfig(
   id: 'repo-1',
   name: 'Home backup',
   path: '/Volumes/Backup',
-  password: 'pw',
 );
 
 class _Repositories implements RepositoryConfigService {
+
   @override
   Future<List<RepositoryConfig>> getRepositories() async => const [_repository];
 
@@ -28,6 +33,9 @@ class _Repositories implements RepositoryConfigService {
 
 class _RecordingBackupQueue extends BackupQueueController {
   final requests = <BackupRequest>[];
+
+  /// Thrown by [runAndWait] when set, to fail the first backup.
+  Object? failWith;
 
   @override
   BackupQueueState build() => const BackupQueueState();
@@ -49,6 +57,7 @@ class _RecordingBackupQueue extends BackupQueueController {
     Future<void>? cancelWhen,
   }) async {
     requests.add(request);
+    if (failWith case final failure?) throw failure;
     return BackupQueueJob(
       id: 'job',
       repository: repository,
@@ -63,15 +72,21 @@ void main() {
   late AppDatabase database;
   late _RecordingBackupQueue backups;
   late ProviderContainer container;
+  late FakeSchedulerFfi schedulerFfi;
 
   setUp(() async {
     database = AppDatabase.test(NativeDatabase.memory());
     backups = _RecordingBackupQueue();
+    schedulerFfi = FakeSchedulerFfi()
+      ..on('SyncterSchedulerWake', (_) => schedulerOk({'woken': true}));
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
         repositoryConfigServiceProvider.overrideWithValue(_Repositories()),
         backupQueueControllerProvider.overrideWith(() => backups),
+        schedulerTransportProvider.overrideWithValue(
+          SchedulerTransport(schedulerFfi),
+        ),
       ],
     );
   });
@@ -143,6 +158,7 @@ void main() {
     );
     expect(saved!.cronExpression, '@weekly');
     expect(saved.trigger, SyncTrigger.scheduled);
+    expect(schedulerFfi.callsFor('SyncterSchedulerWake'), hasLength(1));
   });
 
   testWidgets('edits an existing plan on one page', (tester) async {
@@ -172,9 +188,166 @@ void main() {
     );
 
     expect(find.text('No folders yet.'), findsOneWidget);
-    expect(find.text('Add at least one folder to continue.'), findsOneWidget);
+    expect(
+      tester.getSize(find.byType(GateSecondaryButton)).height,
+      46,
+      reason: 'draws "Add a folder" 46 px high.',
+    );
     await tester.tap(find.text('CONTINUE'));
     await tester.pumpAndSettle();
     expect(find.text('What should we back up?'), findsOneWidget);
+  });
+
+  testWidgets('first run can skip the plan without saving or starting', (
+    tester,
+  ) async {
+    var done = false;
+    await pump(
+      tester,
+      BackupPlanScreen(
+        repository: _repository,
+        firstRun: true,
+        onDone: () => done = true,
+      ),
+    );
+
+    expect(find.text('Skip for now'), findsOneWidget);
+    await tester.ensureVisible(find.text('Skip for now'));
+    await tester.pump();
+    await tester.tap(find.text('Skip for now'));
+    await tester.pump();
+
+    expect(done, isTrue);
+    expect(backups.requests, isEmpty);
+    final saved = await tester.runAsync(
+      () => container.read(syncPolicyServiceProvider).getPolicy(_repository.id),
+    );
+    expect(hasBackupPlan(saved!), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('first run can skip from the how-often step', (tester) async {
+    await tester.runAsync(
+      () => container
+          .read(syncPolicyServiceProvider)
+          .savePolicy(
+            _repository.id,
+            const SyncPolicy(syncSources: ['/Users/me/Documents']),
+          ),
+    );
+    var done = false;
+    await pump(
+      tester,
+      BackupPlanScreen(
+        repository: _repository,
+        firstRun: true,
+        onDone: () => done = true,
+      ),
+    );
+
+    await tester.tap(find.text('CONTINUE'));
+    await tester.pumpAndSettle();
+    expect(find.text('How often?'), findsOneWidget);
+    await tester.ensureVisible(find.text('Skip for now'));
+    await tester.pump();
+    await tester.tap(find.text('Skip for now'));
+    await tester.pump();
+
+    expect(done, isTrue);
+    expect(backups.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  Future<void> startFirstRunThatFails(WidgetTester tester, Object failure) async {
+    backups.failWith = failure;
+    await tester.runAsync(
+      () => container
+          .read(syncPolicyServiceProvider)
+          .savePolicy(
+            _repository.id,
+            const SyncPolicy(syncSources: ['/Users/me/Documents']),
+          ),
+    );
+    var done = false;
+    await pump(
+      tester,
+      BackupPlanScreen(
+        repository: _repository,
+        firstRun: true,
+        onDone: () => done = true,
+      ),
+    );
+    await tester.tap(find.text('CONTINUE'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every week'));
+    await tester.pump();
+    await tester.tap(find.text('START FIRST BACKUP'));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(done, isFalse, reason: 'a failed start stays on the screen');
+  }
+
+  testWidgets('an empty folder says so and keeps the saved choices', (
+    tester,
+  ) async {
+    await startFirstRunThatFails(
+      tester,
+      const FfiException(
+        'selected folders have no files: /Users/me/Documents',
+        code: 'SOURCE_EMPTY',
+        exitCode: 1,
+      ),
+    );
+
+    expect(
+      find.text('This folder has no files. Choose a folder that contains files.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining("didn't start"), findsNothing);
+    final saved = await tester.runAsync(
+      () => container.read(syncPolicyServiceProvider).getPolicy(_repository.id),
+    );
+    expect(saved!.syncSources, ['/Users/me/Documents']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('filters that exclude every file do not say the folder is empty', (
+    tester,
+  ) async {
+    await startFirstRunThatFails(
+      tester,
+      const FfiException(
+        'filters exclude every file in the selected folders',
+        code: 'SOURCE_EMPTY',
+        exitCode: 1,
+      ),
+    );
+
+    expect(
+      find.text('Your filters exclude every file. Change the filters to back up.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('This folder has no files'), findsNothing);
+  });
+
+  testWidgets('other start failures keep the generic line', (tester) async {
+    await startFirstRunThatFails(
+      tester,
+      const FfiException('engine stopped', code: 'BACKUP_FAILED', exitCode: 2),
+    );
+
+    expect(
+      find.text(
+        "Your choices are saved, but the backup didn't start. "
+        'Try "Back up now" on the Backup tab.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 }

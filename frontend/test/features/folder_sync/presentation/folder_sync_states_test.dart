@@ -1,0 +1,488 @@
+import 'dart:convert';
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/database/app_database.dart' hide SyncJob;
+// ignore: depend_on_referenced_packages
+import 'package:riverpod/misc.dart' show Override;
+import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/widgets/tone/tone_progress.dart';
+import 'package:syncter/src/core/widgets/tone/tone_row.dart';
+import 'package:syncter/src/features/connections/data/connection_service.dart';
+import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
+import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
+import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
+import 'package:syncter/src/features/folder_sync/application/folder_sync_scheduler.dart';
+import 'package:syncter/src/features/folder_sync/data/folder_sync_metadata_sync_service.dart';
+import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_conflict.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
+import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_detail_screen.dart';
+import 'package:syncter/src/features/folder_sync/presentation/folder_sync_screen.dart';
+import 'package:syncter/src/features/sync/domain/sync_types.dart' hide SyncMode;
+import 'package:syncter/src/features/sync/domain/sync_types.dart'
+    as sync_types
+    show SyncMode;
+import 'package:syncter/src/features/sync/presentation/sync_activity_section.dart';
+
+class _UnusedConnections implements ConnectionService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _UnusedRepositories implements RepositoryConfigService {
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _NoopMetadata implements FolderSyncMetadataSyncService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  Future<FolderSyncMetadataSyncResult> sync() async =>
+      const FolderSyncMetadataSyncResult(cloudUnavailable: true);
+}
+
+class _ErrorPairs implements SyncPairService {
+  @override
+  Stream<List<SyncPair>> watchForRepository(String repositoryId) =>
+      Stream<List<SyncPair>>.error(Exception('offline'));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RecordingRunner extends FolderSyncRunner {
+  _RecordingRunner({required super.pairs})
+    : super(
+        connections: _UnusedConnections(),
+        repositories: _UnusedRepositories(),
+      );
+
+  final List<({String pairId, bool dryRun})> starts = [];
+  final List<String> cancelled = [];
+  final List<({String pairId, String conflictId, String choice})> resolved = [];
+
+  @override
+  Future<SyncRun> start(
+    String pairId, {
+    bool dryRun = false,
+    String trigger = 'manual',
+    bool resync = false,
+    String resyncMode = 'newer',
+    String? confirmReviewId,
+  }) async {
+    starts.add((pairId: pairId, dryRun: dryRun));
+    return SyncRun(
+      id: 'run-${starts.length}',
+      pairId: pairId,
+      triggerType: trigger,
+      mode: SyncMode.copy,
+      dryRun: dryRun,
+      status: SyncRunStatus.running,
+      startedAt: DateTime.now(),
+    );
+  }
+
+  @override
+  Future<void> cancel(String pairId) async {
+    cancelled.add(pairId);
+  }
+
+  @override
+  Future<void> resolveConflict(
+    String pairId,
+    SyncConflict conflict,
+    String choice,
+  ) async {
+    resolved.add((pairId: pairId, conflictId: conflict.id, choice: choice));
+  }
+}
+
+const _repository = RepositoryConfig(
+  id: 'repo-1',
+  name: 'Work files',
+  path: '/backup/workfiles',
+);
+
+SyncPair _pair({
+  String id = 'pair-1',
+  String name = 'Photo edits',
+  SyncMode mode = SyncMode.twoWay,
+  SyncPairStatus status = SyncPairStatus.idle,
+  String? lastRunId,
+}) {
+  return SyncPair(
+    id: id,
+    repositoryId: _repository.id,
+    name: name,
+    sources: const [
+      SyncEndpoint(
+        kind: 'local',
+        path: '/Users/me/Pictures/Edits',
+        localPath: '~/Pictures/Edits',
+      ),
+    ],
+    destinations: const [
+      SyncEndpoint(
+        kind: 'remote',
+        connectionId: 'connection-1',
+        remoteName: 'r2',
+        path: 'workfiles/photo-edits',
+      ),
+    ],
+    mode: mode,
+    status: status,
+    lastRunId: lastRunId,
+    createdAt: DateTime(2026, 1, 1),
+    updatedAt: DateTime(2026, 1, 1),
+  );
+}
+
+ThemeData _theme() => AppThemeBuilder.build(
+  preset: AppThemeCatalog.presets.first,
+  brightness: Brightness.dark,
+);
+
+Future<void> _waitFor(
+  WidgetTester tester,
+  bool Function() condition, {
+  int tries = 300,
+}) async {
+  for (var i = 0; i < tries && !condition(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump();
+  }
+  expect(condition(), isTrue);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late AppDatabase database;
+  late SyncPairService pairs;
+  late _RecordingRunner runner;
+
+  setUp(() {
+    database = AppDatabase.test(NativeDatabase.memory());
+    pairs = SyncPairService(database);
+    runner = _RecordingRunner(pairs: pairs);
+  });
+
+  tearDown(() async {
+    await database.close();
+  });
+
+  List<Override> overrides({SyncPairService? service}) => [
+    appDatabaseProvider.overrideWithValue(database),
+    syncPairServiceProvider.overrideWithValue(service ?? pairs),
+    folderSyncRunnerProvider.overrideWithValue(runner),
+    folderSyncSchedulerProvider.overrideWithValue(
+      FolderSyncScheduler(pairs: pairs, runner: runner),
+    ),
+    folderSyncMetadataSyncServiceProvider.overrideWithValue(_NoopMetadata()),
+  ];
+
+  void setSize(WidgetTester tester, Size size) {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.reset);
+  }
+
+  testWidgets('web shows the native-app-only notice', (tester) async {
+    setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(),
+        child: MaterialApp(
+          theme: _theme(),
+          home: const FolderSyncScreen(repository: _repository, isWeb: true),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Available in the native app'), findsOneWidget);
+    expect(
+      find.text(
+        'Folder sync needs a direct FFI backend connection. The browser build '
+        'can browse and restore, but cannot run a sync pair yet.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('load error shows error state with Retry', (tester) async {
+    setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(service: _ErrorPairs()),
+        child: MaterialApp(
+          theme: _theme(),
+          home: const FolderSyncScreen(repository: _repository),
+        ),
+      ),
+    );
+    await _waitFor(
+      tester,
+      () => find.text('Could not load folder sync pairs').evaluate().isNotEmpty,
+    );
+    expect(
+      find.text(
+        'Folder sync pairs could not be loaded. Check the connection and try '
+        'again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('RETRY'), findsOneWidget);
+  });
+
+  testWidgets('running row shows the engine fraction', (tester) async {
+    final pair = _pair(
+      mode: SyncMode.copy,
+      status: SyncPairStatus.syncing,
+      lastRunId: 'run-1',
+    );
+    await tester.runAsync(() async {
+      await pairs.save(pair);
+      await pairs.saveRun(
+        SyncRun(
+          id: 'run-1',
+          pairId: pair.id,
+          mode: SyncMode.copy,
+          status: SyncRunStatus.running,
+          startedAt: DateTime.now(),
+          statsJson: jsonEncode({
+            'filesDone': 40,
+            'totalFiles': 100,
+            'bytesDone': 40,
+            'totalBytes': 100,
+          }),
+        ),
+      );
+    });
+    setSize(tester, const Size(390, 844));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(),
+        child: MaterialApp(
+          theme: _theme(),
+          home: const FolderSyncScreen(repository: _repository),
+        ),
+      ),
+    );
+    await _waitFor(
+      tester,
+      () => find.byTooltip('Cancel').evaluate().isNotEmpty,
+    );
+    await _waitFor(
+      tester,
+      () => tester
+          .widgetList<ToneProgressBar>(find.byType(ToneProgressBar))
+          .any((bar) => !bar.indeterminate),
+    );
+    final bar = tester
+        .widgetList<ToneProgressBar>(find.byType(ToneProgressBar))
+        .firstWhere((bar) => !bar.indeterminate);
+    expect(bar.value, closeTo(0.4, 0.001));
+    expect(find.text('Copy · Syncing'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('right column lists Folder sync and Sync activity', (
+    tester,
+  ) async {
+    final pair = _pair();
+    final other = _pair(id: 'pair-2', name: 'Documents mirror');
+    await tester.runAsync(() async {
+      await pairs.save(pair);
+      await pairs.save(other);
+    });
+    setSize(tester, const Size(1440, 900));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...overrides(),
+          syncJobHistoryProvider.overrideWith(
+            (ref) async => [
+              SyncJob(
+                id: 'job-1',
+                repositoryId: _repository.id,
+                syncMode: sync_types.SyncMode.oneWay,
+                triggerType: 'onFileChange',
+                status: SyncJobStatus.done,
+                progress: 1,
+              ),
+            ],
+          ),
+        ],
+        child: MaterialApp(
+          theme: _theme(),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await _waitFor(
+      tester,
+      () =>
+          find.text('FOLDER SYNC').evaluate().isNotEmpty &&
+          find.text('SYNC ACTIVITY').evaluate().isNotEmpty &&
+          find.text('One-way · File change').evaluate().isNotEmpty,
+    );
+    expect(find.text('FOLDER SYNC'), findsOneWidget);
+    expect(find.text('SYNC ACTIVITY'), findsOneWidget);
+    expect(find.text('Documents mirror'), findsOneWidget);
+    expect(find.text('One-way · File change'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('delete pair row has no chevron', (tester) async {
+    final pair = _pair();
+    await tester.runAsync(() => pairs.save(pair));
+    setSize(tester, const Size(390, 900));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(),
+        child: MaterialApp(
+          theme: _theme(),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await _waitFor(
+      tester,
+      () => find.text('Delete pair').evaluate().isNotEmpty,
+    );
+    final row = tester.widget<ToneListRow>(
+      find.widgetWithText(ToneListRow, 'Delete pair'),
+    );
+    expect(row.showChevron, isFalse);
+    final edit = tester.widget<ToneListRow>(
+      find.widgetWithText(ToneListRow, 'Edit pair'),
+    );
+    expect(edit.showChevron, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('running shows Cancel and the engine fraction', (
+    tester,
+  ) async {
+    final pair = _pair(status: SyncPairStatus.syncing, lastRunId: 'run-1');
+    await tester.runAsync(() async {
+      await pairs.save(pair);
+      await pairs.saveRun(
+        SyncRun(
+          id: 'run-1',
+          pairId: pair.id,
+          mode: SyncMode.copy,
+          status: SyncRunStatus.running,
+          startedAt: DateTime.now(),
+          statsJson: jsonEncode({
+            'filesDone': 48,
+            'totalFiles': 120,
+            'bytesDone': 164,
+            'totalBytes': 410,
+          }),
+        ),
+      );
+    });
+    setSize(tester, const Size(390, 900));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(),
+        child: MaterialApp(
+          theme: _theme(),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await _waitFor(
+      tester,
+      () => find.text('Last run · Running').evaluate().isNotEmpty,
+    );
+    await _waitFor(
+      tester,
+      () => tester
+          .widgetList<ToneProgressBar>(find.byType(ToneProgressBar))
+          .any((bar) => !bar.indeterminate),
+    );
+    final bar = tester
+        .widgetList<ToneProgressBar>(find.byType(ToneProgressBar))
+        .firstWhere((bar) => !bar.indeterminate);
+    expect(bar.value, closeTo(164 / 410, 0.001));
+    expect(find.text('CANCEL'), findsOneWidget);
+    await tester.tap(find.text('CANCEL'));
+    await tester.pump();
+    await _waitFor(tester, () => runner.cancelled.contains(pair.id));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('Dry run and conflict actions reach the runner', (
+    tester,
+  ) async {
+    final pair = _pair(mode: SyncMode.copy);
+    await tester.runAsync(() async {
+      await pairs.save(pair);
+      await pairs.saveConflict(
+        SyncConflict(
+          id: 'conflict-1',
+          pairId: pair.id,
+          runId: 'run-1',
+          path: 'Edits/IMG_0412.jpg',
+          localMetaJson: '{"side":"local"}',
+        ),
+      );
+    });
+    setSize(tester, const Size(390, 1000));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(),
+        child: MaterialApp(
+          theme: _theme(),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await _waitFor(
+      tester,
+      () => find.text('Edits/IMG_0412.jpg').evaluate().isNotEmpty,
+    );
+    await tester.ensureVisible(find.text('DRY RUN'));
+    await tester.tap(find.text('DRY RUN'));
+    await tester.pump();
+    await _waitFor(tester, () => runner.starts.isNotEmpty);
+    expect(runner.starts.single.dryRun, isTrue);
+
+    await tester.tap(find.byTooltip('Resolve conflict'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep local'));
+    await tester.pump();
+    await _waitFor(tester, () => runner.resolved.isNotEmpty);
+    expect(runner.resolved.single.choice, 'local');
+    expect(find.text('Conflict resolved: local kept.'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Resolve conflict'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dismiss'));
+    await tester.pump();
+    await _waitFor(
+      tester,
+      () => find.text('No unresolved conflicts.').evaluate().isNotEmpty,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
+  });
+}

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../app_icons.dart';
 import 'tone_tokens.dart';
 
 /// P1 progress: a smooth solid run in the role accent (the design's `bar()`
@@ -162,6 +163,57 @@ class _IndeterminateBarState extends State<_IndeterminateBar>
           ),
         );
       },
+    );
+  }
+}
+
+/// Small indeterminate loader glyph (the design's `loader-circle`): a
+/// rotating stroke for busy rows and buttons. Not a Material spinner.
+class ToneLoader extends StatefulWidget {
+  const ToneLoader({super.key, this.size = 18, this.color, this.semanticLabel});
+
+  final double size;
+  final Color? color;
+  final String? semanticLabel;
+
+  @override
+  State<ToneLoader> createState() => _ToneLoaderState();
+}
+
+class _ToneLoaderState extends State<ToneLoader>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final glyph = RotationTransition(
+      turns: _controller,
+      child: QuietGlyph(
+        'loader-circle',
+        size: widget.size,
+        color: widget.color ?? context.mono.muted,
+      ),
+    );
+    final label = widget.semanticLabel;
+    if (label == null) return ExcludeSemantics(child: glyph);
+    return Semantics(
+      label: label,
+      child: ExcludeSemantics(child: glyph),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../account/application/space_repositories_provider.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/three_tab_shell.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
@@ -10,65 +11,33 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
-import '../../connections/presentation/connect_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
+import '../../files/presentation/files_browser_screen.dart';
 import 'snapshot_browser_screen.dart';
 
-/// Shell-level Files destination.
-///
-/// Resolves the selected backup's latest version and hands the actual tree to
-/// [SnapshotBrowserScreen] in consumer mode. That keeps one file browser and
-/// one set of download/extract behaviours instead of forking them.
-class FilesScreen extends ConsumerWidget {
+/// Files tab root: places, live browsing, and the desktop tabs.
+class FilesScreen extends StatelessWidget {
   const FilesScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final repositoryAsync = ref.watch(selectedRepositoryProvider);
-    return repositoryAsync.when(
-      loading: () => const _FilesLoading(),
-      error: (error, _) => _FilesMessage(
-        emptyTitle: "Couldn't load your backup",
-        emptyBody: 'Choose a backup again and try once more.',
-        subject: ToneIllustrationSubject.error,
-        actionLabel: 'Try again',
-        onAction: () => ref.invalidate(repositoriesProvider),
-      ),
-      data: (repository) {
-        if (repository == null) {
-          return _FilesMessage(
-            emptyTitle: 'No backups yet',
-            emptyBody: 'Set up a backup to see your files here.',
-            subject: ToneIllustrationSubject.files,
-            actionLabel: 'Set up a backup',
-            onAction: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const ConnectScreen()),
-            ),
-          );
-        }
-        return _FilesForRepository(
-          key: ValueKey(repository.id),
-          repository: repository,
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => const FilesBrowserScreen();
 }
 
-class _FilesForRepository extends ConsumerStatefulWidget {
-  const _FilesForRepository({super.key, required this.repository});
+/// One backup's latest version in the snapshot browser. Opened from the
+/// Backups place.
+class BackupFilesScreen extends ConsumerStatefulWidget {
+  const BackupFilesScreen({super.key, required this.repository});
 
   final RepositoryConfig repository;
 
   @override
-  ConsumerState<_FilesForRepository> createState() =>
-      _FilesForRepositoryState();
+  ConsumerState<BackupFilesScreen> createState() => _BackupFilesScreenState();
 }
 
-class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
+class _BackupFilesScreenState extends ConsumerState<BackupFilesScreen> {
   String? _selectedSnapshotId;
 
   @override
@@ -76,13 +45,13 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
     final snapshotsAsync = ref.watch(
       repositorySnapshotsProvider(widget.repository),
     );
-    final repositoriesAsync = ref.watch(repositoriesProvider);
+    final repositoriesAsync = ref.watch(spaceRepositoriesProvider);
 
     return snapshotsAsync.when(
       loading: () => const _FilesLoading(),
       error: (error, _) => _FilesMessage(
         emptyTitle: "Couldn't load this backup",
-        emptyBody: 'Check the connection and try again.',
+        emptyBody: 'Choose a backup again and try once more.',
         subject: ToneIllustrationSubject.error,
         actionLabel: 'Try again',
         onAction: () =>
@@ -114,7 +83,6 @@ class _FilesForRepositoryState extends ConsumerState<_FilesForRepository> {
         return SnapshotBrowserScreen(
           key: ValueKey(selected.id),
           snapshotID: selected.id,
-          password: widget.repository.password,
           snapshotLabel: formatVersionTime(context, selected.time),
           repository: widget.repository,
           consumerMode: true,
@@ -234,13 +202,16 @@ class _FilesLoading extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Files', style: context.toneTabTitle),
-          const SizedBox(height: 8),
+          Padding(
+            padding: EdgeInsets.only(top: wide ? 0 : 6),
+            child: Text('Files', style: context.toneTabTitle),
+          ),
+          SizedBox(height: wide ? 10 : 8),
           Text(
             'Loading this backup…',
             style: context.toneBody.copyWith(fontSize: 13),
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: wide ? 28 : 15),
           ToneSkeleton(rows: wide ? 8 : 4, rowHeight: wide ? 72 : 64),
           SizedBox(height: wide ? 24 : 88),
         ],

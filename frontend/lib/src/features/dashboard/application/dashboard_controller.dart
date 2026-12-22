@@ -20,7 +20,7 @@ class DashboardController extends _$DashboardController {
       }
       return await _fetchSnapshots(
         session.ffiRepository,
-        session.repository.password,
+        session.repository.id,
       );
     } catch (e) {
       debugPrint('Auto-connect failed: $e');
@@ -33,7 +33,7 @@ class DashboardController extends _$DashboardController {
 
   Future<List<SnapshotSummary>> _fetchSnapshots(
     FFIRepository repo,
-    String password,
+    String backupId,
   ) async {
     try {
       final snapshotIds = await repo.listSnapshots();
@@ -41,7 +41,7 @@ class DashboardController extends _$DashboardController {
 
       for (final id in snapshotIds) {
         try {
-          final result = await repo.getSnapshot(id, password);
+          final result = await repo.getSnapshot(id, backupId);
           if (result['success'] == true) {
             final jsonMap = Map<String, dynamic>.from(result['data'] as Map);
             summaries.add(SnapshotSummary.fromJson(jsonMap));
@@ -80,5 +80,6 @@ Future<DashboardStats> dashboardStats(Ref ref) async {
   return DashboardStats(
     totalSnapshots: snapshots.length,
     daysSinceLastBackup: daysSinceLastBackup,
+    lastBackupTime: snapshots.isEmpty ? null : snapshots.first.time,
   );
 }

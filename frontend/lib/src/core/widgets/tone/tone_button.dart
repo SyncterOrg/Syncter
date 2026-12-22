@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/app_theme.dart';
+import '../../theme/app_tokens.dart';
 import '../app_icons.dart';
 import '../surface_card.dart';
 import 'halftone_painter.dart';
+import 'tone_progress.dart';
+import 'tone_tap_target.dart';
 import 'tone_tokens.dart';
 
 /// The four B7e button kinds.
@@ -38,6 +41,7 @@ class ToneButton extends StatelessWidget {
     this.icon,
     this.role = ToneRole.device,
     this.compact = false,
+    this.height,
     this.loading = false,
     this.expand = false,
     this.semanticsLabel,
@@ -62,7 +66,12 @@ class ToneButton extends StatelessWidget {
   /// 40 px instead of 50 px (compact rows and banners).
   final bool compact;
 
-  /// Spins instead of the label and blocks [onPressed].
+  /// Explicit drawn height from the design (32, 36, 44 or 48); overrides
+  /// [compact] and the kind default.
+  final double? height;
+
+  /// Keeps the label, shows a small loader at the right edge and blocks
+  /// [onPressed] until the work finishes.
   final bool loading;
 
   /// Stretch to the incoming width constraint.
@@ -75,10 +84,12 @@ class ToneButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final mono = context.mono;
     final brightness = Theme.of(context).brightness;
-    final height = compact ? 40.0 : 50.0;
+    final height =
+        this.height ??
+        (compact ? 40.0 : (kind == ToneButtonKind.quiet ? 44.0 : 50.0));
     final enabled = onPressed != null && !loading;
     // Disabled (no handler) draws flat: raised fill, faint label, no glow.
-    // Busy keeps the full button and swaps the label for a spinner.
+    // Busy keeps the full button and its label, with a loader at the right.
     final disabled = onPressed == null && !loading;
     final radius = BorderRadius.circular(ToneRadius.control);
 
@@ -129,50 +140,84 @@ class ToneButton extends StatelessWidget {
 
     final labelText = Text(
       label.toUpperCase(),
-      maxLines: 1,
+      maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: context.toneButtonLabel.copyWith(color: labelColor),
     );
+    final labelRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (icon != null) ...[
+          QuietGlyph(icon!, size: 16, color: labelColor),
+          const SizedBox(width: 8),
+        ],
+        if (expand) Flexible(child: labelText) else labelText,
+      ],
+    );
+    // Busy keeps the label and draws a small loader at the right edge
+    // with an 18 px glyph 34 px in from the right edge.
+    final horizontalPadding = compact ? 6.0 : 20.0;
     final content = loading
         ? SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2, color: labelColor),
-          )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                QuietGlyph(icon!, size: 16, color: labelColor),
-                const SizedBox(width: 8),
+            height: height,
+            width: expand ? double.infinity : null,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Center(
+                  child: expand
+                      // Keep the label centred and clear of the loader at
+                      // the right edge (18 px glyph at x + w - 34).
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          child: labelRow,
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [labelRow, const SizedBox(width: 26)],
+                        ),
+                ),
+                Positioned(
+                  right: 16 - horizontalPadding,
+                  child: ToneLoader(size: 18, color: labelColor),
+                ),
               ],
-              if (expand) Flexible(child: labelText) else labelText,
-            ],
-          );
+            ),
+          )
+        : labelRow;
 
+    final reduced = MediaQuery.disableAnimationsOf(context);
     Widget body = Material(
       type: MaterialType.transparency,
-      child: InkWell(
-        onTap: enabled ? onPressed : null,
-        canRequestFocus: false,
-        borderRadius: radius,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          height: height,
-          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 20),
-          constraints: expand
-              ? const BoxConstraints(minWidth: double.infinity)
-              : null,
-          decoration: BoxDecoration(
-            color: fill,
-            gradient: gradient,
-            border: border == null ? null : Border.all(color: border),
-            borderRadius: radius,
+      child: _TonePressFeedback(
+        enabled: enabled,
+        builder: (pressed) => InkWell(
+          onTap: enabled ? onPressed : null,
+          canRequestFocus: false,
+          borderRadius: radius,
+          child: AnimatedScale(
+            scale: pressed && !reduced ? 0.97 : 1,
+            duration: pressed ? AppMotion.fast : AppMotion.standard,
+            curve: AppMotion.standardCurve,
+            child: AnimatedContainer(
+              duration: pressed ? AppMotion.fast : AppMotion.standard,
+              curve: AppMotion.standardCurve,
+              height: height,
+              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+              constraints: expand
+                  ? const BoxConstraints(minWidth: double.infinity)
+                  : null,
+              decoration: BoxDecoration(
+                color: fill,
+                gradient: gradient,
+                border: border == null ? null : Border.all(color: border),
+                borderRadius: radius,
+              ),
+              child: content,
+            ),
           ),
-          alignment: expand ? Alignment.center : null,
-          child: content,
         ),
       ),
     );
@@ -192,8 +237,7 @@ class ToneButton extends StatelessWidget {
         child: body,
       );
     }
-
-    return Semantics(
+    Widget result = Semantics(
       button: true,
       enabled: enabled,
       label: semanticsLabel ?? label,
@@ -220,6 +264,43 @@ class ToneButton extends StatelessWidget {
             : null,
         child: AppFocusRing(radius: ToneRadius.control, child: body),
       ),
+    );
+    // Short design buttons keep their drawn height but at least a 44 px tap
+    // area on phones (Activity job buttons use 38x44 directly).
+    if (MediaQuery.sizeOf(context).width < 760 && height < 44) {
+      result = ToneTapTarget(minSize: 44, layoutHeight: height, child: result);
+    }
+    return result;
+  }
+}
+
+/// Press feedback for Screen tone buttons. The fill and scale change over
+/// 90 ms on press and settle back over 160 ms on release.
+class _TonePressFeedback extends StatefulWidget {
+  const _TonePressFeedback({required this.enabled, required this.builder});
+
+  final bool enabled;
+  final Widget Function(bool pressed) builder;
+
+  @override
+  State<_TonePressFeedback> createState() => _TonePressFeedbackState();
+}
+
+class _TonePressFeedbackState extends State<_TonePressFeedback> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (!widget.enabled || _pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: widget.builder(_pressed),
     );
   }
 }

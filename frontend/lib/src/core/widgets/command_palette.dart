@@ -27,7 +27,7 @@ class PaletteCommand {
   });
 }
 
-/// Command palette overlay activated via Cmd/Ctrl+P (S-42 / D-53).
+/// Command palette overlay activated via Cmd/Ctrl+P.
 ///
 /// A floating 640 px panel near the top of the dimmed window: hairline edge,
 /// a borderless search line, grouped commands and the selected row on a 6%
@@ -153,7 +153,7 @@ class _CommandPaletteState extends State<CommandPalette> {
   Widget build(BuildContext context) {
     final mono = context.mono;
     final windowSize = MediaQuery.sizeOf(context);
-    final top = (windowSize.height * 0.10).clamp(24.0, 120.0);
+    final top = (windowSize.height * 2 / 15).clamp(24.0, 120.0);
     final panelWidth = (windowSize.width - 32).clamp(0.0, 640.0).toDouble();
 
     return Focus(
@@ -171,6 +171,7 @@ class _CommandPaletteState extends State<CommandPalette> {
               child: GestureDetector(
                 onTap: () {},
                 child: Container(
+                  key: const ValueKey('command.palette.panel'),
                   width: panelWidth,
                   constraints: BoxConstraints(
                     maxHeight: (windowSize.height - top - 24)
@@ -180,8 +181,11 @@ class _CommandPaletteState extends State<CommandPalette> {
                   decoration: BoxDecoration(
                     color: mono.canvas,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: mono.line),
                     boxShadow: context.toneFloatShadow,
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: mono.line),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: Material(
@@ -245,7 +249,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                                     16,
                                     20,
                                     16,
-                                    24,
+                                    23,
                                   ),
                                   child: Align(
                                     alignment: Alignment.centerLeft,
@@ -259,8 +263,11 @@ class _CommandPaletteState extends State<CommandPalette> {
                                 )
                               : ListView.builder(
                                   controller: _scrollController,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    0,
+                                    7,
+                                    0,
+                                    8,
                                   ),
                                   shrinkWrap: true,
                                   itemCount: _filtered.length,
@@ -287,7 +294,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                                               16,
                                               index == 0 ? 2 : 14,
                                               16,
-                                              5,
+                                              4,
                                             ),
                                             child: Text(
                                               cmd.category,
@@ -326,8 +333,9 @@ class _CommandPaletteState extends State<CommandPalette> {
                                                 height: 38,
                                                 child: Padding(
                                                   padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 10,
+                                                      const EdgeInsets.only(
+                                                        left: 10,
+                                                        right: 7,
                                                       ),
                                                   child: Row(
                                                     children: [

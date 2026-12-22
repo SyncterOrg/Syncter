@@ -18,7 +18,6 @@ const _repository = RepositoryConfig(
   id: 'local-repository',
   name: 'MacBook Pro',
   path: '/Users/maa/Backups',
-  password: 'test-password',
 );
 
 class _FakeRepo implements FFIRepository {
@@ -34,7 +33,7 @@ class _FakeRepo implements FFIRepository {
   @override
   Future<List<String>> forgetSnapshots({
     required List<String> snapshotIds,
-    required String password,
+    required String backupId,
   }) async {
     forgetCalls++;
     forgottenIds = List.of(snapshotIds);
@@ -44,7 +43,7 @@ class _FakeRepo implements FFIRepository {
 
   @override
   Future<Map<String, dynamic>> forgetByPolicy({
-    required String password,
+    required String backupId,
     required Map<String, dynamic> policy,
     Map<String, bool>? groupBy,
     bool dryRun = false,
@@ -61,7 +60,7 @@ class _FakeRepo implements FFIRepository {
   Future<Map<String, dynamic>> rewriteSnapshot({
     required String snapshotId,
     required List<String> excludePaths,
-    required String password,
+    required String backupId,
   }) async {
     rewriteCalls++;
     rewrittenPaths = List.of(excludePaths);
@@ -114,9 +113,10 @@ void main() {
   Future<(ProviderContainer, _FakeRepo, AppDatabase)> pump(
     WidgetTester tester, {
     bool pushed = false,
+    Size size = const Size(390, 844),
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = size;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -132,6 +132,12 @@ void main() {
         ),
         repositorySnapshotsProvider(_repository)
             .overrideWith((ref) async => snapshots),
+        repositoryStatsProvider(_repository).overrideWith(
+          (ref) async => const DashboardStats(
+            totalSnapshots: 2,
+            daysSinceLastBackup: 0,
+          ),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -175,7 +181,7 @@ void main() {
     return (container, fake, database);
   }
 
-  testWidgets('D-23 delete acts at once and Undo prevents the forget call', (
+  testWidgets('delete acts at once and Undo prevents the forget call', (
     tester,
   ) async {
     final fake = (await pump(tester)).$2;
@@ -197,7 +203,40 @@ void main() {
     expect(find.byType(ToneCheckbox), findsNWidgets(2));
   });
 
-  testWidgets('D-23 delete commits the forget after the Undo window expires', (
+  testWidgets('after a delete hides retention until Undo', (tester) async {
+    await pump(tester);
+    expect(find.text('RETENTION POLICY'), findsOneWidget);
+
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+
+    expect(find.text('Versions deleted'), findsOneWidget);
+    expect(find.text('RETENTION POLICY'), findsNothing);
+
+    await tester.tap(find.text('UNDO'));
+    await tester.pump();
+    expect(find.text('RETENTION POLICY'), findsOneWidget);
+  });
+
+  testWidgets('after a delete hides Backup settings in the sidebar', (
+    tester,
+  ) async {
+    await pump(tester, size: const Size(1440, 900));
+    expect(find.text('RETENTION POLICY'), findsOneWidget);
+
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+
+    expect(find.text('RETENTION POLICY'), findsNothing);
+    expect(find.text('BACKUP SETTINGS'), findsNothing);
+    expect(find.text('BACKUP'), findsOneWidget);
+  });
+
+  testWidgets('delete commits the forget after the Undo window expires', (
     tester,
   ) async {
     final fake = (await pump(tester)).$2;
@@ -216,7 +255,7 @@ void main() {
     expect(fake.forgottenIds, ['snapshot-new']);
   });
 
-  testWidgets('D-25 exclude paths opens an input sheet then a review sheet', (
+  testWidgets('exclude paths opens an input sheet then a review sheet', (
     tester,
   ) async {
     final fake = (await pump(tester)).$2;
@@ -274,7 +313,7 @@ void main() {
     expect(find.text('Version rewritten'), findsOneWidget);
   });
 
-  testWidgets('D-24 retention review sheet and undo toast', (tester) async {
+  testWidgets('retention review sheet and undo toast', (tester) async {
     final fake = (await pump(tester)).$2;
 
     await tester.enterText(find.byType(TextFormField).first, '1');
@@ -318,7 +357,7 @@ void main() {
     expect(fake.applyCalls, 1);
   });
 
-  testWidgets('D-23 leaving the screen during the window still deletes', (
+  testWidgets('leaving the screen during the window still deletes', (
     tester,
   ) async {
     final fake = (await pump(tester, pushed: true)).$2;
@@ -339,31 +378,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'D-23 a second delete during the window neither loses nor doubles',
-    (tester) async {
-      final fake = (await pump(tester)).$2;
-      await tester.tap(find.byType(ToneCheckbox).first);
-      await tester.pump();
-      await tester.tap(find.text('Delete 1'));
-      await tester.pump();
-      expect(find.byType(ToneCheckbox), findsNWidgets(1));
+  testWidgets('a second delete replaces the toast and commits the first', (
+    tester,
+  ) async {
+    final fake = (await pump(tester)).$2;
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+    expect(find.byType(ToneCheckbox), findsNWidgets(1));
 
-      await tester.tap(find.byType(ToneCheckbox).first);
-      await tester.pump();
-      await tester.tap(find.text('Delete 1'));
-      await tester.pump();
-      expect(find.byType(ToneCheckbox), findsNothing);
-      expect(fake.forgetCalls, 0);
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+    expect(find.byType(ToneCheckbox), findsNothing);
+    // A newer toast replaces the first and commits its pending delete.
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.forgetCalls, 1);
 
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(fake.forgetCalls, 2);
-      expect(fake.forgottenBatches.expand((ids) => ids).toList()..sort(), [
-        'snapshot-new',
-        'snapshot-old',
-      ]);
-    },
-  );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.forgetCalls, 2);
+    expect(fake.forgottenBatches.expand((ids) => ids).toList()..sort(), [
+      'snapshot-new',
+      'snapshot-old',
+    ]);
+  });
 }

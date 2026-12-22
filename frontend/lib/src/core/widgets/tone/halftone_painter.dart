@@ -12,7 +12,7 @@ enum HalftoneKind {
   /// [center] an [Alignment] inside the box).
   radialGlow,
 
-  /// I3 — a tight spot just below an icon; [radius] is the glyph size in px.
+  /// Dot spot — a tight spot just below an icon; [radius] is the glyph size in px.
   iconSpot,
 
   /// B7 — the pool of dots under a button, sized from the button box.
@@ -21,7 +21,7 @@ enum HalftoneKind {
   /// T6 — dots rising from the bottom edge of a tab bar cell.
   tabFloor,
 
-  /// RL1 — the same floor turned sideways: dots at the rail's inner edge.
+  /// The rail — the same floor turned sideways: dots at the rail's inner edge.
   railMarker,
 
   /// The banner's dot wash fading in from the left edge.

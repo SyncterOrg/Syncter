@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/features/folder_sync/application/folder_sync_conflicts.dart';
 import 'package:syncter/src/core/database/app_database.dart' hide SyncJob;
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/backup/application/backup_plan_provider.dart';
@@ -14,7 +15,6 @@ import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart' as fs;
 import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_screen.dart';
-import 'package:syncter/src/features/sync/data/mirrored_repository_sync_service.dart';
 import 'package:syncter/src/features/sync/data/synced_settings_sync_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
 import 'package:syncter/src/features/sync/presentation/sync_activity_section.dart';
@@ -26,7 +26,6 @@ const _repository = RepositoryConfig(
   id: 'repo-1',
   name: 'Work files',
   path: '/backup/workfiles',
-  password: 'test-password',
 );
 
 ThemeData _theme() => AppThemeBuilder.build(
@@ -91,28 +90,6 @@ SyncPair _pair() => SyncPair(
   updatedAt: DateTime(2026, 1, 1),
 );
 
-MirroredRepositoryConflict _conflict() => const MirroredRepositoryConflict(
-  id: 'conflict-1',
-  provider: 'Cloudflare R2',
-  remoteName: 'workfiles',
-  localRepository: RepositoryConfig(
-    id: 'local-repo',
-    name: 'Work files',
-    path: 'workfiles',
-    password: '',
-    type: 'cloud',
-  ),
-  serverRepository: RepositoryConfig(
-    id: 'server-repo',
-    name: 'Work files',
-    path: 'workfiles',
-    password: '',
-    type: 'cloud',
-  ),
-  serverVersion: 7,
-  updatedAt: 1765703520,
-);
-
 class _NoopSettings implements SyncedSettingsSyncService {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -152,7 +129,7 @@ Future<void> _waitFor(
 }
 
 void main() {
-  testWidgets('DK-S-24 Sync home has Activity and Folder sync sidebars', (
+  testWidgets('Sync home has Activity and Folder sync sidebars', (
     tester,
   ) async {
     final database = AppDatabase.test(NativeDatabase.memory());
@@ -200,7 +177,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   });
 
-  testWidgets('DK-S-25 Folder sync has Activity and Backup settings sidebars', (
+  testWidgets('Folder sync has Activity and Backup settings sidebars', (
     tester,
   ) async {
     final database = AppDatabase.test(NativeDatabase.memory());
@@ -252,7 +229,7 @@ void main() {
   });
 
   testWidgets(
-    'DK-S-29 Sync activity has Activity and Backup settings sidebars',
+    'Sync activity has Activity and Backup settings sidebars',
     (tester) async {
       final container = ProviderContainer(
         overrides: [
@@ -302,24 +279,15 @@ void main() {
   );
 
   testWidgets(
-    'DK-S-30 Sync conflicts has Activity and Backup settings sidebars',
+    'Sync conflicts has Activity and Backup settings sidebars',
     (tester) async {
       final container = ProviderContainer(
         overrides: [
           selectedRepositoryProvider.overrideWithValue(
             const AsyncValue.data(_repository),
           ),
-          mirroredRepositoryConflictsProvider.overrideWith(
-            (ref) async => [_conflict()],
-          ),
-          mirroredRepositoryConflictCountProvider.overrideWith(
-            (ref) async => 1,
-          ),
           syncedSettingsSyncServiceProvider.overrideWithValue(_NoopSettings()),
-          syncedSettingsConflictsProvider.overrideWith(
-            (ref) async => const <SyncedSettingsConflict>[],
-          ),
-          syncedSettingsConflictCountProvider.overrideWith((ref) async => 0),
+          unresolvedConflictGroupsProvider.overrideWith((ref) async => const []),
           activityFeedProvider(_repository)
               .overrideWith((ref) async => [_feedItem()]),
           repositoryStatsProvider(_repository)
@@ -340,7 +308,7 @@ void main() {
               find.text('Schedule').evaluate().isNotEmpty,
         );
         expect(find.text('Sync conflicts'), findsOneWidget);
-        expect(find.text('Use this device'), findsWidgets);
+        expect(find.text('No conflicts waiting'), findsWidgets);
         expect(find.text('ACTIVITY'), findsOneWidget);
         expect(find.text('BACKUP SETTINGS'), findsOneWidget);
         expect(find.text('Schedule'), findsOneWidget);

@@ -18,7 +18,8 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_select_field.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
-import '../../auth/presentation/login_screen.dart';
+import '../../account/application/account_status_provider.dart';
+import '../../account/presentation/sign_in_screen.dart';
 import '../../snapshot_browser/presentation/tone_controls.dart';
 import '../data/sharing_service.dart';
 
@@ -70,13 +71,14 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
   /// Sharing goes through the sync account; say so before the form, not
   /// after it has been filled in.
   Future<void> _checkSignIn() async {
-    String? token;
+    var signedIn = false;
     try {
-      token = await ref.read(sharingServiceProvider).sync.getAuthToken();
+      ref.invalidate(engineAccountStatusProvider);
+      signedIn = (await ref.read(engineAccountStatusProvider.future)).signedIn;
     } catch (_) {
-      token = null;
+      signedIn = false;
     }
-    if (mounted) setState(() => _signedIn = token != null && token.isNotEmpty);
+    if (mounted) setState(() => _signedIn = signedIn);
   }
 
   Future<void> _signIn() async {
@@ -85,21 +87,21 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
     await Navigator.of(
       context,
       rootNavigator: true,
-    ).push(MaterialPageRoute<void>(builder: (_) => const LoginScreen()));
+    ).push(MaterialPageRoute<void>(builder: (_) => const SignInScreen()));
+    if (!mounted) return;
     await _checkSignIn();
   }
 
   Future<void> _pick() async {
     final result = await FilePicker.pickFiles();
-    if (result.isNotEmpty) {
-      final file = result.first;
-      setState(() {
-        _fileName = file.name;
-        _fileBytes = null;
-      });
-      final bytes = await file.readAsBytes();
-      if (mounted) setState(() => _fileBytes = bytes);
-    }
+    if (!mounted || result.isEmpty) return;
+    final file = result.first;
+    setState(() {
+      _fileName = file.name;
+      _fileBytes = null;
+    });
+    final bytes = await file.readAsBytes();
+    if (mounted) setState(() => _fileBytes = bytes);
   }
 
   Future<void> _share() async {
@@ -149,12 +151,12 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
       });
     } on Object catch (error) {
       if (!mounted) return;
-      setState(
-        () => _error = sharingErrorMessage(
-          error,
-          fallback: 'The file could not be shared. Check the connection and try again.',
-        ),
+      final message = sharingErrorMessage(
+        error,
+        fallback:
+            'The file could not be shared. Check the connection and try again.',
       );
+      if (mounted) setState(() => _error = message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -171,11 +173,12 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
         children: [
           TonePushedHeader(
             title: 'Share a file',
-            subtitle: "Encrypted on this device before upload. The server can't read it.",
+            subtitle: "Encrypted on this device before upload.\nThe server can't read it.",
             onBack: () => Navigator.of(context).maybePop(),
+            wideTitleSize: 32,
           ),
           if (_signedIn == false) ...[
-            SizedBox(height: screenWidth >= 760 ? 60 : 24),
+            SizedBox(height: screenWidth >= 760 ? 136 : 25),
             ToneEmptyState(
               subject: ToneIllustrationSubject.signin,
               title: 'Sign in to share',
@@ -187,7 +190,7 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
               maxArtWidth: screenWidth >= 760 ? 320 : 220,
             ),
           ] else ...[
-            const SizedBox(height: 16),
+            SizedBox(height: screenWidth >= 760 ? 27 : 25),
             LayoutBuilder(
               builder: (context, constraints) {
                 final form = _buildForm();
@@ -205,7 +208,13 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
                   children: [
                     SizedBox(width: 600, child: form),
                     const SizedBox(width: 40),
-                    Expanded(child: _ShareInfoCard(height: 660)),
+                    // Design sets the art card 6 px below the form.
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: _ShareInfoCard(height: 660),
+                      ),
+                    ),
                   ],
                 );
               },
@@ -239,16 +248,20 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
           ],
         ),
         const SizedBox(height: 16),
-        ToneSelectField<String>(
-          label: 'Share with',
-          value: _kind,
-          options: const [
-            ToneSelectOption(value: 'public', label: 'Anyone with the link'),
-            ToneSelectOption(value: 'account', label: 'Syncter account'),
-          ],
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _kind = value ?? 'public'),
+        AbsorbPointer(
+          absorbing: _busy,
+          child: ToneSelectField<String>(
+            label: 'Share with',
+            value: _kind,
+            options: const [
+              ToneSelectOption(value: 'public', label: 'Anyone with the link'),
+              ToneSelectOption(value: 'account', label: 'Syncter account'),
+            ],
+            onChanged: (value) {
+              if (_busy) return;
+              setState(() => _kind = value ?? 'public');
+            },
+          ),
         ),
         if (_kind == 'account') ...[
           const SizedBox(height: 16),
@@ -256,36 +269,41 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
             controller: _email,
             label: 'Recipient email',
             hint: 'name@example.com',
-            enabled: !_busy,
+            readOnly: _busy,
             keyboardType: TextInputType.emailAddress,
           ),
         ],
         const SizedBox(height: 16),
-        ToneSelectField<int>(
-          label: 'Link expires',
-          value: _days,
-          options: const [
-            ToneSelectOption(value: 1, label: 'In 1 day'),
-            ToneSelectOption(value: 7, label: 'In 7 days'),
-            ToneSelectOption(value: 30, label: 'In 30 days'),
-          ],
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _days = value ?? 7),
+        AbsorbPointer(
+          absorbing: _busy,
+          child: ToneSelectField<int>(
+            label: 'Link expires',
+            value: _days,
+            options: const [
+              ToneSelectOption(value: 1, label: 'In 1 day'),
+              ToneSelectOption(value: 7, label: 'In 7 days'),
+              ToneSelectOption(value: 30, label: 'In 30 days'),
+            ],
+            onChanged: (value) {
+              if (_busy) return;
+              setState(() => _days = value ?? 7);
+            },
+          ),
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 30 : 20),
         ToneButton(
           label: 'Create share',
           onPressed: _busy ? null : _share,
           loading: _busy,
           expand: true,
         ),
+        // Any other failure keeps its own text.
         if (_error != null) ...[
-          const SizedBox(height: 16),
-          ToneErrorNote(_error!),
+          SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 24 : 16),
+          ToneErrorNote(_error!, size: 13),
         ],
         if (_result != null) ...[
-          const SizedBox(height: 16),
+          SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 24 : 16),
           if (sharedRow)
             ToneGroupCard(
               children: [

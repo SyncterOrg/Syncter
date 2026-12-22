@@ -1,6 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../auth/data/sync_client_service.dart';
+import '../../account/data/engine_account.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -19,50 +19,39 @@ class FolderSyncMetadataSyncResult {
     this.skipped = 0,
     this.pushed = false,
     this.cloudUnavailable = false,
-    this.retry = false,
   });
 
   final int imported;
   final int skipped;
   final bool pushed;
   final bool cloudUnavailable;
-  final bool retry;
 }
 
 /// Syncs pair definitions and endpoint mappings, never file bytes or
 /// credentials. Endpoints are remapped to local repository/connection IDs.
 class FolderSyncMetadataSyncService {
   FolderSyncMetadataSyncService(
-    this._syncClient,
+    this._account,
     this._pairs,
     this._connections,
     this._repositories,
   );
 
-  final SyncClientService _syncClient;
+  final EngineAccount _account;
   final SyncPairService _pairs;
   final ConnectionService _connections;
   final RepositoryConfigService _repositories;
 
   Future<FolderSyncMetadataSyncResult> sync() async {
-    for (var attempt = 0; attempt < 2; attempt++) {
-      final result = await _syncOnce();
-      if (!result.retry) return result;
-    }
-    return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
-  }
-
-  Future<FolderSyncMetadataSyncResult> _syncOnce() async {
-    SyncDocumentSnapshot remote;
+    Map<String, dynamic>? payload;
     try {
-      remote = await _syncClient.getSyncDocument(folderSyncMetadataKind);
+      payload = await _account.documentGet(folderSyncMetadataKind);
     } on Object {
       return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
     }
 
     final localRepositories = await _repositories.getRepositories();
     final localConnections = await _connections.getAllConnections();
-    final payload = remote.payload;
     final remoteRepositories = _mapList(payload?['repositories']);
     final remoteConnections = _mapList(payload?['connections']);
     var imported = 0;
@@ -190,18 +179,7 @@ class FolderSyncMetadataSyncService {
     };
 
     try {
-      await _syncClient.putSyncDocument(
-        kind: folderSyncMetadataKind,
-        payload: envelope,
-        baseVersion: remote.exists ? remote.version : null,
-      );
-    } on SyncDocumentConflictException {
-      return FolderSyncMetadataSyncResult(
-        imported: imported,
-        skipped: skipped,
-        cloudUnavailable: true,
-        retry: true,
-      );
+      await _account.documentSet(folderSyncMetadataKind, envelope);
     } on Object {
       return FolderSyncMetadataSyncResult(
         imported: imported,
@@ -300,7 +278,7 @@ class FolderSyncMetadataSyncService {
 @riverpod
 FolderSyncMetadataSyncService folderSyncMetadataSyncService(Ref ref) {
   return FolderSyncMetadataSyncService(
-    ref.watch(syncClientServiceProvider),
+    ref.watch(engineAccountProvider),
     ref.watch(syncPairServiceProvider),
     ref.watch(connectionServiceProvider),
     ref.watch(repositoryConfigServiceProvider),

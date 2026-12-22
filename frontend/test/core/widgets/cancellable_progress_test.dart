@@ -10,7 +10,7 @@ import 'package:syncter/src/core/widgets/cancellable_progress.dart';
 import 'package:syncter/src/features/activity/application/activity_jobs.dart';
 import 'package:syncter/src/features/activity/presentation/activity_widgets.dart';
 
-/// The N1 pill and N1+ list over a page, without pulling the whole shell in.
+/// The job pill and job list over a page, without pulling the whole shell in.
 class _ActivityHost extends ConsumerStatefulWidget {
   const _ActivityHost({required this.child});
 
@@ -123,7 +123,7 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pump();
 
-      // N1 pill shows the job; no blocking dialog is open.
+      // job pill shows the job; no blocking dialog is open.
       expect(find.byKey(activityPillKey), findsOneWidget);
       expect(find.text('Repairing versions'), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
@@ -133,7 +133,7 @@ void main() {
       await tester.pump();
       expect(otherTaps, 1);
 
-      // Tapping the pill opens N1+ with the job's Cancel button.
+      // Tapping the pill opens job list with the job's Cancel button.
       await tester.tap(find.byKey(activityPillKey));
       await tester.pumpAndSettle();
       expect(find.byKey(activityListKey), findsOneWidget);

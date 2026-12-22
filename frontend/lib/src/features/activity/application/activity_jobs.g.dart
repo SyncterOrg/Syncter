@@ -139,17 +139,17 @@ abstract class _$FolderSyncActivityJobs extends $Notifier<List<ActivityJob>> {
 }
 
 /// The maintenance step currently running, observed from the runner's
-/// notifier so a check or cleanup appears in N1/N1+/N3 while it runs.
+/// notifier so a check or cleanup appears in the pill, list and Activity screen while it runs.
 
 @ProviderFor(MaintenanceActivity)
 final maintenanceActivityProvider = MaintenanceActivityProvider._();
 
 /// The maintenance step currently running, observed from the runner's
-/// notifier so a check or cleanup appears in N1/N1+/N3 while it runs.
+/// notifier so a check or cleanup appears in the pill, list and Activity screen while it runs.
 final class MaintenanceActivityProvider
     extends $NotifierProvider<MaintenanceActivity, MaintenanceJob?> {
   /// The maintenance step currently running, observed from the runner's
-  /// notifier so a check or cleanup appears in N1/N1+/N3 while it runs.
+  /// notifier so a check or cleanup appears in the pill, list and Activity screen while it runs.
   MaintenanceActivityProvider._()
     : super(
         from: null,
@@ -181,7 +181,7 @@ String _$maintenanceActivityHash() =>
     r'92dc67b22ab5fdbc9a6197f5b4593c3e5095b2b8';
 
 /// The maintenance step currently running, observed from the runner's
-/// notifier so a check or cleanup appears in N1/N1+/N3 while it runs.
+/// notifier so a check or cleanup appears in the pill, list and Activity screen while it runs.
 
 abstract class _$MaintenanceActivity extends $Notifier<MaintenanceJob?> {
   MaintenanceJob? build();
@@ -194,6 +194,68 @@ abstract class _$MaintenanceActivity extends $Notifier<MaintenanceJob?> {
             as $ClassProviderElement<
               AnyNotifier<MaintenanceJob?, MaintenanceJob?>,
               MaintenanceJob?,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+/// Cleanups waiting for a backup or sync of their storage, shown in the Backup
+/// queue and Activity until they run.
+
+@ProviderFor(WaitingCleanups)
+final waitingCleanupsProvider = WaitingCleanupsProvider._();
+
+/// Cleanups waiting for a backup or sync of their storage, shown in the Backup
+/// queue and Activity until they run.
+final class WaitingCleanupsProvider
+    extends $NotifierProvider<WaitingCleanups, List<WaitingCleanup>> {
+  /// Cleanups waiting for a backup or sync of their storage, shown in the Backup
+  /// queue and Activity until they run.
+  WaitingCleanupsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'waitingCleanupsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$waitingCleanupsHash();
+
+  @$internal
+  @override
+  WaitingCleanups create() => WaitingCleanups();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<WaitingCleanup> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<WaitingCleanup>>(value),
+    );
+  }
+}
+
+String _$waitingCleanupsHash() => r'6ab4b94477ca450a22c8b7f588b6006d69b6682c';
+
+/// Cleanups waiting for a backup or sync of their storage, shown in the Backup
+/// queue and Activity until they run.
+
+abstract class _$WaitingCleanups extends $Notifier<List<WaitingCleanup>> {
+  List<WaitingCleanup> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<List<WaitingCleanup>, List<WaitingCleanup>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<List<WaitingCleanup>, List<WaitingCleanup>>,
+              List<WaitingCleanup>,
               Object?,
               Object?
             >;
@@ -237,7 +299,7 @@ final class ActivityJobsProvider
   }
 }
 
-String _$activityJobsHash() => r'747790b505da44eb127ffdf576a21b144e1a7a4b';
+String _$activityJobsHash() => r'6d46769983d253018a0690503168d0d7694da900';
 
 /// All running and queued jobs, running ones first.
 
