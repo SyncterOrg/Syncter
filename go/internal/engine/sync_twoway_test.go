@@ -675,3 +675,30 @@ func TestWalkIgnoresVanishedFiles(t *testing.T) {
 		t.Fatalf("walk found %d files, want the one that is left", len(res.files))
 	}
 }
+
+// A restore that is still running builds its result in a hidden folder. A sync
+// of the same place neither copies that folder nor removes it.
+func TestRunningRestoreIsLeftAlone(t *testing.T) {
+	const partial = ".syncter-0a1b2c3d4e5f.partial"
+	t.Run("two-way", func(t *testing.T) {
+		_, left, right, _, _, newReq := newTwoWayPair(t)
+		writeSyncFiles(t, left, "a.txt")
+		emptySyncDir(t, right)
+		mustSync(t, newReq("prime"))
+		writeSyncFiles(t, left, "sub/"+partial+"/half.txt", "b.txt")
+		mustSync(t, newReq("next"))
+		wantFiles(t, right, "a.txt", "b.txt")
+		if _, err := os.Stat(filepath.Join(right, "sub", partial)); !os.IsNotExist(err) {
+			t.Errorf("the hidden folder was made on the other side: %v", err)
+		}
+		readSyncFile(t, filepath.Join(left, "sub", partial, "half.txt"))
+	})
+	t.Run("mirror", func(t *testing.T) {
+		root := t.TempDir()
+		src, dst := filepath.Join(root, "src"), filepath.Join(root, "dst")
+		writeSyncFiles(t, src, "a.txt")
+		writeSyncFiles(t, dst, "old.txt", partial+"/half.txt")
+		mustSync(t, withTrash(syncRequestFor(syncModeMirror, src, dst, "mirror", nil)))
+		wantFiles(t, dst, partial+"/half.txt", "a.txt")
+	})
+}

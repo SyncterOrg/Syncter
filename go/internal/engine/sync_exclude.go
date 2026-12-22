@@ -527,12 +527,21 @@ func prewalkRemoteSyncTree(
 	return result, nil
 }
 
-// buildSyncFilter parses the legacy rclone filter rules, then the trash
-// exclusion.
+// unfinishedItems names the hidden files and folders in which a restore or a
+// copy that is still running builds its result.
+const unfinishedItems = ".syncter-*.partial"
+
+// buildSyncFilter leaves out unfinished items, then what the legacy rclone
+// filter rules name, then the trash.
 func buildSyncFilter(req *syncStartRequest) (*filter.Filter, error) {
 	parsedFilter, err := filter.NewFilter(nil)
 	if err != nil {
 		return nil, newSyncError(syncCodeInvalidFilter, "invalid filter configuration: %v", err)
+	}
+	for _, rule := range []string{"- " + unfinishedItems, "- " + unfinishedItems + "/**"} {
+		if err := parsedFilter.AddRule(rule); err != nil {
+			return nil, err
+		}
 	}
 	for i, rule := range req.Filters {
 		rule = strings.TrimSpace(rule)
