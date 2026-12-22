@@ -9,27 +9,38 @@ abstract class OAuthLoopbackServer {
 
 typedef OAuthLoopbackCallback = Future<void> Function(Uri uri);
 
+/// Listens on this computer for the browser's answer: the callback path with a
+/// `code` or an `error`. Anything else that reaches the address is not an
+/// answer and changes nothing.
+///
+/// It stops after the first answer. With [keepListening] it goes on until
+/// [OAuthLoopbackServer.close], for a sign-in that lets the person try again in
+/// the browser.
 Future<OAuthLoopbackServer> startOAuthLoopbackServer({
   required String callbackPath,
   required OAuthLoopbackCallback onCallback,
   List<int> preferredPorts = const <int>[],
   bool allowFallbackPort = true,
+  bool keepListening = false,
 }) {
   return _IoOAuthLoopbackServer.bind(
     callbackPath: callbackPath,
     onCallback: onCallback,
     preferredPorts: preferredPorts,
     allowFallbackPort: allowFallbackPort,
+    keepListening: keepListening,
   );
 }
 
 class _IoOAuthLoopbackServer implements OAuthLoopbackServer {
-  _IoOAuthLoopbackServer._(this._servers) : _port = _servers.first.port;
+  _IoOAuthLoopbackServer._(this._servers, {required this.keepListening})
+    : _port = _servers.first.port;
 
   final List<HttpServer> _servers;
   final List<StreamSubscription<HttpRequest>> _subscriptions =
       <StreamSubscription<HttpRequest>>[];
   final int _port;
+  final bool keepListening;
   bool _closed = false;
 
   @override
@@ -40,6 +51,7 @@ class _IoOAuthLoopbackServer implements OAuthLoopbackServer {
     required OAuthLoopbackCallback onCallback,
     required List<int> preferredPorts,
     required bool allowFallbackPort,
+    required bool keepListening,
   }) async {
     final candidates = <int>[
       for (final port in preferredPorts)
@@ -74,7 +86,10 @@ class _IoOAuthLoopbackServer implements OAuthLoopbackServer {
           // IPv6 loopback unavailable; keep the IPv4 listener.
         }
 
-        final instance = _IoOAuthLoopbackServer._(servers);
+        final instance = _IoOAuthLoopbackServer._(
+          servers,
+          keepListening: keepListening,
+        );
         instance._listen(callbackPath, onCallback);
         return instance;
       } on SocketException catch (error) {
@@ -116,7 +131,10 @@ class _IoOAuthLoopbackServer implements OAuthLoopbackServer {
     }
 
     final uri = request.uri;
-    if (uri.path != callbackPath) {
+    final answered =
+        uri.queryParameters.containsKey('code') ||
+        uri.queryParameters.containsKey('error');
+    if (uri.path != callbackPath || !answered) {
       request.response
         ..statusCode = HttpStatus.notFound
         ..headers.contentType = ContentType.html
@@ -133,7 +151,7 @@ class _IoOAuthLoopbackServer implements OAuthLoopbackServer {
       );
     await request.response.close();
 
-    await close();
+    if (!keepListening) await close();
     unawaited(onCallback(uri));
   }
 

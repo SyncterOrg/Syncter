@@ -42,9 +42,11 @@ class _IoBrowserSignInTransport implements BrowserSignInTransport {
       });
       return _phoneReturn;
     }
-    // The loopback server takes one answer and then closes itself.
+    // It listens until [close]: a refused answer lets the person try again in
+    // the browser, and that answer must still arrive.
     final server = await startOAuthLoopbackServer(
       callbackPath: _loopbackPath,
+      keepListening: true,
       onCallback: (uri) async => onAnswer(uri),
     );
     _server = server;

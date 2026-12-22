@@ -79,7 +79,7 @@ class BrowserSignInController {
       return Future.error(const FfiException('Enter your work email.'));
     }
     final attempt = ++_attempt;
-    _pending?.complete(null);
+    _finish(null);
     final pending = Completer<BrowserSignInOutcome?>();
     _pending = pending;
     _phase = BrowserSignInPhase.waiting;
@@ -139,8 +139,9 @@ class BrowserSignInController {
       );
       if (attempt != _attempt) return;
       final outcome = await _outcome(step);
+      if (attempt != _attempt) return;
       await _end();
-      _pending?.complete(outcome);
+      _finish(outcome);
     } on Object catch (finishError) {
       debugPrint('[BrowserSignInController] finish failed: $finishError');
       if (attempt != _attempt) return;
@@ -164,8 +165,9 @@ class BrowserSignInController {
             backupsMoved: 0,
           ),
         );
+        if (attempt != _attempt) return;
         await _end();
-        _pending?.complete(outcome);
+        _finish(outcome);
         return;
       }
     } on Object catch (statusError) {
@@ -199,7 +201,7 @@ class BrowserSignInController {
     _attempt++;
     await _forget();
     await _end();
-    _pending?.complete(null);
+    _finish(null);
   }
 
   Future<void> _forget() async {
@@ -216,10 +218,18 @@ class BrowserSignInController {
     await transport.close();
   }
 
+  /// Completes the waiting [start] once and lets go of it, so a later try never
+  /// meets the answer of an earlier one.
+  void _finish(BrowserSignInOutcome? outcome) {
+    final pending = _pending;
+    _pending = null;
+    pending?.complete(outcome);
+  }
+
   void _fail(Object error) {
     final pending = _pending;
-    if (pending == null || pending.isCompleted) return;
-    pending.completeError(error);
+    _pending = null;
+    pending?.completeError(error);
   }
 
   /// Ends the screen's sign-in: the browser flow is forgotten.
