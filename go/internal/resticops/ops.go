@@ -180,15 +180,19 @@ type ForgetPolicyResult struct {
 }
 
 // ForgetFilter limits a policy to the snapshots of exactly one host and one
-// set of paths.
+// set of paths, or to the ones named by their IDs.
 type ForgetFilter struct {
 	Host  string   `json:"host"`
 	Paths []string `json:"paths"`
+	IDs   []string `json:"ids"`
 }
 
 func (f *ForgetFilter) matches(sn *client_adapter.Snapshot) bool {
 	if f == nil {
 		return true
+	}
+	if len(f.IDs) > 0 {
+		return slices.Contains(f.IDs, sn.ID().String())
 	}
 	return sn.Hostname == f.Host && slices.Equal(sortedUnique(sn.Paths), sortedUnique(f.Paths))
 }

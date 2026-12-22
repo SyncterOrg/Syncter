@@ -230,11 +230,13 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   }
 
   /// The policy is for the versions on this screen, not for the other folders
-  /// and devices of the backup.
-  Map<String, dynamic> get _groupFilter => {
-    'host': widget.group.hostname,
-    'paths': widget.group.paths,
-  };
+  /// and devices of the backup. A list grouped by host or tag has no paths of
+  /// its own, so its versions are named one by one.
+  Map<String, dynamic> get _groupFilter => widget.group.paths.isEmpty
+      ? {
+          'ids': [for (final version in widget.group.versions) version.id],
+        }
+      : {'host': widget.group.hostname, 'paths': widget.group.paths};
 
   int _removedCount(Map<String, dynamic> result) {
     final removedRaw = result['removed'];
@@ -486,16 +488,12 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         await _invalidateRepositoryStatsWith(container, store, repository);
         _invalidateSnapshotsWith(container, repository);
         if (!mounted) return;
-        final snapshotsAsync = await container.read(
+        final snapshots = await container.read(
           repositorySnapshotsProvider(repository).future,
         );
+        final left = {for (final snapshot in snapshots) snapshot.id};
         if (mounted) {
-          setState(() {
-            _versions = SnapshotGroup.groupSnapshots(snapshotsAsync)
-                .where((g) => g.groupKey == widget.group.groupKey)
-                .expand((g) => g.versions)
-                .toList();
-          });
+          setState(() => _versions.retainWhere((v) => left.contains(v.id)));
         }
       }
     } on Exception catch (e) {

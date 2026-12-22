@@ -119,6 +119,7 @@ void main() {
     WidgetTester tester, {
     bool pushed = false,
     Size size = const Size(390, 844),
+    SnapshotGroup? shown,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -138,10 +139,8 @@ void main() {
         repositorySnapshotsProvider(_repository)
             .overrideWith((ref) async => snapshots),
         repositoryStatsProvider(_repository).overrideWith(
-          (ref) async => const DashboardStats(
-            totalSnapshots: 2,
-            daysSinceLastBackup: 0,
-          ),
+          (ref) async =>
+              const DashboardStats(totalSnapshots: 2, daysSinceLastBackup: 0),
         ),
       ],
     );
@@ -172,7 +171,10 @@ void main() {
                     ),
                   ),
                 )
-              : SnapshotManageScreen(repository: _repository, group: group),
+              : SnapshotManageScreen(
+                  repository: _repository,
+                  group: shown ?? group,
+                ),
         ),
       ),
     );
@@ -396,6 +398,36 @@ void main() {
     };
     // The preview and the run itself.
     expect(fake.filters, [group, group]);
+  });
+
+  testWidgets('a policy on a list grouped by host covers its versions only', (
+    tester,
+  ) async {
+    final (_, fake, _) = await pump(
+      tester,
+      shown: SnapshotGroup.groupSnapshots(
+        snapshots,
+        groupBy: SnapshotGroupBy.host,
+      ).single,
+    );
+    fake.removedIds = ['snapshot-old'];
+    await tester.enterText(find.byType(TextFormField).first, '1');
+    await tester.pump();
+    await tester.tap(find.text('APPLY POLICY'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('REMOVE'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    const listed = {
+      'ids': ['snapshot-new', 'snapshot-old'],
+    };
+    expect(fake.filters, [listed, listed]);
+    // What the policy kept is still on the screen.
+    expect(find.byType(ToneCheckbox), findsOneWidget);
   });
 
   testWidgets('a delete that fails says so and brings the versions back', (
