@@ -107,15 +107,15 @@ class ToneButton extends StatelessWidget {
         mono.faint,
       ),
       ToneButtonKind.quiet when disabled => (null, null, null, mono.faint),
-      ToneButtonKind.primary => (null, role.gradient, null, Colors.white),
+      ToneButtonKind.primary => (null, role.buttonGradient, null, Colors.white),
       ToneButtonKind.danger => (
         null,
         LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color.lerp(mono.danger, Colors.white, 0.18)!,
-            Color.lerp(mono.danger, Colors.black, 0.14)!,
+            Color.lerp(mono.danger, Colors.black, 0.06)!,
+            Color.lerp(mono.danger, Colors.black, 0.28)!,
           ],
         ),
         null,

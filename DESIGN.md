@@ -76,7 +76,9 @@ and `ROLE` in the design source.
 
 A role has a start colour for the dark canvas and an end colour for the light
 canvas. `ToneRole.accent(brightness)` picks the canvas value; `ToneRole.gradient`
-runs start to end, top-left to bottom-right.
+runs start to end, top-left to bottom-right. Two exceptions keep text at 4.5:1:
+amber's accent on the light canvas is `#A84E08`, and buttons use
+`ToneRole.buttonGradient`, the same hues darkened for a white label.
 
 | Role | Dark start | Light end | Meaning in the app |
 |---|---|---|---|
@@ -201,8 +203,8 @@ File: `frontend/lib/src/core/widgets/tone/tone_button.dart`.
 - Four kinds: `primary`, `secondary`, `danger` and `quiet`.
 - Height 50 px, or 40 px with `compact`. Radius 12. Uppercase 11.5 mono label
   with an optional 16 px leading glyph.
-- Primary carries the role gradient and danger a danger-derived gradient;
-  both use a white label. Secondary is transparent with a hairline outline and
+- Primary carries `ToneRole.buttonGradient` and danger a danger-derived gradient;
+  both use a white label at 4.5:1 or more. Secondary is transparent with a hairline outline and
   ink label. Quiet is a muted text action.
 - Primary, danger and secondary draw a dotted halo (`HalftoneKind.buttonHalo`,
   `halftone_painter.dart`) that reaches 22 px beyond the button and is clipped

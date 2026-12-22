@@ -93,8 +93,35 @@ void main() {
       );
       expect(role.end, Color(int.parse('FF${end.substring(1)}', radix: 16)));
       expect(role.accent(Brightness.dark), role.start);
-      expect(role.accent(Brightness.light), role.end);
+      expect(
+        role.accent(Brightness.light),
+        role == ToneRole.amber ? const Color(0xFFA84E08) : role.end,
+      );
       expect(role.gradient.colors, [role.start, role.end]);
+    }
+  });
+
+  test('white button labels keep 4.5:1 along every role gradient', () {
+    for (final role in ToneRole.values) {
+      final [from, to] = role.buttonGradient.colors;
+      for (var t = 0.0; t <= 1; t += 0.05) {
+        expect(
+          _contrast(Colors.white, Color.lerp(from, to, t)!),
+          greaterThanOrEqualTo(4.5),
+          reason: '$role at $t',
+        );
+      }
+    }
+  });
+
+  test('amber text keeps 4.5:1 on every light surface', () {
+    final mono = AppThemeBuilder.build(
+      preset: AppThemeCatalog.presets.first,
+      brightness: Brightness.light,
+    ).extension<MonoTokens>()!;
+    final amber = ToneRole.amber.accent(Brightness.light);
+    for (final surface in [mono.canvas, mono.surface, mono.raised, mono.soft]) {
+      expect(_contrast(amber, surface), greaterThanOrEqualTo(4.5));
     }
   });
 
@@ -106,4 +133,9 @@ void main() {
     expect(ToneRadius.pill, 29);
     expect(ToneRadius.tile(40), closeTo(11.2, 0.001));
   });
+}
+
+double _contrast(Color a, Color b) {
+  final (la, lb) = (a.computeLuminance(), b.computeLuminance());
+  return (la > lb ? la + 0.05 : lb + 0.05) / (la > lb ? lb + 0.05 : la + 0.05);
 }

@@ -8,18 +8,31 @@ import '../../theme/app_theme.dart';
 /// every screen (see the design source's `ROLE` table). [start] is the dark
 /// canvas value, [end] the light one — the same `acc()` rule the design uses.
 enum ToneRole {
-  device('#7DB2FF', '#3468E8'),
-  cloud('#8AD1FF', '#2F7BF6'),
-  green('#6EE7B7', '#059669'),
-  amber('#FCD34D', '#F59E0B'),
-  violet('#C4B5FD', '#7C3AED'),
-  rose('#FDA4AF', '#E11D48'),
-  teal('#5EEAD4', '#0D9488');
+  device('#7DB2FF', '#3468E8', button: ('#066BFF', '#3468E8')),
+  cloud('#8AD1FF', '#2F7BF6', button: ('#0079C7', '#196DF5')),
+  green('#6EE7B7', '#059669', button: ('#168559', '#04855D')),
+  amber(
+    '#FCD34D',
+    '#F59E0B',
+    button: ('#927002', '#A26807'),
+    lightAccent: '#A84E08',
+  ),
+  violet('#C4B5FD', '#7C3AED', button: ('#7957FA', '#7C3AED')),
+  rose('#FDA4AF', '#E11D48', button: ('#EA0521', '#E11D48')),
+  teal('#5EEAD4', '#0D9488', button: ('#118371', '#0C8378'));
 
-  const ToneRole(this._start, this._end);
+  const ToneRole(
+    this._start,
+    this._end, {
+    required (String, String) button,
+    String? lightAccent,
+  }) : _button = button,
+       _lightAccent = lightAccent;
 
   final String _start;
   final String _end;
+  final (String, String) _button;
+  final String? _lightAccent;
 
   /// The gradient's dark-canvas colour.
   Color get start => Color(_hex(_start));
@@ -27,16 +40,24 @@ enum ToneRole {
   /// The gradient's light-canvas colour.
   Color get end => Color(_hex(_end));
 
-  /// Role colour for a glyph, line or dot on this canvas: start on dark,
-  /// end on light (`acc(T, role)` in the design).
+  /// Role colour for text, a glyph, line or dot on this canvas: start on dark,
+  /// end on light. Amber's end is too pale to read on white, so its light
+  /// accent is a darker amber.
   Color accent(Brightness brightness) =>
-      brightness == Brightness.dark ? start : end;
+      brightness == Brightness.dark ? start : Color(_hex(_lightAccent ?? _end));
 
   /// The full role gradient, top-left → bottom-right (the design's `url(#g)`).
-  LinearGradient get gradient => LinearGradient(
+  LinearGradient get gradient => _diagonal(start, end);
+
+  /// The role gradient behind a white button label: the same hues, dark enough
+  /// for 4.5:1 contrast at every point.
+  LinearGradient get buttonGradient =>
+      _diagonal(Color(_hex(_button.$1)), Color(_hex(_button.$2)));
+
+  static LinearGradient _diagonal(Color from, Color to) => LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [start, end],
+    colors: [from, to],
   );
 
   static int _hex(String value) {
