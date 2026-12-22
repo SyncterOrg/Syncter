@@ -465,7 +465,9 @@ func (s *Service) freshScope(scope string) (Bundle, error) {
 }
 
 // backupScopeOf finds the bundle that holds backup id: the personal bundle, else
-// a workspace bundle. It returns that bundle, read from the server.
+// a workspace bundle. It returns that bundle, read from the server. When a workspace
+// could not be read and no other bundle has the backup, that is the error: the backup
+// may be there.
 func (s *Service) backupScopeOf(id string) (string, Bundle, error) {
 	personal, err := s.freshBundle()
 	if err != nil {
@@ -478,16 +480,18 @@ func (s *Service) backupScopeOf(id string) (string, Bundle, error) {
 	if has(personal) {
 		return "", personal, nil
 	}
+	var unread error
 	for _, ws := range teamIDs(personal) {
 		wb, err := s.freshScope(ws)
 		if err != nil {
+			unread = err
 			continue
 		}
 		if has(wb) {
 			return ws, wb, nil
 		}
 	}
-	return "", personal, nil
+	return "", personal, unread
 }
 
 // pendingTeamAccessKeysLocked counts the workspace backups that wait for a new

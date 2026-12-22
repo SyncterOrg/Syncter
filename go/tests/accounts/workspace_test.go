@@ -270,3 +270,42 @@ func hasAction(page account.AuditPage, action string) bool {
 	}
 	return false
 }
+
+// TestTwoStepWorkspaceLeavesTheOthersUsableAgainstRealServer turns on the two-step
+// rule in one of two workspaces. A member without two-step sign-in still has both in
+// the list, and the pass still works for the other one.
+func TestTwoStepWorkspaceLeavesTheOthersUsableAgainstRealServer(t *testing.T) {
+	root, logs := startServer(t, buildServer(t))
+	const ownerEmail = "two-step-owner@example.com"
+	owner := signedUp(t, root, logs, ownerEmail)
+	member := signedUp(t, root, logs, "two-step-member@example.com")
+	var ids []string
+	for _, name := range []string{"Plain team", "Strict team"} {
+		ws, err := owner.svc.CreateWorkspace(name)
+		must(t, err)
+		token, err := owner.svc.InviteLink(ws.ID, "member")
+		must(t, err)
+		_, err = member.svc.AcceptInvite(token)
+		must(t, err)
+		ids = append(ids, ws.ID)
+	}
+	_, err := owner.svc.TwoStepEmailSend()
+	must(t, err)
+	_, err = owner.svc.TwoStepEmailEnable(waitCode(t, logs, ownerEmail, "mfa_email"))
+	must(t, err)
+	setPolicy(t, owner.svc, ids[1], func(p map[string]any) { p["require2FA"] = true })
+	_, err = owner.svc.SyncWorkspaces()
+	must(t, err)
+
+	res, err := member.svc.SyncWorkspaces()
+	must(t, err)
+	if len(res.Opened) != 1 || res.Opened[0] != ids[0] {
+		t.Fatalf("the pass opened %v, want only %s", res.Opened, ids[0])
+	}
+	if ws := workspaceFor(t, member.svc, ids[0]); ws.TwoFactorRequired || ws.WaitingForTeam {
+		t.Fatalf("the plain workspace = %+v", ws)
+	}
+	if ws := workspaceFor(t, member.svc, ids[1]); !ws.TwoFactorRequired {
+		t.Fatalf("the strict workspace = %+v, want the two-step mark", ws)
+	}
+}

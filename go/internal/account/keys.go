@@ -138,36 +138,48 @@ func (s *Service) addUnsentLocked(st *state, key []byte, cp *bundleCopy, generat
 // server no longer knows has no bundle to write to, so its backups' keys move into
 // the personal bundle.
 func (s *Service) addRestoredTeamsLocked(st *state, local Bundle, b *Bundle) error {
-	changed := false
 	for id, old := range local.TeamKeys {
 		cached, ok := st.WorkspaceCache[id]
 		now := b.TeamKeys[id]
 		if !ok || now == old {
 			continue
 		}
-		team, err := decodeBundle(unb64(old), cached.Ciphertext)
-		if err != nil {
-			continue
-		}
-		if now == "" {
-			if err := mergeInto(Bundle{
-				BackupKeys:     team.BackupKeys,
-				StorageLogins:  team.StorageLogins,
-				BackupSettings: team.BackupSettings,
-			})(b); err != nil {
+		if now != "" {
+			if err := s.resealTeamCopyLocked(st, id, unb64(old), unb64(now)); err != nil {
 				return err
 			}
 			continue
 		}
-		if cached.Ciphertext, err = encodeBundle(unb64(now), team); err != nil {
+		team, err := decodeBundle(unb64(old), cached.Ciphertext)
+		if err != nil {
+			continue
+		}
+		if err := mergeInto(Bundle{
+			BackupKeys:     team.BackupKeys,
+			StorageLogins:  team.StorageLogins,
+			BackupSettings: team.BackupSettings,
+		})(b); err != nil {
 			return err
 		}
-		st.WorkspaceCache[id] = cached
-		changed = true
 	}
-	if !changed {
+	return nil
+}
+
+// resealTeamCopyLocked seals this device's copy of workspace id under next, when it
+// was sealed under old.
+func (s *Service) resealTeamCopyLocked(st *state, id string, old, next []byte) error {
+	cached, ok := st.WorkspaceCache[id]
+	if !ok {
 		return nil
 	}
+	team, err := decodeBundle(old, cached.Ciphertext)
+	if err != nil {
+		return nil
+	}
+	if cached.Ciphertext, err = encodeBundle(next, team); err != nil {
+		return err
+	}
+	st.WorkspaceCache[id] = cached
 	return s.saveState(st)
 }
 
@@ -691,7 +703,7 @@ func (k keySource) Workspaces() []string { return k.s.keyWorkspaces() }
 func (k keySource) Read(scope string, fresh bool) (keystore.Keys, error) {
 	b, cached, err := k.s.readKeys(scope, fresh)
 	if err != nil {
-		return keystore.Keys{}, keysError(err)
+		return keystore.Keys{}, k.keysError(scope, err)
 	}
 	keys := keysOf(b)
 	keys.Cached = cached
@@ -699,7 +711,7 @@ func (k keySource) Read(scope string, fresh bool) (keystore.Keys, error) {
 }
 
 func (k keySource) Change(scope string, mutate func(*keystore.Keys) error) error {
-	return keysError(k.s.changeKeys(scope, func(b *Bundle) error {
+	return k.keysError(scope, k.s.changeKeys(scope, func(b *Bundle) error {
 		keys := keysOf(*b)
 		if err := mutate(&keys); err != nil {
 			return err
@@ -717,11 +729,14 @@ func keysOf(b Bundle) keystore.Keys {
 	return keystore.Keys{BackupKeys: b.BackupKeys, StorageLogins: b.StorageLogins, BackupSettings: b.BackupSettings}
 }
 
-// keysError maps a server that gave no answer to the key store's offline error.
-// Other errors pass through.
-func keysError(err error) error {
-	if unreachable(err) {
+// keysError maps a server that gave no answer to the key store's offline error, and
+// marks a workspace that wants two-step sign-in. Other errors pass through.
+func (k keySource) keysError(scope string, err error) error {
+	switch {
+	case unreachable(err):
 		return keystore.ErrOffline
+	case scope != "" && codeOf(err) == "two_factor_required":
+		return &keystore.ClosedError{BackupIDs: k.s.knownTeamBackups(scope), Err: err}
 	}
 	return err
 }

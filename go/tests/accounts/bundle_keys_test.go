@@ -122,7 +122,7 @@ func TestBundleOfflineEditMergesOnReturnAgainstRealServer(t *testing.T) {
 	// A comes back. Its pending edit is written back with the merge at the next read
 	// after it reached the server.
 	proxy.block.Store(false)
-	_, err := a.svc.ListDevices()
+	_, err = a.svc.ListDevices()
 	must(t, err)
 	want := []string{"backup-3", "backup-4"}
 	if got := liveBackupIDs(t, ka); !equalIDs(got, want) {

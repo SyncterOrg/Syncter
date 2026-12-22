@@ -39,6 +39,9 @@ type Workspace struct {
 	AuditKeyChangeNeeded bool      `json:"auditKeyChangeNeeded"`
 	CreatedAt            time.Time `json:"createdAt"`
 	WaitingForTeam       bool      `json:"waitingForTeam"`
+	// TwoFactorRequired is set by this device: the workspace asks for two-step sign-in
+	// and this account has none, so the server lets it read nothing there.
+	TwoFactorRequired bool `json:"twoFactorRequired"`
 }
 
 // Member is one member of a workspace. AccountPublicKey is empty until the
@@ -145,6 +148,10 @@ func (s *Service) listWorkspacesLocked(st *state) ([]Workspace, error) {
 			continue
 		}
 		keys, err := s.workspaceKeysLocked(st, ws.ID)
+		if codeOf(err) == "two_factor_required" {
+			ws.TwoFactorRequired = true
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

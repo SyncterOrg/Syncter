@@ -157,16 +157,17 @@ func (s *Service) auditReadersLocked(st *state, id string) ([]Member, error) {
 }
 
 // changeAuditKeyLocked makes a new audit key for the current readers. Each
-// copy holds every older private key too. A conflict starts again from fresh
-// state. A reader without an account key yet, or a device that may not change
-// the key, leaves the change for later.
+// copy holds every older private key this device has. A conflict, or a reader who came
+// or left meanwhile, starts again from fresh state. A device that may not change the
+// key leaves the change for later.
 func (s *Service) changeAuditKeyLocked(st *state, id string) error {
 	for attempt := 0; ; attempt++ {
 		err := s.changeAuditKeyOnce(st, id)
-		if codeOf(err) == "generation_conflict" && attempt < keyChangeRetries {
-			continue
-		}
 		switch codeOf(err) {
+		case "generation_conflict", "copies_mismatch":
+			if attempt < keyChangeRetries {
+				continue
+			}
 		case "permission_denied", "member_key_missing":
 			return nil
 		}
@@ -175,20 +176,33 @@ func (s *Service) changeAuditKeyLocked(st *state, id string) error {
 }
 
 // changeAuditKeyOnce runs one attempt of changeAuditKeyLocked. It does nothing
-// unless this device holds the current audit key.
+// unless this device holds the current audit key, or nobody does. The latter is so
+// after the only reader started over: the older entries stay closed, but the log goes
+// on under the new key.
 func (s *Service) changeAuditKeyOnce(st *state, id string) error {
 	gen, _, err := s.auditPublicKeyLocked(st, id)
 	if err != nil || gen == 0 {
 		return err
 	}
 	mine, cur, err := s.auditCopyLocked(st, id)
-	if err != nil || mine == nil || cur != gen {
+	if err != nil {
 		return err
 	}
 	defer zeroKeys(mine)
 	readers, err := s.auditReadersLocked(st, id)
 	if err != nil {
 		return err
+	}
+	if cur != gen {
+		waiting, err := s.auditWaitingLocked(st, id)
+		if err != nil {
+			return err
+		}
+		for _, r := range readers {
+			if !slices.ContainsFunc(waiting, func(w Member) bool { return w.UserID == r.UserID }) {
+				return nil
+			}
+		}
 	}
 	pub, priv, err := newX25519()
 	if err != nil {
@@ -203,7 +217,8 @@ func (s *Service) changeAuditKeyOnce(st *state, id string) error {
 	copies := make([]map[string]string, 0, len(readers))
 	for _, m := range readers {
 		if m.AccountPublicKey == "" {
-			return fail("member_key_missing")
+			// This reader gets a copy from the waiting list later.
+			continue
 		}
 		wrapped, err := sealAuditKeys(m.AccountPublicKey, next)
 		if err != nil {
@@ -218,17 +233,25 @@ func (s *Service) changeAuditKeyOnce(st *state, id string) error {
 	}, nil)
 }
 
-// handOutAuditKeysLocked gives every waiting reader a copy of the current audit
-// keys. keys must hold the current generation. A reader without an account key
-// waits for its first bundle write.
-func (s *Service) handOutAuditKeysLocked(st *state, id string, keys auditKeys) error {
+// auditWaitingLocked lists the readers who have no copy of the current audit key.
+func (s *Service) auditWaitingLocked(st *state, id string) ([]Member, error) {
 	var resp struct {
 		Readers []Member `json:"readers"`
 	}
-	if err := s.authedWith(st, "GET", wsPath(id, "/audit-key/waiting"), nil, &resp); err != nil {
+	err := s.authedWith(st, "GET", wsPath(id, "/audit-key/waiting"), nil, &resp)
+	return resp.Readers, err
+}
+
+// handOutAuditKeysLocked gives every waiting reader a copy of the current audit
+// keys. keys must hold generation gen, the current one; when another device changed
+// the key meanwhile, the next pass goes on. A reader without an account key waits for
+// its first bundle write.
+func (s *Service) handOutAuditKeysLocked(st *state, id string, keys auditKeys, gen int64) error {
+	waiting, err := s.auditWaitingLocked(st, id)
+	if err != nil {
 		return err
 	}
-	for _, r := range resp.Readers {
+	for _, r := range waiting {
 		if r.AccountPublicKey == "" {
 			continue
 		}
@@ -236,12 +259,15 @@ func (s *Service) handOutAuditKeysLocked(st *state, id string, keys auditKeys) e
 		if err != nil {
 			return err
 		}
-		err = s.authedWith(st, "PUT", wsPath(id, "/audit-key/copies"), map[string]string{
-			"userId":     r.UserID,
-			"wrappedKey": wrapped,
+		err = s.authedWith(st, "PUT", wsPath(id, "/audit-key/copies"), map[string]any{
+			"userId":        r.UserID,
+			"wrappedKey":    wrapped,
+			"keyGeneration": gen,
 		}, nil)
 		switch codeOf(err) {
 		case "":
+		case "generation_conflict":
+			return nil
 		case "member_key_missing", "not_reader", "audit_key_missing", "member_not_found":
 		default:
 			return err
@@ -253,7 +279,7 @@ func (s *Service) handOutAuditKeysLocked(st *state, id string, keys auditKeys) e
 // syncAuditLocked runs the audit part of a team pass for one active workspace:
 // the first reader makes the key, a flagged change runs, waiting readers get
 // copies, and queued entries are posted. Only a device that holds the current
-// key changes it or hands out copies.
+// key hands out copies.
 func (s *Service) syncAuditLocked(st *state, ws Workspace) error {
 	gen, _, err := s.auditPublicKeyLocked(st, ws.ID)
 	if err != nil {
@@ -267,31 +293,37 @@ func (s *Service) syncAuditLocked(st *state, ws Workspace) error {
 			return err
 		}
 	}
+	// Posting needs only the public key, so a problem with this account's own copy does
+	// not hold the queued entries back.
+	var copyErr error
 	if gen > 0 {
 		mine, cur, err := s.auditCopyLocked(st, ws.ID)
 		switch {
 		case codeOf(err) == "permission_denied":
 			// Not a reader: nothing to hand out or change here.
 		case err != nil:
-			return err
+			// For example a copy sealed to keys this account no longer has.
+			copyErr = err
 		case mine != nil && cur == gen:
 			if ws.AuditKeyChangeNeeded {
 				err = s.changeAuditKeyLocked(st, ws.ID)
 			} else {
-				err = s.handOutAuditKeysLocked(st, ws.ID, mine)
+				err = s.handOutAuditKeysLocked(st, ws.ID, mine, gen)
 			}
 			zeroKeys(mine)
-			if err != nil {
-				return err
-			}
+			copyErr = err
 		default:
 			zeroKeys(mine)
+			copyErr = s.changeAuditKeyLocked(st, ws.ID)
 		}
 	}
 	err = s.flushAuditLocked(st, ws.ID)
 	if codeOf(err) == "audit_key_missing" {
 		// This device cannot post yet; the entries wait for a later pass.
-		return nil
+		err = nil
+	}
+	if err == nil {
+		err = copyErr
 	}
 	return err
 }

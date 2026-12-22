@@ -8,6 +8,10 @@ type PassResult struct {
 	Team       TeamSyncResult `json:"team"`
 	// BackupsMoved counts the backups whose keys moved into the account on this pass.
 	BackupsMoved int `json:"backupsMoved"`
+	// RemovedWorkspaceIDs are the workspaces this pass took off this device because the
+	// account is no longer in them, and RemovedBackupIDs are their backups.
+	RemovedWorkspaceIDs []string `json:"removedWorkspaceIds"`
+	RemovedBackupIDs    []string `json:"removedBackupIds"`
 }
 
 // Pass runs one account pass on this device, in this order:
@@ -66,6 +70,7 @@ func (s *Service) passLocked() (PassResult, error) {
 	keep(err)
 	team, err := s.syncWorkspacesLocked(st)
 	res.Team = team
+	res.RemovedWorkspaceIDs, res.RemovedBackupIDs = team.Removed, team.RemovedBackupIDs
 	keep(err)
 	return res, firstErr
 }
