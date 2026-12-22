@@ -183,7 +183,7 @@ func TestPasskeyWithoutPRFIsSecondStepOnly(t *testing.T) {
 	wantCode(t, err, "passkey_copy_missing")
 
 	// Removing it removes the list entry.
-	must(t, owner.svc.PasskeyRemove(list[0].ID))
+	must(t, owner.svc.PasskeyRemove(list[0].ID, ""))
 	list, err = owner.svc.PasskeyList()
 	must(t, err)
 	if len(list) != 0 {

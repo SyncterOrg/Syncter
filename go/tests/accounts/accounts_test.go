@@ -356,7 +356,9 @@ func TestAccountEngineAgainstRealServer(t *testing.T) {
 		t.Fatalf("status after right number = %+v", approved)
 	}
 
-	// Recovery key unlock on a fourth device. The first key no longer opens.
+	// The approval let the third device make the password copy again. Without one, the
+	// recovery key opens a fourth device. The first key no longer opens.
+	deleteCopy(t, a, "password")
 	d := newDevice(t)
 	signIn, err = d.svc.SignIn(account.SignInInput{Email: email, Password: accountPassword, DeviceName: "Old Laptop", Platform: "linux", ServerURL: root})
 	must(t, err)

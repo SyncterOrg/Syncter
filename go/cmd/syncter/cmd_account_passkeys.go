@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,7 +15,7 @@ import (
 type passkeysClient interface {
 	PasskeyList() ([]account.PasskeyView, error)
 	PasskeyRename(id, name string) (account.PasskeyView, error)
-	PasskeyRemove(id string) error
+	PasskeyRemove(id, code string) error
 }
 
 // runPasskeysList prints the passkeys and security keys on the account.
@@ -50,9 +51,19 @@ func runPasskeysRename(c passkeysClient, id, name string, out io.Writer) error {
 	})
 }
 
-// runPasskeysRemove deletes a passkey from the account.
-func runPasskeysRemove(c passkeysClient, id string, out io.Writer) error {
-	if err := c.PasskeyRemove(id); err != nil {
+// runPasskeysRemove deletes a passkey from the account. A server that wants a code
+// from a second step for this gets one from code.
+func runPasskeysRemove(c passkeysClient, id string, code func() (string, error), out io.Writer) error {
+	err := c.PasskeyRemove(id, "")
+	var ae *account.Error
+	if errors.As(err, &ae) && ae.Code == "second_step_required" {
+		typed, cerr := twoStepPrompts{code: code}.needCode()
+		if cerr != nil {
+			return cerr
+		}
+		err = c.PasskeyRemove(id, typed)
+	}
+	if err != nil {
 		return err
 	}
 	return writeAccountResult(out, map[string]any{"success": true, "id": id}, [][2]string{
@@ -94,12 +105,13 @@ var accountPasskeysRemoveCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return accountCommand(func(svc *account.Service) error {
-			return runPasskeysRemove(svc, args[0], os.Stdout)
+			return runPasskeysRemove(svc, args[0], codeSource(), os.Stdout)
 		})
 	},
 }
 
 func init() {
+	accountPasskeysRemoveCmd.Flags().BoolVar(&accountCodeStdin, "code-stdin", false, "read the second-step code from stdin")
 	accountPasskeysCmd.AddCommand(accountPasskeysListCmd, accountPasskeysRenameCmd, accountPasskeysRemoveCmd)
 	accountCmd.AddCommand(accountPasskeysCmd)
 }

@@ -1531,7 +1531,9 @@ func (s *Service) Unlock() error {
 }
 
 // UnlockWithPassword opens the bundle with the password copy and makes this
-// device's device copy.
+// device's device copy. The password is checked in every case, also when the keys are
+// open already: the app takes the answer as proof of who is there. Open keys stay as
+// they are.
 func (s *Service) UnlockWithPassword(password string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1541,9 +1543,6 @@ func (s *Service) UnlockWithPassword(password string) error {
 	}
 	if st.NoPassword {
 		return fail("no_password")
-	}
-	if s.bundle != nil {
-		return nil
 	}
 	var resp bundleResp
 	if err := s.authedWith(st, "GET", "/accounts/keys", nil, &resp); err != nil {
@@ -1569,6 +1568,17 @@ func (s *Service) UnlockWithPassword(password string) error {
 	if err != nil {
 		return fail("password_wrong")
 	}
+	return s.unlockedWith(st, key, resp)
+}
+
+// unlockedWith opens the bundle with key, which a password, a recovery key or a
+// passkey just gave, and makes this device's device copy. A bundle that is open stays
+// as it is.
+func (s *Service) unlockedWith(st *state, key []byte, resp bundleResp) error {
+	if s.bundle != nil {
+		zero(key)
+		return nil
+	}
 	return s.openedLocked(st, s.adoptBundle(st, key, resp, true))
 }
 
@@ -1589,7 +1599,7 @@ func (s *Service) openedLocked(st *state, err error) error {
 }
 
 // UnlockWithRecoveryKey opens the bundle with the recovery copy and makes this
-// device's device copy.
+// device's device copy. The key is checked in every case, as in UnlockWithPassword.
 func (s *Service) UnlockWithRecoveryKey(recoveryKey string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1601,9 +1611,6 @@ func (s *Service) UnlockWithRecoveryKey(recoveryKey string) error {
 	st, err := s.requireSession()
 	if err != nil {
 		return err
-	}
-	if s.bundle != nil {
-		return nil
 	}
 	var resp bundleResp
 	if err := s.authedWith(st, "GET", "/accounts/keys", nil, &resp); err != nil {
@@ -1625,7 +1632,7 @@ func (s *Service) UnlockWithRecoveryKey(recoveryKey string) error {
 	if err != nil {
 		return fail("recovery_key_wrong")
 	}
-	return s.openedLocked(st, s.adoptBundle(st, key, resp, true))
+	return s.unlockedWith(st, key, resp)
 }
 
 // Lock drops the open bundle from memory. The cached key stays in the vault.

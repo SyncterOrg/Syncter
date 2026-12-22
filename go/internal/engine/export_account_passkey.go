@@ -88,15 +88,17 @@ func AccountPasskeyRename(inputJSON string) string {
 	return accountOK(map[string]any{"passkey": res})
 }
 
-// AccountPasskeyRemove removes a passkey and its key copy. Input: {id}.
+// AccountPasskeyRemove removes a passkey and its key copy. Input: {id, code}; code
+// is from a second step. Without one the server answers second_step_required.
 func AccountPasskeyRemove(inputJSON string) string {
 	var in struct {
-		ID string `json:"id"`
+		ID   string `json:"id"`
+		Code string `json:"code"`
 	}
 	if err := accountInput(inputJSON, &in); err != nil {
 		return accountFail(err)
 	}
-	if err := accountService().PasskeyRemove(in.ID); err != nil {
+	if err := accountService().PasskeyRemove(in.ID, in.Code); err != nil {
 		return accountFail(err)
 	}
 	return accountOK(map[string]any{"success": true, "id": in.ID})

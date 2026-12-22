@@ -257,15 +257,16 @@ func (s *Service) PasskeyRename(id, name string) (PasskeyView, error) {
 	return resp.Passkey, nil
 }
 
-// PasskeyRemove removes a passkey and its key copy.
-func (s *Service) PasskeyRemove(id string) error {
+// PasskeyRemove removes a passkey and its key copy. code is from a second step; a
+// server that asks for one answers second_step_required without it.
+func (s *Service) PasskeyRemove(id, code string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.requireSession()
 	if err != nil {
 		return err
 	}
-	return s.authedWith(st, "DELETE", "/accounts/passkeys/"+escape(id), nil, nil)
+	return s.authedWith(st, "DELETE", "/accounts/passkeys/"+escape(id), map[string]string{"code": strings.TrimSpace(code)}, nil)
 }
 
 // PasskeyUnlockBegin starts opening the keys with a passkey that has a copy.
@@ -289,8 +290,8 @@ func (s *Service) PasskeyUnlockBegin() (PasskeyOptions, error) {
 }
 
 // PasskeyUnlockFinish opens the bundle with the passkey's copy, then makes this
-// device's own copy, as the recovery key does. A wrong PRF output leaves the
-// bundle closed.
+// device's own copy, as the recovery key does. The passkey is checked in every case,
+// also when the keys are open already: they then stay as they are.
 func (s *Service) PasskeyUnlockFinish(credential json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -303,9 +304,6 @@ func (s *Service) PasskeyUnlockFinish(credential json.RawMessage) error {
 		return fail("no_passkey_pending")
 	}
 	defer s.clearPasskeyLocked()
-	if s.bundle != nil {
-		return nil
-	}
 	clean, prf, err := splitPRF(credential)
 	if err != nil {
 		return err
@@ -340,7 +338,7 @@ func (s *Service) PasskeyUnlockFinish(credential json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	return s.openedLocked(st, s.adoptBundle(st, key, bundle, true))
+	return s.unlockedWith(st, key, bundle)
 }
 
 // SignInPasskeyBegin starts the passkey step of the pending sign-in.
