@@ -117,7 +117,8 @@ func forgetByPolicyFromJSON(payload string) (out string) {
 			Path bool `json:"path"`
 			Tag  bool `json:"tag"`
 		} `json:"groupBy"`
-		// Filter limits the rule to versions of one host with these paths.
+		// Filter limits the rule to versions of one host with these paths, or to
+		// the versions with these IDs.
 		Filter *resticops.ForgetFilter `json:"filter"`
 	}
 	if err := json.Unmarshal([]byte(payload), &req); err != nil {

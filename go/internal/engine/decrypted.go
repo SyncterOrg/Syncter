@@ -18,6 +18,10 @@ const decryptedMaxAge = 24 * time.Hour
 // decryptedRoot is the one folder for such files. Tests replace it.
 var decryptedRoot = func() string { return filepath.Join(appdirs.CacheDir(), "decrypted") }
 
+// decryptedFallback is used when decryptedRoot cannot be made: Android has no
+// home folder, and the app gives it a temporary one.
+func decryptedFallback() string { return filepath.Join(os.TempDir(), "syncter-cache", "decrypted") }
+
 // cleanDecryptedOnce is for the command line tool and the background service:
 // only the app calls SyncterConfigure.
 var cleanDecryptedOnce sync.Once
@@ -28,8 +32,7 @@ func newDecryptedDir(pattern string) (string, error) {
 	cleanDecryptedOnce.Do(func() { removeOldDecrypted(time.Now()) })
 	root := decryptedRoot()
 	if err := os.MkdirAll(root, 0o700); err != nil {
-		// Android has no home folder; the app gives it a temporary one.
-		root = filepath.Join(os.TempDir(), "syncter-cache", "decrypted")
+		root = decryptedFallback()
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			return "", err
 		}
@@ -39,7 +42,7 @@ func newDecryptedDir(pattern string) (string, error) {
 
 // removeOldDecrypted deletes what earlier runs left in the decrypted folder.
 func removeOldDecrypted(now time.Time) {
-	for _, root := range []string{decryptedRoot(), filepath.Join(os.TempDir(), "syncter-cache", "decrypted")} {
+	for _, root := range []string{decryptedRoot(), decryptedFallback()} {
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			continue

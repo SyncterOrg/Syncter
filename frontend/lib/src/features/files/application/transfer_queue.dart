@@ -68,7 +68,8 @@ class TransferQueue extends _$TransferQueue {
     return jobs;
   }
 
-  /// Reads the queue now. A failed read keeps the last good list.
+  /// Reads the queue now. A failed read keeps the last good list, and an
+  /// unchanged list is not sent to the screens again.
   Future<void> refresh() async {
     if (_polling || _disposed) return;
     _polling = true;
@@ -81,7 +82,9 @@ class TransferQueue extends _$TransferQueue {
         ),
       );
       if (_disposed) return;
-      state = AsyncData(jobs);
+      if (state is! AsyncData || !listEquals(state.value, jobs)) {
+        state = AsyncData(jobs);
+      }
       _noteEnded(jobs);
       unawaited(_forgetAccess(jobs));
     } catch (error) {
@@ -217,6 +220,8 @@ class TransferQueue extends _$TransferQueue {
   Future<void> pause(String id) => _act(() async {
     await _service.pause(id);
     _pausing.add(id);
+    // The list itself stays the same until the job stops.
+    ref.notifyListeners();
   });
 
   Future<void> resume(String id) => _act(() => _service.resume(id));

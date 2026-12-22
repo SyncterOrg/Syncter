@@ -300,6 +300,49 @@ void main() {
       expect(queue.isPausing('job1'), isFalse);
     });
 
+    test('an unchanged list is not sent to the screens again', () async {
+      var state = 'running';
+      var bytes = 10;
+      final engine = FakeEngine({
+        'transfersList': (_) => okEnvelope({
+          'jobs': [
+            jobJson(
+              'job1',
+              state: state,
+              bytesDone: bytes,
+              bytesTotal: 100,
+              clash: clashJson(),
+            ),
+          ],
+        }),
+      });
+      final container = _container(engine);
+      final queue = container.read(transferQueueProvider.notifier);
+      await container.read(transferQueueProvider.future);
+      var sent = 0;
+      container.listen(transferQueueProvider, (_, _) => sent++);
+
+      await queue.refresh();
+      await queue.refresh();
+      expect(sent, 0);
+
+      bytes = 20;
+      await queue.refresh();
+      await container.pump();
+      expect(sent, 1);
+      expect(container.read(transferQueueProvider).value!.single.bytesDone, 20);
+
+      // The screens show "pausing" while the job itself is still the same.
+      await queue.pause('job1');
+      await container.pump();
+      expect(sent, 2);
+
+      state = 'paused';
+      await queue.refresh();
+      await container.pump();
+      expect(sent, 3);
+    });
+
     test('a failed job is retried and a job is cancelled', () async {
       final engine = FakeEngine({
         'transfersList': (_) => okEnvelope({

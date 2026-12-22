@@ -491,6 +491,40 @@ void main() {
     });
   });
 
+  testWidgets('a clash of a second job is asked after the first is put off', (
+    tester,
+  ) async {
+    final engine = _engine(
+      more: {
+        'transfersList': (_) => okEnvelope({
+          'jobs': [
+            for (final name in ['first.pdf', 'second.pdf'])
+              jobJson(
+                name,
+                state: 'needs_answer',
+                source: 'local:home/$name',
+                dest: 'conn:s3',
+                clash: clashJson(name: name),
+              ),
+          ],
+        }),
+      },
+    );
+    await _pump(
+      tester,
+      const TransferClashHost(child: Scaffold(body: SizedBox())),
+      engine: engine,
+      size: const Size(390, 844),
+    );
+    await _settle(tester);
+    expect(find.textContaining('“first.pdf”'), findsOneWidget);
+
+    Navigator.of(tester.element(find.byKey(clashSheetKey))).pop();
+    await tester.pump(const Duration(seconds: 2));
+    await _settle(tester);
+    expect(find.textContaining('“second.pdf”'), findsOneWidget);
+  });
+
   group('Transfers states', () {
     testWidgets('each state shows its line and controls', (tester) async {
       final engine = _engine(

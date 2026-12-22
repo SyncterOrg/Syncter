@@ -586,11 +586,14 @@ void _require(
   final exitCode = _parseExitCode(result['exit_code']);
   final hasMalformedExitCode = hasExitCode && exitCode == null;
   final hasKnownExitCode = exitCode != null && ResticExitCode.isKnown(exitCode);
+  // A restore that could not write every file still ran to its end. Its data
+  // names the missing files, and the screens read them from there.
   final savedWithSkippedFiles =
-      allowSkippedSourceData &&
       result['success'] == true &&
-      (result['code'] == 'INCOMPLETE_SOURCE_DATA' ||
-          exitCode == ResticExitCode.incompleteSourceData);
+      (result['code'] == 'INCOMPLETE_RESTORE' ||
+          (allowSkippedSourceData &&
+              (result['code'] == 'INCOMPLETE_SOURCE_DATA' ||
+                  exitCode == ResticExitCode.incompleteSourceData)));
   final exitCodeIndicatesFailure =
       hasExitCode &&
       !savedWithSkippedFiles &&
