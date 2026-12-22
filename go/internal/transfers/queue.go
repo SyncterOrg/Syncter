@@ -198,20 +198,24 @@ func (m *Manager) Look() {
 
 func (m *Manager) followListLocked() {
 	for id, r := range m.active {
-		j, err := m.st.TransferJobByID(id)
-		if err != nil {
-			continue
-		}
-		switch j.State {
-		case StateCancelled:
-			r.userCancel = true
-			r.cancel()
-		case StatePaused:
-			r.pausing = true
-		case StateQueued: // resumed while its current file was still copied
-			r.pausing = false
-			_ = m.updateLocked(id, func(j *store.TransferJob) { j.State = StateRunning })
-		}
+		m.followLocked(id, r)
+	}
+}
+
+func (m *Manager) followLocked(id string, r *run) {
+	j, err := m.st.TransferJobByID(id)
+	if err != nil {
+		return
+	}
+	switch j.State {
+	case StateCancelled:
+		r.userCancel = true
+		r.cancel()
+	case StatePaused:
+		r.pausing = true
+	case StateQueued: // resumed while its current file was still copied
+		r.pausing = false
+		_ = m.updateLocked(id, func(j *store.TransferJob) { j.State = StateRunning })
 	}
 }
 
@@ -763,16 +767,15 @@ func (m *Manager) execute(ctx context.Context, id string) {
 	o := m.guardedWork(ctx, id)
 
 	m.mu.Lock()
-	r := m.active[id]
-	cancelled := r.userCancel
-	m.mu.Unlock()
-	if cancelled && o.state != StateDone {
-		o = outcome{state: StateCancelled}
-		m.dropStaged(id)
-	}
-
-	m.mu.Lock()
 	defer m.mu.Unlock()
+	r := m.active[id]
+	m.followLocked(id, r) // what another process changed since the last look still counts
+	if r.userCancel && o.state != StateDone {
+		o = outcome{state: StateCancelled}
+		m.mu.Unlock()
+		m.dropStaged(id)
+		m.mu.Lock()
+	}
 	defer close(r.ended)
 	delete(m.active, id)
 	switch {

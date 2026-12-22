@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -386,6 +387,45 @@ func TestLookFollowsAnotherProcess(t *testing.T) {
 	}
 	f.m.Look()
 	f.waitState(j.ID, StateDone)
+}
+
+// The runner has decided to pause or go on, and another process changes the job
+// before the runner has stored how it stopped.
+func TestChangeOfAnotherProcessWhileAJobStops(t *testing.T) {
+	f := newFixture(t)
+	other := New(func() (*store.Store, error) { return store.Open(f.dbPath) }, f.src)
+	t.Cleanup(other.Stop)
+	for _, name := range []string{"one", "two", "three"} {
+		writeFile(t, filepath.Join(f.a, "c", name), name)
+	}
+	for _, c := range []struct {
+		change func(string) error
+		want   string
+	}{{other.Resume, StateDone}, {other.Cancel, StateCancelled}} {
+		ids := make(chan string, 1)
+		var once sync.Once
+		f.m.SetHooks(Hooks{KeepLogins: func() func() {
+			return func() {
+				once.Do(func() {
+					if err := c.change(<-ids); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+		}})
+		restore := holdAt(t, func(n int) bool { return n == 2 }, func(id string) {
+			if err := f.m.Pause(id); err != nil {
+				t.Error(err)
+			}
+			ids <- id
+		})
+		id := f.add("copy", "local:a/c", "local:b")
+		f.waitState(id, c.want)
+		restore()
+		if err := os.RemoveAll(filepath.Join(f.b, "c")); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestStartOnlyRunsTheNamedJobs(t *testing.T) {
