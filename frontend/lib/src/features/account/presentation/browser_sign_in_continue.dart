@@ -10,33 +10,14 @@ import 'second_step_screen.dart';
 import 'sign_up_screen.dart';
 
 /// Takes a finished browser sign-in through the steps the password sign-in
-/// has: the new account's recovery key, the two-step code, and the email code
-/// for an unverified address. Returns the step still to finish, or null when
-/// the flow has already ended.
+/// has: the two-step code, and the email code for an unverified address.
+/// Returns the step still to finish, or null when the flow has already ended.
 Future<AccountSignInStep?> settleBrowserSignIn(
   BuildContext context,
   WidgetRef ref,
   BrowserSignInOutcome outcome,
 ) async {
   final step = outcome.step;
-  final recoveryKey = step.recoveryKey;
-  if (recoveryKey != null) {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (routeContext) => RecoveryKeyScreen(
-          recoveryKey: recoveryKey,
-          allowBack: false,
-          onContinue: () async {
-            final navigator = Navigator.of(routeContext);
-            await ref.read(engineAccountProvider).confirmRecoveryKeySaved();
-            if (!navigator.mounted) return;
-            await completeAccountFlow(ref, navigator);
-          },
-        ),
-      ),
-    );
-    return null;
-  }
   if (step.mfaRequired) {
     if (!context.mounted) return null;
     final done = await Navigator.of(context).push<AccountSignInStep>(
@@ -75,11 +56,34 @@ Future<void> openEmailCodeScreen(BuildContext context, WidgetRef ref) async {
   );
 }
 
-/// Gets the account's keys onto this device after a sign-in that left them
-/// closed. Returns true once they are open and false when the person went back.
-/// Null means the email had to be confirmed first; that screen ends the flow.
-Future<bool?> openKeysAfterSignIn(BuildContext context, WidgetRef ref) async {
+/// Settles the account's keys after a sign-in. Keys that this sign-in made come
+/// with a recovery key, which is shown as at sign-up; keys that are not here
+/// are asked for. Returns true once they are open and false when the person
+/// went back. Null means the email had to be confirmed first; that screen ends
+/// the flow.
+Future<bool?> openKeysAfterSignIn(
+  BuildContext context,
+  WidgetRef ref,
+  AccountSignInStep step,
+) async {
   final navigator = Navigator.of(context);
+  final recoveryKey = step.recoveryKey;
+  if (recoveryKey != null && recoveryKey.isNotEmpty) {
+    final saved = await navigator.push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (routeContext) => RecoveryKeyScreen(
+          recoveryKey: recoveryKey,
+          allowBack: false,
+          onContinue: () async {
+            await ref.read(engineAccountProvider).confirmRecoveryKeySaved();
+            if (routeContext.mounted) Navigator.of(routeContext).pop(true);
+          },
+        ),
+      ),
+    );
+    return saved ?? false;
+  }
+  if (step.bundleOpen) return true;
   try {
     final status = await ref.read(engineAccountProvider).status();
     if (status.signedIn && !status.emailVerified && context.mounted) {
@@ -103,9 +107,7 @@ Future<void> finishBrowserSignInStep(
   WidgetRef ref,
   AccountSignInStep step,
 ) async {
-  if (!step.bundleOpen) {
-    if (await openKeysAfterSignIn(context, ref) != true) return;
-  }
+  if (await openKeysAfterSignIn(context, ref, step) != true) return;
   if (!context.mounted) return;
   await completeAccountFlow(ref, Navigator.of(context));
 }

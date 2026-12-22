@@ -230,7 +230,11 @@ class _Engine {
           },
         });
       case 'AccountWorkspaceRemoveMember':
-        return ok({'success': true, 'keyChangeNeeded': true});
+        return ok({
+          'success': true,
+          'keyChangeNeeded': true,
+          'inviteLinksTurnedOff': 1,
+        });
       case 'AccountWorkspaceRevokeInvite':
       case 'AccountWorkspaceApproveMember':
       case 'AccountWorkspaceLeave':
@@ -851,12 +855,14 @@ void main() {
       expect(find.text('Remove sam@example.test?'), findsOneWidget);
       expect(find.text('Team key changes'), findsOneWidget);
       await tester.tap(find.byKey(MemberKeys.remove));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
 
       expect(engine.input('AccountWorkspaceRemoveMember'), {
         'workspaceId': 'ws-1',
         'userId': 'u-2',
       });
+      expect(find.textContaining('Invite links are off now.'), findsOneWidget);
     });
 
     testWidgets('a member can leave, and the space goes back to Personal', (

@@ -9,8 +9,8 @@ String accountErrorText(Object error, {required String fallback}) {
       'You could not be signed in. Check your details and try again.',
     'invalid_code' => 'The code could not be verified. Check it and try again.',
     'code_expired' => 'That code has expired. Send a new code.',
-    'too_many_attempts' => 'Too many attempts. Send a new code.',
-    'rate_limited' => 'Too many tries. Wait a moment and try again.',
+    'too_many_attempts' => 'Too many attempts. Wait a while, then use a new code.',
+    'rate_limited' => 'Too many tries. Try again later.',
     'password_too_short' => 'Use at least 12 characters for your password.',
     'password_wrong' => "That password doesn't open your account keys.",
     'recovery_key_invalid' =>
@@ -44,12 +44,24 @@ String accountErrorText(Object error, {required String fallback}) {
     'owner_must_hand_over' => 'Hand over ownership before you leave.',
     'owner_required' => 'Only the owner can do that.',
     'permission_denied' => "Your role doesn't allow that.",
+    'member_changed' =>
+      'Somebody changed this member. Check the list and try again.',
+    'removed_from_workspace' =>
+      'An admin removed you from this workspace. Ask for a new invite by email.',
+    'key_generation_conflict' ||
+    'generation_conflict' => 'The team key just changed. Try again.',
+    'handover_resolved' =>
+      "This can't be taken back any more. Change your password instead.",
+    'session_check_failed' ||
+    'sign_in_failed' ||
+    'workspace_read_failed' => fallback,
     'member_not_found' => 'That person is no longer in this workspace.',
     'not_pending_approval' => 'This person was already approved.',
     'role_invalid' => "That role doesn't exist. Choose another.",
     'role_name_invalid' => 'Use 1 to 40 characters for the name.',
     'role_name_taken' => 'A role with that name already exists.',
-    'role_in_use' => 'People still have this role. Change their role first.',
+    'role_in_use' =>
+      'People or open invites still have this role. Give them another one first.',
     'permission_invalid' => "That permission doesn't exist.",
     'policy_invalid' => "That setting isn't allowed. Choose another.",
     'two_factor_not_enabled' =>

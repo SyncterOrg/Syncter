@@ -257,7 +257,7 @@ class _RoleEditScreenState extends ConsumerState<RoleEditScreen> {
       context,
       title: 'Delete ${role.name}?',
       subtitle:
-          'If somebody still has this role, change their role first.',
+          'People and open invites with this role need another one first.',
       builder: (sheetContext) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

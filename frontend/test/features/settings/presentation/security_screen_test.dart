@@ -347,7 +347,7 @@ void main() {
         await _pump(tester, engine, const TwoStepScreen(), size: size);
         await _until(
           tester,
-          find.text('Too many tries. Wait a moment and try again.'),
+          find.text('Too many tries. Try again later.'),
         );
         expect(find.byKey(TwoStepKeys.retry), findsOneWidget);
       });

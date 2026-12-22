@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 
 import '../auth_test_environment.dart';
 
@@ -78,5 +79,78 @@ void main() {
       throwsA(isA<Exception>()),
     );
     expect(sent, 0);
+  });
+
+  group('storage sign-in', () {
+    Future<String?> headerWith({
+      required String? token,
+      Future<String?> Function()? accountServer,
+    }) async {
+      String? header;
+      final service = authTestService(
+        database,
+        MockClient((request) async {
+          header = request.headers['Authorization'];
+          return jsonResponse({}, 200);
+        }),
+        accessTokenSource: () async => token,
+        accountServerSource: accountServer,
+      );
+      await service.startOAuth(provider: 'google', redirectUri: 'app:/back');
+      return header;
+    }
+
+    test('names the signed-in account', () async {
+      expect(await headerWith(token: 'engine-token'), 'Bearer engine-token');
+    });
+
+    test('works without an account', () async {
+      expect(await headerWith(token: null), isNull);
+    });
+
+    test('sends no token while the account server is unknown', () async {
+      final header = await headerWith(
+        token: 'engine-token',
+        accountServer: () async => throw StateError('no engine'),
+      );
+      expect(header, isNull);
+    });
+  });
+
+  test('requests go to the server of the account, not the saved one', () async {
+    final hosts = <String>[];
+    String? accountServer = 'https://own.example.test';
+    final service = authTestService(
+      database,
+      MockClient((request) async {
+        hosts.add(request.url.host);
+        return jsonResponse({}, 200);
+      }),
+      accountServerSource: () async => accountServer,
+    );
+    await service.setServerUrl('https://other.example.test');
+    await service.deleteCustomOAuthApp('github');
+    accountServer = null;
+    await service.deleteCustomOAuthApp('github');
+
+    expect(hosts, ['own.example.test', 'other.example.test']);
+  });
+
+  test('a typed server address is checked and completed', () {
+    expect(
+      parseServerAddress(' syncter.example.com/ '),
+      'https://syncter.example.com',
+    );
+    expect(parseServerAddress('http://nas.local:8080'), 'http://nas.local:8080');
+    for (final wrong in [
+      '',
+      'ftp://syncter.example.com',
+      'https://',
+      'https://me:secret@syncter.example.com',
+      'https://syncter.example.com?token=1',
+      'not an address',
+    ]) {
+      expect(parseServerAddress(wrong), isNull, reason: wrong);
+    }
   });
 }

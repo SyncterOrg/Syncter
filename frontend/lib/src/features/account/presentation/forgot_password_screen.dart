@@ -15,6 +15,7 @@ import '../data/engine_account.dart';
 import 'account_flow.dart';
 import 'account_messages.dart';
 import 'add_device_screen.dart';
+import 'browser_sign_in_continue.dart';
 import 'gate_ui.dart';
 import 'second_step_screen.dart';
 
@@ -247,7 +248,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   Future<void> _afterSignIn(AccountSignInStep step) async {
     if (!mounted) return;
     _password.clear();
-    if (step.bundleOpen) {
+    if (step.bundleOpen || step.recoveryKey != null) {
+      final opened = await openKeysAfterSignIn(context, ref, step);
+      if (opened != true || !mounted) return;
       await completeAccountFlow(ref, Navigator.of(context));
       return;
     }

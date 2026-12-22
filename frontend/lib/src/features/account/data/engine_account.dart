@@ -785,9 +785,11 @@ class EngineAccount {
     return WorkspaceRoles.fromJson(data);
   }
 
-  /// Takes a member out. Returns true when the team key must change next;
-  /// the team pass does that.
-  Future<bool> workspaceRemoveMember({
+  /// Takes a member out. The team pass changes the team key next when that is
+  /// needed. Open invite links are turned off, so the person cannot come back
+  /// with one; the count says how many.
+  Future<({bool keyChangeNeeded, int inviteLinksTurnedOff})>
+  workspaceRemoveMember({
     required String workspaceId,
     required String userId,
   }) async {
@@ -795,7 +797,11 @@ class EngineAccount {
       'workspaceId': workspaceId,
       'userId': userId,
     });
-    return data['keyChangeNeeded'] == true;
+    return (
+      keyChangeNeeded: data['keyChangeNeeded'] == true,
+      inviteLinksTurnedOff:
+          (data['inviteLinksTurnedOff'] as num?)?.toInt() ?? 0,
+    );
   }
 
   Future<void> workspaceApproveMember({

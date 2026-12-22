@@ -31,6 +31,7 @@ class _FakeEngine {
     this.mfa = false,
     this.bundleOpenAfterSignIn = true,
     this.backupsMoved = 0,
+    this.newKeyAfterSignIn = false,
     this.approvalStates = const ['pending'],
     this.tapStates = const ['waiting'],
   });
@@ -42,6 +43,9 @@ class _FakeEngine {
   final bool mfa;
   final bool bundleOpenAfterSignIn;
   final int backupsMoved;
+
+  /// The account had no keys yet, so the sign-in makes them.
+  final bool newKeyAfterSignIn;
 
   /// Approval statuses returned in order; the last one repeats.
   final List<String> approvalStates;
@@ -185,6 +189,7 @@ class _FakeEngine {
       'status': 'signed_in',
       'bundleOpen': bundleOpenAfterSignIn,
       if (backupsMoved > 0) 'backupsMoved': backupsMoved,
+      if (newKeyAfterSignIn) 'recoveryKey': _accountKey,
     });
   }
 }
@@ -517,6 +522,48 @@ void main() {
       expect(find.text('app content'), findsOneWidget);
       expect(find.text('Moved 2 backups into your account.'), findsNothing);
     });
+  });
+
+  group('a sign-in that makes the first keys', () {
+    for (final mfa in [false, true]) {
+      testWidgets(
+        'shows the recovery key before the app opens${mfa ? ' (two-step)' : ''}',
+        (tester) async {
+          final engine = _FakeEngine(
+            mfa: mfa,
+            newKeyAfterSignIn: true,
+            backupsMoved: 1,
+          );
+          final container = _container(engine);
+          addTearDown(container.dispose);
+          await _pumpApp(tester, container);
+          await _tapLabel(tester, 'Sign in');
+          await _enter(tester, SignInKeys.email, _email);
+          await _enter(tester, SignInKeys.password, _password);
+          await _tapKey(tester, SignInKeys.continueButton);
+          if (mfa) {
+            await _enter(tester, SecondStepKeys.code, _mfaCode);
+            await _tapKey(tester, SecondStepKeys.verify);
+          }
+          await tester.pumpAndSettle();
+
+          expect(find.text(formatRecoveryKey(_accountKey)), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.text(formatRecoveryKey(_accountKey)), findsOneWidget);
+
+          await _tapKey(tester, const ValueKey('recovery-key-saved'));
+          await _tapKey(tester, const ValueKey('recovery-key-continue'));
+          await tester.pumpAndSettle();
+          expect(engine.called('AccountConfirmRecoveryKeySaved'), isTrue);
+          expect(find.text('Moved 1 backup into your account.'), findsOneWidget);
+
+          await _tapKey(tester, SignInKeys.movedContinue);
+          await tester.pumpAndSettle();
+          expect(find.text('app content'), findsOneWidget);
+        },
+      );
+    }
   });
 
   group('add a device', () {

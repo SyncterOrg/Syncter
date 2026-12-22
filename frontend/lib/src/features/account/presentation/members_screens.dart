@@ -460,7 +460,7 @@ Future<void> _removeMember({
   required AccountMember member,
 }) async {
   try {
-    await container
+    final removal = await container
         .read(engineAccountProvider)
         .workspaceRemoveMember(workspaceId: workspaceId, userId: member.userId);
     container.invalidate(workspaceMembersProvider(workspaceId));
@@ -469,7 +469,9 @@ Future<void> _removeMember({
     showToneToast(
       host,
       message: '${member.email} was removed',
-      sub: 'Their devices are wiped when they connect.',
+      sub: removal.inviteLinksTurnedOff > 0
+          ? 'Their devices are wiped when they connect. Invite links are off now.'
+          : 'Their devices are wiped when they connect.',
       type: ToneToastType.success,
     );
   } on Object catch (error) {

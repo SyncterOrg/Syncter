@@ -16,6 +16,7 @@ import 'package:syncter/src/features/account/presentation/alerts_screen.dart';
 import 'package:syncter/src/features/account/presentation/approval_watcher.dart';
 import 'package:syncter/src/features/account/presentation/devices_screen.dart';
 import 'package:syncter/src/features/account/presentation/forgot_password_screen.dart';
+import 'package:syncter/src/features/account/presentation/recovery_key_screen.dart';
 import 'package:syncter/src/features/account/presentation/recovery_key_settings_screen.dart';
 import 'package:syncter/src/features/account/presentation/sign_out_sheet.dart';
 import 'package:syncter/src/features/account/presentation/start_over_screen.dart';
@@ -51,6 +52,7 @@ class _FakeEngine {
   int _approvalIndex = 0;
   bool passDelayed = false;
   int signInFailures = 0;
+  bool newKeyAfterSignIn = false;
   Completer<void>? passGate;
   final List<(String, Map<String, dynamic>)> calls = [];
 
@@ -109,7 +111,11 @@ class _FakeEngine {
           return _fail('invalid_credentials');
         }
         signedIn = true;
-        return _ok({'status': 'signed_in', 'bundleOpen': bundleOpen});
+        return _ok({
+          'status': 'signed_in',
+          'bundleOpen': bundleOpen,
+          if (newKeyAfterSignIn) 'recoveryKey': _newKey,
+        });
       case 'AccountPass':
         if (passDelayed) {
           passGate = Completer<void>();
@@ -495,6 +501,27 @@ void main() {
       expect(find.byType(ForgotPasswordScreen), findsNothing);
     });
 
+    testWidgets('a reset that makes the first keys shows the recovery key', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(bundleOpen: true)..newKeyAfterSignIn = true;
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(tester, container, const ForgotPasswordScreen());
+
+      await _enter(tester, ForgotPasswordKeys.email, _email);
+      await _enter(tester, ForgotPasswordKeys.code, _resetCode);
+      await _enter(tester, ForgotPasswordKeys.password, _newPassword);
+      await _tapKey(tester, ForgotPasswordKeys.reset);
+      await tester.pumpAndSettle();
+      expect(find.text(formatRecoveryKey(_newKey)), findsOneWidget);
+
+      await _tapKey(tester, const ValueKey<String>('recovery-key-saved'));
+      await _tapKey(tester, const ValueKey<String>('recovery-key-continue'));
+      expect(engine.exports(), contains('AccountConfirmRecoveryKeySaved'));
+      expect(find.text(formatRecoveryKey(_newKey)), findsNothing);
+    });
+
     testWidgets('a sign-in that fails after the reset only signs in again', (
       tester,
     ) async {
@@ -688,6 +715,17 @@ void main() {
   });
 
   group('alerts', () {
+    test('the alerts of the server have titles and say what to do', () {
+      for (final kind in [
+        'earlier_devices_signed_out',
+        'company_sign_in_changed',
+      ]) {
+        expect(alertTitle(kind), isNot('Security event'));
+        final alert = AccountAlert.fromJson({'id': 'a', 'kind': kind});
+        expect(alertDetail(alert), contains("If this wasn't you"));
+      }
+    });
+
     testWidgets('opening an alert marks it read', (tester) async {
       final engine = _FakeEngine();
       final container = _container(engine);

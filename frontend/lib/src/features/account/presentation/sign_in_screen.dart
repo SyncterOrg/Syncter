@@ -158,20 +158,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   /// This device gets the account keys now, or asks another device for them.
   Future<void> _afterSignIn(AccountSignInStep step) async {
-    if (!step.bundleOpen) {
-      final opened = await openKeysAfterSignIn(context, ref);
-      if (!mounted) return;
-      if (opened != true) {
-        setState(() {
-          _stage = _SignInStage.form;
-          _error = opened == null
-              ? null
-              : "This device doesn't have your account keys yet.";
-        });
-        return;
-      }
-    }
+    final opened = await openKeysAfterSignIn(context, ref, step);
     if (!mounted) return;
+    if (opened != true) {
+      setState(() {
+        _stage = _SignInStage.form;
+        _error = opened == null
+            ? null
+            : "This device doesn't have your account keys yet.";
+      });
+      return;
+    }
     if (step.backupsMoved > 0) {
       setState(() {
         _backupsMoved = step.backupsMoved;
