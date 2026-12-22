@@ -38,18 +38,7 @@ Map<String, dynamic> _invokeDriveSync(String method) {
     return {'success': false, 'code': 'INVALID_INPUT', 'error': 'unknown'};
   }
   final lib = loadLibrary();
-  final _Drive call;
-  try {
-    call = lib.lookupFunction<_DriveNative, _Drive>(symbol);
-  } on ArgumentError {
-    // Library built before the drive exports existed.
-    return {
-      'success': false,
-      'code': 'MOUNT_UNSUPPORTED',
-      'error': 'drive not in this build',
-    };
-  }
-  final result = call();
+  final result = lib.lookupFunction<_DriveNative, _Drive>(symbol)();
   try {
     return jsonDecode(result.toDartString()) as Map<String, dynamic>;
   } finally {
@@ -65,13 +54,9 @@ Future<Map<String, dynamic>> invokeDriveRename(String name) {
 
 Map<String, dynamic> _invokeDriveRenameSync(String name) {
   final lib = loadLibrary();
-  final _DriveRename call;
-  try {
-    call = lib.lookupFunction<_DriveRenameNative, _DriveRename>('DriveRename');
-  } on ArgumentError {
-    // Library built before the rename export existed.
-    return {'success': false, 'code': 'RENAME_UNSUPPORTED', 'error': 'unknown'};
-  }
+  final call = lib.lookupFunction<_DriveRenameNative, _DriveRename>(
+    'DriveRename',
+  );
   final input = jsonEncode({'name': name}).toNativeUtf8();
   final Pointer<Utf8> result;
   try {
@@ -89,9 +74,5 @@ Map<String, dynamic> _invokeDriveRenameSync(String name) {
 /// Frees the C string the Go side allocated.
 void _releaseString(DynamicLibrary lib, Pointer<Utf8> ptr) {
   if (ptr == nullptr) return;
-  try {
-    lib.lookupFunction<_FreeNative, _Free>('FreeCString')(ptr);
-  } on ArgumentError {
-    // Older library: nothing to release through.
-  }
+  lib.lookupFunction<_FreeNative, _Free>('FreeCString')(ptr);
 }

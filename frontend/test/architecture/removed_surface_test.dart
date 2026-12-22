@@ -59,7 +59,7 @@ void main() {
     expect(Directory('lib/src/features/recovery').existsSync(), isFalse);
   });
 
-  test('no removed vault or mirrored-sync symbol is referenced', () {
+  test('no removed vault, mirrored-sync or engine symbol is referenced', () {
     const removed = [
       'VaultService',
       'VaultCrypto',
@@ -71,6 +71,12 @@ void main() {
       'getOAuthCredentials',
       'deleteMirroredRepository',
       'keyFileDamagedProvider',
+      'epositoryLayout',
+      'rcloneSync',
+      'rcloneCopy',
+      'rcloneBisync',
+      'rcloneCheckRemote',
+      'rcloneRestore',
     ];
     final offenders = <String>[];
     for (final file in libFiles) {
@@ -88,21 +94,15 @@ void main() {
       'ResticCopyByBackups',
       'ResticCopyProgress',
       'ResticCopyCancel',
-      'ResticRepositoryLayout',
-      'ResticUpgradeRepositoryLayoutProgress',
-      'RcloneBisync',
       'RcloneCancelBackup',
-      'RcloneCheckRemote',
       'RcloneConnect',
       'RcloneDetectIgnoreFiles',
       'RcloneDisconnect',
       'RcloneGetBackupProgress',
       'RcloneGetExtractProgress',
-      'RcloneGetSyncProgress',
       'RcloneListSnapshots',
       'RclonePublicShareLink',
       'RcloneRegisterRemoteByLogin',
-      'RcloneSync',
       'RcloneUpdateOptimizationSettings',
     };
     final names = RegExp(r"'((?:Restic|Rclone)\w+)'")

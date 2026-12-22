@@ -106,50 +106,14 @@ DynamicLibrary loadLibrary() {
   }
 }
 
-// C function signatures
-typedef RcloneConnectFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> remote,
-  Pointer<Utf8> path,
-);
-typedef RcloneConnect = Pointer<Utf8> Function(
-  Pointer<Utf8> remote,
-  Pointer<Utf8> path,
-);
-
-typedef RcloneListSnapshotsFunc = Pointer<Utf8> Function();
-typedef RcloneListSnapshots = Pointer<Utf8> Function();
-
 typedef RcloneBackupAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef RcloneBackupAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
 
 typedef RcloneGetBackupProgressFunc = Pointer<Utf8> Function();
 typedef RcloneGetBackupProgress = Pointer<Utf8> Function();
 
-typedef RcloneRestoreFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> snapshotID,
-  Pointer<Utf8> dest,
-  Pointer<Utf8> backupId,
-);
-typedef RcloneRestore = Pointer<Utf8> Function(
-  Pointer<Utf8> snapshotID,
-  Pointer<Utf8> dest,
-  Pointer<Utf8> backupId,
-);
-
 typedef RcloneRestoreAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef RcloneRestoreAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
-
-typedef ResticCheckFunc = Pointer<Utf8> Function(Pointer<Utf8> backupId);
-typedef ResticCheck = Pointer<Utf8> Function(Pointer<Utf8> backupId);
-
-typedef ResticPruneFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> backupId,
-  Pointer<Utf8> unusedPercent,
-);
-typedef ResticPrune = Pointer<Utf8> Function(
-  Pointer<Utf8> backupId,
-  Pointer<Utf8> unusedPercent,
-);
 
 typedef ResticPruneAdvancedFunc = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef ResticPruneAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
@@ -260,27 +224,16 @@ typedef _FreeCStringNative = Void Function(Pointer<Utf8>);
 typedef _FreeCString = void Function(Pointer<Utf8>);
 
 // Resolved lazily per isolate (compute() isolates have their own globals).
-_FreeCString? _freeCString;
-bool _freeCStringResolved = false;
+final _freeCString = loadLibrary()
+    .lookup<NativeFunction<_FreeCStringNative>>('FreeCString')
+    .asFunction<_FreeCString>();
 
 /// Releases a response string returned by the Go FFI. Every exported function
 /// returns a `C.CString` (C heap); without this each call leaked its JSON
 /// response. The string must be freed by Go's allocator, not `malloc.free`.
-/// A native library built before `FreeCString` existed keeps the old (leaky)
-/// behaviour instead of failing.
 void _releaseFfiString(Pointer<Utf8> ptr) {
   if (ptr == nullptr) return;
-  if (!_freeCStringResolved) {
-    _freeCStringResolved = true;
-    try {
-      _freeCString = loadLibrary()
-          .lookup<NativeFunction<_FreeCStringNative>>('FreeCString')
-          .asFunction<_FreeCString>();
-    } on ArgumentError {
-      _freeCString = null;
-    }
-  }
-  _freeCString?.call(ptr);
+  _freeCString(ptr);
 }
 
 /// Overwrites an input string. A request can hold a password or a recovery key,
@@ -355,23 +308,6 @@ void encodeTreeByPathForStorage(Map<String, dynamic> data) {
   data['tree_by_path_json'] = out;
 }
 
-Map<String, dynamic> _runRestoreInBackground(Map<String, String> args) {
-  final lib = loadLibrary();
-  final restore = lib
-      .lookup<NativeFunction<RcloneRestoreFunc>>('RcloneRestoreByBackup')
-      .asFunction<RcloneRestore>();
-  final idPtr = args['snapshotID']!.toNativeUtf8();
-  final destPtr = args['dest']!.toNativeUtf8();
-  final backupIdPtr = args['backupId']!.toNativeUtf8();
-  try {
-    return _decodeJsonResponse(restore(idPtr, destPtr, backupIdPtr));
-  } finally {
-    _freeFfiInput(idPtr);
-    _freeFfiInput(destPtr);
-    _freeFfiInput(backupIdPtr);
-  }
-}
-
 Map<String, dynamic> _runRestoreAdvancedInBackground(String inputJson) {
   final lib = loadLibrary();
   final restore = lib
@@ -387,19 +323,6 @@ Map<String, dynamic> _runRestoreAdvancedInBackground(String inputJson) {
   }
 }
 
-Map<String, dynamic> _runCheckInBackground(String backupId) {
-  final lib = loadLibrary();
-  final check = lib
-      .lookup<NativeFunction<ResticCheckFunc>>('ResticCheckByBackup')
-      .asFunction<ResticCheck>();
-  final backupIdPtr = backupId.toNativeUtf8();
-  try {
-    return _decodeJsonResponse(check(backupIdPtr));
-  } finally {
-    _freeFfiInput(backupIdPtr);
-  }
-}
-
 Map<String, dynamic> _runPruneAdvancedInBackground(String inputJson) {
   final lib = loadLibrary();
   final prune = lib
@@ -412,21 +335,6 @@ Map<String, dynamic> _runPruneAdvancedInBackground(String inputJson) {
     return _decodeJsonResponse(prune(inputPtr));
   } finally {
     _freeFfiInput(inputPtr);
-  }
-}
-
-Map<String, dynamic> _runPruneInBackground(Map<String, String> args) {
-  final lib = loadLibrary();
-  final prune = lib
-      .lookup<NativeFunction<ResticPruneFunc>>('ResticPruneByBackup')
-      .asFunction<ResticPrune>();
-  final backupIdPtr = args['backupId']!.toNativeUtf8();
-  final percentPtr = args['unusedPercent']!.toNativeUtf8();
-  try {
-    return _decodeJsonResponse(prune(backupIdPtr, percentPtr));
-  } finally {
-    _freeFfiInput(backupIdPtr);
-    _freeFfiInput(percentPtr);
   }
 }
 
@@ -634,13 +542,6 @@ Map<String, dynamic> _runCopyProgressInBackground(String _) {
       .lookup<NativeFunction<Pointer<Utf8> Function()>>('ResticCopyProgress')
       .asFunction<Pointer<Utf8> Function()>();
   return _decodeJsonResponse(progress());
-}
-
-Map<String, dynamic> _runNoArgFunction(String functionName) {
-  final fn = loadLibrary()
-      .lookup<NativeFunction<Pointer<Utf8> Function()>>(functionName)
-      .asFunction<Pointer<Utf8> Function()>();
-  return _decodeJsonResponse(fn());
 }
 
 /// Runs an export that takes C strings ([call] is the name, then the
@@ -1147,31 +1048,6 @@ class FFIBridge {
     }
   }
 
-  static Future<Map<String, dynamic>> restore(
-    String snapshotID,
-    String dest,
-    String backupId,
-  ) async {
-    final stopwatch = Stopwatch()..start();
-    _ffiLogCall('RcloneRestoreByBackup', {
-      'snapshotID': snapshotID,
-      'dest': dest,
-      'backupId': backupId,
-    });
-    try {
-      final result = await compute(_runRestoreInBackground, {
-        'snapshotID': snapshotID,
-        'dest': dest,
-        'backupId': backupId,
-      });
-      _ffiLogResult('RcloneRestoreByBackup', result, stopwatch);
-      return result;
-    } catch (e, st) {
-      _ffiLogError('RcloneRestoreByBackup', e, st, stopwatch);
-      rethrow;
-    }
-  }
-
   static Future<Map<String, dynamic>> restoreAdvanced({
     required String snapshotID,
     required String dest,
@@ -1308,8 +1184,8 @@ class FFIBridge {
 
   /// Whether this process may run scheduled backups and folder syncs. False
   /// while `syncter daemon` holds scheduler.lock; callers try again on their
-  /// next tick. Any other failure (e.g. an older library) allows scheduling,
-  /// so schedules never silently stop.
+  /// next tick. Any other failure allows scheduling, so schedules never
+  /// silently stop.
   static Future<bool> holdSchedulerLock() async {
     if (_schedulerLockHeld) return true;
     if (!(Platform.isMacOS || Platform.isLinux || Platform.isWindows)) {
@@ -1328,64 +1204,6 @@ class FFIBridge {
       _ffiLogError('SyncterHoldSchedulerLock', e, st);
     }
     return _schedulerLockHeld = true;
-  }
-
-  /// Reports the connected repository's on-disk layout:
-  /// `{layout: standard|legacy, upgrade_available: bool}`. Lists the
-  /// repository root, so it runs off the UI isolate.
-  static Future<Map<String, dynamic>> repositoryLayout() {
-    return compute(_runNoArgFunction, 'ResticRepositoryLayout');
-  }
-
-  /// Moves a legacy Syncter repository to the standard restic layout so the
-  /// restic CLI can open it. Poll [upgradeRepositoryLayoutProgress] meanwhile.
-  static Future<Map<String, dynamic>> upgradeRepositoryLayout({
-    required String backupId,
-  }) {
-    return _callJsonFunctionAsync('ResticUpgradeRepositoryLayoutByBackup', {
-      'backupId': backupId,
-      'confirm': true,
-    });
-  }
-
-  /// Cheap progress poll (`{active, total, moved}`) for a running upgrade.
-  static Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async {
-    return _runNoArgFunction('ResticUpgradeRepositoryLayoutProgress');
-  }
-
-  static Future<Map<String, dynamic>> check(String backupId) async {
-    final stopwatch = Stopwatch()..start();
-    _ffiLogCall('ResticCheckByBackup', {'backupId': backupId});
-    try {
-      final result = await compute(_runCheckInBackground, backupId);
-      _ffiLogResult('ResticCheckByBackup', result, stopwatch);
-      return result;
-    } catch (e, st) {
-      _ffiLogError('ResticCheckByBackup', e, st, stopwatch);
-      rethrow;
-    }
-  }
-
-  static Future<Map<String, dynamic>> prune(
-    String backupId,
-    String unusedPercent,
-  ) async {
-    final stopwatch = Stopwatch()..start();
-    _ffiLogCall('ResticPruneByBackup', {
-      'backupId': backupId,
-      'unusedPercent': unusedPercent,
-    });
-    try {
-      final result = await compute(_runPruneInBackground, {
-        'backupId': backupId,
-        'unusedPercent': unusedPercent,
-      });
-      _ffiLogResult('ResticPruneByBackup', result, stopwatch);
-      return result;
-    } catch (e, st) {
-      _ffiLogError('ResticPruneByBackup', e, st, stopwatch);
-      rethrow;
-    }
   }
 
   static Future<Map<String, dynamic>> pruneAdvanced({
@@ -1877,77 +1695,7 @@ class FFIBridge {
     }
   }
 
-  // ── Sync operations (rclone sync/copy/bisync) ──
-
-  static Future<Map<String, dynamic>> rcloneSync({
-    required String sourcePath,
-    required String destPath,
-    bool deleteAtDest = true,
-    bool copyEmptyDirs = false,
-  }) async {
-    final requestJson = jsonEncode({
-      'source_path': sourcePath,
-      'dest_path': destPath,
-      'delete_mode': deleteAtDest ? 'delete' : 'keep',
-      'copy_empty_dirs': copyEmptyDirs,
-    });
-    return _callInBackground('RcloneSync', requestJson);
-  }
-
-  static Future<Map<String, dynamic>> rcloneCopy({
-    required String sourcePath,
-    required String destPath,
-    bool copyEmptyDirs = false,
-  }) async {
-    final requestJson = jsonEncode({
-      'source_path': sourcePath,
-      'dest_path': destPath,
-      'delete_mode': 'keep',
-      'copy_empty_dirs': copyEmptyDirs,
-    });
-    return _callInBackground('RcloneSync', requestJson);
-  }
-
-  static Future<Map<String, dynamic>> rcloneBisync({
-    required String path1,
-    required String path2,
-    String conflictResolve = 'newer',
-    bool dryRun = false,
-  }) async {
-    final requestJson = jsonEncode({
-      'path1': path1,
-      'path2': path2,
-      'conflict_resolve': conflictResolve,
-      'dry_run': dryRun,
-    });
-    return _callInBackground('RcloneBisync', requestJson);
-  }
-
-  static Future<Map<String, dynamic>> rcloneCheckRemote({
-    required String sourcePath,
-    required String destPath,
-  }) async {
-    final requestJson = jsonEncode({
-      'source_path': sourcePath,
-      'dest_path': destPath,
-    });
-    return _callInBackground('RcloneCheckRemote', requestJson);
-  }
-
-  static Map<String, dynamic> rcloneGetSyncProgress() {
-    try {
-      final lib = loadLibrary();
-      final fn = lib
-          .lookup<NativeFunction<Pointer<Utf8> Function()>>(
-            'RcloneGetSyncProgress',
-          )
-          .asFunction<Pointer<Utf8> Function()>();
-      return _decodeJsonResponse(fn());
-    } catch (e, st) {
-      _ffiLogError('RcloneGetSyncProgress', e, st);
-      return {'success': false, 'error': e.toString()};
-    }
-  }
+  // ── Folder sync ──
 
   /// Starts a working-folder Copy/Mirror run. Returns immediately with
   /// `{runId}`; poll with [pollFolderSync] and stop with [cancelFolderSync].
@@ -1971,14 +1719,11 @@ class FFIBridge {
   }
 
   /// The encrypted form of a folder pair's destination, as `{remote}`. The
-  /// engine owns its key. Null when the engine does not have this call.
-  static Future<Map<String, dynamic>?> folderSyncCryptRemote(
+  /// engine owns its key.
+  static Future<Map<String, dynamic>> folderSyncCryptRemote(
     Map<String, dynamic> request,
   ) async {
     const name = 'FolderSyncCryptRemote';
-    if (debugSyncCallOverride == null && !_lib.providesSymbol(name)) {
-      return null;
-    }
     _ffiLogCall(name, {'pairId': request['pairId'], 'index': request['index']});
     final result = await _callInBackground(name, jsonEncode(request));
     _ffiLogResult(name, result);

@@ -30,35 +30,6 @@ class FFIBridge {
     return {'success': false, 'error': message, 'code': _code};
   }
 
-  static Future<Map<String, dynamic>> rcloneSync({
-    required String sourcePath,
-    required String destPath,
-    bool deleteAtDest = true,
-    bool copyEmptyDirs = false,
-  }) async => _unsupported('folder sync');
-
-  static Future<Map<String, dynamic>> rcloneCopy({
-    required String sourcePath,
-    required String destPath,
-    bool copyEmptyDirs = false,
-  }) async => _unsupported('folder sync');
-
-  static Future<Map<String, dynamic>> rcloneBisync({
-    required String path1,
-    required String path2,
-    String conflictResolve = 'newer',
-    bool dryRun = false,
-  }) async => _unsupported('two-way folder sync');
-
-  static Future<Map<String, dynamic>> rcloneCheckRemote({
-    required String sourcePath,
-    required String destPath,
-  }) async => _unsupported('folder sync checks');
-
-  static Map<String, dynamic> rcloneGetSyncProgress() {
-    return _unsupported('folder sync');
-  }
-
   static Future<Map<String, dynamic>> _invoke(
     String method, [
     Map<String, dynamic>? payload,
@@ -180,14 +151,6 @@ class FFIBridge {
     return _invoke('detectIgnoreFiles', request);
   }
 
-  static Future<Map<String, dynamic>> restore(
-    String snapshotID,
-    String dest,
-    String backupId,
-  ) async {
-    return _unsupported('restores');
-  }
-
   static Future<Map<String, dynamic>> restoreAdvanced({
     required String snapshotID,
     required String dest,
@@ -219,42 +182,6 @@ class FFIBridge {
 
   /// No scheduler lock in the browser; scheduling is a desktop concern.
   static Future<bool> holdSchedulerLock() async => true;
-
-  static Future<Map<String, dynamic>> repositoryLayout() {
-    return _invoke('repositoryLayout');
-  }
-
-  static Future<Map<String, dynamic>> upgradeRepositoryLayout({
-    required String backupId,
-  }) {
-    return _invoke('upgradeRepositoryLayout', {
-      'backupId': backupId,
-      'confirm': true,
-    });
-  }
-
-  /// The Wasm upgrade runs to completion inside one call; there is no
-  /// separate progress to poll.
-  static Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() async {
-    return {
-      'success': true,
-      'data': {'active': false, 'total': 0, 'moved': 0},
-    };
-  }
-
-  static Future<Map<String, dynamic>> check(String backupId) {
-    return _invoke('check', {'backupId': backupId});
-  }
-
-  static Future<Map<String, dynamic>> prune(
-    String backupId,
-    String unusedPercent,
-  ) {
-    return _invoke('prune', {
-      'backupId': backupId,
-      'unusedPercent': unusedPercent,
-    });
-  }
 
   static Future<Map<String, dynamic>> pruneAdvanced({
     required String backupId,
@@ -395,7 +322,7 @@ class FFIBridge {
     Map<String, dynamic> request,
   ) async => _unsupported('folder sync');
 
-  static Future<Map<String, dynamic>?> folderSyncCryptRemote(
+  static Future<Map<String, dynamic>> folderSyncCryptRemote(
     Map<String, dynamic> request,
   ) async => _unsupported('folder sync');
 

@@ -691,7 +691,7 @@ class ActivityJobs extends _$ActivityJobs {
     return 'Restoring ${name.isEmpty ? 'files' : name}';
   }
 
-  /// Registers a long operation (e.g. repair or upgrade) as an activity job.
+  /// Registers a long operation (e.g. a repair) as an activity job.
   void register(ActivityJob job) {
     ref.read(registeredActivityJobsProvider.notifier).upsert(job);
   }

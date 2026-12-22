@@ -534,7 +534,6 @@ abstract final class EngineOperation {
   static const repair = 'repair';
   static const forget = 'forget';
   static const rewrite = 'rewrite';
-  static const layout = 'layout';
   static const copy = 'copy';
   static const diff = 'diff';
   static const stats = 'stats';
@@ -1017,23 +1016,6 @@ class FFIRepository {
   }) async {
     return _requireConnectedTransport('repairIndex')
         .repairIndex(backupId, readAllPacks: readAllPacks, confirm: confirm);
-  }
-
-  /// `{layout: standard|legacy, upgrade_available: bool}`.
-  Future<Map<String, dynamic>> repositoryLayout() {
-    return _requireConnectedTransport('repositoryLayout').repositoryLayout();
-  }
-
-  /// Moves a legacy Syncter repository to the standard restic layout, so the
-  /// restic CLI can open it. Older Syncter versions cannot open it afterwards.
-  Future<Map<String, dynamic>> upgradeRepositoryLayout(String backupId) {
-    return _requireConnectedTransport('upgradeRepositoryLayout')
-        .upgradeRepositoryLayout(backupId);
-  }
-
-  Future<Map<String, dynamic>> upgradeRepositoryLayoutProgress() {
-    return _requireConnectedTransport('upgradeRepositoryLayoutProgress')
-        .upgradeRepositoryLayoutProgress();
   }
 
   Future<int> unlockRepository(
