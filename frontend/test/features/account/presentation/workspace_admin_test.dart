@@ -558,6 +558,52 @@ void main() {
       expect(answers, [false]);
     });
 
+    testWidgets('an approval given after the person left is still used', (
+      tester,
+    ) async {
+      final admin = _Admin();
+      final container = _container(admin);
+      addTearDown(container.dispose);
+      final answers = <bool>[];
+      await _pump(
+        tester,
+        container,
+        _GateHost(workspaceId: 'ws-1', answers: answers),
+      );
+      Future<void> open() async {
+        await tester.tap(find.byKey(const ValueKey('gate.open')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> leave() async {
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      await tester.tap(find.byKey(RestoreKeys.ask));
+      await tester.pumpAndSettle();
+      await leave();
+
+      await open();
+      expect(find.text('Waiting for an approver'), findsOneWidget);
+      await leave();
+
+      admin.requestStatus = 'approved';
+      await open();
+      expect(find.text('Restore approved'), findsOneWidget);
+      await tester.tap(find.byKey(RestoreKeys.start));
+      await tester.pumpAndSettle();
+      // It lasts 24 hours, so the next restore uses it too.
+      await open();
+      await tester.tap(find.byKey(RestoreKeys.start));
+      await tester.pumpAndSettle();
+
+      expect(admin.count('AccountRestoreRequest'), 1);
+      expect(admin.count('AccountRestoreUse'), 2);
+      expect(answers, [false, false, true, true]);
+    });
+
     testWidgets('a personal backup never asks', (tester) async {
       final admin = _Admin();
       final container = _container(admin);
