@@ -61,6 +61,7 @@ func newRootCmd() *cobra.Command {
 		workspaceCmd,
 		jobsCmd,
 		filesCmd,
+		shareCmd,
 		installCmd,
 	)
 	return root

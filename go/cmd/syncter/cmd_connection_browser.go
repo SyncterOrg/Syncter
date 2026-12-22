@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -161,16 +160,11 @@ func saveOwnApp(provider string) error {
 
 // oneDriveOf reads which drive an account opens. rclone needs its ID.
 func oneDriveOf(accessToken string) (id, kind string, err error) {
-	req, err := http.NewRequest(http.MethodGet, oneDriveAPI+"/me/drive", nil)
-	if err != nil {
-		return "", "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
 	var drive struct {
 		ID   string `json:"id"`
 		Type string `json:"driveType"`
 	}
-	if err := doJSON(req, &drive); err != nil {
+	if err := callServer(oneDriveAPI, accessToken, http.MethodGet, "/me/drive", nil, &drive); err != nil {
 		return "", "", fmt.Errorf("OneDrive did not name its drive: %w", err)
 	}
 	if drive.Type == "" {
@@ -183,7 +177,18 @@ func oneDriveOf(accessToken string) (id, kind string, err error) {
 // as the signed-in account when there is one.
 func postOAuth(method, path string, body, out any) error {
 	server, accessToken := engine.OAuthServer()
-	req, err := http.NewRequest(method, strings.TrimRight(server, "/")+path, bytes.NewReader([]byte(mustJSON(body))))
+	return callServer(server, accessToken, method, path, body, out)
+}
+
+// callServer sends a small JSON request and reads the JSON answer into out.
+func callServer(server, accessToken, method, path string, body, out any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var in io.Reader
+	if body != nil {
+		in = strings.NewReader(mustJSON(body))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(server, "/")+path, in)
 	if err != nil {
 		return err
 	}
@@ -197,26 +202,27 @@ func postOAuth(method, path string, body, out any) error {
 // doJSON sends req and reads the JSON answer into out. The text of an error
 // comes from the answer's "error" field; the answer itself is never shown.
 func doJSON(req *http.Request, out any) error {
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return err
-	}
 	if resp.StatusCode/100 != 2 {
-		var failed struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(raw, &failed) == nil && failed.Error != "" {
-			return errors.New(failed.Error)
-		}
-		return errors.New("the server answered " + resp.Status)
+		return answerError(resp)
 	}
 	if out == nil {
 		return nil
 	}
-	return json.Unmarshal(raw, out)
+	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out)
+}
+
+// answerError is the error a server answered with.
+func answerError(resp *http.Response) error {
+	var failed struct {
+		Error string `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&failed) == nil && failed.Error != "" {
+		return errors.New(failed.Error)
+	}
+	return errors.New("the server answered " + resp.Status)
 }
