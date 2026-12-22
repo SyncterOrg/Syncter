@@ -163,7 +163,7 @@ func TransfersAddDownload(inputJSON string) string {
 // skipped_links: how many links the job left out, skipped_own_folders: how
 // many of Syncter's own folders an upload left out, skipped_items: how many
 // items could not be read or copied, and waiting: whether a queued job waits
-// for the vault, the account or a folder to open.
+// for the vault, the account, a server or a folder to open.
 func jobWithClashDetail(j store.TransferJob) map[string]any {
 	raw, _ := json.Marshal(j)
 	var out map[string]any

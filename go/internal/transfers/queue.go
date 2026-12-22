@@ -47,8 +47,8 @@ func isHookKind(kind string) bool {
 }
 
 // ErrNotReady marks a place that cannot be used yet: the vault that holds its
-// login is locked, or the system keeps its folder closed until the app opens
-// it. A job that meets it stays queued and is tried again.
+// login is locked, the server did not show its key yet, or the system keeps its
+// folder closed until the app opens it. A job that meets it stays queued and is tried again.
 var ErrNotReady = errors.New("the place is not open yet")
 
 // readyRetry is how long a job waits before its places are tried again when

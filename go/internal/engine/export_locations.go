@@ -367,7 +367,7 @@ func resolveLocation(raw string) (locations.Resolved, error) {
 }
 
 // resolveOrWait is resolveLocation that also reports whether an error can pass
-// when the vault opens or the account server answers again. A backup that is
+// when the vault opens or a server answers again. A backup that is
 // not connected resolves from the database when the vault holds its password.
 func resolveOrWait(raw string) (r locations.Resolved, wait bool, err error) {
 	id, err := locations.Parse(raw)
@@ -397,15 +397,20 @@ func resolveOrWait(raw string) (r locations.Resolved, wait bool, err error) {
 	_, loginErr := connectionRemote(id.Head)
 	var refused *locations.Error
 	if errors.As(loginErr, &refused) {
-		return r, false, loginErr
+		return r, mayPass(loginErr), loginErr
 	}
 	r, err = locations.Resolve(raw, engineSources{})
 	return r, err != nil && mayPass(loginErr), err
 }
 
-// mayPass reports whether a login could not be read for now only: the vault is
-// locked, the person is not signed in yet, or the account server is not reachable.
+// mayPass reports whether a login could not be used for now only: the vault is
+// locked, the person is not signed in yet, the account server is not reachable,
+// or an SFTP server whose key is not known yet did not show it.
 func mayPass(err error) bool {
+	var refused *locations.Error
+	if errors.As(err, &refused) {
+		return refused.Code == "HOST_KEY_NOT_READ"
+	}
 	return errors.Is(err, keystore.ErrNoVault) || errors.Is(err, keystore.ErrNeedsAccount) ||
 		errors.Is(err, keystore.ErrOffline) || errors.Is(err, devicekey.ErrUnavailable)
 }
