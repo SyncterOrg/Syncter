@@ -1,0 +1,163 @@
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/app.dart';
+import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/ffi/scheduler.dart';
+import 'package:syncter/src/core/ffi/scheduler_transport.dart';
+import 'package:syncter/src/core/vault/engine_vault.dart';
+import 'package:syncter/src/core/vault/vault_providers.dart';
+import 'package:syncter/src/core/widgets/three_tab_shell.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
+import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
+import 'package:syncter/src/features/files/application/files_providers.dart';
+import 'package:syncter/src/features/files/data/transfers_service.dart';
+import 'package:syncter/src/features/welcome/presentation/welcome_screen.dart';
+
+/// An open vault, with an account or without one.
+class _Engine {
+  _Engine({this.signedIn = false, this.recoveryKeyWorks = false});
+
+  final bool signedIn;
+  final bool recoveryKeyWorks;
+
+  Future<Map<String, dynamic>> call(
+    String export,
+    Map<String, dynamic> input,
+  ) async => {
+    'success': true,
+    'data': switch (export) {
+      'VaultStatus' => {
+        'exists': true,
+        'kind': 'passwordless',
+        'open': true,
+        'deviceKeyPresent': true,
+      },
+      'KeyStoreLocalRecoveryKeyStatus' => {'working': recoveryKeyWorks},
+      'AccountStatus' => {
+        'signedIn': signedIn,
+        'email': signedIn ? 'sam@example.com' : '',
+        'emailVerified': signedIn,
+      },
+      _ => <String, dynamic>{},
+    },
+  };
+}
+
+class _Scheduler extends Fake implements SchedulerTransport {
+  _Scheduler(this.lease);
+
+  final String lease;
+
+  @override
+  SchedulerState state() => SchedulerState.fromJson({'lease': lease});
+}
+
+class _Transfers extends Fake implements TransfersService {
+  int starts = 0;
+
+  @override
+  Future<void> start() async => starts++;
+}
+
+Future<_Transfers> _pump(
+  WidgetTester tester,
+  _Engine engine, {
+  String lease = 'held',
+}) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  FlutterSecureStorage.setMockInitialValues({});
+  final database = AppDatabase.test(NativeDatabase.memory());
+  final transfers = _Transfers();
+  final container = ProviderContainer(
+    retry: (_, _) => null,
+    overrides: [
+      appDatabaseProvider.overrideWithValue(database),
+      engineVaultProvider.overrideWith(
+        (ref) => EngineVault(
+          storage: const FlutterSecureStorage(),
+          deviceKey: true,
+          call: engine.call,
+        ),
+      ),
+      engineAccountProvider.overrideWith(
+        (ref) => EngineAccount(
+          serverUrl: () async => 'https://server.test',
+          platform: 'macos',
+          call: engine.call,
+        ),
+      ),
+      schedulerTransportProvider.overrideWithValue(_Scheduler(lease)),
+      transfersServiceProvider.overrideWithValue(transfers),
+    ],
+  );
+  await container.read(vaultGateControllerProvider.notifier).start();
+  await tester.pumpWidget(
+    UncontrolledProviderScope(container: container, child: const MyApp()),
+  );
+  for (var i = 0; i < 20; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump(const Duration(seconds: 1));
+    await database.close();
+  });
+  return transfers;
+}
+
+void main() {
+  testWidgets('an account without backups here opens the app', (tester) async {
+    await _pump(tester, _Engine(signedIn: true));
+    expect(find.byType(ThreeTabShell), findsOneWidget);
+    expect(find.byType(FirstRunScreen), findsNothing);
+  });
+
+  testWidgets('a vault without an account shows the first-run choices', (
+    tester,
+  ) async {
+    await _pump(tester, _Engine());
+    expect(find.byType(FirstRunScreen), findsOneWidget);
+    expect(find.byType(ThreeTabShell), findsNothing);
+  });
+
+  testWidgets('a device used without an account goes on with its setup', (
+    tester,
+  ) async {
+    await _pump(tester, _Engine(recoveryKeyWorks: true));
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+  });
+
+  testWidgets('waiting transfers start once the vault and folders are open', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    try {
+      expect((await _pump(tester, _Engine(signedIn: true))).starts, 1);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('another process that holds the queue keeps the transfers', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    try {
+      final transfers = await _pump(
+        tester,
+        _Engine(signedIn: true),
+        lease: 'waiting',
+      );
+      expect(transfers.starts, 0);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+}

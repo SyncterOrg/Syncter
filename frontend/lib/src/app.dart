@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'core/database/external_change_monitor.dart';
 import 'core/desktop/desktop_shell_provider.dart';
 import 'core/ffi/scheduler_lifecycle.dart';
+import 'core/ffi/scheduler_transport.dart';
 import 'core/notifications/local_notification_service.dart';
 import 'core/notifications/root_navigator_key.dart';
 import 'core/platform/folder_access.dart';
@@ -59,6 +60,7 @@ import 'features/dashboard/data/repository_config_service.dart';
 import 'features/dashboard/data/repository_metadata_cache_service.dart';
 import 'features/dashboard/domain/repository_config.dart';
 import 'features/dashboard/presentation/activity_screen.dart';
+import 'features/files/application/files_providers.dart';
 import 'features/folder_sync/application/folder_sync_conflicts.dart';
 import 'features/folder_sync/application/folder_sync_scheduler.dart';
 import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
@@ -843,6 +845,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
         _starting = false;
         _startupError = null;
       });
+      unawaited(_continueTransfers());
       unawaited(_initializeBackgroundServices());
     } catch (error, stackTrace) {
       debugPrint('[AppRoot] startup failed: $error\n$stackTrace');
@@ -885,6 +888,11 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   Future<void> _initializeBackgroundServices() async {
     try {
       await ref.read(localNotificationServiceProvider).ensureInitialized();
+    } on Object catch (error) {
+      // Work goes on without notifications.
+      debugPrint('[AppRoot] notifications skipped: $error');
+    }
+    try {
       final preferences = await ref
           .read(syncPreferencesServiceProvider)
           .getSettings();
@@ -909,6 +917,22 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       }
     } catch (error) {
       debugPrint('[AppRoot] background initialization skipped: $error');
+    }
+  }
+
+  /// Transfers from the last run wait for the vault and the picked folders,
+  /// which are open now. When another Syncter process holds the queue, they go
+  /// on there: two queues would run the same transfer twice.
+  Future<void> _continueTransfers() async {
+    if (kIsWeb) return;
+    try {
+      if (isDesktopPlatform() &&
+          !ref.read(schedulerTransportProvider).state().leaseHeld) {
+        return;
+      }
+      await ref.read(transfersServiceProvider).start();
+    } on Object catch (error) {
+      debugPrint('[AppRoot] transfers not started: ${error.runtimeType}');
     }
   }
 
