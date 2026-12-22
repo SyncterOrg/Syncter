@@ -210,7 +210,7 @@ void main() {
     expect(versionLoads, 3);
   });
 
-  testWidgets('an expired sign-in shows the banner above the stored state', (
+  testWidgets('an expired sign-in shows the banner above an unchecked card', (
     tester,
   ) async {
     await pump(
@@ -219,6 +219,8 @@ void main() {
     );
 
     expect(find.text('Reconnect Cloud Account'), findsOneWidget);
+    expect(find.text('NOT CHECKED'), findsOneWidget);
+    expect(find.text('PROTECTED'), findsNothing);
     expect(find.text("Home NAS can't\nbe reached"), findsNothing);
     expect(find.text('SFTP · Sign in again'), findsOneWidget);
   });

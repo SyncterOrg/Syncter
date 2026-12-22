@@ -1291,13 +1291,13 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           secondaryButtonIcon = null;
           secondaryButtonAction = null;
           progressValue = null;
-        } else if (hasVersions) {
-          glowRole = ToneRole.cloud;
-          label = 'Protected';
-          labelColor = mono.ok;
-          title = 'Your files\nare protected';
-          sub = _lastBackupLine(stats);
-          art = ToneIllustrationSubject.protected;
+        } else if (needsSignIn) {
+          glowRole = ToneRole.amber;
+          label = 'Not checked';
+          labelColor = ToneRole.amber.accent(brightness);
+          title = 'Reconnect to\ncheck this backup';
+          sub = 'Syncter cannot open\nits storage.';
+          art = ToneIllustrationSubject.signin;
           buttonLabel = 'Back up now';
           buttonIcon = 'hard-drive-upload';
           buttonAction = widget.onBackUpNow;
@@ -1306,13 +1306,13 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           secondaryButtonAction = null;
           progressValue = null;
           primaryButtonHeight = 44;
-        } else if (needsSignIn) {
-          glowRole = ToneRole.amber;
-          label = 'Not checked';
-          labelColor = ToneRole.amber.accent(brightness);
-          title = 'Reconnect to\ncheck this backup';
-          sub = 'Syncter cannot open\nits storage.';
-          art = ToneIllustrationSubject.signin;
+        } else if (hasVersions) {
+          glowRole = ToneRole.cloud;
+          label = 'Protected';
+          labelColor = mono.ok;
+          title = 'Your files\nare protected';
+          sub = _lastBackupLine(stats);
+          art = ToneIllustrationSubject.protected;
           buttonLabel = 'Back up now';
           buttonIcon = 'hard-drive-upload';
           buttonAction = widget.onBackUpNow;
