@@ -19,6 +19,18 @@ DesktopTrayPort createNativeTrayPort() => NativeDesktopTrayPort();
 
 String nativeExecutablePath() => Platform.resolvedExecutable;
 
+/// Where the build put the syncter program, or null when it is not there.
+String? nativeCommandLineToolPath() {
+  final folder = File(Platform.resolvedExecutable).parent;
+  final path = switch (Platform.operatingSystem) {
+    'macos' => '${folder.parent.path}/Helpers/syncter',
+    'linux' => '${folder.path}/bin/syncter',
+    'windows' => '${folder.path}\\bin\\syncter.exe',
+    _ => null,
+  };
+  return path != null && File(path).existsSync() ? path : null;
+}
+
 /// Claims the single-instance lock. False means another instance owns it.
 bool nativeClaimSingleInstance(String identifier, List<String> arguments) {
   return native.Application.instance.requestSingleInstanceLock(
