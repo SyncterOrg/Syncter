@@ -905,9 +905,9 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
     String? destPath,
   }) async {
     return _onRepository(() async {
-      if (!AppRuntime.isStandaloneWeb) {
+      if (!AppRuntime.isWeb) {
         throw const FfiException(
-          'Direct browser folder restores are only available in the standalone web build.',
+          'Direct browser folder restores are only available in the web app.',
           code: 'UNSUPPORTED_PLATFORM',
         );
       }

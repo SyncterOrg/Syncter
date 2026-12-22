@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ignore/ignore_detection_service.dart';
+import 'package:syncter/src/core/platform/app_runtime.dart';
 
 class _FakeDetection implements IgnoreDetectionService {
   final calls = <({bool recursive, List<String> paths})>[];
@@ -32,6 +33,16 @@ class _FakeDetection implements IgnoreDetectionService {
 }
 
 void main() {
+  test('in a browser no folder path is checked', () async {
+    for (final variant in [AppVariant.webStandalone, AppVariant.webEmbedded]) {
+      final service = AppIgnoreDetectionService(variant: variant);
+      expect(
+        await service.detectPaths(['/srv/data']),
+        const IgnoreDetectionResult.empty(),
+      );
+    }
+  });
+
   test('checks the top level first, then the background subfolders', () async {
     final service = _FakeDetection()
       ..results.addAll(const [

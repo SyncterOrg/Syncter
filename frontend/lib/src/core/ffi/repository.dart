@@ -910,9 +910,9 @@ class FFIRepository {
   Future<BrowserUploadSession> stageBrowserUploadSession(
     List<BrowserUploadFile> files,
   ) async {
-    if (!AppRuntime.isStandaloneWeb) {
+    if (!AppRuntime.isWeb) {
       throw const FfiException(
-        'Browser upload sessions are only available in the standalone web build.',
+        'Browser upload sessions are only available in the web app.',
         code: 'UNSUPPORTED_PLATFORM',
       );
     }

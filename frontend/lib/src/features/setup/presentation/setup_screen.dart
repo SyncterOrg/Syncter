@@ -358,7 +358,6 @@ class _LocalFormState extends State<_LocalForm> {
           ctrl: _pathCtrl,
           label: 'Backup folder',
           hint: 'Choose a folder',
-          helper: support.localPathHelper,
           onPickFolder: support.supportsFolderPicker ? _pickRepoFolder : null,
         ),
         if (widget.isCreate) ...[
