@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -71,6 +72,11 @@ var callCmd = &cobra.Command{
 			return err
 		}
 		if backupID, scope := callRestoreScope(name, params); scope != "" {
+			if approvalRequest != "" {
+				if err := checkCallRestore(name, params, s); err != nil {
+					return err
+				}
+			}
 			if err := checkRestoreApproval(approvals, backupID, scope, approvalRequest); err != nil {
 				return err
 			}
@@ -177,6 +183,94 @@ func callRestoreScope(name, params string) (backupID, scope string) {
 		return in.SourceBackupID, scopeCopyOut
 	}
 	return "", ""
+}
+
+// checkCallRestore finds a mistake in the parameters of a method callRestoreScope
+// names before the approval is used up, which works once. It writes nothing.
+func checkCallRestore(name, params string, s *repoSession) error {
+	target := map[string]any{}
+	var list []string
+	if json.Unmarshal([]byte(params), &list) == nil {
+		// These methods take the backup that is connected.
+		if s == nil {
+			return fmt.Errorf("%s needs the backup named with -r", name)
+		}
+		target = s.target()
+		target["snapshot_id"], target["backupId"] = list[0], list[2]
+	} else if err := json.Unmarshal([]byte(params), &target); err != nil {
+		return fmt.Errorf("%s expects a JSON object parameter", name)
+	}
+	var in struct {
+		SnapshotID          string   `json:"snapshot_id"`
+		IncludePaths        []string `json:"include_paths"`
+		FilePath            string   `json:"file_path"`
+		Paths               []string `json:"paths"`
+		DestPath            string   `json:"dest_path"`
+		OutputPath          string   `json:"output_path"`
+		SourceBackupID      string   `json:"sourceBackupId"`
+		SourceRemote        string   `json:"source_remote"`
+		SourcePath          string   `json:"source_path"`
+		DestinationBackupID string   `json:"destinationBackupId"`
+		DestinationRemote   string   `json:"destination_remote"`
+		DestinationPath     string   `json:"destination_path"`
+		SnapshotIDs         []string `json:"snapshot_ids"`
+		Host                string   `json:"host"`
+		Tags                []string `json:"tags"`
+	}
+	if err := json.Unmarshal([]byte(mustJSON(target)), &in); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+
+	switch name {
+	case "RcloneRestoreByBackup", "RcloneRestoreAdvancedByBackup":
+		if list != nil {
+			target["destination"] = list[1]
+		}
+		target["dry_run"] = true
+		if _, err := parseEnvelope(engine.RcloneRestoreAdvancedByBackup(mustJSON(target))); err != nil {
+			return err
+		}
+		for _, p := range in.IncludePaths {
+			if strings.TrimSpace(p) == "" {
+				continue
+			}
+			if err := requireInSnapshot(target, in.SnapshotID, strings.TrimSpace(p), true); err != nil {
+				return err
+			}
+		}
+	case "RcloneExtractFileByBackup":
+		return requireInSnapshot(target, in.SnapshotID, list[1], false)
+	case "RcloneExtractFileWithProgressByBackup":
+		return requireInSnapshot(target, in.SnapshotID, in.FilePath, false)
+	case "RcloneExtractSelectionByBackup":
+		if len(in.Paths) == 0 {
+			return errors.New("paths is required")
+		}
+		for _, p := range in.Paths {
+			if err := requireInSnapshot(target, in.SnapshotID, p, true); err != nil {
+				return err
+			}
+		}
+	case "RcloneExportSnapshotArchiveByBackup":
+		if strings.TrimSpace(in.OutputPath) == "" {
+			return errors.New("output_path is required")
+		}
+		return requireSnapshot(target, in.SnapshotID)
+	case "ResticCopyByBackups":
+		source := map[string]any{"backupId": in.SourceBackupID, "remote": in.SourceRemote, "path": in.SourcePath}
+		destination := map[string]any{"backupId": in.DestinationBackupID, "remote": in.DestinationRemote, "path": in.DestinationPath}
+		for _, repo := range []map[string]any{source, destination} {
+			if _, err := parseEnvelope(engine.RclonePrepareRepositoryAdvancedByBackup(mustJSON(repo))); err != nil {
+				return err
+			}
+		}
+		for _, id := range in.SnapshotIDs {
+			if err := requireSnapshot(source, strings.TrimSpace(id)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // finishListing reads a started listing to its end, because a later call could

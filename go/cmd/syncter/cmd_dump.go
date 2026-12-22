@@ -42,7 +42,7 @@ var dumpCmd = &cobra.Command{
 			}
 		}
 		if approvalRequest != "" {
-			if err := s.requireFile(snapshotID, args[1]); err != nil {
+			if err := requireInSnapshot(s.target(), snapshotID, args[1], false); err != nil {
 				return err
 			}
 		}
@@ -99,11 +99,19 @@ var dumpCmd = &cobra.Command{
 	},
 }
 
-// requireFile checks that a file is in the snapshot, so a mistyped path does not
-// use up an approval.
-func (s *repoSession) requireFile(snapshotID, file string) error {
-	dir, name := path.Split(path.Clean("/" + filepath.ToSlash(file)))
-	data, err := parseEnvelope(engine.RcloneListDirByBackup(snapshotID, path.Clean(dir), s.Repo.ID))
+// requireInSnapshot checks that a file is in a snapshot of the backup target
+// names, so a mistyped path does not use up an approval. folders accepts a folder
+// too.
+func requireInSnapshot(target map[string]any, snapshotID, file string, folders bool) error {
+	full := path.Clean("/" + filepath.ToSlash(file))
+	if full == "/" && folders {
+		return requireSnapshot(target, snapshotID)
+	}
+	dir, name := path.Split(full)
+	data, err := parseEnvelope(engine.RcloneListDirAdvancedByBackup(mustJSON(map[string]any{
+		"backupId": target["backupId"], "remote": target["remote"], "path": target["path"],
+		"snapshot_id": snapshotID, "browse_dir": path.Clean(dir),
+	})))
 	if err != nil {
 		return err
 	}
@@ -117,11 +125,22 @@ func (s *repoSession) requireFile(snapshotID, file string) error {
 		return &engineError{Code: "BAD_RESPONSE", Message: "invalid directory listing: " + err.Error()}
 	}
 	for _, e := range listing.Entries {
-		if e.Name == name && e.Type == "file" {
+		if e.Name == name && (folders || e.Type == "file") {
 			return nil
 		}
 	}
+	if folders {
+		return fmt.Errorf("no file or folder %q in this snapshot", file)
+	}
 	return fmt.Errorf("no file %q in this snapshot", file)
+}
+
+// requireSnapshot checks that the backup target names has a snapshot.
+func requireSnapshot(target map[string]any, snapshotID string) error {
+	_, err := parseEnvelope(engine.RcloneGetSnapshotAdvancedByBackup(mustJSON(map[string]any{
+		"backupId": target["backupId"], "remote": target["remote"], "path": target["path"], "snapshot_id": snapshotID,
+	})))
+	return err
 }
 
 func init() {
