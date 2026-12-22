@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
-import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../data/engine_account.dart';
@@ -19,7 +18,7 @@ abstract final class StartOverKeys {
   static const code = ValueKey('account.start-over.code');
   static const mfaCode = ValueKey('account.start-over.mfa-code');
   static const confirm = ValueKey('account.start-over.confirm');
-  static const oldKey = ValueKey('account.start-over.old-key');
+  static const useBackupCode = ValueKey('account.start-over.backup-code');
 }
 
 enum _StartOverStage { intro, code, recoveryKey }
@@ -40,6 +39,10 @@ class _StartOverScreenState extends ConsumerState<StartOverScreen> {
 
   _StartOverStage _stage = _StartOverStage.intro;
   bool _needsMfa = false;
+
+  /// The second step is a backup code, for a person without their
+  /// authenticator.
+  bool _backupCode = false;
   String? _recoveryKey;
   String? _error;
   String? _notice;
@@ -99,7 +102,11 @@ class _StartOverScreenState extends ConsumerState<StartOverScreen> {
     try {
       final key = await _account.startOver(
         code: code,
-        mfaMethod: _needsMfa ? 'totp' : null,
+        mfaMethod: !_needsMfa
+            ? null
+            : _backupCode
+            ? 'recovery_code'
+            : 'totp',
         mfaCode: _needsMfa ? _mfa.text.trim() : null,
       );
       if (!mounted) return;
@@ -128,44 +135,6 @@ class _StartOverScreenState extends ConsumerState<StartOverScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  /// Checks a recovery key kept from before Start over. It reports how many
-  /// older backups it opens.
-  Future<void> _tryOldKey() async {
-    final value = await _askOldKey();
-    if (value == null || value.isEmpty || !mounted) return;
-    try {
-      final count = await _account.tryPreviousRecoveryKey(value);
-      if (!mounted) return;
-      setState(() {
-        _error = null;
-        _notice = count == 1
-            ? 'This key opens 1 older backup.'
-            : 'This key opens $count older backups.';
-      });
-    } on Object catch (error) {
-      debugPrint('[StartOverScreen] old key check failed: $error');
-      if (!mounted) return;
-      setState(() {
-        _notice = null;
-        _error = accountErrorText(
-          error,
-          fallback: "Couldn't check that key. Try again.",
-        );
-      });
-    }
-  }
-
-  Future<String?> _askOldKey() {
-    return showToneSheet<String>(
-      context,
-      title: 'Try an old recovery key',
-      subtitle: 'Enter a recovery key from before Start over.',
-      builder: (sheetContext) => _OldKeyForm(
-        onSubmit: (value) => Navigator.of(sheetContext).pop(value),
-      ),
-    );
   }
 
   @override
@@ -213,13 +182,6 @@ class _StartOverScreenState extends ConsumerState<StartOverScreen> {
             loading: _busy,
             onPressed: _busy ? null : _sendCode,
           ),
-          const SizedBox(height: 16),
-          ToneGateLink(
-            label: 'Try an old recovery key',
-            alignEnd: true,
-            bottomGap: 0,
-            onTap: _tryOldKey,
-          ),
         ],
       ),
     );
@@ -252,12 +214,35 @@ class _StartOverScreenState extends ConsumerState<StartOverScreen> {
             ToneField(
               fieldKey: StartOverKeys.mfaCode,
               controller: _mfa,
-              label: 'Two-step code',
-              hint: 'From your authenticator app',
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              maxLength: 6,
+              label: _backupCode ? 'Backup code' : 'Two-step code',
+              hint: _backupCode
+                  ? 'One of the codes you saved'
+                  : 'From your authenticator app',
+              keyboardType: _backupCode
+                  ? TextInputType.text
+                  : TextInputType.number,
+              autocorrect: false,
+              inputFormatters: [
+                if (!_backupCode) FilteringTextInputFormatter.digitsOnly,
+              ],
+              maxLength: _backupCode ? null : 6,
               onFieldSubmitted: (_) => _startOver(),
+            ),
+            const SizedBox(height: 12),
+            ToneGateLink(
+              key: StartOverKeys.useBackupCode,
+              label: _backupCode
+                  ? 'Use your authenticator app'
+                  : 'Use a backup code',
+              alignEnd: true,
+              bottomGap: 0,
+              onTap: _busy
+                  ? null
+                  : () => setState(() {
+                      _backupCode = !_backupCode;
+                      _mfa.clear();
+                      _error = null;
+                    }),
             ),
           ],
           if (_notice != null) ...[
@@ -285,47 +270,6 @@ class _StartOverScreenState extends ConsumerState<StartOverScreen> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// The old-key entry inside the sheet. It owns its controller.
-class _OldKeyForm extends StatefulWidget {
-  const _OldKeyForm({required this.onSubmit});
-
-  final ValueChanged<String> onSubmit;
-
-  @override
-  State<_OldKeyForm> createState() => _OldKeyFormState();
-}
-
-class _OldKeyFormState extends State<_OldKeyForm> {
-  final _key = TextEditingController();
-
-  @override
-  void dispose() {
-    _key.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    void submit() => widget.onSubmit(_key.text.trim());
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ToneField(
-          fieldKey: StartOverKeys.oldKey,
-          controller: _key,
-          label: 'Recovery key',
-          autofocus: true,
-          autocorrect: false,
-          onFieldSubmitted: (_) => submit(),
-        ),
-        const SizedBox(height: 16),
-        ToneButton(label: 'Check key', expand: true, onPressed: submit),
-      ],
     );
   }
 }

@@ -93,6 +93,7 @@ SyncClientService authTestService(
   http.Client client, {
   AuthSessionStore? sessionStore,
   AccessTokenSource? accessTokenSource,
+  AccountServerSource? accountServerSource,
 }) {
   return SyncClientService(
     database: database,
@@ -100,6 +101,7 @@ SyncClientService authTestService(
     httpClient: client,
     sessionStore: sessionStore,
     accessTokenSource: accessTokenSource ?? () async => authTestAccessToken,
+    accountServerSource: accountServerSource ?? () async => null,
   );
 }
 

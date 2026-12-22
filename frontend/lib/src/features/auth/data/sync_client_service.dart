@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -162,6 +162,39 @@ class _DatabaseAuthSessionStore implements AuthSessionStore {
 /// signed out or when the engine has no session.
 typedef AccessTokenSource = Future<String?> Function();
 
+/// The address of the server the account is signed in to. Null when signed out.
+typedef AccountServerSource = Future<String?> Function();
+
+Future<String?> _engineServerUrl() async {
+  final result = await FFIBridge.accountCall('AccountStatus', const {});
+  final data = result['data'];
+  if (result['success'] != true || data is! Map) {
+    throw StateError('The account status could not be read.');
+  }
+  final url = data['signedIn'] == true ? data['serverUrl'] : null;
+  return url is String && url.isNotEmpty ? url : null;
+}
+
+/// A typed server address, ready to store: with `https://` when no scheme was
+/// typed and without a slash at the end. Null when it is not an address. Plain
+/// `http://` passes here; the engine takes it only for this computer or a
+/// private network.
+String? parseServerAddress(String typed) {
+  final text = typed.trim();
+  if (text.isEmpty) return null;
+  final uri = Uri.tryParse(text.contains('://') ? text : 'https://$text');
+  if (uri == null ||
+      !(uri.isScheme('https') || uri.isScheme('http')) ||
+      uri.host.isEmpty ||
+      uri.host.contains('%') ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    return null;
+  }
+  return uri.toString().replaceFirst(RegExp(r'/+$'), '');
+}
+
 Future<String?> _engineAccessToken() async {
   final result = await FFIBridge.accountCall('AccountAccessToken', const {});
   if (result['success'] != true) return null;
@@ -175,9 +208,17 @@ class SyncClientService {
 
   final http.Client _http;
   final AuthSessionStore _sessionStore;
+
+  /// The server the last request went to. Settled per request.
   String serverUrl;
+  String _savedServerUrl;
+
+  /// False when the engine could not name the account's server. No access token
+  /// is sent then.
+  bool _accountServerKnown = false;
 
   final AccessTokenSource _accessTokenSource;
+  final AccountServerSource _accountServerSource;
   Future<void>? _initializationFuture;
 
   SyncClientService({
@@ -186,15 +227,20 @@ class SyncClientService {
     http.Client? httpClient,
     AuthSessionStore? sessionStore,
     AccessTokenSource? accessTokenSource,
+    AccountServerSource? accountServerSource,
   }) : _http = httpClient ?? http.Client(),
        _sessionStore = sessionStore ?? _DatabaseAuthSessionStore(database),
        _accessTokenSource = accessTokenSource ?? _engineAccessToken,
-       serverUrl = serverUrl ?? _resolveDefaultServerUrl();
+       _accountServerSource = accountServerSource ?? _engineServerUrl,
+       serverUrl = serverUrl ?? _resolveDefaultServerUrl(),
+       _savedServerUrl = serverUrl ?? _resolveDefaultServerUrl();
 
   /// The embedded web build is served by the sync server itself, so it talks
   /// to the same origin (e.g. https://api.syncter.com) rather than the
   /// compile-time localhost default. Non-embedded variants keep the dart-define
   /// (or its `http://localhost:8080` default).
+  static String get defaultServerAddress => _resolveDefaultServerUrl();
+
   static String _resolveDefaultServerUrl() {
     if (kIsWeb && AppRuntime.isEmbeddedWeb) {
       final origin = Uri.base.origin;
@@ -205,15 +251,18 @@ class SyncClientService {
     return _defaultServerUrl;
   }
 
+  /// The server in use: the one the account is signed in to, else the address
+  /// saved on this device.
   Future<String> getServerUrl() async {
     await _ensureInitialized();
     return serverUrl;
   }
 
+  /// Saves the address the next sign-in uses.
   Future<void> setServerUrl(String url) async {
     await _ensureInitialized();
-    serverUrl = url;
     await _upsertSession(serverUrl: url);
+    _savedServerUrl = url;
   }
 
   // ============================================================================
@@ -358,11 +407,21 @@ class SyncClientService {
   /// engine holds the session; nothing here keeps the token.
   Future<String?> getAuthToken() async {
     await _ensureInitialized();
-    return _accessTokenSource();
+    return _accountServerKnown ? _accessTokenSource() : null;
   }
 
-  Future<void> _ensureInitialized() {
-    return _initializationFuture ??= _initialize();
+  /// Settles the address for one request. The account's own server wins, so its
+  /// access token never goes to another address.
+  Future<void> _ensureInitialized() async {
+    await (_initializationFuture ??= _initialize());
+    try {
+      serverUrl = await _accountServerSource() ?? _savedServerUrl;
+      _accountServerKnown = true;
+    } on Object catch (error) {
+      debugPrint('[SyncClientService] no account server: ${error.runtimeType}');
+      serverUrl = _savedServerUrl;
+      _accountServerKnown = false;
+    }
   }
 
   Future<void> _initialize() async {
@@ -370,11 +429,11 @@ class SyncClientService {
     if (session == null) {
       final url = _resolveDefaultServerUrl();
       await _sessionStore.write(AuthSessionData(serverUrl: url));
-      serverUrl = url;
+      _savedServerUrl = url;
       return;
     }
 
-    serverUrl = session.serverUrl.trim().isEmpty
+    _savedServerUrl = session.serverUrl.trim().isEmpty
         ? _resolveDefaultServerUrl()
         : session.serverUrl;
   }
@@ -391,7 +450,7 @@ class SyncClientService {
   Future<Map<String, String>> _authorizedHeaders({
     String? contentType = 'application/json',
   }) async {
-    final token = await _accessTokenSource();
+    final token = _accountServerKnown ? await _accessTokenSource() : null;
     if (token == null) {
       throw Exception('You must log in before using the sync backend');
     }
