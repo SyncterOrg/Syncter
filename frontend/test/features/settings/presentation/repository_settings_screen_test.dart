@@ -21,6 +21,9 @@ import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_button.dart';
 import 'package:syncter/src/core/widgets/tone/tone_row.dart';
 import 'package:syncter/src/core/widgets/tone/tone_toast.dart';
+import 'package:syncter/src/features/account/application/workspace_admin_providers.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
+import 'package:syncter/src/features/account/presentation/restore_approval_screens.dart';
 import 'package:syncter/src/features/activity/application/job_results.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/connections/domain/connection.dart';
@@ -91,7 +94,9 @@ class _FakeFfi implements FFIRepository {
   Future<List<RepositoryKeyInfo>> listKeys(String password) async => keys;
 
   Object? removeKeyError;
+  int webDavStarts = 0;
   int webDavStops = 0;
+  int copies = 0;
 
   @override
   Future<void> removeKey({required String backupId, required String id}) async {
@@ -163,6 +168,7 @@ class _FakeFfi implements FFIRepository {
   @override
   Future<Map<String, dynamic>> startWebDav(String backupId) async {
     if (webDavError != null) throw webDavError!;
+    webDavStarts++;
     return {'url': 'http://127.0.0.1:58942/vault', 'token': '7f3a9c'};
   }
 
@@ -231,12 +237,14 @@ class _FakeFfi implements FFIRepository {
   @override
   Future<Map<String, dynamic>> copySnapshots(
     SnapshotCopyRequest request,
-  ) async =>
-      copyCompleter?.future ??
-      {
-        'copied': [1, 2],
-        'skipped': [3],
-      };
+  ) async {
+    copies++;
+    return copyCompleter?.future ??
+        {
+          'copied': [1, 2],
+          'skipped': [3],
+        };
+  }
 
   @override
   Future<Map<String, dynamic>> copyProgress() async => {
@@ -442,9 +450,17 @@ class _Env {
     List<Connection>? connections,
     List<RepositoryConfig>? repositories,
     _FakePolicies? policies,
+    this.workspaceId = '',
+    this.approvers = const ['approver@example.test'],
+    this.approvalRequired = true,
   }) : connections = _FakeConnections(connections ?? const []),
        configs = _FakeConfigs(repositories),
        policies = policies ?? _FakePolicies();
+
+  /// The workspace of the backup, and what its policy says about restores.
+  final String workspaceId;
+  final List<String> approvers;
+  final bool approvalRequired;
 
   final ffi = _FakeFfi();
   final _FakeConfigs configs;
@@ -480,6 +496,23 @@ class _Env {
     syncPolicyServiceProvider.overrideWithValue(policies),
     repositoryMetadataStoreProvider.overrideWithValue(metadata),
     connectionServiceProvider.overrideWithValue(connections),
+    backupWorkspaceIdProvider(_repository.id)
+        .overrideWith((ref) async => workspaceId),
+    engineAccountProvider.overrideWithValue(
+      EngineAccount(
+        serverUrl: () async => 'https://server.test',
+        platform: 'macos',
+        call: (export, input) async => {
+          'success': true,
+          'data': {
+            'required': approvalRequired,
+            'approvers': [
+              for (final email in approvers) {'userId': email, 'email': email},
+            ],
+          },
+        },
+      ),
+    ),
   ];
 }
 
@@ -1011,6 +1044,90 @@ void main() {
     expect(env.ffi.connectedBackupIds, hasLength(1));
     expect(env.ffi.connectedBackupIds.single, isNot(contains('backups-2026')));
   });
+
+  /// Starts each action that lets the content of a backup out of Syncter.
+  Future<void> letOut(WidgetTester tester, String row) async {
+    if (row == 'Browse versions over WebDAV') {
+      await tester.ensureVisible(find.text(row));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(row));
+      await tester.pump();
+    } else {
+      await _openSheet(tester, row);
+      final copy = row == 'Copy versions to another backup';
+      await tester.enterText(
+        find.byType(TextField).at(0),
+        copy ? 'archive' : 'backups-2026',
+      );
+      await tester.enterText(find.byType(TextField).at(1), 'backups-2026');
+      await _tapSheetButton(tester, copy ? 'Copy' : 'Add key');
+    }
+    // Not until it settles: a toast would be gone by then.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  for (final (row, ask) in [
+    (
+      'Copy versions to another backup',
+      'Ask an admin to approve copying these items out.',
+    ),
+    (
+      'Browse versions over WebDAV',
+      'Ask an admin to approve a whole-backup restore.',
+    ),
+    ('Add password key', 'Ask an admin to approve a whole-backup restore.'),
+  ]) {
+    int runs(_Env env) =>
+        env.ffi.copies + env.ffi.webDavStarts + env.ffi.addedKeys.length;
+
+    testWidgets('$row of a workspace backup asks for approval', (tester) async {
+      final env = _Env(connections: [_connection()], workspaceId: 'ws-1');
+      await _pump(tester, env);
+
+      await letOut(tester, row);
+      expect(find.byType(RestoreApprovalScreen), findsOneWidget);
+      expect(find.text(ask), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(runs(env), 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('$row stops when nobody can approve', (tester) async {
+      final env = _Env(
+        connections: [_connection()],
+        workspaceId: 'ws-1',
+        approvers: const [],
+      );
+      await _pump(tester, env);
+
+      await letOut(tester, row);
+      expect(
+        find.textContaining('Nobody can approve restores in this workspace'),
+        findsOneWidget,
+      );
+      expect(runs(env), 0);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('$row runs when the workspace asks no approval', (
+      tester,
+    ) async {
+      final env = _Env(
+        connections: [_connection()],
+        workspaceId: 'ws-1',
+        approvalRequired: false,
+      );
+      await _pump(tester, env);
+
+      await letOut(tester, row);
+      expect(find.byType(RestoreApprovalScreen), findsNothing);
+      expect(runs(env), 1);
+      await tester.pump(const Duration(seconds: 7));
+    });
+  }
 
   testWidgets('clean up review sheet previews and reports on the row', (
     tester,

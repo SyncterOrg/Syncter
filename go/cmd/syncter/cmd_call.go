@@ -189,6 +189,8 @@ func callRestoreScope(name, params string) (backupID, scope string) {
 		return in.BackupID, scopeBulkDownload
 	case "ResticCopyByBackups":
 		return in.SourceBackupID, scopeCopyOut
+	case "ResticAddKeyByBackup": // the new password opens the whole backup
+		return in.BackupID, scopeWholeBackup
 	}
 	return "", ""
 }
@@ -224,6 +226,7 @@ func checkCallRestore(name, params string, s *repoSession) error {
 		SnapshotIDs         []string `json:"snapshot_ids"`
 		Host                string   `json:"host"`
 		Tags                []string `json:"tags"`
+		NewPassword         string   `json:"new_password"`
 	}
 	if err := json.Unmarshal([]byte(mustJSON(target)), &in); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
@@ -264,6 +267,12 @@ func checkCallRestore(name, params string, s *repoSession) error {
 			return errors.New("output_path is required")
 		}
 		return requireSnapshot(target, in.SnapshotID)
+	case "ResticAddKeyByBackup":
+		if in.NewPassword == "" {
+			return errors.New("new_password is required")
+		}
+		_, err := parseEnvelope(engine.RclonePrepareRepositoryAdvancedByBackup(mustJSON(target)))
+		return err
 	case "ResticCopyByBackups":
 		source := map[string]any{"backupId": in.SourceBackupID, "remote": in.SourceRemote, "path": in.SourcePath}
 		destination := map[string]any{"backupId": in.DestinationBackupID, "remote": in.DestinationRemote, "path": in.DestinationPath}
