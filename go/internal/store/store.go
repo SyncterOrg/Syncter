@@ -267,6 +267,35 @@ func (s *Store) Connection(id string) (Connection, error) {
 	return c, nil
 }
 
+// SaveConnection inserts the connection or replaces the stored row of the same
+// id.
+func (s *Store) SaveConnection(c Connection) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO connections
+			(id, provider, display_name, rclone_config, token_expires_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, NULLIF(?, 0), ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			provider = excluded.provider,
+			display_name = excluded.display_name,
+			rclone_config = excluded.rclone_config,
+			token_expires_at = excluded.token_expires_at,
+			updated_at = excluded.updated_at`,
+		c.ID, c.Provider, c.DisplayName, c.RcloneConfig, c.TokenExpiresAt, c.CreatedAt, c.UpdatedAt)
+	return err
+}
+
+// DeleteConnection removes a connection. The login it names is not touched.
+func (s *Store) DeleteConnection(id string) error {
+	if err := s.checkWritable(); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM connections WHERE id = ?`, id)
+	return err
+}
+
 // --- preferences ---
 
 // Preferences lists all key/value preferences.

@@ -425,25 +425,27 @@ const browserCallbackPath = "/callback"
 // browserDoneText is the page the browser shows after its answer.
 const browserDoneText = "You can close this window."
 
-// browserAnswer is the one answer the browser brings back.
+// browserAnswer is the one answer the browser brings back. state is what a
+// storage provider returns with it.
 type browserAnswer struct {
-	code, errorCode string
+	code, errorCode, state string
 }
 
 // browserCallback takes exactly one answer from the browser. Requests on other
 // paths, and answers with neither a code nor an error, are ignored; so is any
 // answer after the first.
 type browserCallback struct {
+	path    string
 	answers chan browserAnswer
 	once    sync.Once
 }
 
-func newBrowserCallback() *browserCallback {
-	return &browserCallback{answers: make(chan browserAnswer, 1)}
+func newBrowserCallback(path string) *browserCallback {
+	return &browserCallback{path: path, answers: make(chan browserAnswer, 1)}
 }
 
 func (b *browserCallback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != browserCallbackPath {
+	if r.URL.Path != b.path {
 		http.NotFound(w, r)
 		return
 	}
@@ -457,7 +459,7 @@ func (b *browserCallback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no answer", http.StatusBadRequest)
 		return
 	}
-	b.once.Do(func() { b.answers <- browserAnswer{code: code, errorCode: errorCode} })
+	b.once.Do(func() { b.answers <- browserAnswer{code: code, errorCode: errorCode, state: q.Get("state")} })
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -510,8 +512,36 @@ func pastedAnswer(line string) (browserAnswer, bool) {
 	if err != nil {
 		return browserAnswer{}, false
 	}
-	ans := browserAnswer{code: page.Query().Get("code"), errorCode: page.Query().Get("error")}
+	q := page.Query()
+	ans := browserAnswer{code: q.Get("code"), errorCode: q.Get("error"), state: q.Get("state")}
 	return ans, ans.code != "" || ans.errorCode != ""
+}
+
+// waitForBrowser waits for the browser's answer, or for the address a person
+// pastes, until the timeout or Ctrl+C.
+func waitForBrowser(answers <-chan browserAnswer, pasted <-chan string, timeout time.Duration, status io.Writer) (browserAnswer, error) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case ans := <-answers:
+			return ans, nil
+		case line, ok := <-pasted:
+			if !ok {
+				pasted = nil
+			} else if got, found := pastedAnswer(line); found {
+				return got, nil
+			} else if line != "" {
+				fmt.Fprintln(status, "That address holds no sign-in answer. Paste the whole address of the last page.")
+			}
+		case <-timer.C:
+			return browserAnswer{}, errors.New("the sign-in expired before the browser answered. Start again")
+		case <-ctx.Done():
+			return browserAnswer{}, errors.New("sign-in stopped")
+		}
+	}
 }
 
 // runAccountBrowserSignIn signs this computer in through the browser. It
@@ -546,7 +576,7 @@ func runAccountBrowserSignIn(c browserSignInClient, opt browserSignInOptions, p 
 	if err != nil {
 		return fmt.Errorf("listen on this computer: %w", err)
 	}
-	cb := newBrowserCallback()
+	cb := newBrowserCallback(browserCallbackPath)
 	srv := &http.Server{Handler: cb, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	defer func() {
@@ -594,31 +624,10 @@ func runAccountBrowserSignIn(c browserSignInClient, opt browserSignInOptions, p 
 	if timeout <= 0 {
 		timeout = 10 * time.Minute
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-
-	var ans browserAnswer
-	typed := pasted
-	for ans == (browserAnswer{}) {
-		select {
-		case ans = <-cb.answers:
-		case line, ok := <-typed:
-			if !ok {
-				typed = nil
-			} else if got, found := pastedAnswer(line); found {
-				ans = got
-			} else if line != "" {
-				fmt.Fprintln(status, "That address holds no sign-in answer. Paste the whole address of the last page.")
-			}
-		case <-timer.C:
-			c.BrowserSignInCancel()
-			return errors.New("the sign-in expired before the browser answered. Start again")
-		case <-ctx.Done():
-			c.BrowserSignInCancel()
-			return errors.New("sign-in stopped")
-		}
+	ans, err := waitForBrowser(cb.answers, pasted, timeout, status)
+	if err != nil {
+		c.BrowserSignInCancel()
+		return err
 	}
 
 	done, err := c.BrowserSignInFinish(ans.code, ans.errorCode)
