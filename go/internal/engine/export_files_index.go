@@ -183,7 +183,7 @@ func buildIndex(r locations.Resolved, requestID string) (int, error) {
 	indexRuns[place] = run
 	indexRunsMu.Unlock()
 
-	run.names, run.err = readIndex(ctx, r, place)
+	run.names, run.err = guardedIndex(ctx, r, place)
 	indexRunsMu.Lock()
 	delete(indexRuns, place)
 	indexRunsMu.Unlock()
@@ -201,6 +201,13 @@ func stopIndexRun(place string) {
 		run.stop()
 		<-run.done
 	}
+}
+
+// guardedIndex is readIndex whose panic is a failure of this build: the next one
+// would wait for it without end.
+func guardedIndex(ctx context.Context, r locations.Resolved, place string) (n int, err error) {
+	defer crash.Catch("name index", &err)
+	return readIndex(ctx, r, place)
 }
 
 var errIndexCancelled = &locations.Error{Code: "CANCELLED", Message: "the index build was cancelled"}

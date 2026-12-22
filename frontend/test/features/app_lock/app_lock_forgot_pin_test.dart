@@ -96,20 +96,18 @@ class _FakeAccount {
   final bool signedIn;
   bool sessionExpired = false;
 
-  /// While the keys are open the engine answers yes to any password.
-  bool keysOpen = true;
+  final exports = <String>[];
   final passwordsTried = <String>[];
 
   EngineAccount account() => EngineAccount(
     serverUrl: () async => 'https://sync.test',
     platform: 'macos',
     call: (export, input) async {
-      if (export == 'AccountLock') keysOpen = false;
-      if (export == 'AccountUnlock') keysOpen = true;
+      exports.add(export);
       if (export == 'AccountUnlockWithPassword' || export == 'AccountSignIn') {
         final password = input['accountPassword'] as String;
         passwordsTried.add(password);
-        if (!keysOpen && password != 'account-pw') {
+        if (password != 'account-pw') {
           return {
             'success': false,
             'exit_code': 1,
@@ -119,7 +117,6 @@ class _FakeAccount {
                 : 'password_wrong',
           };
         }
-        keysOpen = true;
         return {
           'success': true,
           'exit_code': 0,
@@ -234,7 +231,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a wrong account password does not pass while the keys are open', (
+  testWidgets('a wrong account password does not pass or close the keys', (
     tester,
   ) async {
     final store = _MemoryLockStore()
@@ -255,7 +252,7 @@ void main() {
 
     expect(find.text("That password isn't right. Try again."), findsOneWidget);
     expect(store.mode, AppLockMode.pin);
-    expect(account.keysOpen, isTrue, reason: 'the keys open again');
+    expect(account.exports, isNot(contains('AccountLock')));
   });
 
   testWidgets('forgot PIN after the session ended signs in to prove it', (
@@ -264,9 +261,7 @@ void main() {
     final store = _MemoryLockStore()
       ..mode = AppLockMode.pin
       ..secret = '123456';
-    final account = _FakeAccount(signedIn: true)
-      ..sessionExpired = true
-      ..keysOpen = false;
+    final account = _FakeAccount(signedIn: true)..sessionExpired = true;
     await _pump(
       tester,
       home: const AppLockScreen(),
@@ -644,20 +639,23 @@ void main() {
     expect(find.byKey(AppLockKeys.secret), findsOneWidget);
   });
 
-  test('settings that cannot be read do not lock an app without a lock', () async {
-    final container = ProviderContainer(
-      overrides: [
-        appLockStoreProvider.overrideWithValue(
-          _MemoryLockStore()..unreadable = true,
-        ),
-        appLockBiometricsProvider.overrideWithValue(const _NoBiometrics()),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.listen(appLockControllerProvider, (_, _) {});
-    await container.read(appLockControllerProvider.notifier).ready;
-    expect(container.read(appLockControllerProvider).covered, isFalse);
-  });
+  test(
+    'settings that cannot be read do not lock an app without a lock',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          appLockStoreProvider.overrideWithValue(
+            _MemoryLockStore()..unreadable = true,
+          ),
+          appLockBiometricsProvider.overrideWithValue(const _NoBiometrics()),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(appLockControllerProvider, (_, _) {});
+      await container.read(appLockControllerProvider.notifier).ready;
+      expect(container.read(appLockControllerProvider).covered, isFalse);
+    },
+  );
 
   test('the store remembers a lock outside the secure storage', () async {
     final database = AppDatabase.test(NativeDatabase.memory());

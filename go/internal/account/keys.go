@@ -577,10 +577,13 @@ func (s *Service) keysAvailable() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.loadState()
-	if err != nil || st == nil {
-		return false
+	if err != nil {
+		// Only a closed vault means there is no account to ask. When the vault cannot
+		// be read now, the call must fail: a key kept beside the account's keys would
+		// be a second one.
+		return codeOf(err) != "vault_not_open"
 	}
-	return s.bundle != nil || len(st.BundleKey) > 0
+	return st != nil && (s.bundle != nil || len(st.BundleKey) > 0)
 }
 
 // keyDeviceID is this device's ID, or "" when no account is set up.

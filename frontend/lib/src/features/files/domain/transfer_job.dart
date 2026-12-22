@@ -94,6 +94,16 @@ class TransferClash {
   /// Whether Replace deletes the old item for good. Also true while the engine
   /// cannot tell, because the destination cannot be opened.
   final bool replaceLosesOld;
+
+  Object get _fields =>
+      (name, target, sourceSize, targetSize, more, replaceLosesOld);
+
+  @override
+  bool operator ==(Object other) =>
+      other is TransferClash && other._fields == _fields;
+
+  @override
+  int get hashCode => _fields.hashCode;
 }
 
 /// One transfer job as `TransfersList` sends it.
@@ -200,6 +210,33 @@ class TransferJob {
 
   /// Name of the source item: its last path segment, decoded.
   String get sourceName => locationName(source);
+
+  Object get _fields => (
+    id,
+    kind,
+    source,
+    dest,
+    state,
+    bytesDone,
+    bytesTotal,
+    itemsDone,
+    itemsTotal,
+    current,
+    clash,
+    errorCode,
+    errorMessage,
+    skippedLinks,
+    skippedOwnFolders,
+    skippedItems,
+    waiting,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is TransferJob && other._fields == _fields;
+
+  @override
+  int get hashCode => _fields.hashCode;
 }
 
 /// Counts for the Transfers header and the places sub-line.

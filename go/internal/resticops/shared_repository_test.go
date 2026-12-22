@@ -259,6 +259,13 @@ func TestForgetByPolicyFilter(t *testing.T) {
 	if err != nil || len(result.Removed) != 0 {
 		t.Fatalf("a filter without a match removed %v, %v", result.Removed, err)
 	}
+
+	first, second := save("tablet", src), save("tablet", src)
+	save("tablet", src)
+	result, err = ForgetByPolicyFor(ctx, repo, client_adapter.ExpirePolicy{Last: 1}, client_adapter.SnapshotGroupByOptions{Host: true}, &ForgetFilter{IDs: []string{first, second}}, false)
+	if err != nil || len(result.Removed) != 1 || result.Removed[0] != first {
+		t.Fatalf("removed %v, %v; want only the older of the two named versions", result.Removed, err)
+	}
 }
 
 func TestForgetByPolicyCountsUnreadableVersions(t *testing.T) {

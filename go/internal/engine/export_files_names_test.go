@@ -127,11 +127,23 @@ func TestForgetRemovesRememberedNames(t *testing.T) {
 	remember()
 	writeLocal(t, filepath.Join(appdirs.CacheDir(), "files", "k", "opened.txt"), "x")
 	writeLocal(t, filepath.Join(pinRoot(), "p1", "kept.txt"), "x")
+	t.Setenv("TMPDIR", t.TempDir())
+	shared := t.TempDir()
+	oldRoot := decryptedRoot
+	decryptedRoot = func() string { return shared }
+	t.Cleanup(func() { decryptedRoot = oldRoot })
+	writeLocal(t, filepath.Join(shared, "a", "shared.txt"), "x")
+	writeLocal(t, filepath.Join(decryptedFallback(), "a", "shared.txt"), "x")
 	if env := decodeLocations(t, FilesForget(`{"all":true}`)); !env.Success {
 		t.Fatal(env.Error)
 	}
 	if got := strings.Join(found(), " "); got != "pins" || len(indexedPlaces(t)) != 0 {
 		t.Errorf("after sign-out: %q, index %v", got, indexedPlaces(t))
+	}
+	for _, dir := range []string{shared, decryptedFallback()} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("opened files after sign-out: %v, want them gone", err)
+		}
 	}
 	for _, in := range []string{`{}`, `{"place":"local:home"}`, `{"place":"snap:aa","all":true}`} {
 		if env := decodeLocations(t, FilesForget(in)); env.Code != "INVALID_INPUT" {

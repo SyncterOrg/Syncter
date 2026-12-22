@@ -544,6 +544,14 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.warning,
         details: details,
       );
+    case 'BACKUP_BUSY':
+      return UiErrorCopy(
+        code: code,
+        title: 'Another backup is running',
+        message: 'Wait until it ends, then try again.',
+        tone: UiErrorTone.warning,
+        details: details,
+      );
     case 'INVALID_POLICY':
       return UiErrorCopy(
         code: code,
@@ -613,6 +621,54 @@ UiErrorCopy? _copyForCode(
         code: code,
         title: 'This storage belongs to another space',
         message: 'Use storage from this workspace, or add a new one.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'KEY_NOT_FOUND':
+      return UiErrorCopy(
+        code: code,
+        title: 'This backup has no key on this device',
+        message: 'Sign in to your account, or connect the backup again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'KEYS_OFFLINE':
+      return UiErrorCopy(
+        code: code,
+        title: "Couldn't get the key of this backup",
+        message: 'Check your connection and try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'KEY_ERROR':
+      return UiErrorCopy(
+        code: code,
+        title: "Couldn't use the key of this backup",
+        message: 'Restart Syncter and try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'DEVICE_KEY_UNAVAILABLE':
+      return UiErrorCopy(
+        code: code,
+        title: "Couldn't read this device's key",
+        message: 'Unlock your device, then try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'VSS_ERROR':
+      return UiErrorCopy(
+        code: code,
+        title: "Windows couldn't make a snapshot of your files",
+        message:
+            'Run Syncter as administrator, or turn off Windows VSS backup.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'VAULT_NOT_OPEN':
+      return UiErrorCopy(
+        code: code,
+        message: 'Unlock Syncter, then try again.',
         tone: UiErrorTone.error,
         details: details,
       );

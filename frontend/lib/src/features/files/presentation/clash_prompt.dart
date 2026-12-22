@@ -157,7 +157,10 @@ class _TransferClashHostState extends ConsumerState<TransferClashHost> {
       } finally {
         _open = false;
       }
-      return;
+      if (!mounted) return;
+      // Another job may have stopped meanwhile, and an unchanged list is not
+      // sent again.
+      return _check(ref.read(transferQueueProvider).value ?? const []);
     }
   }
 

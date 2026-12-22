@@ -68,6 +68,13 @@ func StartOwned(parent context.Context, kind, owner string) (context.Context, fu
 	}
 }
 
+// Running reports whether any operation is running.
+func Running() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return len(runs) > 0
+}
+
 // Cancel ends the running operations of kind, or all of them when kind is
 // empty, and returns how many it ended.
 func Cancel(kind string) int {

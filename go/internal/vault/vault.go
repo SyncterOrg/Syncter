@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -229,21 +230,33 @@ func DecodeRecord(raw []byte) (*Record, error) {
 // decodes it reports the vault as uninitialized. A vault of a newer version ends the
 // search: its backup copy may still have this version, and must not replace it.
 func Load(path string) (*Record, error) {
-	for _, name := range []string{path, path + ".bak"} {
-		raw, err := os.ReadFile(name)
-		if err != nil {
-			continue
-		}
-		rec, err := DecodeRecord(raw)
-		if err == nil {
-			return rec, nil
-		}
-		var verr *Error
-		if errors.As(err, &verr) && verr.Code == errNewer().Code {
-			return nil, err
-		}
+	if rec, err := readRecord(path); err == nil || isNewer(err) {
+		return rec, err
 	}
-	return nil, errUninitialized()
+	rec, err := readRecord(path + ".bak")
+	if err != nil && !isNewer(err) {
+		return nil, errUninitialized()
+	}
+	return rec, err
+}
+
+func isNewer(err error) bool {
+	var verr *Error
+	return errors.As(err, &verr) && verr.Code == errNewer().Code
+}
+
+// readRecord reads one vault file. Windows refuses that for the moment in which
+// another program holds the file, so it tries again for half a second.
+func readRecord(name string) (*Record, error) {
+	raw, err := os.ReadFile(name)
+	for i := 0; err != nil && !os.IsNotExist(err) && runtime.GOOS == "windows" && i < 20; i++ {
+		time.Sleep(25 * time.Millisecond)
+		raw, err = os.ReadFile(name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("vault: read vault file: %w", err)
+	}
+	return DecodeRecord(raw)
 }
 
 // Save writes the record atomically: a temp file is written and synced, the
@@ -479,9 +492,20 @@ func (v *Vault) reload() error {
 	if !v.unlocked() {
 		return errLocked()
 	}
-	disk, err := Load(v.Path)
-	if err != nil {
+	disk, err := readRecord(v.Path)
+	var unread *fs.PathError
+	if errors.As(err, &unread) && !os.IsNotExist(unread) {
+		// The file is there and may be newer than what is in memory. Its backup
+		// copy is older, so taking that would undo the last write.
 		return err
+	}
+	if err != nil {
+		if disk, err = Load(v.Path); err != nil {
+			return err
+		}
+		if disk.Generation < v.record.Generation {
+			return nil // the backup copy of a damaged file: memory is newer
+		}
 	}
 	if disk.Generation == v.record.Generation && disk.DataEnvelope.Nonce == v.record.DataEnvelope.Nonce {
 		return nil

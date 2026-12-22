@@ -102,7 +102,9 @@ func FilesForget(inputJSON string) string {
 	}
 	if req.All {
 		locations.Default.ForgetAll()
-		failed = errors.Join(failed, os.RemoveAll(filepath.Join(appdirs.CacheDir(), "files")))
+		for _, dir := range []string{filepath.Join(appdirs.CacheDir(), "files"), decryptedRoot(), decryptedFallback()} {
+			failed = errors.Join(failed, os.RemoveAll(dir))
+		}
 	}
 	if failed != nil {
 		debuglog.Printf("[Files] forget: %v", failed)

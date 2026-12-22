@@ -264,9 +264,9 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
         ref.invalidate(engineAccountStatusProvider);
         opened = true;
       } else if (usePassword) {
-        opened = await account.provePassword(value);
+        opened = await account.unlockWithPassword(value);
       } else if (signedIn) {
-        opened = await account.proveRecoveryKey(value);
+        opened = await account.unlockWithRecoveryKey(value);
       } else {
         await ref
             .read(vaultGateControllerProvider.notifier)
@@ -293,8 +293,8 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
         _busy = false;
         _forgotField.clear();
         _error = switch (code) {
-          'password_wrong' || 'invalid_credentials' =>
-            "That password isn't right. Try again.",
+          'password_wrong' ||
+          'invalid_credentials' => "That password isn't right. Try again.",
           _ when usePassword => "Couldn't check your password. Try again.",
           'network_error' => "Couldn't check your recovery key. Try again.",
           _ => "That recovery key isn't right. Try again.",

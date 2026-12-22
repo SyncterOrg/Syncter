@@ -381,23 +381,23 @@ func extractSingleFileFromTreeToObjectURL(ctx context.Context, repo *client_adap
 		updateExtractProgress(0, 1, 0, node.Size)
 	}
 
-	blobWriter, err := newBrowserBlobWriter(browserDownloadMimeType(node.Name))
-	if err != nil {
-		return "", "BLOB_ERROR", err
-	}
-
-	blobCount := len(node.Content)
+	var blobWriter *browserBlobWriter
 	bytesWritten := uint64(0)
-	if blobCount > 0 {
-		err := resticops.WriteNodeContent(ctx, repo, node, blobWriter, func(delta uint64) {
+	// A retry after an index reload starts the file again from its first byte.
+	err := resticops.WithIndexReload(ctx, repo, func() (err error) {
+		if blobWriter, err = newBrowserBlobWriter(browserDownloadMimeType(node.Name)); err != nil {
+			return err
+		}
+		bytesWritten = 0
+		return resticops.WriteNodeContent(ctx, repo, node, blobWriter, func(delta uint64) {
 			bytesWritten += delta
 			if trackProgress {
 				updateExtractProgress(0, 1, bytesWritten, node.Size)
 			}
 		})
-		if err != nil {
-			return "", "BLOB_ERROR", err
-		}
+	})
+	if err != nil {
+		return "", "BLOB_ERROR", err
 	}
 
 	if trackProgress {

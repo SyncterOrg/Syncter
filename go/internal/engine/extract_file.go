@@ -178,7 +178,7 @@ func writeExtractedFile(
 	bytesWritten := uint64(0)
 	var writeErr error
 	// A retry after an index reload starts the file again from its first byte.
-	err = withIndexReload(ctx, repo, func() error {
+	err = resticops.WithIndexReload(ctx, repo, func() error {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return err
 		}

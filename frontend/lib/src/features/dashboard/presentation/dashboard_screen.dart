@@ -488,7 +488,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ToneEmptyState(
                           subject: ToneIllustrationSubject.first,
                           title: 'No backups yet',
-                          body: 'Create your first backup to protect your files.',
+                          body:
+                              'Create your first backup to protect your files.',
                           actionLabel: addBackupAction == null
                               ? null
                               : 'New backup',
@@ -563,6 +564,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   static bool _needsSignIn(Object? error) =>
       (error is FfiException && error.isRemoteAuthExpired) ||
       storageNeedsSignIn(error);
+
+  static bool _keyMissing(Object? error) =>
+      error is FfiException && error.code == 'KEY_NOT_FOUND';
 
   void _push(BuildContext context, Widget screen) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -1195,8 +1199,12 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
               failedError?.code == 'LOCAL_NETWORK_DENIED' ||
               (storageError is FfiException &&
                   storageError.code == 'LOCAL_NETWORK_DENIED');
+          // Signing out takes the keys along; the storage itself is there.
+          final keyMissing =
+              availability.isAvailable &&
+              _DashboardScreenState._keyMissing(storageError);
           glowRole = ToneRole.amber;
-          label = 'Offline';
+          label = keyMissing ? 'No key' : 'Offline';
           labelColor = ToneRole.amber.accent(brightness);
           if (localNetworkDenied) {
             title = 'Local network\naccess is off';
@@ -1208,10 +1216,14 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           } else {
             title = !availability.isAvailable
                 ? 'Unavailable\nin this app'
+                : keyMissing
+                ? 'No key on\nthis device'
                 : "${repository.name} can't\nbe reached";
             sub = !availability.isAvailable
                 ? (availability.reason ??
                       'Open this on the device that created it.')
+                : keyMissing
+                ? 'Sign in, or connect\nthis backup again.'
                 : "Retries when it's back\nonline.";
             art = ToneIllustrationSubject.offline;
             buttonLabel = 'Retry';
@@ -2061,6 +2073,8 @@ class _RepositoryRow extends ConsumerWidget {
       subtitle = '$kind · Backup failed';
     } else if (_DashboardScreenState._needsSignIn(storageError)) {
       subtitle = '$kind · Sign in again';
+    } else if (_DashboardScreenState._keyMissing(storageError)) {
+      subtitle = '$kind · No key on this device';
     } else if (storageError != null && statsAsync?.error == null) {
       subtitle = '$kind · Offline';
     } else {

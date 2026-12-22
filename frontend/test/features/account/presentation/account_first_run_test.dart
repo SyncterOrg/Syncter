@@ -91,6 +91,9 @@ class _FakeEngine {
         vaultExists = true;
         vaultOpen = true;
         return _ok({'recoveryKey': 'WVXY-ABCD-EFGH-JKMN-PQRS-TUVW-2345-6789'});
+      case 'VaultRenewRecoveryKey':
+        if (signedIn) return _fail('ACCOUNT_RECOVERY_KEY');
+        return _ok({'recoveryKey': 'WVXY-ABCD-EFGH-JKMN-PQRS-TUVW-2345-6789'});
       case 'VaultOpenWithDeviceKey':
         if (!vaultExists) return _fail('DEVICE_KEY_MISSING');
         vaultOpen = true;
@@ -110,10 +113,12 @@ class _FakeEngine {
           return _fail('password_too_short');
         }
         signedIn = true;
+        emailVerified = false;
         return _ok({'emailCodeSent': true, 'email': _email});
       case 'AccountConfirmEmail':
         if (input['code'] != _emailCode) return _fail('invalid_code');
         bundleOpen = true;
+        emailVerified = true;
         return _ok({
           'emailVerified': true,
           'setupDone': true,
@@ -814,6 +819,27 @@ void main() {
       expect(engine.called('AccountConfirmRecoveryKeySaved'), isTrue);
       expect(find.text('app content'), findsOneWidget);
     });
+  });
+
+  testWidgets('a sign-up left at the email code still allows no account', (
+    tester,
+  ) async {
+    final engine = _FakeEngine();
+    final container = _container(engine);
+    addTearDown(container.dispose);
+    await _pumpApp(tester, container);
+    await _tapLabel(tester, 'Create account');
+    await _enter(tester, SignUpKeys.email, _email);
+    await _enter(tester, SignUpKeys.password, _password);
+    await _tapKey(tester, SignUpKeys.create);
+    expect(find.text('Check your email'), findsOneWidget);
+
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    await _tapLabel(tester, 'Use without an account');
+
+    expect(engine.signedIn, isFalse);
+    expect(find.text('Save your recovery key'), findsOneWidget);
   });
 
   group('logs', () {

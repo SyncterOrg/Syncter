@@ -9,6 +9,7 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../data/engine_account.dart';
 import 'account_flow.dart';
 import 'gate_ui.dart';
 import 'server_address_sheet.dart';
@@ -46,6 +47,14 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
       _error = null;
     });
     try {
+      // A sign-up that stopped at the email code would keep the vault from
+      // getting a recovery key of its own.
+      final account = ref.read(engineAccountProvider);
+      final status = await account.status();
+      if (status.signedIn && !status.emailVerified) {
+        await account.signOutThisDevice();
+      }
+      if (!mounted) return;
       // Moves the gate to the recovery key screen, which replaces this one.
       await ref.read(vaultGateControllerProvider.notifier).createVault();
     } on FfiException catch (error) {
