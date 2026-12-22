@@ -428,6 +428,42 @@ func TestChangeOfAnotherProcessWhileAJobStops(t *testing.T) {
 	}
 }
 
+// A job is changed twice before its current file has stopped. The last change counts.
+func TestLastChangeCountsWhileAJobStops(t *testing.T) {
+	f := newFixture(t)
+	other := New(func() (*store.Store, error) { return store.Open(f.dbPath) }, f.src)
+	t.Cleanup(other.Stop)
+	look := func(string) error { f.m.Look(); return nil }
+	for _, name := range []string{"one", "two", "three"} {
+		writeFile(t, filepath.Join(f.a, "c", name), name)
+	}
+	for _, c := range []struct {
+		changes []func(string) error
+		want    string
+	}{
+		{[]func(string) error{other.Cancel, look, other.Retry, look}, StateDone},
+		{[]func(string) error{other.Cancel, look, other.Retry}, StateDone},
+		{[]func(string) error{other.Pause, other.Resume, f.m.Cancel}, StateCancelled},
+	} {
+		changed := make(chan struct{})
+		restore := holdAt(t, func(n int) bool { return n == 2 }, func(id string) {
+			defer close(changed)
+			for _, change := range c.changes {
+				if err := change(id); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		id := f.add("copy", "local:a/c", "local:b")
+		<-changed
+		f.waitState(id, c.want)
+		restore()
+		if err := os.RemoveAll(filepath.Join(f.b, "c")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestStartOnlyRunsTheNamedJobs(t *testing.T) {
 	f := newFixture(t)
 	f.m.Stop()

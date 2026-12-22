@@ -214,8 +214,17 @@ func (m *Manager) followLocked(id string, r *run) {
 	case StatePaused:
 		r.pausing = true
 	case StateQueued: // resumed while its current file was still copied
+		if r.userCancel {
+			return // cancelled, then retried: it starts again once this run has ended
+		}
 		r.pausing = false
-		_ = m.updateLocked(id, func(j *store.TransferJob) { j.State = StateRunning })
+		_ = m.updateChecked(id, func(j *store.TransferJob) error {
+			if j.State != StateQueued {
+				return fail("JOB_STATE", "this job was changed meanwhile")
+			}
+			j.State = StateRunning
+			return nil
+		})
 	}
 }
 
@@ -538,6 +547,7 @@ func (m *Manager) markCancelled(id string) (running *run, elsewhere bool, err er
 		return nil, false, err
 	}
 	if r := m.active[id]; r != nil {
+		m.followLocked(id, r) // a resume of another process came before this cancel
 		r.userCancel = true
 		r.cancel()
 		return r, false, nil
@@ -769,27 +779,36 @@ func (m *Manager) execute(ctx context.Context, id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r := m.active[id]
-	m.followLocked(id, r) // what another process changed since the last look still counts
+	m.followLocked(id, r)
 	if r.userCancel && o.state != StateDone {
-		o = outcome{state: StateCancelled}
 		m.mu.Unlock()
 		m.dropStaged(id)
 		m.mu.Lock()
 	}
 	defer close(r.ended)
 	delete(m.active, id)
-	switch {
-	case o.state == "" && r.pausing:
-		o.state = StatePaused // stopped before the current file was done; the pause still holds
-	case o.state == "":
-		o.state = StateQueued // interrupted by Stop: resume on the next Start
-	case o.state == StatePaused && !r.pausing:
-		o.state = StateQueued
-	}
-	if o.waiting {
-		m.waitLocked(id)
-	}
 	_ = m.updateLocked(id, func(j *store.TransferJob) {
+		// Another process can change the job until this very write.
+		switch j.State {
+		case StateCancelled:
+			r.userCancel = true
+		case StatePaused:
+			r.pausing = true
+		case StateQueued:
+			r.pausing = false
+		}
+		switch {
+		case r.userCancel && o.state != StateDone && j.State == StateQueued:
+			o = outcome{state: StateQueued} // retried while it was still stopping
+		case r.userCancel && o.state != StateDone:
+			o = outcome{state: StateCancelled}
+		case o.state == "" && r.pausing:
+			o.state = StatePaused // stopped before the current file was done; the pause still holds
+		case o.state == "":
+			o.state = StateQueued // interrupted by Stop: resume on the next Start
+		case o.state == StatePaused && !r.pausing:
+			o.state = StateQueued
+		}
 		j.State = o.state
 		j.ErrorCode, j.ErrorMessage = o.code, o.msg
 		// The job has changed its folders, also when it stopped halfway.
@@ -799,6 +818,9 @@ func (m *Manager) execute(ctx context.Context, id string) {
 			}
 		}
 	})
+	if o.waiting {
+		m.waitLocked(id)
+	}
 	m.pumpLocked()
 }
 
