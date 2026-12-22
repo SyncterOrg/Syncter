@@ -5,6 +5,7 @@ package engine
 import (
 	"encoding/base64"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -93,6 +94,28 @@ func TestBackupTwinMatchesPasswordExport(t *testing.T) {
 	}
 	if out := ResticCheckByBackup("missing"); keyTestEnvelope(t, out)["code"] != "KEY_NOT_FOUND" {
 		t.Fatalf("missing backup: %s", out)
+	}
+}
+
+// A new vault is saved together with its recovery state. An app that stops right
+// after the file appears must not leave a vault whose backups never get the
+// recovery key.
+func TestNewVaultHoldsRecoveryStateFromTheStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.json")
+	key := []byte(strings.Repeat("k", 32))
+	if _, err := createLocal(path, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+		t.Fatalf("the vault was saved more than once (%v)", err)
+	}
+	v, err := vault.UnlockWithKey(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := keystore.New(func() *vault.Vault { return v })
+	if _, ok := s.RecoveryPassword(); !ok || !s.RecoveryPending() {
+		t.Fatal("the recovery state is not in the new vault")
 	}
 }
 

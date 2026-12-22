@@ -16,11 +16,11 @@ func NoAccountKeys(v *vault.Vault) Keys {
 		raw, _ := json.Marshal(pw)
 		k.BackupKeys.Put(id, raw, 0)
 	}
-	for token, cfg := range loginsOf(v) {
+	for token, cfg := range decodeLogins(settingOf(v, settingLogins)) {
 		raw, _ := json.Marshal(cfg)
 		k.StorageLogins.Put(token, raw, 0)
 	}
-	for id, raw := range backupSettingsOf(v) {
+	for id, raw := range decodeSettings(settingOf(v, settingBackupSettings)) {
 		k.BackupSettings.Put(id, raw, 0)
 	}
 	return k
@@ -34,12 +34,13 @@ func Count(k Keys) int {
 // DropMoved removes from the vault the entries that moved into the account
 // bundle. It is one write, so a failure leaves every entry in the vault.
 func DropMoved(v *vault.Vault, moved Keys) error {
-	return v.EditData(func(d *vault.Data) {
+	return v.EditData(func(d *vault.Data) error {
 		for id := range moved.BackupKeys {
 			delete(d.BackupKeys, id)
 		}
 		dropIDs(d, settingLogins, moved.StorageLogins)
 		dropIDs(d, settingBackupSettings, moved.BackupSettings)
+		return nil
 	})
 }
 

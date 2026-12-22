@@ -76,6 +76,8 @@ func keyFail(err error) string {
 		return encodeResponse(false, nil, "Unlock your vault first.", "VAULT_NOT_OPEN")
 	case errors.Is(err, keystore.ErrNoKey):
 		return encodeResponse(false, nil, "This backup has no access key on this device.", "KEY_NOT_FOUND")
+	case errors.Is(err, keystore.ErrKeyExists):
+		return encodeResponse(false, nil, "This backup already has an access key.", "KEY_EXISTS")
 	case errors.Is(err, keystore.ErrNoLogin):
 		return encodeResponse(false, nil, "This connection has no saved login on this device.", "LOGIN_NOT_FOUND")
 	case errors.Is(err, keystore.ErrLoginInUse):
@@ -160,14 +162,15 @@ func createLocal(path string, key []byte) (string, error) {
 		return "", err
 	}
 	defer wipe(normalized)
-	v, err := vault.CreateWithKey(path, key, keystore.RecoveryKEK(normalized))
+	// The recovery state is saved with the vault itself: a vault without it would
+	// open, but no backup would ever get the recovery key.
+	v, err := vault.CreateWithKey(path, key, keystore.RecoveryKEK(normalized), func(d *vault.Data) {
+		keystore.ApplyRotation(d, keystore.Rotation{Password: keystore.RecoveryBackupPassword(normalized)})
+	})
 	if err != nil {
 		return "", err
 	}
 	setKeyVault(v)
-	if err := setRecoveryState(normalized); err != nil {
-		return "", err
-	}
 	return display, nil
 }
 
@@ -193,16 +196,6 @@ func VaultCreateLocal(inputJSON string) string {
 		return keyFail(err)
 	}
 	return encodeResponse(true, map[string]any{"recoveryKey": display}, "", "")
-}
-
-// setRecoveryState records the recovery-derived backup password and marks the
-// new recovery key unconfirmed.
-func setRecoveryState(normalized []byte) error {
-	s := keyStore()
-	if err := s.SetRecoveryPassword(keystore.RecoveryBackupPassword(normalized)); err != nil {
-		return err
-	}
-	return s.SetRecoveryPending(true)
 }
 
 // OpenDeviceKeyVault opens the password-free vault at path with the device

@@ -25,6 +25,9 @@ func browserKeyFail(err error) string {
 	if errors.Is(err, keystore.ErrNoKey) {
 		return encodeResponseJSON(false, nil, "This backup has no access key on this device.", "KEY_NOT_FOUND")
 	}
+	if errors.Is(err, keystore.ErrKeyExists) {
+		return encodeResponseJSON(false, nil, "This backup already has an access key.", "KEY_EXISTS")
+	}
 	if errors.Is(err, keystore.ErrNoVault) {
 		return encodeResponseJSON(false, nil, "Sign in first.", "NOT_SIGNED_IN")
 	}

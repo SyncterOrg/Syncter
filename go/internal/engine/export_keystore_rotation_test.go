@@ -271,7 +271,7 @@ func TestConvertKeepsPasswordWhenABackupFails(t *testing.T) {
 	if err := reopened.Unlock("old-password"); err != nil {
 		t.Fatalf("the password no longer opens the vault: %v", err)
 	}
-	if reopened.Record.Passwordless {
+	if rec, err := vault.Load(vaultPath); err != nil || rec.Passwordless {
 		t.Fatal("the vault changed to password-free after a failed convert")
 	}
 	setKeyVault(reopened)

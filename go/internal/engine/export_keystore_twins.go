@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 )
 
 // withBackupSecret returns inputJSON with secretField set to the key the
@@ -162,7 +164,7 @@ func RcloneBackupAdvancedByBackupContext(ctx context.Context, inputJSON string) 
 func RcloneInitForBackup(remoteName, path, backupID string) string {
 	s := keyStore()
 	if s.Has(backupID) {
-		return encodeResponse(false, nil, "This backup already has an access key.", "KEY_EXISTS")
+		return keyFail(keystore.ErrKeyExists)
 	}
 	if err := s.CreatePassword(backupID); err != nil {
 		return keyFail(err)

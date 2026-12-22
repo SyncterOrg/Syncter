@@ -236,7 +236,7 @@ func TestBundleErrorsCarryNoSecret(t *testing.T) {
 
 func TestNoAccountUsesVaultForSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vault.json")
-	v, err := vault.CreateWithKey(path, bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32))
+	v, err := vault.CreateWithKey(path, bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
