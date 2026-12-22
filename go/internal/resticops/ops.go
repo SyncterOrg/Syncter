@@ -30,7 +30,7 @@ func lock(ctx context.Context, repo *client_adapter.Repository, exclusive bool) 
 			unlock, lockedCtx, err = client_adapter.LockRepository(ctx, repo, exclusive)
 		}
 	}
-	if client_adapter.IsInvalidLock(err) {
+	if client_adapter.IsInvalidData(err) {
 		return nil, nil, &Error{Code: "LOCK_DAMAGED", Err: errors.New(
 			"a lock file of this backup is damaged; when no other device uses the backup, remove all locks and try again")}
 	}

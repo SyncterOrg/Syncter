@@ -33,6 +33,9 @@ type OpenOptions struct {
 	// KeyHint is the ID of the key that unlocked this repository last time.
 	// Trying it first skips listing and trying every key.
 	KeyHint string
+	// SkipIndex leaves the index unread. A damaged index must not stop the
+	// repair that replaces it, and some callers read it after locking.
+	SkipIndex bool
 	// Logf receives non-fatal diagnostics (may be nil).
 	Logf func(format string, args ...any)
 }
@@ -82,6 +85,9 @@ func OpenRepository(ctx context.Context, be *backend.RcloneBackend, password str
 	}
 
 	UseCache(repo, be, logf)
+	if opts.SkipIndex {
+		return repo, nil
+	}
 
 	if err := repo.LoadIndex(ctx, nil); err != nil {
 		return nil, fmt.Errorf("failed to load index: %w", err)
