@@ -65,7 +65,7 @@ func b7Snapshots(t *testing.T, root string) []snapshotInfo {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snaps, err := repositorySnapshots(ctx, repo)
+	snaps, _, err := repositorySnapshots(ctx, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,12 +368,7 @@ func TestFilePinLifecycle(t *testing.T) {
 	if !pinEnv.Success {
 		t.Fatalf("pin: %s (%s)", pinEnv.Error, pinEnv.Code)
 	}
-	var pin struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(pinEnv.Data, &pin); err != nil {
-		t.Fatal(err)
-	}
+	pin := pinIn(t, pinEnv)
 	waitPinState(t, "pinned")
 
 	items := b7Items(t, base+"/keep", true)
@@ -455,7 +450,7 @@ func TestPinLimitMakesNewPinWait(t *testing.T) {
 	}
 	defer TransfersStop()
 
-	if env := decodeLocations(t, FilesSetPinLimit(`{"bytes":1}`)); !env.Success {
+	if env := decodeLocations(t, FilesSetPinLimit(`{"limit_bytes":1}`)); !env.Success {
 		t.Fatalf("limit: %s", env.Error)
 	}
 	if env := decodeLocations(t, FilesPin(filesJSON(t, map[string]any{"id": base + "/keep/big.txt"}))); !env.Success {
@@ -476,7 +471,7 @@ func TestPinLimitMakesNewPinWait(t *testing.T) {
 		t.Fatalf("pin job not waiting: %s", list.Data)
 	}
 
-	if env := decodeLocations(t, FilesSetPinLimit(`{"bytes":0}`)); !env.Success {
+	if env := decodeLocations(t, FilesSetPinLimit(`{"limit_bytes":0}`)); !env.Success {
 		t.Fatalf("clear limit: %s", env.Error)
 	}
 	waitPinState(t, "pinned")
@@ -541,10 +536,7 @@ func TestFolderPinUsesSyncPair(t *testing.T) {
 	if !pinEnv.Success {
 		t.Fatalf("pin folder: %s (%s)", pinEnv.Error, pinEnv.Code)
 	}
-	var pin struct {
-		ID string `json:"id"`
-	}
-	_ = json.Unmarshal(pinEnv.Data, &pin)
+	pin := pinIn(t, pinEnv)
 	waitPinState(t, "pinned")
 
 	for name, want := range map[string]string{"one.txt": "one", "two.txt": "two"} {
@@ -715,8 +707,8 @@ func TestNameIndexOnSearchRefreshOff(t *testing.T) {
 	if !off.Success {
 		t.Fatalf("index off: %s", off.Error)
 	}
-	if hits := searchNames(t, "final"); len(hits) != 0 {
-		t.Fatalf("names kept after index off: %+v", hits)
+	if env := decodeLocations(t, FilesSearch(`{"query":"final"}`)); env.Code != "INDEX_OFF" {
+		t.Fatalf("search with no index = %s (%s), want INDEX_OFF", env.Data, env.Code)
 	}
 
 	local := decodeLocations(t, FilesIndexOn(`{"id":"local:home"}`))

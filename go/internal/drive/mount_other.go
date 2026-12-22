@@ -8,3 +8,5 @@ func mountDrive(string, string, int, string) (MountResult, error) {
 }
 
 func unmountDrive(string) error { return nil }
+
+func mountedDrive(mountState, int) (MountResult, bool) { return MountResult{}, false }

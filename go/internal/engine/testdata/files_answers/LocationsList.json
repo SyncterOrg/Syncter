@@ -1,0 +1,73 @@
+{
+  "data": {
+    "locations": [
+      {
+        "backend": "local",
+        "capabilities": {
+          "read": true,
+          "write": true,
+          "rename": true,
+          "move": true,
+          "delete": true,
+          "delete_forever": false,
+          "server_copy": false,
+          "system_trash": true,
+          "own_trash": false,
+          "versioning": false,
+          "public_link": false,
+          "needs_network": false
+        },
+        "id": "local:documents",
+        "kind": "local",
+        "root": "/home/ada/Documents"
+      },
+      {
+        "backend": "local",
+        "capabilities": {
+          "read": true,
+          "write": true,
+          "rename": true,
+          "move": true,
+          "delete": true,
+          "delete_forever": false,
+          "server_copy": false,
+          "system_trash": true,
+          "own_trash": false,
+          "versioning": false,
+          "public_link": false,
+          "needs_network": false
+        },
+        "id": "local:home",
+        "kind": "local",
+        "root": "/home/ada"
+      },
+      {
+        "backend": "webdav",
+        "capabilities": {
+          "read": true,
+          "write": true,
+          "rename": true,
+          "move": true,
+          "delete": true,
+          "delete_forever": true,
+          "server_copy": false,
+          "system_trash": false,
+          "own_trash": false,
+          "versioning": false,
+          "public_link": false,
+          "needs_network": true
+        },
+        "id": "conn:7c17991a4324c42c",
+        "kind": "conn"
+      }
+    ],
+    "needs_access": [
+      {
+        "id": "local:downloads",
+        "root": "/home/ada/Downloads"
+      }
+    ]
+  },
+  "exit_code": 0,
+  "success": true
+}

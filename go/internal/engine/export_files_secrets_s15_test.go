@@ -54,7 +54,7 @@ func TestFilesExportsPrintNoSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snaps, err := repositorySnapshots(repoTarget{Remote: "local", Path: root}.context(ctx), repo)
+	snaps, _, err := repositorySnapshots(repoTarget{Remote: "local", Path: root}.context(ctx), repo)
 	if err != nil {
 		t.Fatal(err)
 	}

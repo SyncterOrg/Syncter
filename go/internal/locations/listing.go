@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	fsx "github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/operations"
@@ -72,6 +74,11 @@ const (
 var (
 	errListingNotFound = &Error{Code: "LISTING_NOT_FOUND", Message: "listing not found or already finished"}
 	errCancelled       = &Error{Code: "CANCELLED", Message: "listing cancelled"}
+
+	// ErrKeptOnly ends a listing that could only give what this device keeps of
+	// the folder, because its storage is out of reach. It is no failure: the
+	// items count, and the listing is not reused.
+	ErrKeptOnly = errors.New("the storage is out of reach; only the kept items are listed")
 )
 
 // StartOptions says how a listing is cached.
@@ -231,7 +238,8 @@ func (l *listing) takeLocked() (out []Item, done bool, err error) {
 }
 
 // Next returns the next batch of a listing and whether it is the last one.
-// It waits up to BatchWait for a full batch.
+// It waits up to BatchWait for a full batch. The last batch of a listing that
+// ended with ErrKeptOnly comes with that error.
 func (m *Listings) Next(id string) ([]Item, bool, error) {
 	m.mu.Lock()
 	now := m.now()
@@ -281,8 +289,11 @@ func (m *Listings) finishBatch(id string, out []Item, done bool, err error) ([]I
 		return out, false, nil
 	}
 	m.drop(id)
+	if errors.Is(err, ErrKeptOnly) {
+		return out, true, ErrKeptOnly
+	}
 	if err != nil {
-		return nil, true, classify(err)
+		return nil, true, ReadError(err)
 	}
 	return out, true, nil
 }
@@ -324,6 +335,27 @@ func (m *Listings) sweepLocked(now time.Time) {
 	}
 }
 
+// Forget drops the stored listings that a change of item can make wrong: the one
+// of the folder that holds it, its own, and those below it.
+func (m *Listings) Forget(item ID) {
+	own := item.Format()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.cache, item.WithRel(parentRel(item.Rel)).Format())
+	for key := range m.cache {
+		if key == own || strings.HasPrefix(key, own+"/") {
+			delete(m.cache, key)
+		}
+	}
+}
+
+// ForgetAll drops every stored listing.
+func (m *Listings) ForgetAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	clear(m.cache)
+}
+
 // putCache stores a finished listing, evicting the oldest folder when full.
 func (m *Listings) putCache(key string, items []Item, listedAt time.Time) {
 	m.mu.Lock()
@@ -341,26 +373,48 @@ func (m *Listings) putCache(key string, items []Item, listedAt time.Time) {
 	m.cache[key] = cachedFolder{items: items, listedAt: listedAt}
 }
 
-// classify keeps a *Error and turns anything else into LIST_ERROR.
-func classify(err error) error {
+// ReadError keeps a *Error and turns any other error of a storage into one the
+// person can read. The storage's own text can name hosts and accounts, so it
+// goes to the debug log only.
+func ReadError(err error) *Error {
 	var le *Error
 	if errors.As(err, &le) {
 		return le
 	}
-	return &Error{Code: "LIST_ERROR", Message: err.Error()}
+	debuglog.Printf("[Locations] storage: %v", err)
+	if AccessRefused(err) {
+		return &Error{Code: "CAPABILITY_DENIED", Message: "the storage does not allow this"}
+	}
+	return &Error{Code: "LIST_ERROR", Message: "the storage did not answer"}
+}
+
+// ServerTimes makes the storages opened with the returned context report the
+// time they stored a file. S3 and some others keep the file's own time apart
+// and give it only for one more request per file.
+func ServerTimes(ctx context.Context) context.Context {
+	ctx, ci := fsx.AddConfig(ctx)
+	ci.UseServerModTime = true
+	return ctx
 }
 
 // ListFolder returns a producer that lists the folder r with rclone. Recursive
-// lists every level and is never cached by the caller.
+// lists every level and is never cached by the caller. The change times are the
+// storage's own (ServerTimes), and the type comes from the name: the exact ones
+// cost one request per file on some storages.
 func ListFolder(r Resolved, recursive bool) Producer {
 	return func(ctx context.Context, emit func(Item)) error {
+		ctx = ServerTimes(ctx)
 		rfs, err := rclone.NewRcloneFS(ctx, r.Remote, r.Path())
 		if err != nil {
 			return notFoundOr(err)
 		}
-		opt := &operations.ListJSONOpt{Recurse: recursive}
+		opt := &operations.ListJSONOpt{Recurse: recursive, NoMimeType: true}
 		err = operations.ListJSON(rfs.OpContext(ctx), rfs.Fs, "", opt, func(it *operations.ListJSONItem) error {
 			rel := JoinRel(r.ID.Rel, it.Path)
+			mime := "inode/directory"
+			if !it.IsDir {
+				mime = fsx.MimeTypeFromName(it.Name)
+			}
 			emit(Item{
 				ID:       r.ID.WithRel(rel).Format(),
 				Name:     it.Name,
@@ -368,7 +422,7 @@ func ListFolder(r Resolved, recursive bool) Producer {
 				IsFolder: it.IsDir,
 				Size:     max(it.Size, 0),
 				Modified: formatTime(it.ModTime.When),
-				MIME:     it.MimeType,
+				MIME:     mime,
 			})
 			return nil
 		})
@@ -383,7 +437,7 @@ func notFoundOr(err error) error {
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fsx.ErrorDirNotFound) {
 		return &Error{Code: "NOT_FOUND", Message: "folder not found"}
 	}
-	return classify(err)
+	return ReadError(err)
 }
 
 func formatTime(t time.Time) string {

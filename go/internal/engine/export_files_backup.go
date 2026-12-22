@@ -5,10 +5,12 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +18,8 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -28,15 +32,95 @@ import (
 // device cache. Tests read it to show that a second listing reads none.
 var treeRepositoryReads atomic.Int64
 
-// treeDiskCache is the device copy of backup trees, keyed by tree ID.
+// treeDiskCache is the device copy of backup trees.
 func treeDiskCache() locations.TreeCache {
 	return locations.TreeCache{Dir: filepath.Join(appdirs.CacheDir(), "backup-trees")}
 }
 
+// versionsDir is the folder of the version indexes.
+func versionsDir() string {
+	return filepath.Join(appdirs.CacheDir(), "versions")
+}
+
+// repositoryTokenOf is the token of the repository a request with ctx reads.
+func repositoryTokenOf(ctx context.Context) string {
+	if t, ok := otherTarget(ctx); ok {
+		return locations.RepositoryToken(t.Remote, t.Path)
+	}
+	repoStateMu.RLock()
+	defer repoStateMu.RUnlock()
+	return locations.RepositoryToken(currentBackendRemote, currentBackendPath)
+}
+
+// FilesForget removes what this device remembers of the names in backups and
+// connections: folders of backups it has read, the version lists, the name
+// index, and copies of files that were opened. With place it covers one backup
+// ("snap:<token>") or connection ("conn:<token>"), for when that is removed;
+// with all it covers everything, for sign-out. Items kept on this device stay.
+func FilesForget(inputJSON string) string {
+	var req struct {
+		Place string `json:"place"`
+		All   bool   `json:"all"`
+	}
+	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
+		return encodeResponse(false, nil, "invalid JSON: "+err.Error(), "INVALID_INPUT")
+	}
+	if req.All == (req.Place != "") {
+		return encodeResponse(false, nil, "name a place, or all", "INVALID_INPUT")
+	}
+	st, err := openDriveStore()
+	if err != nil {
+		return encodeResponse(false, nil, "the database could not be opened", "STORE_ERROR")
+	}
+	defer st.Close()
+
+	places := []string{req.Place}
+	backups := []string{}
+	if req.All {
+		if places, err = st.IndexPlaces(); err != nil {
+			return encodeResponse(false, nil, "the index settings could not be read", "STORE_ERROR")
+		}
+		backups = append(backups, "") // every repository
+	} else {
+		id, err := indexPlaceID(req.Place)
+		if err != nil {
+			return locationsFailure(err)
+		}
+		places[0] = indexPlace(id)
+		if id.Kind == locations.KindSnap {
+			backups = append(backups, id.Head)
+		}
+	}
+	var failed error
+	for _, place := range places {
+		stopIndexRun(place)
+		failed = errors.Join(failed, st.SetIndexPlace(place, false, ""))
+	}
+	for _, token := range backups {
+		failed = errors.Join(failed, treeDiskCache().Forget(token), locations.ForgetVersionIndexes(versionsDir(), token))
+	}
+	if req.All {
+		locations.Default.ForgetAll()
+		failed = errors.Join(failed, os.RemoveAll(filepath.Join(appdirs.CacheDir(), "files")))
+	}
+	if failed != nil {
+		debuglog.Printf("[Files] forget: %v", failed)
+		return encodeResponse(false, nil, "some remembered names could not be removed from this device", "IO_ERROR")
+	}
+	return encodeResponse(true, nil, "", "")
+}
+
+// repoError reports a backup repository that could not be read. The raw text
+// can name hosts and paths, so it goes only to the debug log.
+func repoError(step string, err error) error {
+	debuglog.Printf("[files] backup: %s: %v", step, err)
+	return &locations.Error{Code: "REPO_ERROR", Message: "the backup could not be read"}
+}
+
 // diskTree returns the tree with ID id from the device cache. A tree that
 // cannot be read again is a miss, and the repository is asked.
-func diskTree(id client_adapter.ID) (*client_adapter.Tree, bool) {
-	b, ok := treeDiskCache().Load(id.String())
+func diskTree(ctx context.Context, id client_adapter.ID) (*client_adapter.Tree, bool) {
+	b, ok := treeDiskCache().Load(repositoryTokenOf(ctx), id.String())
 	if !ok {
 		return nil, false
 	}
@@ -49,12 +133,41 @@ func diskTree(id client_adapter.ID) (*client_adapter.Tree, bool) {
 
 // keepDiskTree stores a tree on the device. A failure only costs a later read
 // from the repository, so it is not reported.
-func keepDiskTree(id client_adapter.ID, t *client_adapter.Tree) {
+func keepDiskTree(ctx context.Context, id client_adapter.ID, t *client_adapter.Tree) {
 	b, err := json.Marshal(t)
 	if err != nil {
 		return
 	}
-	_ = treeDiskCache().Store(id.String(), b)
+	_ = treeDiskCache().Store(repositoryTokenOf(ctx), id.String(), b)
+}
+
+// errNotInSnapshot says a snapshot does not hold the folder asked for. Any other
+// error of snapshotTree means the repository could not be read.
+var errNotInSnapshot = errors.New("not in this snapshot")
+
+// snapshotTree loads the folder absDir ("/" for the top) of a snapshot.
+func snapshotTree(ctx context.Context, repo *client_adapter.Repository, sn *client_adapter.Snapshot, absDir string) (*client_adapter.Tree, error) {
+	tree, err := cachedLoadTree(ctx, repo, *sn.Tree)
+	for _, part := range strings.Split(absDir, "/") {
+		if err != nil {
+			return nil, err
+		}
+		if part == "" {
+			continue
+		}
+		var next *client_adapter.ID
+		for _, n := range tree.Nodes {
+			if n.Name == part && n.Type == client_adapter.NodeTypeDir {
+				next = n.Subtree
+				break
+			}
+		}
+		if next == nil {
+			return nil, errNotInSnapshot
+		}
+		tree, err = cachedLoadTree(ctx, repo, *next)
+	}
+	return tree, err
 }
 
 // snapshotInfo is a snapshot of a repository with the time it was taken.
@@ -65,22 +178,23 @@ type snapshotInfo struct {
 }
 
 // repositorySnapshots lists every snapshot of the open repository, newest
-// first. shortcut: reads each snapshot file on every call; upgrade: keep the
+// first, and counts those that cannot be read. shortcut: reads each snapshot file on every call; upgrade: keep the
 // newest snapshot per repository generation.
-func repositorySnapshots(ctx context.Context, repo *client_adapter.Repository) ([]snapshotInfo, error) {
-	var out []snapshotInfo
-	err := client_adapter.ForAllSnapshots(ctx, repo, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
+func repositorySnapshots(ctx context.Context, repo *client_adapter.Repository) (out []snapshotInfo, unreadable int, err error) {
+	err = client_adapter.ForAllSnapshots(ctx, repo, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
 		if err != nil || sn == nil {
+			debuglog.Printf("[Files] a backup version cannot be read: %v", err)
+			unreadable++
 			return nil
 		}
 		out = append(out, snapshotInfo{id: id, sn: sn, time: sn.Time})
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	sortSnapshotsNewestFirst(out)
-	return out, nil
+	return out, unreadable, nil
 }
 
 func sortSnapshotsNewestFirst(s []snapshotInfo) {
@@ -92,33 +206,69 @@ func sortSnapshotsNewestFirst(s []snapshotInfo) {
 	})
 }
 
-// snapshotGone returns a test for the names in folder absDir that are not in
-// the newest snapshot of repo. It returns nil when snapID is the newest
-// snapshot: nothing has been deleted since it.
+// series names the backups that belong together: the same folders of the same
+// device. Another device or other folders in the repository say nothing about
+// what this one still has.
+func (s snapshotInfo) series() string {
+	paths := slices.Clone(s.sn.Paths)
+	slices.Sort(paths)
+	return s.sn.Hostname + "\x00" + strings.Join(paths, "\x00")
+}
+
+// newestOfSeries keeps the newest snapshot of each series. snaps is newest first.
+func newestOfSeries(snaps []snapshotInfo) []snapshotInfo {
+	var out []snapshotInfo
+	seen := map[string]bool{}
+	for _, s := range snaps {
+		if key := s.series(); !seen[key] {
+			seen[key] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// snapshotGone returns a test for the names in folder absDir of a snapshot that
+// the newest backup of the same folders does not have any more. It returns nil
+// when snapID is that newest one: nothing has been deleted since it. An error
+// means that nothing can be said.
 func snapshotGone(ctx context.Context, repo *client_adapter.Repository, snapID, absDir string) (func(name string) bool, error) {
-	snaps, err := repositorySnapshots(ctx, repo)
+	snaps, _, err := repositorySnapshots(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	if len(snaps) == 0 || snaps[0].id.String() == snapID {
+	at := slices.IndexFunc(snaps, func(s snapshotInfo) bool { return s.id.String() == snapID })
+	if at < 0 {
 		return nil, nil
 	}
-	latest := snaps[0]
+	latest := snaps[slices.IndexFunc(snaps, func(s snapshotInfo) bool { return s.series() == snaps[at].series() })]
+	if latest.id == snaps[at].id {
+		return nil, nil
+	}
 	names := map[string]bool{}
-	tree, err := loadTreeAtPath(ctx, repo, latest.id.String(), latest.sn.Tree, absDir)
-	if err == nil {
-		for _, n := range tree.Nodes {
-			names[n.Name] = true
-		}
+	tree, err := snapshotTree(ctx, repo, latest.sn, absDir)
+	if errors.Is(err, errNotInSnapshot) {
+		return func(string) bool { return true }, nil // the whole folder is gone
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range tree.Nodes {
+		names[n.Name] = true
 	}
 	return func(name string) bool { return !names[name] }, nil
 }
 
-// versionsProgress is the state of the running find-all-versions scan.
-var versionsProgress struct {
-	sync.Mutex
-	active        bool
+// versionScan is one find-all-versions search that is going on.
+type versionScan struct {
+	request       string
 	scanned, want int
+}
+
+// versionScans holds the searches that run, the newest last.
+var versionScans struct {
+	sync.Mutex
+	running []*versionScan
 }
 
 // versionsKind is the opcancel kind of a find-all-versions scan.
@@ -145,36 +295,38 @@ func FilesVersions(inputJSON string) string {
 	if r.ID.Rel == "" {
 		return encodeResponse(false, nil, "pick an item inside the backup, not the backup itself", "INVALID_INPUT")
 	}
-	pwd, ok := knownRepoPassword(r.Repo.Remote, r.Repo.Path)
+	pwd, ok := backupPassword(r)
 	if !ok {
 		return encodeResponse(false, nil, "connect the repository first", "REPOSITORY_NOT_CONNECTED")
 	}
 	ctx, done := opcancel.StartOwned(context.Background(), versionsKind, req.RequestID)
 	defer done()
-	versions, err := findVersions(ctx, r, pwd)
+	versions, unreadable, err := findVersions(ctx, r, pwd, req.RequestID)
 	if err != nil {
 		if ctx.Err() != nil {
 			return encodeResponse(false, nil, "the version search was cancelled", "CANCELLED")
 		}
 		return locationsFailure(err)
 	}
-	return encodeResponse(true, map[string]any{"versions": versions}, "", "")
+	return encodeResponse(true, map[string]any{"versions": versions, "unreadable_count": unreadable}, "", "")
 }
 
 // findVersions returns every snapshot version of r's path, newest first. Only
-// snapshots the cached index has not read are opened.
-func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]locations.Version, error) {
+// snapshots the cached index has not read are opened. unreadable counts the
+// snapshots that cannot be read at all. request names the search in
+// FilesVersionsProgress.
+func findVersions(ctx context.Context, r locations.Resolved, pwd, request string) (versions []locations.Version, unreadable int, err error) {
 	ctx = repoTarget{Remote: r.Repo.Remote, Path: r.Repo.Path}.context(ctx)
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
-		return nil, &locations.Error{Code: "REPO_ERROR", Message: err.Error()}
+		return nil, 0, repoError("open", err)
 	}
-	snaps, err := repositorySnapshots(ctx, repo)
+	snaps, unreadable, err := repositorySnapshots(ctx, repo)
 	if err != nil {
-		return nil, &locations.Error{Code: "REPO_ERROR", Message: err.Error()}
+		return nil, 0, repoError("list snapshots", err)
 	}
 	repoTok := locations.RepositoryToken(r.Repo.Remote, r.Repo.Path)
-	file := locations.VersionIndexPath(filepath.Join(appdirs.CacheDir(), "versions"), repoTok, r.ID.Rel)
+	file := locations.VersionIndexPath(versionsDir(), repoTok, r.ID.Rel)
 	idx := locations.LoadVersionIndex(file, r.ID.Rel)
 
 	all := make([]string, 0, len(snaps))
@@ -188,13 +340,14 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]loca
 		want[id] = true
 	}
 
-	versionsProgress.Lock()
-	versionsProgress.active, versionsProgress.scanned, versionsProgress.want = true, 0, len(missing)
-	versionsProgress.Unlock()
+	scan := &versionScan{request: request, want: len(missing)}
+	versionScans.Lock()
+	versionScans.running = append(versionScans.running, scan)
+	versionScans.Unlock()
 	defer func() {
-		versionsProgress.Lock()
-		versionsProgress.active = false
-		versionsProgress.Unlock()
+		versionScans.Lock()
+		versionScans.running = slices.DeleteFunc(versionScans.running, func(s *versionScan) bool { return s == scan })
+		versionScans.Unlock()
 	}()
 
 	// The index is saved even when the scan stops: only snapshots that were
@@ -209,21 +362,21 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]loca
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		v, found, err := versionAt(ctx, repo, s, r, repoTok)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if found {
 			idx.Versions = append(idx.Versions, v)
 		}
 		idx.Read = append(idx.Read, s.id.String())
-		versionsProgress.Lock()
-		versionsProgress.scanned++
-		versionsProgress.Unlock()
+		versionScans.Lock()
+		scan.scanned++
+		versionScans.Unlock()
 	}
-	versions := append([]locations.Version(nil), idx.Versions...)
+	versions = append([]locations.Version(nil), idx.Versions...)
 	// Version times are whole seconds; the snapshot list keeps the full time,
 	// so two backups in the same second still come out newest first.
 	rank := make(map[string]int, len(snaps))
@@ -233,7 +386,7 @@ func findVersions(ctx context.Context, r locations.Resolved, pwd string) ([]loca
 	sort.SliceStable(versions, func(i, j int) bool {
 		return rank[versions[i].Snapshot] < rank[versions[j].Snapshot]
 	})
-	return versions, nil
+	return versions, unreadable, nil
 }
 
 // pruneVersionIndex drops the versions and reads of snapshots that the
@@ -264,12 +417,12 @@ func pruneVersionIndex(idx locations.VersionIndex, all []string) locations.Versi
 func versionAt(ctx context.Context, repo *client_adapter.Repository, s snapshotInfo, r locations.Resolved, repoTok string) (locations.Version, bool, error) {
 	parent, base := path.Split(r.ID.Rel)
 	absDir := "/" + strings.TrimSuffix(parent, "/")
-	tree, err := loadTreeAtPath(ctx, repo, s.id.String(), s.sn.Tree, absDir)
+	tree, err := snapshotTree(ctx, repo, s.sn, absDir)
+	if errors.Is(err, errNotInSnapshot) {
+		return locations.Version{}, false, nil
+	}
 	if err != nil {
-		if strings.Contains(err.Error(), "not found") {
-			return locations.Version{}, false, nil
-		}
-		return locations.Version{}, false, err
+		return locations.Version{}, false, repoError("find versions", err)
 	}
 	for _, n := range tree.Nodes {
 		if n.Name != base {
@@ -298,50 +451,52 @@ func FilesVersionsCancel(requestID string) string {
 	return encodeResponse(true, map[string]any{"cancelled": n}, "", "")
 }
 
-// FilesVersionsProgress reports the running version search: whether one runs,
-// and how many of the snapshots it must read are read so far.
+// FilesVersionsProgress reports the version search that started last: whether one
+// runs, its request_id, and how many of the snapshots it must read are read.
 func FilesVersionsProgress() string {
-	versionsProgress.Lock()
-	defer versionsProgress.Unlock()
+	versionScans.Lock()
+	defer versionScans.Unlock()
+	var last versionScan
+	if n := len(versionScans.running); n > 0 {
+		last = *versionScans.running[n-1]
+	}
 	return encodeResponse(true, map[string]any{
-		"active":  versionsProgress.active,
-		"scanned": versionsProgress.scanned,
-		"total":   versionsProgress.want,
+		"active":     len(versionScans.running) > 0,
+		"request_id": last.request,
+		"scanned":    last.scanned,
+		"total":      last.want,
 	}, "", "")
 }
 
-// stageRestore copies the backup item of a restore job into a new staging
-// folder, named for the destination, and returns that item's path. A name that
-// is taken there gets the snapshot date: "name (2026-12-22).ext".
-func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolved) (string, string, error) {
-	src, err := resolveLocation(j.Source)
+// stageRestore copies the backup item of a restore job into the staging folder
+// of s, named for the destination, and returns that item's path. A name that is
+// taken there gets the snapshot date, unless the item replaces what is there.
+func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolved, s transfers.Staging) (string, error) {
+	src, wait, err := resolveOrWait(j.Source)
 	if err != nil {
-		return "", "", err
+		return "", jobError(err, wait)
+	}
+	staged := s.Dir
+	count := &restoreCount{}
+	var noRoom error
+	fail := func(err error) (string, error) {
+		if noRoom != nil {
+			err = noRoom
+		}
+		return "", err
 	}
 	if src.ID.Kind != locations.KindSnap || src.Repo == nil {
-		return "", "", &locations.Error{Code: "INVALID_INPUT", Message: "only a backup item can be restored"}
+		return fail(&locations.Error{Code: "INVALID_INPUT", Message: "only a backup item can be restored"})
 	}
-	pwd, ok := knownRepoPassword(src.Repo.Remote, src.Repo.Path)
+	pwd, ok := backupPassword(src)
 	if !ok {
-		return "", "", &locations.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "connect the repository first"}
-	}
-	root := filepath.Join(appdirs.CacheDir(), "restore")
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return "", "", &locations.Error{Code: "IO_ERROR", Message: "the restore could not start"}
-	}
-	staged, err := os.MkdirTemp(root, "job-")
-	if err != nil {
-		return "", "", &locations.Error{Code: "IO_ERROR", Message: "the restore could not start"}
-	}
-	fail := func(err error) (string, string, error) {
-		_ = os.RemoveAll(staged)
-		return "", "", err
+		return fail(&locations.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "connect the repository first"})
 	}
 
 	rctx := repoTarget{Remote: src.Repo.Remote, Path: src.Repo.Path}.context(ctx)
 	repo, err := initRepo(rctx, pwd)
 	if err != nil {
-		return fail(&locations.Error{Code: "REPO_ERROR", Message: err.Error()})
+		return fail(repoError("open for restore", err))
 	}
 	parsed, err := client_adapter.ParseID(src.ID.Snapshot)
 	if err != nil {
@@ -351,34 +506,188 @@ func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolv
 	if err != nil {
 		return fail(&locations.Error{Code: "NOT_FOUND", Message: "load snapshot"})
 	}
-	restorer := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{Overwrite: 1})
+	restorer := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
+		Overwrite: 1,
+		Progress:  count,
+		// The size of the item is known here, and nothing is written yet.
+		Planned: func([]string) error {
+			noRoom = count.fits(staged, dst)
+			return noRoom
+		},
+	})
+	stop := count.report(s.Progress)
+	defer stop()
 	restorer.SelectFilter = resticops.SelectionFilter([]string{"/" + src.ID.Rel})
 	outcome, err := runRestorer(rctx, repo, restorer, staged)
 	if err != nil {
 		return fail(&locations.Error{Code: "IO_ERROR", Message: "the restore could not read the backup"})
 	}
+	// The item then comes with the error, so that what could be read is placed.
+	var incomplete error
 	if _, message := outcome.AddTo(map[string]any{}); message != "" {
-		return fail(&locations.Error{Code: "INCOMPLETE_RESTORE", Message: message})
+		incomplete = &locations.Error{Code: "INCOMPLETE_RESTORE", Message: message}
 	}
 
 	picked := filepath.Join(staged, filepath.FromSlash(src.ID.Rel))
 	if _, err := os.Lstat(picked); err != nil {
+		if incomplete != nil {
+			return fail(incomplete)
+		}
 		return fail(&locations.Error{Code: "NOT_FOUND", Message: "the item is not in the backup"})
 	}
-	name := path.Base(src.ID.Rel)
-	target := name
-	if _, exists, _ := locations.Stat(ctx, inFolder(dst, name)); exists {
-		target, err = datedName(ctx, dst, name, sn.Time)
+	name, target := path.Base(src.ID.Rel), s.Name
+	if target == "" {
+		target = name
+		_, taken, err := locations.Stat(ctx, inFolder(dst, name))
 		if err != nil {
 			return fail(err)
 		}
+		if taken && !s.Replace {
+			if target, err = datedName(ctx, dst, name, sn.Time); err != nil {
+				return fail(err)
+			}
+		}
+	}
+	if target != name {
 		renamed := filepath.Join(filepath.Dir(picked), target)
 		if err := os.Rename(picked, renamed); err != nil {
 			return fail(&locations.Error{Code: "IO_ERROR", Message: "the restore could not name the item"})
 		}
 		picked = renamed
 	}
-	return picked, staged, nil
+	return picked, incomplete
+}
+
+// restoreCount counts a restore as it runs.
+type restoreCount struct {
+	mu                      sync.Mutex
+	left                    map[string]uint64 // bytes to come, per file that is not done
+	bytes, total, items, of int64
+	planned                 bool
+}
+
+func (c *restoreCount) AddFile(size uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.planned { // the restore began again with a fresh index
+		c.left, c.bytes, c.total, c.items, c.of, c.planned = nil, 0, 0, 0, 0, false
+	}
+	c.of++
+	c.total += int64(size)
+}
+
+func (c *restoreCount) AddProgress(name string, _ client_adapter.RestoreItemAction, written, size uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bytes += int64(written)
+	left, begun := c.left[name]
+	if !begun {
+		left = size
+	}
+	if left <= written {
+		delete(c.left, name)
+		c.items++
+		return
+	}
+	if c.left == nil {
+		c.left = map[string]uint64{}
+	}
+	c.left[name] = left - written
+}
+
+func (c *restoreCount) AddSkippedFile(string, uint64) {}
+func (c *restoreCount) ReportDeletion(string)         {}
+
+// report passes the counts to progress about once a second, until stop.
+func (c *restoreCount) report(progress func(bytesDone, bytesTotal, itemsDone, itemsTotal int64)) (stop func()) {
+	send := func() {
+		c.mu.Lock()
+		bytes, total, items, of := c.bytes, c.total, c.items, c.of
+		c.mu.Unlock()
+		progress(bytes, total, items, of)
+	}
+	tick := time.NewTicker(time.Second)
+	done, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			select {
+			case <-tick.C:
+				send()
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() {
+		tick.Stop()
+		close(done)
+		<-ended
+		send()
+	}
+}
+
+// fits reports, once the size of a restore is known, whether the disk of dir
+// has room for it.
+func (c *restoreCount) fits(dir string, dst locations.Resolved) error {
+	c.mu.Lock()
+	need := c.total
+	c.planned = true
+	c.mu.Unlock()
+	free, known := locations.FreeBytes(dir)
+	switch {
+	case !known || need <= free:
+		return nil
+	case dst.Remote == "local":
+		return &locations.Error{Code: "DISK_FULL", Message: "there is not enough space on the destination"}
+	}
+	return &locations.Error{Code: "NOT_ENOUGH_SPACE", Message: "this device has no room for the temporary copy of the restore"}
+}
+
+// restoreCheckTime limits how long a check reads the size of a large folder.
+// The restore itself finds out before it writes anything.
+const restoreCheckTime = 10 * time.Second
+
+// checkRestore reports whether the backup item src can be read now, and whether
+// there is room for it on its way to dst.
+func checkRestore(ctx context.Context, src, dst locations.Resolved) error {
+	pwd, ok := backupPassword(src)
+	if !ok {
+		return &locations.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "connect the repository first"}
+	}
+	ctx = repoTarget{Remote: src.Repo.Remote, Path: src.Repo.Path}.context(ctx)
+	repo, err := initRepo(ctx, pwd)
+	if err != nil {
+		return repoError("open for restore", err)
+	}
+	parsed, err := client_adapter.ParseID(src.ID.Snapshot)
+	if err != nil {
+		return &locations.Error{Code: "INVALID_LOCATION", Message: "invalid snapshot ID"}
+	}
+	sn, err := getOrLoadSnapshot(ctx, repo, src.ID.Snapshot, parsed)
+	if err != nil {
+		return &locations.Error{Code: "NOT_FOUND", Message: "the backup version is not there any more"}
+	}
+	tree, err := snapshotTree(ctx, repo, sn, path.Dir("/"+src.ID.Rel))
+	if err != nil && !errors.Is(err, errNotInSnapshot) {
+		return repoError("check a restore", err)
+	}
+	if tree == nil || !slices.ContainsFunc(tree.Nodes, func(n *client_adapter.Node) bool { return n.Name == path.Base(src.ID.Rel) }) {
+		return &locations.Error{Code: "NOT_FOUND", Message: "the item is not in the backup"}
+	}
+	dir := dst.Path()
+	if dst.Remote != "local" {
+		dir = appdirs.CacheDir()
+	}
+	count := &restoreCount{}
+	sized := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{DryRun: true, Progress: count})
+	sized.SelectFilter = resticops.SelectionFilter([]string{"/" + src.ID.Rel})
+	sizeCtx, cancel := context.WithTimeout(ctx, restoreCheckTime)
+	defer cancel()
+	if _, err := sized.RestoreTo(sizeCtx, filepath.Join(dir, "none")); err != nil && sizeCtx.Err() == nil {
+		return repoError("check a restore", err)
+	}
+	return count.fits(dir, dst)
 }
 
 // inFolder is the entry named name inside the folder dst. dst.At takes a path
@@ -413,49 +722,7 @@ func datedName(ctx context.Context, dst locations.Resolved, name string, when ti
 	return "", &locations.Error{Code: "NAME_EXISTS", Message: "no free name for the restored item"}
 }
 
-// jobRemotes lists the rclone remotes a sync, pin or restore job uses, for the
-// queue's slot limits.
-func jobRemotes(j store.TransferJob) ([]string, error) {
-	var ends []locations.Resolved
-	switch j.Kind {
-	case transfers.KindSync:
-		a, err := pairSideResolved(j.Source)
-		if err != nil {
-			return nil, err
-		}
-		b, err := pairSideResolved(j.Dest)
-		if err != nil {
-			return nil, err
-		}
-		ends = append(ends, a, b)
-	case transfers.KindPin:
-		a, err := resolveLocation(j.Source)
-		if err != nil {
-			return nil, err
-		}
-		ends = append(ends, a, locations.Resolved{Remote: "local"})
-	case transfers.KindRestore:
-		a, err := resolveLocation(j.Source)
-		if err != nil {
-			return nil, err
-		}
-		b, err := resolveLocation(j.Dest)
-		if err != nil {
-			return nil, err
-		}
-		ends = append(ends, a, b)
-	}
-	var out []string
-	for _, e := range ends {
-		if !hasString(out, e.Remote) {
-			out = append(out, e.Remote)
-		}
-	}
-	return out, nil
-}
-
-// pairSideResolved resolves a pair side ID, which the generic resolver cannot
-// do for a local side.
+// pairSideResolved resolves a pair side ID from the database.
 func pairSideResolved(raw string) (locations.Resolved, error) {
 	id, err := locations.Parse(raw)
 	if err != nil {
@@ -467,19 +734,14 @@ func pairSideResolved(raw string) (locations.Resolved, error) {
 	// The sync pair stores its sides as "a0" and "b0"; the ID keeps "a" or "b".
 	side := id
 	side.Side = id.Side + "0"
-	r, err := pairResolved(side)
+	r, err := resolvePairSide(side, true)
+	var de *drive.Error
+	if errors.As(err, &de) {
+		return locations.Resolved{}, &locations.Error{Code: de.Code, Message: de.Message}
+	}
 	if err != nil {
 		return locations.Resolved{}, err
 	}
 	r.ID.Side = id.Side
 	return r, nil
-}
-
-func hasString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

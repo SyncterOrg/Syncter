@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,8 +40,9 @@ type Options struct {
 	// Catalog overrides the database catalog; tests use it. Nil reads the app
 	// database and the vault.
 	Catalog Catalog
-	// List reads one repository's snapshots with its password.
-	List    func(ctx context.Context, repo store.Repository, password string) ([]Snapshot, error)
+	// List reads one repository's snapshots with its password. unreadable
+	// counts the snapshots that it had to leave out.
+	List    func(ctx context.Context, repo store.Repository, password string) (snaps []Snapshot, unreadable int, err error)
 	Secrets Secrets
 	// WorkspaceBackup reports whether a backup belongs to a workspace. The
 	// drive does not list those until it checks restore approval itself.
@@ -57,6 +59,9 @@ type Status struct {
 	PortChanged bool   `json:"port_changed"`
 	Waiting     bool   `json:"waiting"`
 	LastError   string `json:"last_error,omitempty"`
+	// UnreadableCount is how many backup versions the drive does not show,
+	// because they cannot be read. It covers the backups opened so far.
+	UnreadableCount int `json:"unreadable_count"`
 }
 
 // Drive runs the WebDAV server while the scheduler lock is held by this
@@ -80,6 +85,10 @@ type Drive struct {
 	// names are the first path segments the server accepts besides the root:
 	// the drive name, and the name of the last mount until the next mount.
 	names []string
+	// snaps keeps each backup's snapshot list for a few seconds.
+	snaps map[string]snapshotList
+	// unreadable counts, by backup ID, the versions left out of its list.
+	unreadable map[string]int
 	// mountOS is the desktop side of Mount and Stop; tests replace it.
 	mountOS mountFuncs
 }
@@ -88,6 +97,9 @@ type Drive struct {
 type mountFuncs struct {
 	mount   func(dataDir, secret string, port int, name string) (MountResult, error)
 	unmount func(dataDir string) error
+	// mounted returns the mount a record describes when the desktop still has it.
+	// It reports false where mounting again gives the same mount.
+	mounted func(st mountState, port int) (MountResult, bool)
 }
 
 // New returns a drive with the given wiring. Nothing runs until Start or a
@@ -98,7 +110,7 @@ func New(opts Options) *Drive {
 	if d.cat == nil {
 		d.cat = &storeCatalog{d: d}
 	}
-	d.mountOS = mountFuncs{mount: mountDrive, unmount: unmountDrive}
+	d.mountOS = mountFuncs{mount: mountDrive, unmount: unmountDrive, mounted: mountedDrive}
 	return d
 }
 
@@ -147,6 +159,9 @@ func (d *Drive) Status() (Status, error) {
 	out.Port = d.port
 	out.PortChanged = d.portChanged
 	out.LastError = d.lastErr
+	for _, n := range d.unreadable {
+		out.UnreadableCount += n
+	}
 	if out.Port == 0 {
 		_ = d.withStore(func(st *store.Store) error {
 			out.Port = savedPort(st)
@@ -204,14 +219,15 @@ func (d *Drive) Stop() (Status, error) {
 	if err != nil {
 		return Status{}, &Error{Code: "STORE_ERROR", Message: err.Error()}
 	}
-	d.stopServing()
-	if err := d.opts.Secrets.Delete(); err != nil {
-		return Status{}, &Error{Code: "SECRET_UNAVAILABLE", Message: "the drive secret could not be removed"}
-	}
+	// The desktop asks the server while it unmounts, so the server stops after that.
 	if err := d.mountOS.unmount(d.opts.DataDir); err != nil {
 		d.setErr(err)
 	} else if err := removeMountState(d.opts.DataDir); err != nil {
 		d.setErr(err)
+	}
+	d.stopServing()
+	if err := d.opts.Secrets.Delete(); err != nil {
+		return Status{}, &Error{Code: "SECRET_UNAVAILABLE", Message: "the drive secret could not be removed"}
 	}
 	d.mu.Lock()
 	d.portChanged = false
@@ -416,9 +432,15 @@ func (d *Drive) Mount() (MountResult, error) {
 	if err != nil {
 		return MountResult{}, &Error{Code: "MOUNT_FAILED", Message: "the mount record could not be read"}
 	}
-	// A mount under an earlier name goes first. If it cannot be removed, the
+	key := mountKey(secret, port, name)
+	if hadPrev && prev.Key == key {
+		if res, ok := d.mountOS.mounted(prev, port); ok {
+			return res, nil
+		}
+	}
+	// A mount at an earlier address goes first. If it cannot be removed, the
 	// new mount still goes on; the failure is reported in last_error.
-	if hadPrev && prev.Name != name {
+	if hadPrev && prev.Key != key {
 		if err := d.mountOS.unmount(d.opts.DataDir); err != nil {
 			d.setErr(err)
 		}
@@ -427,7 +449,7 @@ func (d *Drive) Mount() (MountResult, error) {
 	if err != nil {
 		return MountResult{}, err
 	}
-	if err := saveMountState(d.opts.DataDir, mountState{Name: name, DriveLetter: res.DriveLetter, MountPoint: res.MountPoint}); err != nil {
+	if err := saveMountState(d.opts.DataDir, mountState{Name: name, Key: key, DriveLetter: res.DriveLetter, MountPoint: res.MountPoint}); err != nil {
 		return MountResult{}, &Error{Code: "MOUNT_FAILED", Message: "the mount could not be recorded"}
 	}
 	d.refreshNames()
@@ -439,37 +461,49 @@ func (d *Drive) Mount() (MountResult, error) {
 // drive, because its default setting does not send Basic over plain HTTP.
 // Loopback host names only: this blocks DNS rebinding.
 //
-// After the check, a leading drive-name folder (/<name>/) is removed, so the
-// root and the named folder address the same tree. names gives the accepted
-// names when a request arrives.
+// The secret segment and a leading drive-name folder (/<name>/) are the prefix
+// of the request: the root and the named folder address the same tree, and the
+// answers repeat the prefix. names gives the accepted names when a request
+// arrives.
 func authorize(secret string, names func() []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !loopbackHost(r.Host) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+		accepted := names()
+		strip := func(p string) string {
+			if rest, ok := stripSecretPath(p, secret); ok {
+				p = rest
+			}
+			return stripNamePath(p, accepted)
+		}
 		if _, pass, ok := r.BasicAuth(); !ok || !secretMatches(pass, secret) {
-			rest, ok := stripSecretPath(r.URL.Path, secret)
-			if !ok {
+			if _, ok := stripSecretPath(r.URL.Path, secret); !ok {
 				w.Header().Set("WWW-Authenticate", `Basic realm="Syncter", charset="UTF-8"`)
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
-			r.URL.Path = rest
-			r.URL.RawPath = ""
-			if dest := r.Header.Get("Destination"); dest != "" {
-				r.Header.Set("Destination", stripDestinationSecret(dest, secret))
-			}
 		}
-		accepted := names()
-		strip := func(p string) string { return stripNamePath(p, accepted) }
-		r.URL.Path = strip(r.URL.Path)
-		r.URL.RawPath = ""
+		rest := strip(r.URL.Path)
+		prefix := strings.TrimSuffix(strings.TrimSuffix(r.URL.Path, rest), "/")
+		if !strings.HasPrefix(r.URL.Path, "/") {
+			prefix = "" // OPTIONS *
+		}
+		r.URL.Path, r.URL.RawPath = prefix+rest, ""
 		if dest := r.Header.Get("Destination"); dest != "" {
-			r.Header.Set("Destination", rewriteDestination(dest, strip))
+			r.Header.Set("Destination", rewriteDestination(dest, func(p string) string { return prefix + strip(p) }))
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), prefixKey{}, prefix)))
 	})
+}
+
+type prefixKey struct{}
+
+// prefixOf returns the part of the request path in front of the drive's tree.
+func prefixOf(ctx context.Context) string {
+	prefix, _ := ctx.Value(prefixKey{}).(string)
+	return prefix
 }
 
 // stripNamePath removes a leading /<name> segment when name is one of names.
@@ -518,28 +552,13 @@ func stripSecretPath(p, secret string) (string, bool) {
 	return rest, true
 }
 
-// stripDestinationSecret applies stripSecretPath to a MOVE or COPY destination
-// URL, leaving the rest of the URL as it was.
-func stripDestinationSecret(dest, secret string) string {
-	return rewriteDestination(dest, func(p string) string {
-		if rest, ok := stripSecretPath(p, secret); ok {
-			return rest
-		}
-		return p
-	})
-}
-
-// rewriteDestination applies strip to the path of a MOVE or COPY destination
-// URL, leaving the scheme and host as they were.
-func rewriteDestination(dest string, strip func(string) string) string {
-	i := strings.Index(dest, "://")
-	if i < 0 {
+// rewriteDestination applies rewrite to the decoded path of a MOVE or COPY
+// destination URL, leaving the scheme and host as they were.
+func rewriteDestination(dest string, rewrite func(string) string) string {
+	u, err := url.Parse(dest)
+	if err != nil || !strings.HasPrefix(u.Path, "/") {
 		return dest
 	}
-	rest := dest[i+3:]
-	slash := strings.Index(rest, "/")
-	if slash < 0 {
-		return dest
-	}
-	return dest[:i+3] + rest[:slash] + strip(rest[slash:])
+	u.Path, u.RawPath = rewrite(u.Path), ""
+	return u.String()
 }

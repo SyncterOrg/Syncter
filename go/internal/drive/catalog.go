@@ -158,7 +158,16 @@ func (c *storeCatalog) Snapshots(ctx context.Context, key string) ([]Snapshot, e
 	if c.d.opts.List == nil {
 		return nil, errors.New("snapshot listing is not wired")
 	}
-	return c.d.opts.List(ctx, repo, password)
+	snaps, unreadable, err := c.d.opts.List(ctx, repo, password)
+	if err == nil {
+		c.d.mu.Lock()
+		if c.d.unreadable == nil {
+			c.d.unreadable = map[string]int{}
+		}
+		c.d.unreadable[repo.ID] = unreadable
+		c.d.mu.Unlock()
+	}
+	return snaps, err
 }
 
 // password returns the repository password. Without one the backup lists as

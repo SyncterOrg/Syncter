@@ -33,6 +33,9 @@ func mountDrive(_, secret string, port int, name string) (MountResult, error) {
 	return MountResult{Method: "bookmark", Address: plainAddress(port)}, nil
 }
 
+// mountedDrive reports false: adding the same bookmark again replaces it.
+func mountedDrive(mountState, int) (MountResult, bool) { return MountResult{}, false }
+
 // unmountDrive removes only the drive's own bookmark lines and places, under
 // any name they carried.
 func unmountDrive(string) error {

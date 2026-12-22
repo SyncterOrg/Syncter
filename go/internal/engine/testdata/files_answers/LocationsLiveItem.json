@@ -1,0 +1,11 @@
+{
+  "data": {
+    "exists": true,
+    "id": "local:documents/report.txt",
+    "is_folder": false,
+    "modified": "2026-12-22T05:28:05Z",
+    "size": 3
+  },
+  "exit_code": 0,
+  "success": true
+}

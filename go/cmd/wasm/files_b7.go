@@ -19,6 +19,7 @@ var filesB7Methods = map[string]bool{
 	"filesIndexCancel":      true,
 	"filesIndexPlaces":      true,
 	"filesSearch":           true,
+	"filesForget":           true,
 	"transfersAddSync":      true,
 	"transfersAddRestore":   true,
 	"locationsBackupToken":  true,

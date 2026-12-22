@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	syncterrclone "github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/operations"
@@ -45,6 +46,22 @@ func RclonePublicShareLink(inputJSON string) string {
 		return encodeResponse(false, nil, "path is required", "INVALID_INPUT")
 	}
 	ctx := context.Background()
+	remote, root := req.Remote, ""
+	if remote == "" {
+		remote = "local"
+	}
+	if strings.HasPrefix(remotePath, "/") {
+		root = "/"
+	}
+	target := locations.Resolved{
+		ID:      locations.ID{Kind: locations.KindConn, Head: locations.ConnectionToken(remote), Rel: strings.Trim(path.Clean(remotePath), "/")},
+		Backend: syncterrclone.RemoteType(remote),
+		Remote:  remote,
+		Root:    root,
+	}
+	if err := locations.GuardWrite(ctx, engineSources{}, locations.ActionWrite, target); err != nil {
+		return locationsFailure(err)
+	}
 	dstFs, err := syncterrclone.NewRcloneFS(ctx, req.Remote, path.Dir(remotePath))
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("open destination: %v", err), "DESTINATION_ERROR")

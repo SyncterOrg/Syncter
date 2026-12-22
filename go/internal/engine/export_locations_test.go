@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 	"time"
@@ -137,5 +138,46 @@ func TestLocationsListingRoundTrip(t *testing.T) {
 	}
 	if env := decodeLocations(t, LocationsListCancel(started.ListingID)); !env.Success {
 		t.Errorf("cancel after done: %s", env.Error)
+	}
+}
+
+// A sandboxed Mac app has its home folder in a container. The places are the
+// person's own folders, and one that the sandbox keeps closed is named apart.
+func TestDefaultPlacesInTheMacSandbox(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the Mac sandbox")
+	}
+	home := t.TempDir()
+	container := filepath.Join(home, "Library", "Containers", "org.example.app", "Data")
+	for _, dir := range []string{filepath.Join(home, "Documents"), filepath.Join(container, "Documents")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", container)
+	if got := defaultPlaces(); got["home"] != home || got["documents"] != filepath.Join(home, "Documents") {
+		t.Fatalf("places = %v, want the folders in %s", got, home)
+	}
+
+	was := folderClosed
+	folderClosed = func(path string) bool { return path == home }
+	t.Cleanup(func() { folderClosed = was })
+	var data struct {
+		Locations []struct {
+			ID string `json:"id"`
+		} `json:"locations"`
+		NeedsAccess []struct {
+			ID   string `json:"id"`
+			Root string `json:"root"`
+		} `json:"needs_access"`
+	}
+	if err := json.Unmarshal(decodeLocations(t, LocationsList()).Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Locations) != 1 || data.Locations[0].ID != "local:documents" {
+		t.Errorf("offered = %+v, want only Documents", data.Locations)
+	}
+	if len(data.NeedsAccess) != 1 || data.NeedsAccess[0].ID != "local:home" || data.NeedsAccess[0].Root != home {
+		t.Errorf("needs access = %+v, want the home folder", data.NeedsAccess)
 	}
 }

@@ -1,0 +1,17 @@
+{
+  "data": {
+    "unreadable_count": 0,
+    "versions": [
+      {
+        "snapshot": "3f50e1fad2dd84cbe50a3cdd82b4597a015876638f62b9898f2ba4d55a939a2e",
+        "time": "2026-12-22T05:33:24Z",
+        "id": "snap:603b73cba12b64b4/3f50e1fad2dd84cbe50a3cdd82b4597a015876638f62b9898f2ba4d55a939a2e/home/ada/Documents/report.txt",
+        "is_folder": false,
+        "size": 3,
+        "modified": "2026-12-22T05:33:23Z"
+      }
+    ]
+  },
+  "exit_code": 0,
+  "success": true
+}

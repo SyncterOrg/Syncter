@@ -1,0 +1,18 @@
+{
+  "data": {
+    "id": "fd8f207559c3a2d7",
+    "kind": "copy",
+    "source": "conn:7c17991a4324c42c/report.txt",
+    "dest": "local:documents",
+    "state": "queued",
+    "mode": "stream",
+    "bytes_done": 0,
+    "bytes_total": 0,
+    "items_done": 0,
+    "items_total": 0,
+    "created_at": "2026-12-22T05:28:09.377957Z",
+    "updated_at": "2026-12-22T05:28:09.377957Z"
+  },
+  "exit_code": 0,
+  "success": true
+}

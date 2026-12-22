@@ -62,11 +62,18 @@ type Files interface {
 	List(ctx context.Context, id string) ([]Entry, error)
 	// Open returns the content from offset on.
 	Open(ctx context.Context, id string, offset int64) (io.ReadCloser, error)
-	// Create writes body to the file id, replacing any file there.
+	// Create writes body to the file id, replacing any file there. The old file
+	// stays when body ends with an error.
 	Create(ctx context.Context, id string, body io.Reader) error
 	Mkdir(ctx context.Context, id string) error
 	Remove(ctx context.Context, id string, isDir bool) error
 	Move(ctx context.Context, from, to string, isDir bool) error
+	// Replace moves from to to and takes the place of the item there, which
+	// goes only once from has arrived.
+	Replace(ctx context.Context, from, to string) error
+	// Same reports whether two IDs name one item, also through two routes or in
+	// two letter cases.
+	Same(ctx context.Context, a, b string) bool
 }
 
 // place is what a WebDAV path names: a virtual folder of the drive, or a
@@ -147,7 +154,7 @@ func (d *Drive) backupsPlace(ctx context.Context, parts []string) (place, error)
 	if !ok {
 		return place{}, os.ErrNotExist
 	}
-	snaps, err := d.cat.Snapshots(ctx, key)
+	snaps, err := d.snapshots(ctx, key)
 	if err != nil {
 		return place{}, err
 	}
@@ -159,6 +166,36 @@ func (d *Drive) backupsPlace(ctx context.Context, parts []string) (place, error)
 		return place{}, os.ErrNotExist
 	}
 	return place{id: locations.ID{Kind: locations.KindSnap, Head: key, Snapshot: snapID, Rel: relOf(parts[2:])}.Format()}, nil
+}
+
+// snapshotsKept is how long a backup's snapshot list is used again. One folder
+// opened on the desktop asks for it many times in a row.
+const snapshotsKept = 15 * time.Second
+
+type snapshotList struct {
+	snaps []Snapshot
+	at    time.Time
+}
+
+// snapshots reads a backup's snapshot list, or takes the one read a moment ago.
+func (d *Drive) snapshots(ctx context.Context, key string) ([]Snapshot, error) {
+	d.mu.Lock()
+	last, ok := d.snaps[key]
+	d.mu.Unlock()
+	if ok && time.Since(last.at) < snapshotsKept {
+		return last.snaps, nil
+	}
+	snaps, err := d.cat.Snapshots(ctx, key)
+	if err != nil || len(snaps) == 0 {
+		return snaps, err // an empty list may only mean that the password is not known yet
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.snaps == nil {
+		d.snaps = map[string]snapshotList{}
+	}
+	d.snaps[key] = snapshotList{snaps: snaps, at: time.Now()}
+	return snaps, nil
 }
 
 // snapshotFolderNames lists the snapshot folders of a backup, then Latest when
@@ -247,7 +284,8 @@ func toOSError(err error) error {
 	switch de.Code {
 	case "NOT_FOUND", "UNKNOWN_LOCATION", "LISTING_NOT_FOUND":
 		return os.ErrNotExist
-	case "CAPABILITY_DENIED", "REPOSITORY_WRITE_BLOCKED", "PATH_ESCAPE", "INVALID_LOCATION", "INVALID_NAME", "PROTECTED_FOLDER":
+	case "CAPABILITY_DENIED", "REPOSITORY_WRITE_BLOCKED", "PATH_ESCAPE", "INVALID_LOCATION", "INVALID_NAME", "INVALID_INPUT",
+		"PROTECTED_FOLDER", "TRASH_FAILED":
 		return os.ErrPermission
 	case "NAME_EXISTS":
 		return os.ErrExist

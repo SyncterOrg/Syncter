@@ -391,7 +391,7 @@ func TestDriveBackupsReadSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snaps, err := driveSnapshotList(ctx, row, password)
+	snaps, _, err := driveSnapshotList(ctx, row, password)
 	if err != nil || len(snaps) != 1 {
 		t.Fatalf("snapshots = %+v %v", snaps, err)
 	}

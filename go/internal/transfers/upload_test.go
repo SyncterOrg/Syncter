@@ -230,7 +230,7 @@ func TestUploadClashAndRestart(t *testing.T) {
 	defer second.Stop()
 	s.m = second
 	s.waitState(id, StateNeedsAnswer)
-	if err := s.m.Answer(id, "replace", false); err != nil {
+	if err := s.m.Answer(id, "replace", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	s.waitState(id, StateDone)

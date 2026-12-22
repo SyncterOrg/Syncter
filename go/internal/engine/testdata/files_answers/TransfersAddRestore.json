@@ -1,0 +1,19 @@
+{
+  "data": {
+    "job": {
+      "bytes_done": 0,
+      "bytes_total": 0,
+      "created_at": "2026-12-22T05:28:09.409278Z",
+      "dest": "local:documents",
+      "id": "5d7c917b6c2dc5c5",
+      "items_done": 0,
+      "items_total": 0,
+      "kind": "restore",
+      "source": "snap:3b8c40a0c98f6c26/2cbbd183f7cb7d0c6e3487c00137a6969ebcc0ab96fc320a32bdb2b3399e1b4c/home/ada/Documents/report.txt",
+      "state": "queued",
+      "updated_at": "2026-12-22T05:28:09.409278Z"
+    }
+  },
+  "exit_code": 0,
+  "success": true
+}

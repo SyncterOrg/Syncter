@@ -21,7 +21,7 @@ func TestFolderMergesIntoSameNameFolder(t *testing.T) {
 	if j.Clash == nil || j.Clash.Name != "keep.txt" {
 		t.Fatalf("clash = %+v, want keep.txt only", j.Clash)
 	}
-	if err := f.m.Answer(id, "skip", false); err != nil {
+	if err := f.m.Answer(id, "skip", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -107,7 +107,7 @@ func TestKeepBothNestedFile(t *testing.T) {
 
 	id := f.add("copy", "local:a/tree", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)

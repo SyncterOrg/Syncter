@@ -16,13 +16,25 @@ the Files browser. Locations are the IDs the app uses: a connection path is
 conn:<token>/<path>, a backup item is snap:<repo>/<snapshot>/<path>.`,
 }
 
+// callFiles opens the vault, which holds the logins and backup keys the call
+// needs, and runs one Files export with body.
+func callFiles(fn func(string) string, body any) (json.RawMessage, error) {
+	if _, err := unlockVault(); err != nil {
+		return nil, err
+	}
+	input, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return parseEnvelope(fn(string(input)))
+}
+
 var filesVersionsCmd = &cobra.Command{
 	Use:   "versions <snap-location>",
 	Short: "List every backup snapshot in which an item exists, newest first",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		body, _ := json.Marshal(map[string]string{"id": args[0]})
-		data, err := parseEnvelope(engine.FilesVersions(string(body)))
+		data, err := callFiles(engine.FilesVersions, map[string]string{"id": args[0]})
 		if err != nil {
 			return err
 		}
@@ -57,26 +69,54 @@ var filesVersionsCmd = &cobra.Command{
 var filesPinCmd = &cobra.Command{
 	Use:   "pin <connection-location>",
 	Short: "Keep a connection file or folder on this device",
-	Args:  cobra.ExactArgs(1),
+	Long: `Keep a connection file or folder on this device. The command only records the
+item: the copy is made while the Syncter app or "syncter daemon" runs. See
+"syncter files pins" for how far it is.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		body, _ := json.Marshal(map[string]string{"id": args[0]})
-		data, err := parseEnvelope(engine.FilesPin(string(body)))
+		data, err := callFiles(engine.FilesPin, map[string]string{"id": args[0]})
 		if err != nil {
 			return err
 		}
-		return printJSON(data)
+		if jsonFlag {
+			return printJSON(data)
+		}
+		var out struct {
+			Pin filesPin `json:"pin"`
+		}
+		if err := json.Unmarshal(data, &out); err != nil {
+			return &engineError{Code: "BAD_RESPONSE", Message: "invalid pin: " + err.Error()}
+		}
+		if out.Pin.State == "pinned" {
+			fmt.Printf("already on this device: %s\n", out.Pin.Location)
+			return nil
+		}
+		fmt.Printf("recorded: %s (%s)\n", out.Pin.Location, humanBytes(uint64(out.Pin.Bytes)))
+		fmt.Println("The copy is made while the Syncter app or \"syncter daemon\" runs.")
+		return nil
 	},
 }
 
+// filesPin is one item kept on this device.
+type filesPin struct {
+	Location string `json:"location"`
+	Kind     string `json:"kind"`
+	State    string `json:"state"`
+	Bytes    int64  `json:"bytes"`
+}
+
 var filesUnpinCmd = &cobra.Command{
-	Use:   "unpin <connection-location>",
+	Use:   "unpin <connection-location|pin-id>",
 	Short: "Stop keeping a file or folder on this device and remove the copy",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		body, _ := json.Marshal(map[string]string{"id": args[0]})
-		_, err := parseEnvelope(engine.FilesUnpin(string(body)))
+		data, err := parseEnvelope(engine.FilesUnpin(string(body)))
 		if err != nil {
 			return err
+		}
+		if jsonFlag {
+			return printJSON(data)
 		}
 		fmt.Println("unpinned")
 		return nil
@@ -96,21 +136,14 @@ var filesPinsCmd = &cobra.Command{
 			return printJSON(data)
 		}
 		var out struct {
-			Pins []struct {
-				Location string `json:"location"`
-				Kind     string `json:"kind"`
-				State    string `json:"state"`
-				EstBytes int64  `json:"est_bytes"`
-			} `json:"pins"`
-			UsedBytes  int64 `json:"used_bytes"`
-			LimitBytes int64 `json:"limit_bytes"`
+			Pins []filesPin `json:"pins"`
 		}
 		if err := json.Unmarshal(data, &out); err != nil {
 			return &engineError{Code: "BAD_RESPONSE", Message: "invalid pin list: " + err.Error()}
 		}
 		rows := make([][]string, 0, len(out.Pins))
 		for _, p := range out.Pins {
-			rows = append(rows, []string{p.State, p.Kind, humanBytes(uint64(p.EstBytes)), p.Location})
+			rows = append(rows, []string{p.State, p.Kind, humanBytes(uint64(p.Bytes)), p.Location})
 		}
 		printTable([]string{"STATE", "KIND", "SIZE", "LOCATION"}, rows)
 		return nil
@@ -163,7 +196,11 @@ var filesIndexOnCmd = &cobra.Command{
 	Short: "Turn the name index on and build it",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runFilesIndex(engine.FilesIndexOn, args[0])
+		data, err := callFiles(engine.FilesIndexOn, map[string]string{"id": args[0]})
+		if err != nil {
+			return err
+		}
+		return printData(data)
 	},
 }
 
@@ -172,7 +209,12 @@ var filesIndexOffCmd = &cobra.Command{
 	Short: "Turn the name index off and remove its names",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runFilesIndex(engine.FilesIndexOff, args[0])
+		body, _ := json.Marshal(map[string]string{"id": args[0]})
+		data, err := parseEnvelope(engine.FilesIndexOff(string(body)))
+		if err != nil {
+			return err
+		}
+		return printData(data)
 	},
 }
 
@@ -181,18 +223,12 @@ var filesIndexRebuildCmd = &cobra.Command{
 	Short: "Build the name index again",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runFilesIndex(engine.FilesIndexRebuild, args[0])
+		data, err := callFiles(engine.FilesIndexRebuild, map[string]string{"id": args[0]})
+		if err != nil {
+			return err
+		}
+		return printData(data)
 	},
-}
-
-// runFilesIndex sends a place to one index export and prints its answer.
-func runFilesIndex(fn func(string) string, place string) error {
-	body, _ := json.Marshal(map[string]string{"id": place})
-	data, err := parseEnvelope(fn(string(body)))
-	if err != nil {
-		return err
-	}
-	return printJSON(data)
 }
 
 func init() {

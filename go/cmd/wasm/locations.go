@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
@@ -62,9 +61,6 @@ func locationsReadFileFromJSON(payload string) (out string) {
 }
 
 func locationsFailureJSON(err error) string {
-	var le *locations.Error
-	if errors.As(err, &le) {
-		return encodeResponseJSON(false, nil, le.Message, le.Code)
-	}
-	return encodeResponseJSON(false, nil, err.Error(), "LIST_ERROR")
+	le := locations.ReadError(err)
+	return encodeResponseJSON(false, nil, le.Message, le.Code)
 }

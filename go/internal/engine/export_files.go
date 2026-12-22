@@ -30,6 +30,7 @@ func FilesNewFolder(inputJSON string) string {
 	if err != nil {
 		return locationsFailure(err)
 	}
+	locations.Default.Forget(created.ID)
 	return encodeResponse(true, map[string]any{
 		"id":        created.ID.Format(),
 		"name":      created.Name(),
@@ -55,6 +56,8 @@ func FilesRename(inputJSON string) string {
 	if err != nil {
 		return locationsFailure(err)
 	}
+	locations.Default.Forget(target.ID)
+	locations.Default.Forget(renamed.ID)
 	return encodeResponse(true, map[string]any{
 		"id":   renamed.ID.Format(),
 		"name": renamed.Name(),
@@ -75,7 +78,9 @@ func FilesDelete(inputJSON string) string {
 	if err != nil {
 		return locationsFailure(err)
 	}
-	if err := locations.Delete(context.Background(), engineSources{}, target); err != nil {
+	err = locations.Delete(context.Background(), engineSources{}, target)
+	locations.Default.Forget(target.ID) // a folder can be gone in part
+	if err != nil {
 		return locationsFailure(err)
 	}
 	return encodeResponse(true, nil, "", "")

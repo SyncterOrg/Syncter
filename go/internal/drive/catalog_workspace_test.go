@@ -41,3 +41,36 @@ func TestDriveBackupsSkipWorkspaceBackups(t *testing.T) {
 		t.Fatalf("backups = %+v, want only the personal backup", got)
 	}
 }
+
+// Status counts the backup versions that the drive has to leave out.
+func TestStatusCountsUnreadableVersions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.sqlite")
+	if err := store.Create(path, ""); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := store.Repository{ID: "b1", Name: "Laptop", Path: "/backups/laptop", Type: "local"}
+	if err := st.UpsertRepository(repo); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	d := New(Options{
+		DataDir: t.TempDir(),
+		Open:    func() (*store.Store, error) { return store.Open(path) },
+		Key:     func(string) (string, bool) { return "pw", true },
+		List: func(context.Context, store.Repository, string) ([]Snapshot, int, error) {
+			return []Snapshot{{ID: "a"}}, 2, nil
+		},
+	})
+	for range 2 { // a second listing does not count twice
+		if _, err := d.cat.Snapshots(context.Background(), RepositoryKey(repo)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status, err := d.Status(); err != nil || status.UnreadableCount != 2 {
+		t.Errorf("unreadable = %d, %v", status.UnreadableCount, err)
+	}
+}

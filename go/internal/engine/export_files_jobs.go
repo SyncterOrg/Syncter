@@ -5,23 +5,62 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"path"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"syscall"
 
+	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/transfers"
 )
 
-// engineTransferHooks gives the queue the work of its sync, pin and restore
-// jobs.
+// engineTransferHooks gives the queue what only the engine knows.
 func engineTransferHooks() transfers.Hooks {
 	return transfers.Hooks{
-		Remotes: jobRemotes,
-		Fits:    pinFits,
-		Sync:    runSyncJob,
-		Pin:     runPinJob,
-		Stage:   stageRestore,
+		Resolve: func(raw string) (locations.Resolved, error) {
+			r, wait, err := resolveOrWait(raw)
+			return r, jobError(err, wait)
+		},
+		Closed:       folderClosed,
+		Fits:         pinFits,
+		Sync:         runSyncJob,
+		Pin:          runPinJob,
+		Stage:        stageRestore,
+		StageRoot:    func() string { return filepath.Join(appdirs.CacheDir(), "restore") },
+		CheckRestore: checkRestore,
+		KeepLogins:   keepLoginsFresh,
 	}
+}
+
+// jobError marks an error that can pass, so that the job waits.
+func jobError(err error, wait bool) error {
+	if err != nil && wait {
+		return fmt.Errorf("%w: %w", transfers.ErrNotReady, err)
+	}
+	return err
+}
+
+// appSandboxed reports whether the system gives this process only the folders
+// the person picked. The app opens those again at each start.
+var appSandboxed = func() bool {
+	return runtime.GOOS == "ios" || os.Getenv("APP_SANDBOX_CONTAINER_ID") != ""
+}
+
+// folderClosed reports whether the sandbox keeps path closed to Syncter. A
+// path that the person has no right to gives another error.
+var folderClosed = func(path string) bool {
+	if !appSandboxed() {
+		return false
+	}
+	f, err := os.Open(path)
+	if err == nil {
+		f.Close()
+	}
+	return errors.Is(err, syscall.EPERM)
 }
 
 // runSyncJob runs the sync pair of a sync job. A dry run records its changes
@@ -60,57 +99,46 @@ func TransfersAddSync(inputJSON string) string {
 	if err != nil {
 		return queueFailure(err)
 	}
-	return encodeResponse(true, jobWithClashDetail(j), "", "")
+	return encodeResponse(true, map[string]any{"job": jobWithClashDetail(j)}, "", "")
 }
 
 // TransfersAddRestore queues a restore of one backup item into a folder.
 // choice "next" (default) and "folder" restore into dest; a name clash gets the
-// dated name and nothing is overwritten. choice "replace" first moves the item
-// named by current to the Trash, then restores into dest under the same name.
+// dated name and nothing is overwritten. choice "replace" gives the item the
+// place of current, the item of its name in dest. That item goes to the Trash
+// when the restored one is complete. With check set every check runs, also the
+// ones that read the backup, and nothing is queued.
 func TransfersAddRestore(inputJSON string) string {
 	var req struct {
 		ID      string `json:"id"`
 		Dest    string `json:"dest"`
 		Choice  string `json:"choice"`
 		Current string `json:"current"`
+		Check   bool   `json:"check"`
 	}
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, "invalid JSON: "+err.Error(), "INVALID_INPUT")
 	}
 	switch req.Choice {
 	case "", "next", "folder":
+		req.Current = ""
 	case "replace":
-		if err := trashForReplace(req.ID, req.Current); err != nil {
-			return locationsFailure(err)
+		if req.Current == "" {
+			return encodeResponse(false, nil, "pick the current item to replace", "INVALID_INPUT")
 		}
 	default:
 		return encodeResponse(false, nil, "choice must be next, folder or replace", "INVALID_INPUT")
 	}
-	j, err := transferManager().AddRestore(context.Background(), req.ID, req.Dest)
+	j, err := transferManager().AddRestore(context.Background(), transfers.Restore{
+		Item: req.ID, Dest: req.Dest, Replace: req.Current, CheckOnly: req.Check,
+	})
 	if err != nil {
 		return queueFailure(err)
 	}
-	return encodeResponse(true, jobWithClashDetail(j), "", "")
-}
-
-// trashForReplace moves the current item to the Trash, as Files delete does,
-// so the restore takes its name. The current item must have the restored name.
-func trashForReplace(snapID, current string) error {
-	if current == "" {
-		return &locations.Error{Code: "INVALID_INPUT", Message: "pick the current item to replace"}
+	if req.Check {
+		return encodeResponse(true, map[string]any{"checked": true}, "", "")
 	}
-	src, err := resolveLocation(snapID)
-	if err != nil {
-		return err
-	}
-	target, err := resolveLocation(current)
-	if err != nil {
-		return err
-	}
-	if path.Base(src.ID.Rel) != path.Base(target.ID.Rel) {
-		return &locations.Error{Code: "INVALID_INPUT", Message: "the current item has another name"}
-	}
-	return locations.Delete(context.Background(), engineSources{}, target)
+	return encodeResponse(true, map[string]any{"job": jobWithClashDetail(j)}, "", "")
 }
 
 // folderSyncRun runs a folder sync pair. The foldersync package imports this

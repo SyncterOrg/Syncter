@@ -8,16 +8,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
+	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
@@ -63,8 +65,8 @@ func (engineSources) Repositories() []locations.Repository {
 }
 
 // Pair returns the Location IDs of a sync pair's two sides: its first source
-// and its first destination. A local side's key is not in LocalPlaces yet, so
-// Resolve reports it unknown; the drive resolves pair sides from the database.
+// and its first destination. They say which connection a side uses. The side's
+// folder comes from pairSideResolved, which knows about encryption.
 func (engineSources) Pair(id string) (string, string, bool) { return pairSideIDs(id) }
 
 // localPlaces returns every local Location: the default places, then the
@@ -80,7 +82,8 @@ func localPlaces() map[string]string {
 // defaultPlaces returns the folders offered without the person adding them.
 // Desktop: the home folder and the standard folders that exist. Phones offer
 // none until the person adds a folder. The app data folder is never offered:
-// it holds the database and vault.
+// it holds the database and vault. A place can be here that a sandboxed app may
+// not read yet; LocationsList keeps those apart.
 func defaultPlaces() map[string]string {
 	out := map[string]string{}
 	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
@@ -90,10 +93,15 @@ func defaultPlaces() map[string]string {
 	if err != nil {
 		return out
 	}
+	// The home folder of a sandboxed Mac app is ~/Library/Containers/<app>/Data.
+	// The person means the one above it.
+	if i := strings.Index(home, "/Library/Containers/"); i > 0 {
+		home = home[:i]
+	}
 	out["home"] = home
 	for key, name := range map[string]string{"desktop": "Desktop", "documents": "Documents", "downloads": "Downloads", "pictures": "Pictures"} {
 		dir := filepath.Join(home, name)
-		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() || errors.Is(err, syscall.EPERM) {
 			out[key] = dir
 		}
 	}
@@ -144,15 +152,13 @@ func locationDescription(r locations.Resolved) map[string]any {
 }
 
 func locationsFailure(err error) string {
-	var le *locations.Error
-	if errors.As(err, &le) {
-		return encodeResponse(false, nil, le.Message, le.Code)
-	}
-	return encodeResponse(false, nil, err.Error(), "LIST_ERROR")
+	le := locations.ReadError(err)
+	return encodeResponse(false, nil, le.Message, le.Code)
 }
 
 // LocationsList returns the local places and connections, with their rows of
-// capabilities. Connections are named by token only.
+// capabilities. Connections are named by token only. needs_access names the
+// standard folders that the sandbox keeps closed until the person picks them.
 func LocationsList() string {
 	src := engineSources{}
 	places := defaultPlaces()
@@ -163,7 +169,13 @@ func LocationsList() string {
 	sort.Strings(keys)
 
 	out := []map[string]any{}
+	closed := []map[string]any{}
 	for _, key := range keys {
+		if folderClosed(places[key]) {
+			id := locations.ID{Kind: locations.KindLocal, Head: key}
+			closed = append(closed, map[string]any{"id": id.Format(), "root": places[key]})
+			continue
+		}
 		r := locations.Resolved{
 			ID:      locations.ID{Kind: locations.KindLocal, Head: key},
 			Backend: "local",
@@ -185,6 +197,9 @@ func LocationsList() string {
 	remotes := src.Remotes()
 	sort.Strings(remotes)
 	for _, remote := range remotes {
+		if strings.HasPrefix(remote, "syncter_") && src.RemoteType(remote) == "crypt" {
+			continue // the encryption around a sync pair's destination, not a connection
+		}
 		r := locations.Resolved{
 			ID:      locations.ID{Kind: locations.KindConn, Head: locations.ConnectionToken(remote)},
 			Backend: src.RemoteType(remote),
@@ -192,7 +207,7 @@ func LocationsList() string {
 		}
 		out = append(out, locationDescription(r))
 	}
-	return encodeResponse(true, map[string]any{"locations": out}, "", "")
+	return encodeResponse(true, map[string]any{"locations": out, "needs_access": closed}, "", "")
 }
 
 // LocationsAddLocal adds a folder the person picked on this device. The folder
@@ -235,12 +250,12 @@ func LocationsRemoveLocal(inputJSON string) string {
 	}
 	st, err := openDriveStore()
 	if err != nil {
-		return encodeResponse(false, nil, err.Error(), "STORE_ERROR")
+		return encodeResponse(false, nil, "the database could not be opened", "STORE_ERROR")
 	}
 	defer st.Close()
 	removed, err := st.RemoveLocalFolder(id.Head)
 	if err != nil {
-		return encodeResponse(false, nil, err.Error(), "STORE_ERROR")
+		return encodeResponse(false, nil, "the folder could not be removed", "STORE_ERROR")
 	}
 	if !removed {
 		if _, ok := defaultPlaces()[id.Head]; ok {
@@ -301,6 +316,12 @@ func addLocalFolder(raw string) (key, abs string, err error) {
 			return f.ID, abs, nil
 		}
 	}
+	// Picking a standard folder opens it to a sandboxed app; it is no new place.
+	for key, dir := range defaultPlaces() {
+		if dir == abs {
+			return key, abs, nil
+		}
+	}
 	key, err = newPlaceKey()
 	if err != nil {
 		return "", "", &locations.Error{Code: "STORE_ERROR", Message: "the folder could not be recorded"}
@@ -342,11 +363,82 @@ func newPlaceKey() (string, error) {
 // only the login token can list, change and transfer on it. A login saved without
 // a remote name is registered under a derived name; its ID keeps the token.
 func resolveLocation(raw string) (locations.Resolved, error) {
+	r, _, err := resolveOrWait(raw)
+	return r, err
+}
+
+// resolveOrWait is resolveLocation that also reports whether an error can pass
+// when the vault opens or the account server answers again. A backup that is
+// not connected resolves from the database when the vault holds its password.
+func resolveOrWait(raw string) (r locations.Resolved, wait bool, err error) {
 	id, err := locations.Parse(raw)
-	if err != nil || id.Kind != locations.KindConn {
-		return locations.Resolve(raw, engineSources{})
+	if err == nil && id.Kind == locations.KindPair {
+		r, err = pairSideResolved(raw)
+		return r, false, err
 	}
-	remote := connectionRemote(id.Head)
+	if err != nil || (id.Kind != locations.KindConn && id.Kind != locations.KindSnap) {
+		r, err = locations.Resolve(raw, engineSources{})
+		return r, false, err
+	}
+	if id.Kind == locations.KindSnap {
+		if r, err = locations.Resolve(raw, engineSources{}); err == nil {
+			return r, false, nil
+		}
+		row, ok, dbErr := driveRepository(id.Head)
+		if dbErr != nil || !ok {
+			return r, false, err
+		}
+		if _, ok := driveVaultPassword(row.ID); !ok {
+			v := currentDriveVault()
+			return r, v == nil || !v.Unlocked(), err
+		}
+		saved, connErr := savedBackup(id, row)
+		return saved, mayPass(connErr), connErr
+	}
+	remote, loginErr := connectionRemote(id.Head)
+	r, err = resolveConnection(raw, id, remote)
+	return r, err != nil && mayPass(loginErr), err
+}
+
+// mayPass reports whether a login could not be read for now only: the vault is
+// locked, the person is not signed in yet, or the account server is not reachable.
+func mayPass(err error) bool {
+	return errors.Is(err, keystore.ErrNoVault) || errors.Is(err, keystore.ErrNeedsAccount) ||
+		errors.Is(err, keystore.ErrOffline) || errors.Is(err, devicekey.ErrUnavailable)
+}
+
+// savedBackup is the address of a backup in the database. Its storage is
+// registered from its login when rclone does not hold it yet.
+func savedBackup(id locations.ID, row store.Repository) (locations.Resolved, error) {
+	remote, backend := row.RemoteName, "local"
+	if remote == "" {
+		remote = "local"
+	}
+	if remote != "local" {
+		if _, err := connectionRemote(locations.ConnectionToken(remote)); err != nil {
+			return locations.Resolved{}, err
+		}
+		backend = rclone.RemoteType(remote)
+	}
+	return locations.Resolved{ID: id, Backend: backend, Remote: remote,
+		Repo: &locations.Repository{Remote: remote, Path: row.Path}}, nil
+}
+
+// backupPassword returns the password of the backup r belongs to: the one it
+// is connected with, else the one in the open vault.
+func backupPassword(r locations.Resolved) (string, bool) {
+	if pwd, ok := knownRepoPassword(r.Repo.Remote, r.Repo.Path); ok {
+		return pwd, true
+	}
+	row, ok, err := driveRepository(r.ID.Head)
+	if err != nil || !ok {
+		return "", false
+	}
+	return driveVaultPassword(row.ID)
+}
+
+// resolveConnection resolves a connection's Location, which rclone holds as remote.
+func resolveConnection(raw string, id locations.ID, remote string) (locations.Resolved, error) {
 	if remote == "" || locations.ConnectionToken(remote) == id.Head {
 		return locations.Resolve(raw, engineSources{})
 	}
@@ -360,20 +452,21 @@ func resolveLocation(raw string) (locations.Resolved, error) {
 }
 
 // connectionRemote returns the rclone remote of the connection with token,
-// registering it from its login when rclone does not hold it yet. It returns ""
-// when no login exists.
-func connectionRemote(token string) string {
+// registering it from its login when rclone does not hold it yet.
+func connectionRemote(token string) (string, error) {
+	remote, err := connectLoginRemote(token)
+	if err == nil {
+		return remote, nil
+	}
+	// The login cannot be read now, or there is none: this process may still
+	// hold the connection.
 	for _, remote := range (engineSources{}).Remotes() {
 		if locations.ConnectionToken(remote) == token {
-			return remote
+			return remote, nil
 		}
 	}
-	remote, err := connectLoginRemote(token)
-	if err != nil {
-		debuglog.Printf("[Locations] connection not registered from its login: %v", err)
-		return ""
-	}
-	return remote
+	debuglog.Printf("[Locations] connection not registered from its login: %v", err)
+	return "", err
 }
 
 // LocationsConnectionID returns the Location ID of a registered connection.
@@ -436,7 +529,7 @@ func LocationsListStart(inputJSON string) string {
 		if req.Recursive {
 			return encodeResponse(false, nil, "recursive listing is not offered for backups", "INVALID_INPUT")
 		}
-		pwd, ok := knownRepoPassword(r.Repo.Remote, r.Repo.Path)
+		pwd, ok := backupPassword(r)
 		if !ok {
 			return encodeResponse(false, nil, "connect the repository first", "REPOSITORY_NOT_CONNECTED")
 		}
@@ -445,7 +538,7 @@ func LocationsListStart(inputJSON string) string {
 		produce = locations.ListFolder(r, req.Recursive)
 	}
 	if r.ID.Kind == locations.KindConn {
-		produce = withPinState(r, produce)
+		produce = withPinState(r, orKeptItems(r, produce))
 	}
 	produce = withNameIndex(r, req.Recursive, produce)
 
@@ -464,16 +557,23 @@ func LocationsListStart(inputJSON string) string {
 	}, "", "")
 }
 
-// LocationsListNext returns the next batch of a listing.
+// LocationsListNext returns the next batch of a listing. The last batch has
+// offline set when the storage could not be reached and the listing holds only
+// the items this device keeps.
 func LocationsListNext(listingID string) string {
 	items, done, err := locations.Default.Next(listingID)
-	if err != nil {
+	offline := errors.Is(err, locations.ErrKeptOnly)
+	if err != nil && !offline {
 		return locationsFailure(err)
 	}
 	if items == nil {
 		items = []locations.Item{}
 	}
-	return encodeResponse(true, map[string]any{"items": items, "done": done}, "", "")
+	data := map[string]any{"items": items, "done": done}
+	if offline {
+		data["offline"] = true
+	}
+	return encodeResponse(true, data, "", "")
 }
 
 // LocationsListCancel stops a listing. An unknown ID is not an error.
@@ -489,20 +589,22 @@ func snapshotListing(r locations.Resolved, pwd string) locations.Producer {
 		ctx = repoTarget{Remote: r.Repo.Remote, Path: r.Repo.Path}.context(ctx)
 		repo, err := initRepo(ctx, pwd)
 		if err != nil {
-			return &locations.Error{Code: "REPO_ERROR", Message: err.Error()}
+			return repoError("open", err)
 		}
 		parsedID, err := client_adapter.ParseID(r.ID.Snapshot)
 		if err != nil {
-			return &locations.Error{Code: "INVALID_LOCATION", Message: fmt.Sprintf("invalid snapshot ID: %v", err)}
+			return &locations.Error{Code: "INVALID_LOCATION", Message: "invalid snapshot ID"}
 		}
 		sn, err := getOrLoadSnapshot(ctx, repo, r.ID.Snapshot, parsedID)
 		if err != nil {
-			return &locations.Error{Code: "NOT_FOUND", Message: fmt.Sprintf("load snapshot: %v", err)}
+			debuglog.Printf("[Locations] load snapshot: %v", err)
+			return &locations.Error{Code: "NOT_FOUND", Message: "this backup version could not be opened"}
 		}
 		absDir := "/" + r.ID.Rel
 		tree, err := loadTreeAtPath(ctx, repo, r.ID.Snapshot, sn.Tree, absDir)
 		if err != nil {
-			return &locations.Error{Code: "NOT_FOUND", Message: fmt.Sprintf("list dir: %v", err)}
+			debuglog.Printf("[Locations] list a backup folder: %v", err)
+			return &locations.Error{Code: "NOT_FOUND", Message: "the folder is not in this backup version"}
 		}
 		// A failed check of the newest snapshot leaves the marks off; the list
 		// still shows.
@@ -518,7 +620,8 @@ func snapshotListing(r locations.Resolved, pwd string) locations.Producer {
 
 // LocationsLocalCopy gives a path on this device for a file the app opens or
 // previews: the file itself when it is on this device, its cached copy when it
-// is on a connection. A file above max_bytes (when set) is refused with
+// is on a connection. A file that is kept on this device needs no storage and no
+// download. Another file above max_bytes (when set) is refused with
 // TOO_LARGE, so the app can download it instead. request_id names the call for
 // LocationsLocalCopyCancel.
 func LocationsLocalCopy(inputJSON string) string {
@@ -537,7 +640,12 @@ func LocationsLocalCopy(inputJSON string) string {
 	ctx, done := opcancel.StartOwned(context.Background(), locations.LocalCopyKind, req.RequestID)
 	defer done()
 	cache := locations.Cache{Dir: filepath.Join(appdirs.CacheDir(), "files"), Limit: locations.CacheLimit}
-	got, err := locations.LocalFile(ctx, cache, r, req.MaxBytes)
+	var got locations.LocalCopy
+	if kept, ok := freshKeptFile(ctx, r); ok {
+		got, err = locations.KeptFile(ctx, cache, r, kept) // no download, so no size is too large
+	} else {
+		got, err = locations.LocalFile(ctx, cache, r, req.MaxBytes)
+	}
 	if err != nil {
 		return locationsFailure(err)
 	}

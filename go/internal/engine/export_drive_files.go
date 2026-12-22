@@ -6,22 +6,24 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticwebdav"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/rclone/rclone/fs"
-	"github.com/rclone/rclone/fs/operations"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -50,25 +52,16 @@ func resolveDrive(id string) (locations.Resolved, error) {
 	}
 	repo, ok, err := driveRepository(parsed.Head)
 	if err != nil {
-		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: err.Error()}
+		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: "the database could not be read"}
 	}
 	if !ok {
 		return locations.Resolved{}, &drive.Error{Code: "NOT_FOUND", Message: "backup not found"}
 	}
-	remote := repo.RemoteName
-	if remote == "" {
-		remote = "local"
+	r, err := savedBackup(parsed, repo)
+	if err != nil {
+		return locations.Resolved{}, &drive.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "the backup's storage is not connected"}
 	}
-	backend := "local"
-	if remote != "local" {
-		backend = rclone.RemoteType(remote)
-	}
-	return locations.Resolved{
-		ID:      parsed,
-		Backend: backend,
-		Remote:  remote,
-		Repo:    &locations.Repository{Remote: remote, Path: repo.Path},
-	}, nil
+	return r, nil
 }
 
 // driveSideKey matches a pair side key: a or b, then the side's index.
@@ -103,10 +96,8 @@ func driveLocationError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if le, ok := err.(*locations.Error); ok {
-		return &drive.Error{Code: le.Code, Message: le.Message}
-	}
-	return &drive.Error{Code: "LIST_ERROR", Message: err.Error()}
+	le := locations.ReadError(err)
+	return &drive.Error{Code: le.Code, Message: le.Message}
 }
 
 // driveRepository finds a backup by its key.
@@ -157,7 +148,7 @@ func driveSnapshot(ctx context.Context, r locations.Resolved) (*client_adapter.R
 	ctx = driveRepoContext(ctx, r)
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
-		return nil, nil, &drive.Error{Code: "REPO_ERROR", Message: err.Error()}
+		return nil, nil, driveBackupError("open", err)
 	}
 	parsedID, err := client_adapter.ParseID(r.ID.Snapshot)
 	if err != nil {
@@ -165,9 +156,19 @@ func driveSnapshot(ctx context.Context, r locations.Resolved) (*client_adapter.R
 	}
 	sn, err := getOrLoadSnapshot(ctx, repo, r.ID.Snapshot, parsedID)
 	if err != nil {
-		return nil, nil, &drive.Error{Code: "NOT_FOUND", Message: "load snapshot: " + err.Error()}
+		return nil, nil, driveBackupError("load snapshot", err)
 	}
 	return repo, sn, nil
+}
+
+// driveBackupError maps an error of a backup's repository. The raw text can
+// name hosts and paths, so it goes only to the debug log.
+func driveBackupError(step string, err error) error {
+	if errors.Is(err, errNotInSnapshot) {
+		return &drive.Error{Code: "NOT_FOUND", Message: "not in this snapshot"}
+	}
+	debuglog.Printf("[drive] backup: %s: %v", step, err)
+	return &drive.Error{Code: "REPO_ERROR", Message: "the backup could not be read"}
 }
 
 // snapshotNode finds the node at rel inside a snapshot tree. The snapshot root
@@ -177,9 +178,9 @@ func snapshotNode(ctx context.Context, repo *client_adapter.Repository, r locati
 		return &client_adapter.Node{Name: r.ID.Snapshot, Type: client_adapter.NodeTypeDir, ModTime: sn.Time}, nil
 	}
 	parent := path.Dir("/" + r.ID.Rel)
-	tree, err := loadTreeAtPath(ctx, repo, r.ID.Snapshot, sn.Tree, parent)
+	tree, err := snapshotTree(ctx, repo, sn, parent)
 	if err != nil {
-		return nil, &drive.Error{Code: "NOT_FOUND", Message: "load folder: " + err.Error()}
+		return nil, driveBackupError("load folder", err)
 	}
 	name := path.Base(r.ID.Rel)
 	for _, node := range tree.Nodes {
@@ -237,9 +238,9 @@ func (driveFiles) List(ctx context.Context, id string) ([]drive.Entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		tree, err := loadTreeAtPath(driveRepoContext(ctx, r), repo, r.ID.Snapshot, sn.Tree, "/"+r.ID.Rel)
+		tree, err := snapshotTree(driveRepoContext(ctx, r), repo, sn, "/"+r.ID.Rel)
 		if err != nil {
-			return nil, &drive.Error{Code: "NOT_FOUND", Message: "list folder: " + err.Error()}
+			return nil, driveBackupError("list folder", err)
 		}
 		out := make([]drive.Entry, 0, len(tree.Nodes))
 		for _, node := range tree.Nodes {
@@ -247,17 +248,25 @@ func (driveFiles) List(ctx context.Context, id string) ([]drive.Entry, error) {
 		}
 		return out, nil
 	}
+	if kept := keptIn(r); len(kept) > 0 && !reachable(ctx, r) && ctx.Err() == nil {
+		out := make([]drive.Entry, 0, len(kept))
+		for _, k := range kept {
+			out = append(out, drive.Entry{Name: k.name, IsDir: k.info.IsDir, Size: k.info.Size, ModTime: driveTime(r, k.info.Modified)})
+		}
+		return out, nil
+	}
+	ctx = locations.ServerTimes(ctx)
 	rfs, err := rclone.NewRcloneFS(ctx, r.Remote, r.Path())
 	if err != nil {
-		return nil, &drive.Error{Code: "NOT_FOUND", Message: "folder not found"}
+		return nil, driveRcloneError(err)
 	}
 	entries, err := rfs.Fs.List(rfs.OpContext(ctx), "")
 	if err != nil {
-		return nil, &drive.Error{Code: "NOT_FOUND", Message: "folder not found"}
+		return nil, driveRcloneError(err)
 	}
 	out := make([]drive.Entry, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, rcloneEntry(ctx, e))
+		out = append(out, rcloneEntry(ctx, r, e))
 	}
 	return out, nil
 }
@@ -287,14 +296,25 @@ func (driveFiles) Open(ctx context.Context, id string, offset int64) (io.ReadClo
 		}
 		return reader, nil
 	}
-	dir, base := rcloneSplit(r)
+	if kept, ok := freshKeptFile(ctx, r); ok {
+		f, err := os.Open(kept)
+		if err != nil {
+			return nil, driveRcloneError(err)
+		}
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			f.Close()
+			return nil, driveRcloneError(err)
+		}
+		return f, nil
+	}
+	dir, base := r.Split()
 	rfs, err := rclone.NewRcloneFS(ctx, r.Remote, dir)
 	if err != nil {
-		return nil, &drive.Error{Code: "NOT_FOUND", Message: "file not found"}
+		return nil, driveRcloneError(err)
 	}
 	obj, err := rfs.Fs.NewObject(rfs.OpContext(ctx), base)
 	if err != nil {
-		return nil, &drive.Error{Code: "NOT_FOUND", Message: "file not found"}
+		return nil, driveRcloneError(err)
 	}
 	var opts []fs.OpenOption
 	if offset > 0 {
@@ -302,33 +322,19 @@ func (driveFiles) Open(ctx context.Context, id string, offset int64) (io.ReadClo
 	}
 	rc, err := obj.Open(rfs.OpContext(ctx), opts...)
 	if err != nil {
-		return nil, &drive.Error{Code: "LIST_ERROR", Message: "file could not be opened"}
+		return nil, driveRcloneError(err)
 	}
 	return rc, nil
 }
 
-// Create writes a file, replacing one that is there.
+// Create writes a file, replacing one that is there. The old file stays when
+// body ends with an error.
 func (driveFiles) Create(ctx context.Context, id string, body io.Reader) error {
 	r, err := resolveDrive(id)
 	if err != nil {
 		return err
 	}
-	if err := locations.Check(locations.ActionWrite, r); err != nil {
-		return driveLocationError(err)
-	}
-	if err := locations.GuardWrite(ctx, engineSources{}, locations.ActionWrite, r); err != nil {
-		return driveLocationError(err)
-	}
-	if err := locations.CheckName(r); err != nil {
-		return driveLocationError(err)
-	}
-	dir, base := rcloneSplit(r)
-	rfs, err := rclone.NewRcloneFS(ctx, r.Remote, dir)
-	if err != nil {
-		return &drive.Error{Code: "NOT_FOUND", Message: "folder not found"}
-	}
-	_, err = operations.Rcat(rfs.OpContext(ctx), rfs.Fs, base, io.NopCloser(body), time.Now(), nil)
-	return driveRcloneError(err)
+	return driveLocationError(locations.WriteFile(ctx, engineSources{}, r, body))
 }
 
 // Mkdir creates a folder. The shared Files code checks the name, the
@@ -368,110 +374,104 @@ func (driveFiles) Move(ctx context.Context, from, to string, isDir bool) error {
 	return driveLocationError(locations.Move(ctx, engineSources{}, src, dst))
 }
 
-// rcloneSplit returns the folder that holds a Location path and its base name.
-func rcloneSplit(r locations.Resolved) (dir, base string) {
-	full := r.Path()
-	if r.Remote == "local" {
-		dir, base = filepath.Dir(full), filepath.Base(full)
-	} else {
-		dir, base = path.Dir(full), path.Base(full)
-	}
-	if dir == "." {
-		dir = ""
-	}
-	return dir, base
-}
-
-// rcloneStat looks one path up: an object, then a folder, then not found.
-func rcloneStat(ctx context.Context, r locations.Resolved) (drive.Entry, error) {
-	if r.Remote == "local" {
-		// The shared check looks at a link itself, so a broken link is listed and can be removed.
-		info, ok, err := locations.Stat(ctx, r)
-		if err != nil || !ok {
-			return drive.Entry{}, &drive.Error{Code: "NOT_FOUND", Message: "not found"}
-		}
-		name := r.Name()
-		if r.ID.Rel == "" {
-			name = "/"
-		}
-		return drive.Entry{Name: name, IsDir: info.IsDir, Size: info.Size, ModTime: info.Modified}, nil
-	}
-	if r.ID.Rel == "" {
-		rfs, err := rclone.NewRcloneFS(ctx, r.Remote, r.Path())
-		if err != nil {
-			return drive.Entry{}, &drive.Error{Code: "NOT_FOUND", Message: "folder not found"}
-		}
-		if _, err := rfs.Fs.List(rfs.OpContext(ctx), ""); err != nil {
-			return drive.Entry{}, &drive.Error{Code: "NOT_FOUND", Message: "folder not found"}
-		}
-		return drive.Entry{Name: "/", IsDir: true, ModTime: time.Now()}, nil
-	}
-	dir, base := rcloneSplit(r)
-	rfs, err := rclone.NewRcloneFS(ctx, r.Remote, dir)
+// Replace moves an item onto another one, which goes once the moved item is there.
+func (driveFiles) Replace(ctx context.Context, from, to string) error {
+	src, err := resolveDrive(from)
 	if err != nil {
-		return drive.Entry{}, &drive.Error{Code: "NOT_FOUND", Message: "folder not found"}
+		return err
 	}
-	opCtx := rfs.OpContext(ctx)
-	if obj, err := rfs.Fs.NewObject(opCtx, base); err == nil {
-		return drive.Entry{Name: base, Size: obj.Size(), ModTime: obj.ModTime(opCtx)}, nil
+	dst, err := resolveDrive(to)
+	if err != nil {
+		return err
 	}
-	// Some backends list a missing folder without error, so the folder must be
-	// seen in its parent's listing.
-	if entries, err := rfs.Fs.List(opCtx, ""); err == nil {
-		for _, e := range entries {
-			if _, isDir := e.(fs.Directory); isDir && path.Base(e.Remote()) == base {
-				return drive.Entry{Name: base, IsDir: true, ModTime: e.ModTime(opCtx)}, nil
-			}
-		}
-	}
-	return drive.Entry{}, &drive.Error{Code: "NOT_FOUND", Message: "not found"}
+	return driveLocationError(locations.Replace(ctx, engineSources{}, src, dst))
 }
 
-// rcloneEntry converts one rclone listing entry.
-func rcloneEntry(ctx context.Context, e fs.DirEntry) drive.Entry {
-	name := path.Base(e.Remote())
+// Same reports whether two IDs name one item.
+func (driveFiles) Same(ctx context.Context, a, b string) bool {
+	ra, errA := resolveDrive(a)
+	rb, errB := resolveDrive(b)
+	return errA == nil && errB == nil && locations.SameEntry(ctx, ra, rb)
+}
+
+// rcloneStat looks one path up. The storage's own time is used, as in a
+// listing, so that both describe a file in the same way.
+func rcloneStat(ctx context.Context, r locations.Resolved) (drive.Entry, error) {
+	// The shared check looks at a link itself, so a broken link is listed and can be removed.
+	info, ok, err := statOrKept(locations.ServerTimes(ctx), r)
+	if err != nil {
+		return drive.Entry{}, driveRcloneError(err)
+	}
+	if !ok {
+		return drive.Entry{}, &drive.Error{Code: "NOT_FOUND", Message: "not found"}
+	}
+	name := r.Name()
+	if r.ID.Rel == "" {
+		name = "/"
+	}
+	return drive.Entry{Name: name, IsDir: info.IsDir, Size: info.Size, ModTime: driveTime(r, info.Modified)}, nil
+}
+
+// driveTime is the change time the drive reports. A storage gives its listing
+// and its lookups in different precision, so both are cut to seconds; an item
+// with no time counts as changed now.
+func driveTime(r locations.Resolved, t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Now()
+	}
+	if r.Remote == "local" {
+		return t
+	}
+	return t.Truncate(time.Second)
+}
+
+// rcloneEntry converts one rclone listing entry of r's Location.
+func rcloneEntry(ctx context.Context, r locations.Resolved, e fs.DirEntry) drive.Entry {
+	name, modified := path.Base(e.Remote()), driveTime(r, e.ModTime(ctx))
 	if _, ok := e.(fs.Directory); ok {
-		return drive.Entry{Name: name, IsDir: true, ModTime: e.ModTime(ctx)}
+		return drive.Entry{Name: name, IsDir: true, ModTime: modified}
 	}
 	size := e.Size()
 	if size < 0 {
 		size = 0
 	}
-	return drive.Entry{Name: name, Size: size, ModTime: e.ModTime(ctx)}
+	return drive.Entry{Name: name, Size: size, ModTime: modified}
 }
 
-// driveRcloneError maps an rclone error to the drive's error.
+// driveRcloneError maps an rclone error to the drive's error. Only a storage
+// that says the item is not there gives NOT_FOUND: the drive's clients create
+// a file they are told is missing.
 func driveRcloneError(err error) error {
-	if err == nil {
-		return nil
+	for _, absent := range []error{os.ErrNotExist, fs.ErrorObjectNotFound, fs.ErrorDirNotFound, fs.ErrorIsDir, fs.ErrorIsFile, fs.ErrorNotAFile} {
+		if errors.Is(err, absent) {
+			return &drive.Error{Code: "NOT_FOUND", Message: "not found"}
+		}
 	}
-	if os.IsNotExist(err) || err == fs.ErrorObjectNotFound || err == fs.ErrorDirNotFound {
-		return &drive.Error{Code: "NOT_FOUND", Message: "not found"}
+	if locations.AccessRefused(err) {
+		return &drive.Error{Code: "CAPABILITY_DENIED", Message: "the storage does not allow this"}
 	}
-	return &drive.Error{Code: "LIST_ERROR", Message: "the change failed: " + err.Error()}
+	return &drive.Error{Code: "IO_ERROR", Message: "the storage did not complete the operation"}
 }
 
 // driveSnapshotList lists one repository's snapshots, oldest first, with the
-// repository password from the vault. The caller passes the stored row.
-func driveSnapshotList(ctx context.Context, repo store.Repository, password string) ([]drive.Snapshot, error) {
+// repository password from the vault, and counts those that cannot be read. The
+// caller passes the stored row.
+func driveSnapshotList(ctx context.Context, repo store.Repository, password string) ([]drive.Snapshot, int, error) {
 	if err := registerRowLogin(currentDriveVault(), repo); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	ctx = repoTarget{Remote: repo.RemoteName, Path: repo.Path}.context(ctx)
 	r, err := initRepo(ctx, password)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var out []drive.Snapshot
-	err = client_adapter.ForAllSnapshots(ctx, r, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
-		if err != nil || sn == nil {
-			return nil
-		}
-		out = append(out, drive.Snapshot{ID: id.String(), Time: sn.Time})
-		return nil
-	})
+	snaps, unreadable, err := repositorySnapshots(ctx, r)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	out := make([]drive.Snapshot, 0, len(snaps))
+	for _, s := range snaps {
+		out = append(out, drive.Snapshot{ID: s.id.String(), Time: s.time})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Time.Equal(out[j].Time) {
@@ -479,7 +479,7 @@ func driveSnapshotList(ctx context.Context, repo store.Repository, password stri
 		}
 		return out[i].Time.Before(out[j].Time)
 	})
-	return out, nil
+	return out, unreadable, nil
 }
 
 // pairSideIDs returns the Location IDs of a pair's two sides, for the generic
@@ -516,11 +516,20 @@ func pairSideLocation(p store.SyncPair, key string) (string, bool) {
 	return locations.ID{Kind: locations.KindLocal, Head: pairLocalKey(p.ID, key)}.Format(), true
 }
 
-// pairResolved resolves a pair Location for the drive, from the database.
+// pairResolved resolves a pair Location for the drive, from the database. The
+// destination of an encrypted pair opens decrypted.
 func pairResolved(id locations.ID) (locations.Resolved, error) {
+	return resolvePairSide(id, false)
+}
+
+// resolvePairSide is pairResolved. With level, the first destination opens in
+// the folder that a run fills from the first source, so that both sides of the
+// pair view show the same files. The drive opens the destination itself: that
+// folder is not there before the first run, and each source has its own.
+func resolvePairSide(id locations.ID, level bool) (locations.Resolved, error) {
 	st, err := openDriveStore()
 	if err != nil {
-		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: err.Error()}
+		return locations.Resolved{}, &drive.Error{Code: "STORE_ERROR", Message: "the database could not be read"}
 	}
 	defer st.Close()
 	p, err := st.SyncPair(id.Head)
@@ -531,26 +540,53 @@ func pairResolved(id locations.ID) (locations.Resolved, error) {
 	if !ok {
 		return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "this sync pair has no such side"}
 	}
-	if ep.Kind == "remote" {
-		remote := drive.PairRemote(ep)
-		if remote == "" {
-			return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side's connection is missing"}
+	source := "" // the source whose folder name the run adds
+	if level && id.Side[0] == 'b' && p.IncludeSourceFolder && p.Mode != "twoWay" {
+		if a, ok := drive.PairSide(p, "a0"); ok {
+			source = pairEndpointPath(a)
 		}
-		return locations.Resolved{
-			ID:      id,
-			Backend: rclone.RemoteType(remote),
-			Remote:  remote,
-			Root:    strings.Trim(ep.Path, "/"),
-		}, nil
 	}
-	folder := ep.LocalPath
-	if folder == "" {
-		folder = ep.Path
+	folder := pairEndpointPath(ep)
+	if ep.Kind != "remote" {
+		if folder == "" {
+			return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side has no folder"}
+		}
+		root := filepath.FromSlash(combineSyncDestinationPath(folder, source, source != ""))
+		return locations.Resolved{ID: id, Backend: "local", Remote: "local", Root: root}, nil
 	}
-	if folder == "" {
-		return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side has no folder"}
+	remote := drive.PairRemote(ep)
+	if remote == "" {
+		return locations.Resolved{}, &drive.Error{Code: "UNKNOWN_LOCATION", Message: "the side's connection is missing"}
 	}
-	return locations.Resolved{ID: id, Backend: "local", Remote: "local", Root: folder}, nil
+	if known, err := connectionRemote(locations.ConnectionToken(remote)); err == nil {
+		remote = known // registered from its login when this process has not done it yet
+	}
+	if id.Side[0] == 'b' && p.EncryptionMode != "" && p.EncryptionMode != "none" {
+		index, _ := strconv.Atoi(id.Side[1:]) // PairSide has checked it
+		v := currentDriveVault()
+		if remote, err = PairCryptRemote(v, p.ID, index, remote, folder); err != nil {
+			debuglog.Printf("[Files] encrypted side of a pair not opened: %v", err)
+			if v == nil || !v.Unlocked() {
+				return locations.Resolved{}, &drive.Error{Code: "VAULT_LOCKED", Message: "unlock the vault to open the encrypted side of this pair"}
+			}
+			return locations.Resolved{}, &drive.Error{Code: "ENCRYPTION_SETUP_FAILED", Message: "the encrypted side of this pair could not be opened"}
+		}
+		folder = ""
+	}
+	return locations.Resolved{
+		ID:      id,
+		Backend: rclone.RemoteType(remote),
+		Remote:  remote,
+		Root:    strings.TrimSuffix(combineSyncDestinationPath(folder, source, source != ""), "/"),
+	}, nil
+}
+
+// pairEndpointPath is the folder of one side as a run reads it.
+func pairEndpointPath(ep drive.PairEndpoint) string {
+	if folder := strings.TrimSpace(ep.LocalPath); folder != "" && ep.Kind != "remote" {
+		return folder
+	}
+	return strings.TrimSpace(ep.Path)
 }
 
 // pairLocalKey is the Location key of a pair's local side. It is opaque, so
