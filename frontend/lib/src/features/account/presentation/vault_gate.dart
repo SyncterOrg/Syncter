@@ -7,7 +7,8 @@ import 'first_run_screen.dart';
 import 'recovery_key_screen.dart';
 import 'vault_gate_screens.dart';
 
-/// Whether the vault gate currently keeps the app content hidden.
+/// Whether the vault gate keeps the app content hidden right now. Widgets that
+/// must follow the gate watch [vaultGateControllerProvider] instead.
 bool vaultGateBlocksApp(WidgetRef ref) {
   return ref.read(vaultGateControllerProvider) != VaultGateState.unlocked;
 }

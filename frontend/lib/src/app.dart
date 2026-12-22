@@ -30,10 +30,21 @@ import 'core/widgets/tone/tone_toast.dart';
 import 'core/widgets/tone/tone_tokens.dart';
 import 'features/account/presentation/new_backup_palette.dart';
 import 'features/account/application/account_pass_runner.dart';
+import 'features/account/application/account_session_ended.dart';
 import 'features/account/application/account_status_provider.dart';
+import 'features/account/application/used_without_account.dart';
+import 'features/account/data/engine_account.dart';
+import 'features/account/presentation/account_flow.dart';
+import 'features/account/presentation/add_device_screen.dart';
 import 'features/account/presentation/approval_watcher.dart';
+import 'features/account/presentation/first_run_screen.dart';
+import 'features/account/presentation/recovery_key_settings_screen.dart';
+import 'features/account/presentation/sign_in_screen.dart';
+import 'features/account/presentation/sign_out_sheet.dart';
+import 'features/account/presentation/sign_up_screen.dart';
 import 'features/account/presentation/team_join_screens.dart';
 import 'features/account/presentation/vault_gate.dart';
+import 'features/app_lock/application/app_lock_controller.dart';
 import 'features/app_lock/presentation/app_lock_screens.dart';
 import 'features/activity/application/settings_sync_job.dart';
 import 'features/backup/application/backup_queue_controller.dart';
@@ -53,7 +64,6 @@ import 'features/folder_sync/application/folder_sync_scheduler.dart';
 import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
 import 'features/restore/application/restore_controller.dart';
 import 'features/restore/presentation/restore_screen.dart';
-import 'features/settings/application/pending_sign_out_provider.dart';
 import 'features/settings/data/backup_defaults_service.dart';
 import 'features/settings/data/sync_preferences_service.dart';
 import 'features/settings/presentation/repository_settings_screen.dart';
@@ -387,7 +397,10 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
           category: 'Account',
           glyph: 'log-out',
           keywords: ['logout', 'sign out', 'disconnect'],
-          onInvoke: _logOut,
+          onInvoke: () => _afterPaletteDismiss(() {
+            final context = _navigatorContext;
+            if (context != null) unawaited(showSignOutSheet(context));
+          }),
         ),
       PaletteCommand(
         id: 'dark-mode',
@@ -524,23 +537,6 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     }
   }
 
-  /// Sign out is an undo action. The session stays signed
-  /// in until the undo toast expires; Undo keeps it.
-  void _logOut() {
-    final context = _toastContext;
-    if (context == null) return;
-    startPendingSignOut(
-      context,
-      logPrefix: 'CommandPalette',
-      onError: (_) {
-        _showMessage(
-          'Could not sign out. Try again.',
-          type: ToneToastType.error,
-        );
-      },
-    );
-  }
-
   void _showMessage(
     String message, {
     ToneToastType type = ToneToastType.info,
@@ -564,9 +560,12 @@ class _CommandPaletteHostState extends ConsumerState<_CommandPaletteHost> {
     // (including the web build, where Theme mirrors the host OS).
     final isMac = defaultTargetPlatform == TargetPlatform.macOS;
 
-    // Do not let app-wide shortcuts bypass the vault gate. The palette opens
-    // repository and onboarding routes, so it stays dormant while locked.
-    final shortcutsEnabled = !vaultGateBlocksApp(ref);
+    // Do not let app-wide shortcuts bypass the vault gate or the app lock. The
+    // palette opens repository and onboarding routes, so it stays dormant while
+    // either is closed.
+    final shortcutsEnabled =
+        ref.watch(vaultGateControllerProvider) == VaultGateState.unlocked &&
+        !ref.watch(appLockControllerProvider.select((lock) => lock.locked));
 
     return CallbackShortcuts(
       bindings: shortcutsEnabled
@@ -628,8 +627,10 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   ProviderSubscription<VaultGateState>? _vaultGateSubscription;
   ProviderSubscription<AsyncValue<List<RepositoryConfig>>>?
   _repositoriesSubscription;
+  ProviderSubscription<AsyncValue<EngineAccountStatus>>? _accountSubscription;
   bool _servicesStarted = false;
   bool _syncInFlight = false;
+  bool _askedToSignInAgain = false;
 
   @override
   void initState() {
@@ -658,6 +659,11 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
         setState(() => _setHasRepos(hasRepos));
       }
     });
+    _accountSubscription = ref.listenManual(
+      engineAccountStatusProvider,
+      _onAccountStatus,
+      fireImmediately: true,
+    );
     if (!vaultGateBlocksApp(ref)) {
       _startServicesOnce();
     } else {
@@ -673,9 +679,85 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   void _startServicesOnce() {
     if (_servicesStarted) return;
     _servicesStarted = true;
-    unawaited(ref.read(accountPassRunnerProvider).run());
-    unawaited(ref.read(backupSettingsWriterProvider).writeAllSaved());
+    unawaited(_startAccount());
     unawaited(_initializeServices());
+  }
+
+  /// The first account pass, then the work that needs its result.
+  Future<void> _startAccount() async {
+    try {
+      // Read before the pass: a pass keeps the engine's account busy while it
+      // talks to the server, and the first screen waits for the status.
+      await ref.read(engineAccountStatusProvider.future);
+    } on Object catch (error) {
+      debugPrint('[AppRoot] account status skipped: ${error.runtimeType}');
+    }
+    if (!mounted) return;
+    await ref.read(accountPassRunnerProvider).run();
+    if (!mounted) return;
+    // After the pass: backups of a workspace that is gone have left the list.
+    await ref.read(backupSettingsWriterProvider).writeAllSaved();
+    if (mounted) await _finishAccountSetup();
+  }
+
+  /// Opens what a signed-in person still has to do before their account works
+  /// here: confirm the email, add this device, or save the recovery key. Once
+  /// per start; Settings keeps a note about it.
+  Future<void> _finishAccountSetup() async {
+    final EngineAccountStatus status;
+    try {
+      ref.invalidate(engineAccountStatusProvider);
+      status = await ref.read(engineAccountStatusProvider.future);
+    } on Object catch (error) {
+      debugPrint('[AppRoot] account setup skipped: ${error.runtimeType}');
+      return;
+    }
+    if (!mounted || !status.signedIn || status.sessionExpired) return;
+    final navigator = rootNavigatorKey.currentState;
+    if (navigator == null || navigator.canPop()) return;
+    final keysMissing = ref.read(accountKeysMissingProvider);
+    final Widget screen;
+    if (!status.emailVerified) {
+      screen = SignUpScreen(confirmEmail: status.email);
+    } else if (keysMissing) {
+      screen = const AddDeviceScreen(signedInBefore: true);
+    } else if (status.recoveryKeyUnconfirmed) {
+      screen = const RecoveryKeySettingsScreen();
+    } else {
+      return;
+    }
+    unawaited(navigator.push(accountFlowRoute((_) => screen)));
+  }
+
+  /// Asks a person whose session ended to sign in again, once until they do.
+  void _onAccountStatus(
+    AsyncValue<EngineAccountStatus>? previous,
+    AsyncValue<EngineAccountStatus> next,
+  ) {
+    final status = next.value;
+    if (status == null) return;
+    if (status.signedIn &&
+        previous?.value?.signedIn == false &&
+        _hasRepos == false) {
+      // The tabs show for the first time: start on the backups.
+      ref.read(threeTabIndexProvider).value = 1;
+    }
+    if (!status.sessionExpired) {
+      _askedToSignInAgain = false;
+      return;
+    }
+    if (_askedToSignInAgain) return;
+    _askedToSignInAgain = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        rootNavigatorKey.currentState?.push(
+          accountFlowRoute(
+            (_) => SignInScreen(email: status.email, sessionEnded: true),
+          ),
+        ),
+      );
+    });
   }
 
   @override
@@ -692,6 +774,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     _syncPreferencesSubscription?.close();
     _vaultGateSubscription?.close();
     _repositoriesSubscription?.close();
+    _accountSubscription?.close();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -969,10 +1052,15 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     if (!hasRepos) _sawNoRepos = true;
     if (hasRepos && _sawNoRepos) {
       _sawNoRepos = false;
-      _offerBackupPlan = !kIsWeb;
+      // Steps 2 and 3 follow the first-run screen. A signed-in person makes the
+      // backup inside the tabs, which stay.
+      _offerBackupPlan = !kIsWeb && !_signedIn;
     }
     _hasRepos = hasRepos;
   }
+
+  bool get _signedIn =>
+      ref.read(engineAccountStatusProvider).value?.signedIn ?? false;
 
   /// Opens on Backup until the selected location has a version, then Files.
   /// Uses the cached snapshot list so startup never waits on storage.
@@ -1003,6 +1091,9 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     // The account password guards the whole foreground app. AppRoot itself
     // stays mounted so background services are not torn down on lock/unlock;
     // only the visible subtree changes.
+    //
+    // Watched here so the end of a session is heard on every screen.
+    ref.watch(accountSessionEndedProvider);
     return KeyedSubtree(
       key: rootToastAnchorKey,
       child: VaultGate(child: _buildAppContent()),
@@ -1022,9 +1113,21 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       return const ConnectScreen();
     }
 
-    // Local-first: one decision, two doors. Setup/Connect remain the flows
-    // behind each door, and "Add another repository" still uses ConnectScreen.
-    if (_hasRepos == false) {
+    // The tabs need something to show: backups on this device, or an account
+    // with its backups on other devices and its workspaces.
+    final account = ref.watch(engineAccountStatusProvider);
+    if (_hasRepos == false && !(account.value?.signedIn ?? false)) {
+      final alone = ref.watch(usedWithoutAccountProvider);
+      if (alone.isLoading || (account.isLoading && !account.hasValue)) {
+        return const StartupLoadingView();
+      }
+      if (!(alone.value ?? false)) {
+        return FirstRunScreen(
+          sessionEnded: ref.watch(accountSessionEndedProvider),
+        );
+      }
+      // Local-first: one decision, two doors. Setup/Connect remain the flows
+      // behind each door, and "Add another repository" still uses ConnectScreen.
       return WelcomeScreen(onCompleted: _retryStartup);
     }
 

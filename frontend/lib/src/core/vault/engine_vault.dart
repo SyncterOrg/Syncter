@@ -120,6 +120,35 @@ class EngineVault {
     return _recoveryKeyOf(result, 'VaultRenewRecoveryKey');
   }
 
+  /// Whether the local recovery key still opens this device's backups. It
+  /// stops when the account's recovery key takes over.
+  Future<bool> localRecoveryKeyWorks() async {
+    final result = await _call('KeyStoreLocalRecoveryKeyStatus', const {});
+    _check(result, 'KeyStoreLocalRecoveryKeyStatus');
+    final data = result['data'] as Map<String, dynamic>? ?? const {};
+    return data['working'] == true;
+  }
+
+  /// Renames a vault that does not open here, so a new one can be made. Nothing
+  /// is deleted: a phone keeps the old key next to it, under a dated name.
+  Future<void> setAside() async {
+    const names = [_phoneKeyName, _nextPhoneKeyName];
+    if (!usesDeviceKey) {
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      for (final name in names) {
+        final key = await _storage.read(key: name);
+        if (key == null || key.isEmpty) continue;
+        await _storage.write(key: '$name.$stamp.old', value: key);
+      }
+    }
+    final result = await _call('VaultSetAside', const {});
+    _check(result, 'VaultSetAside');
+    if (usesDeviceKey) return;
+    for (final name in names) {
+      await _storage.write(key: name, value: null);
+    }
+  }
+
   /// Records that the person saved the recovery key they were shown.
   Future<void> confirmRecoveryKeySaved() async {
     final result = await _call('VaultConfirmRecoveryKeySaved', const {});

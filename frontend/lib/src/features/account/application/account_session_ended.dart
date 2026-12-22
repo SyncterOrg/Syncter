@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/notifications/root_navigator_key.dart';
@@ -7,14 +8,20 @@ import 'account_status_provider.dart';
 
 part 'account_session_ended.g.dart';
 
-/// Routes the app to first run once when the engine drops this device's keys
-/// and session. Its value is true while the first-run screen owes the person
-/// the "This session ended" notice.
+/// Follows the engine's word that this device's session is over.
+///
+/// With the keys still here ([EngineAccountStatus.sessionExpired]) the app
+/// stays open: the account status is read again, and the app asks the person to
+/// sign in. When the keys are gone as well, the app goes to first run once, and
+/// the value is true while that screen owes the person the "This session ended"
+/// notice.
 ///
 /// Once the app is on first run, later answers of the same kind do nothing,
 /// so a pass and a screen that fail together show the notice once.
 @Riverpod(keepAlive: true)
 class AccountSessionEnded extends _$AccountSessionEnded {
+  bool _checking = false;
+
   @override
   bool build() {
     final subscription = ref
@@ -28,12 +35,25 @@ class AccountSessionEnded extends _$AccountSessionEnded {
     return false;
   }
 
-  void _end() {
-    if (ref.read(vaultGateControllerProvider) == VaultGateState.uninitialized) {
+  Future<void> _end() async {
+    if (_checking ||
+        ref.read(vaultGateControllerProvider) == VaultGateState.uninitialized) {
       return;
     }
+    _checking = true;
+    try {
+      final status = await ref.read(engineAccountProvider).status();
+      if (!ref.mounted) return;
+      ref.invalidate(engineAccountStatusProvider);
+      if (status.sessionExpired) return;
+    } on Object catch (error) {
+      debugPrint('[AccountSessionEnded] status failed: ${error.runtimeType}');
+      if (!ref.mounted) return;
+      ref.invalidate(engineAccountStatusProvider);
+    } finally {
+      _checking = false;
+    }
     state = true;
-    ref.invalidate(engineAccountStatusProvider);
     rootNavigatorKey.currentState?.popUntil((route) => route.isFirst);
     ref.read(vaultGateControllerProvider.notifier).showFirstRun();
   }

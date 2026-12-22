@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/recovery_key_screen.dart';
 import 'package:syncter/src/features/account/presentation/recovery_key_settings_screen.dart';
 import 'package:syncter/src/features/account/presentation/vault_gate.dart';
@@ -78,6 +79,8 @@ class _FakeVaultEngine {
         kind = 'passwordless';
         open = true;
         return _ok({'recoveryKey': _firstKey});
+      case 'AccountStatus':
+        return _ok({'vaultOpen': open, 'signedIn': false});
       case 'VaultRenewRecoveryKey':
         return _ok({'recoveryKey': _renewedKey});
     }
@@ -127,6 +130,13 @@ ProviderContainer _container(_FakeVaultEngine engine) {
         (ref) => EngineVault(
           storage: _MemorySecureStorage(),
           deviceKey: true,
+          call: engine.call,
+        ),
+      ),
+      engineAccountProvider.overrideWith(
+        (ref) => EngineAccount(
+          serverUrl: () async => 'https://server.test',
+          platform: 'macos',
           call: engine.call,
         ),
       ),

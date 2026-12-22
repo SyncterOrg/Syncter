@@ -34,6 +34,11 @@ class VaultGateController extends Notifier<VaultGateState> {
   /// The vault status the engine last reported. Null before [start].
   EngineVaultStatus? get status => _status;
 
+  /// True when the vault is locked because this device has no key that opens
+  /// it. False for every other failure, which another try may end.
+  bool get keyLost => _keyLost;
+  bool _keyLost = false;
+
   /// The recovery key to show until the person saves it.
   String? get pendingRecoveryKey => _pendingRecoveryKey;
 
@@ -44,14 +49,19 @@ class VaultGateController extends Notifier<VaultGateState> {
       state = VaultGateState.unlocked;
       return;
     }
-    state = VaultGateState.checking;
+    // The state stays what it was until the engine answers, so the open pages
+    // stay when the status is read again.
+    _keyLost = false;
     try {
       await _open();
-    } on FfiException catch (error) {
-      debugPrint('[VaultGate] status failed: ${error.code}');
+    } on Object catch (error) {
+      debugPrint('[VaultGate] status failed: ${_codeOf(error)}');
       state = VaultGateState.locked;
     }
   }
+
+  static String _codeOf(Object error) =>
+      error is FfiException ? '${error.code}' : '${error.runtimeType}';
 
   Future<void> _open() async {
     final status = await _vault.status();
@@ -68,8 +78,11 @@ class VaultGateController extends Notifier<VaultGateState> {
       try {
         await _vault.open();
         state = VaultGateState.unlocked;
-      } on FfiException catch (error) {
-        debugPrint('[VaultGate] open failed: ${error.code}');
+      } on Object catch (error) {
+        final code = _codeOf(error);
+        debugPrint('[VaultGate] open failed: $code');
+        _keyLost =
+            code == 'DEVICE_KEY_MISSING' || code == 'vault_bad_credentials';
         state = VaultGateState.locked;
       }
       return;
@@ -123,6 +136,13 @@ class VaultGateController extends Notifier<VaultGateState> {
     _pendingRecoveryKey = null;
     _status = await _vault.status();
     state = VaultGateState.unlocked;
+  }
+
+  /// Puts a vault that does not open aside, so the person can start again on
+  /// this device. The vault and its key are kept under another name.
+  Future<void> setVaultAside() async {
+    await _vault.setAside();
+    await start();
   }
 
   /// Re-reads the status after a change made elsewhere.

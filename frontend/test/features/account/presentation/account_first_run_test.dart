@@ -10,9 +10,11 @@ import 'package:syncter/src/features/account/presentation/add_device_screen.dart
 import 'package:syncter/src/features/account/presentation/gate_ui.dart';
 import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
 import 'package:syncter/src/features/account/presentation/recovery_key_screen.dart';
+import 'package:syncter/src/features/account/presentation/second_step_screen.dart';
 import 'package:syncter/src/features/account/presentation/sign_in_screen.dart';
 import 'package:syncter/src/features/account/presentation/sign_up_screen.dart';
 import 'package:syncter/src/features/account/presentation/vault_gate.dart';
+import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 
 const _password = 'right-password-for-test';
 const _badPassword = 'wrong-password-for-test';
@@ -48,6 +50,7 @@ class _FakeEngine {
   bool vaultOpen = false;
   bool signedIn = false;
   bool bundleOpen = false;
+  bool emailVerified = true;
   int _approvalPolls = 0;
   final List<(String, Map<String, dynamic>)> calls = [];
 
@@ -91,6 +94,7 @@ class _FakeEngine {
         return _ok({
           'vaultOpen': vaultOpen,
           'signedIn': signedIn,
+          'emailVerified': emailVerified,
           'bundleOpen': bundleOpen,
         });
       case 'AccountSignUp':
@@ -317,12 +321,19 @@ void main() {
       tester.view.physicalSize = const Size(1440, 900);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppThemeBuilder.build(
-            preset: AppThemeCatalog.presets.first,
-            brightness: Brightness.dark,
+        ProviderScope(
+          overrides: [
+            syncServerUrlProvider.overrideWith(
+              (ref) async => SyncClientService.defaultServerAddress,
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppThemeBuilder.build(
+              preset: AppThemeCatalog.presets.first,
+              brightness: Brightness.dark,
+            ),
+            home: const FirstRunScreen(allowNoAccount: false),
           ),
-          home: const FirstRunScreen(allowNoAccount: false),
         ),
       );
       await tester.pump();
@@ -398,8 +409,8 @@ void main() {
       expect(find.text('Two-step verification'), findsOneWidget);
       expect(find.text('Use email code instead'), findsOneWidget);
 
-      await _enter(tester, SignInKeys.code, _mfaCode);
-      await _tapKey(tester, SignInKeys.verify);
+      await _enter(tester, SecondStepKeys.code, _mfaCode);
+      await _tapKey(tester, SecondStepKeys.verify);
 
       expect(engine.called('AccountSignInMFA'), isTrue);
       expect(find.text('app content'), findsOneWidget);
@@ -452,7 +463,7 @@ void main() {
         findsOneWidget,
       );
       expect(engine.called('AccountSignInMFA'), isFalse);
-      expect(find.byKey(SignInKeys.verify), findsOneWidget);
+      expect(find.byKey(SecondStepKeys.verify), findsOneWidget);
     });
 
     testWidgets('a device without keys goes to add a device and then opens', (
@@ -654,8 +665,8 @@ void main() {
         await _tapKey(tester, SignInKeys.continueButton);
         await _enter(tester, SignInKeys.password, _password);
         await _tapKey(tester, SignInKeys.continueButton);
-        await _enter(tester, SignInKeys.code, _mfaCode);
-        await _tapKey(tester, SignInKeys.verify);
+        await _enter(tester, SecondStepKeys.code, _mfaCode);
+        await _tapKey(tester, SecondStepKeys.verify);
       } finally {
         debugPrint = original;
       }
