@@ -1,8 +1,7 @@
 /*
- * Syncter Screen tone theme — the one file to replace when the final docs
- * theme is picked. Tokens mirror design/figcraft/tone.py:
- *   revamp_quiet.DARK / LIGHT, revamp.ROLE, and the Inter / JetBrains Mono
- *   files from frontend/assets/fonts.
+ * Syncter Screen tone theme — colours, role colours and fonts. The values
+ * are the same as in the app (MonoTokens); the fonts are the Inter and
+ * JetBrains Mono files from frontend/assets/fonts.
  * Light is the default (:root); next-themes toggles `.dark` on <html> with
  * defaultTheme "system".
  */
@@ -186,9 +185,7 @@ samp {
 }
 
 /* ==========================================================================
- * Docs theme — SO-DOC-A "Calm canvas"
- * Layout coordinates follow design/figcraft/site_options.py (docs_* at 1440
- * and 390). Colours come from the Screen tone tokens above.
+ * Docs theme. Layout coordinates are for 1440 and 390 pixels. Colours come from the Screen tone tokens above.
  * ========================================================================== */
 
 .docs-root {

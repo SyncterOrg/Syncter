@@ -1,9 +1,9 @@
 import Link from 'next/link';
-import { REPO_URL } from '@/lib/site';
+import { EARLY_ACCESS_URL } from '@/lib/site';
 
 export function SiteButton({
   label = 'Get early access',
-  href = REPO_URL,
+  href = EARLY_ACCESS_URL,
   kind = 'primary',
   size = 'md',
   className = '',

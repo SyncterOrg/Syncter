@@ -111,8 +111,13 @@ See `site/README.md` for deploy notes.
 
 - Branch from `main`. Name the branch after the change: `feat/…`, `fix/…` or
   `docs/…`.
-- Write commit messages like `feat(app): pause a restore`: a type (`feat`,
-  `fix`, `docs`, `design`, `build`), the area in parentheses, then what changed.
+- Write commit messages and the pull request title like
+  `feat(app): pause a restore`: a type (`feat`, `fix`, `docs`, `design`, `test`,
+  `refactor`, `perf`, `build`, `ci`, `chore` or `revert`), the area in
+  parentheses, then what changed. `git config commit.template .gitmessage` shows
+  the format in your editor.
 - Open a pull request. One maintainer reviews and approves it before it merges.
+  It is squashed, so its title becomes the commit on `main`.
+- Report a security problem only by mail to `security@syncter.com`.
 - Everyone who takes part follows the
   [code of conduct](https://github.com/SyncterOrg/Syncter/blob/main/CODE_OF_CONDUCT.md).

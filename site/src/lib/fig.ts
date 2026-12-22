@@ -1,6 +1,5 @@
-/* Ports of the FigCraft drawing primitives used by the LH-1 landing page
- * (design/figcraft/revamp_sys.py, revamp_art.py). Keeping the same math means
- * the dot screens, halos and progress bars in the browser match the board. */
+/* The drawing primitives of the landing page. They use the same math as the
+ * design, so the dot screens, halos and progress bars match it. */
 
 export const ROLE = {
   device: ['#7DB2FF', '#3468E8'],

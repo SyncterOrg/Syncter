@@ -1,6 +1,5 @@
-/* LH-1 "Sync lanes" landing page. Coordinates are the design pixels from
- * design/figcraft/landing_heroes.py and tp_landing.py; --u scales them to the
- * container width (1440 desktop, 390 phone). */
+/* "Sync lanes" landing page. Coordinates are design pixels; --u
+ * scales them to the container width (1440 desktop, 390 phone). */
 
 .tone-frame {
   position: relative;
@@ -546,7 +545,7 @@ button:focus-visible,
 .site-art { display: block; position: relative; width: 100%; aspect-ratio: 4 / 3; }
 .site-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 
-/* G1 dot-screen glow (shared DotGlow component, design/figcraft card()). */
+/* G1 dot-screen glow (shared DotGlow component). */
 .dl-glow, .sec-glow { position: relative; overflow: hidden; isolation: isolate; }
 .dot-glow {
   position: absolute;
@@ -980,6 +979,15 @@ button:focus-visible,
 .sec-bullet-cloud::before { background: var(--tone-role-cloud); }
 .sec-bullet-green::before { background: var(--tone-role-green); }
 .sec-local { margin: 14px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--tone-muted); }
+
+/* Privacy policy: plain text */
+.legal-page { max-width: 760px; }
+.legal-section { margin-top: 44px; font-size: 15px; line-height: 1.65; color: var(--tone-muted); }
+.legal-section h2 { margin: 0 0 12px; font-size: 21px; font-weight: 600; letter-spacing: -0.4px; line-height: 1.25; color: var(--tone-ink); }
+.legal-section p { margin: 0 0 12px; }
+.legal-section ul { margin: 0 0 12px; padding-left: 20px; list-style: disc; }
+.legal-section li { margin-bottom: 8px; }
+.legal-section a { color: var(--tone-role-cloud); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Open by design */
 .sec-open-lede { margin-top: 16px; max-width: 620px; font-size: 15px; }

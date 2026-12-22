@@ -192,12 +192,13 @@ UI text; Android/web runs attach a screenshot when supported.
 
 ## Continuous integration
 
-Two workflows check Syncter. Both read the Flutter version from
-`.flutter-version`.
-
 `.github/workflows/pull-request.yml` runs for every pull request on GitHub's own
-machines and gets no secrets. It analyzes and tests the app, and vets and tests
-the Go code.
+machines and gets no secrets. It checks the title, looks for secrets in the new
+commits, and then tests only the changed parts: it analyzes and tests the app,
+vets and tests the Go code, or lints and builds the website.
+
+`.github/workflows/site.yml` builds this website and deploys it to
+`syncter.com` after a change to `site/` on `main`.
 
 `.github/workflows/self-hosted.yml` runs on a dedicated self-hosted Linux runner
 (labels `self-hosted`, `Linux`, `X64`, `syncter-linux`), on every push to `main`

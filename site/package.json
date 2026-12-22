@@ -2,11 +2,13 @@
   "name": "syncter-site",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build && python3 scripts/generate_headers.py",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "deploy": "cf deploy ./out"
   },
   "dependencies": {
     "fumadocs-core": "16.20.6",
@@ -22,6 +24,7 @@
     "@types/node": "24.10.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
+    "cf": "1.0.0-rc.6",
     "eslint": "10.17.0",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.5",

@@ -3,6 +3,11 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://syncter.com
 
 export const REPO_URL = 'https://github.com/SyncterOrg/Syncter';
 
+export const CONTACT_PRIVACY = 'privacy@syncter.com';
+
+/** Where "Get early access" goes. Use REPO_URL once the repository is public. */
+export const EARLY_ACCESS_URL = 'mailto:hello@syncter.com?subject=Early%20access%20to%20Syncter';
+
 export const NAV_LINKS = [
   { label: 'Product', href: '/#restore' },
   { label: 'Storage', href: '/#storage' },
@@ -36,7 +41,7 @@ export const FOOTER_COLS: Array<{ head: string; items: FooterLink[] }> = [
     items: [
       { label: 'Encryption', href: '/security/#encryption' },
       { label: 'Cloud Recovery', href: '/docs/consumer/cloud-recovery/' },
-      { label: 'Privacy', href: '/security/#privacy' },
+      { label: 'Privacy policy', href: '/privacy/' },
     ],
   },
   {

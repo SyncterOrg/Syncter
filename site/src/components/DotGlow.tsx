@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { cardGlow, type Role } from '@/lib/fig';
 
 /**
- * Shared G1 dot-screen glow (design/figcraft/revamp_sys.py card()). The dots
- * are generated from the real design math and re-fit to the host's measured
+ * Shared dot-screen glow. The dots
+ * are generated from the design math and re-fit to the host's measured
  * box, so every page and the docs hero use the same rendering.
  */
 export function DotGlow({

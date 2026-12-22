@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { Role } from '@/lib/fig';
-import { FOOTER_COLS, FOOTER_LINE, NAV_LINKS, REPO_URL, type FooterLink as FooterEntry } from '@/lib/site';
+import { FOOTER_COLS, FOOTER_LINE, NAV_LINKS, EARLY_ACCESS_URL, type FooterLink as FooterEntry } from '@/lib/site';
 import { DotGlow } from './DotGlow';
 import { HashAnchors } from './HashAnchors';
 import { MobileMenu } from './MobileMenu';
@@ -208,7 +208,7 @@ function DesktopNav() {
         Syncter
       </Txt>
       <NavLinks />
-      <Button label="Get early access" href={REPO_URL} x={1178} y={26} w={190} h={40} />
+      <Button label="Get early access" href={EARLY_ACCESS_URL} x={1178} y={26} w={190} h={40} />
     </>
   );
 }
@@ -329,7 +329,7 @@ function DesktopLanding() {
     <div className="landing-desktop-wrap">
       <div className="landing-desktop-outer">
         <div className="tone-frame landing-desktop-frame">
-          {/* LH-1 hero */}
+          {/* Hero */}
           <DesktopSection id="d-top" anchor="top" top={0} height={900}>
             <header className="tone-group">
               <DesktopNav />
@@ -346,7 +346,7 @@ function DesktopLanding() {
             <Txt x={72} y={430} w={520} size={17} color="var(--tone-muted)" line={1.55}>
               {SUB}
             </Txt>
-            <Button label="Get early access" href={REPO_URL} x={72} y={540} w={220} h={54} />
+            <Button label="Get early access" href={EARLY_ACCESS_URL} x={72} y={540} w={220} h={54} />
             <Button label="See how it works" href="#how-it-works" x={308} y={540} w={210} h={54} kind="secondary" />
             <Txt x={72} y={618} size={12.5} color="var(--tone-faint)">
               Local backups need no account.
@@ -357,7 +357,7 @@ function DesktopLanding() {
             <Cap text="Works with the storage you already use" x={72} y={760} color="var(--tone-faint)" size={9.5} />
           </DesktopSection>
 
-          {/* LH-1 signature section */}
+          {/* Signature section */}
           <DesktopSection id="d-restore" anchor="restore" top={900} height={780}>
             <Txt x={72} y={80} w={900} size={44} weight={650} tracking={-1.8}>
               A backup is only as good as its restore.
@@ -532,7 +532,7 @@ function DesktopLanding() {
               <Txt x={40} y={116} w={640} size={15} color="var(--tone-muted)" line={1.55}>
                 {CTA_BODY}
               </Txt>
-              <Button label="Get early access" href={REPO_URL} x={40} y={186} w={220} h={52} />
+              <Button label="Get early access" href={EARLY_ACCESS_URL} x={40} y={186} w={220} h={52} />
               <Txt x={40} y={258} size={11} color="var(--tone-faint)">
                 No pricing announced.
               </Txt>
@@ -676,7 +676,7 @@ function MobileLanding() {
     <div className="landing-mobile-wrap">
       <div className="landing-mobile-outer">
         <div className="tone-frame landing-mobile-frame">
-          {/* LH-1 phone hero */}
+          {/* Phone hero */}
           <DesktopSection id="m-top" anchor="top" top={0} height={844}>
             <header className="tone-group">
               <MobileNav />
@@ -690,7 +690,7 @@ function MobileLanding() {
             <Txt x={24} y={580} w={342} size={14.5} color="var(--tone-muted)" line={1.5}>
               {SUB_M}
             </Txt>
-            <Button label="Get early access" href={REPO_URL} x={24} y={690} w={342} h={52} />
+            <Button label="Get early access" href={EARLY_ACCESS_URL} x={24} y={690} w={342} h={52} />
             <Txt x={24} y={760} w={342} size={12} color="var(--tone-faint)" align="center">
               Local backups need no account.
             </Txt>
@@ -872,7 +872,7 @@ function MobileLanding() {
               <Txt x={28} y={116} w={286} size={12} color="var(--tone-muted)" line={1.55}>
                 {CTA_BODY}
               </Txt>
-              <Button label="Get early access" href={REPO_URL} x={28} y={196} w={286} h={50} />
+              <Button label="Get early access" href={EARLY_ACCESS_URL} x={28} y={196} w={286} h={50} />
               <Txt x={28} y={262} size={10.5} color="var(--tone-faint)">
                 No pricing announced.
               </Txt>
