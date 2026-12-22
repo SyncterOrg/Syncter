@@ -81,10 +81,27 @@ func dialSFTP(cfg map[string]string, addr string) (net.Conn, error) {
 		if err != nil {
 			return nil, errors.New("the address of the proxy is not valid") // err may hold its password
 		}
-		return proxy.HTTPConnectDial("tcp", addr, proxyURL, dialer)
+		return proxy.HTTPConnectDial("tcp", addr, proxyURL, byteDialer{dialer})
 	}
 	return dialer.Dial("tcp", addr)
 }
+
+// byteDialer opens connections that give one byte with each read. rclone reads
+// the answer of an HTTP proxy into a buffer and drops what else is in it, which
+// can be the server's first bytes. This way nothing else is in it.
+type byteDialer struct{ *net.Dialer }
+
+func (d byteDialer) Dial(network, addr string) (net.Conn, error) {
+	conn, err := d.Dialer.Dial(network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return byteConn{conn}, nil
+}
+
+type byteConn struct{ net.Conn }
+
+func (c byteConn) Read(p []byte) (int, error) { return c.Conn.Read(p[:min(len(p), 1)]) }
 
 // knownHostsPath is the private known-hosts file of the login under token.
 func knownHostsPath(token string) string {

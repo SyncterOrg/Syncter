@@ -416,8 +416,11 @@ func TestServerKeyIsReadThroughAProxy(t *testing.T) {
 	if !hostKeyMissing(cfg) {
 		t.Fatal("a login behind a proxy is not checked")
 	}
-	line, err := readHostKey(cfg)
-	if err != nil || !strings.Contains(line, "ssh-ed25519") || asked.Load() != 1 {
-		t.Fatalf("key %q, %v, %d connections through the proxy", line, err, asked.Load())
+	// Now and then the server's first bytes come together with the proxy's answer.
+	for i := int32(1); i <= 20; i++ {
+		line, err := readHostKey(cfg)
+		if err != nil || !strings.Contains(line, "ssh-ed25519") || asked.Load() != i {
+			t.Fatalf("try %d: key %q, %v, %d connections through the proxy", i, line, err, asked.Load())
+		}
 	}
 }
