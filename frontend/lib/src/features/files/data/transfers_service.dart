@@ -102,8 +102,11 @@ class TransfersService {
     ];
   }
 
+  /// Answers the clash at [target]. The engine refuses the answer when the job
+  /// has moved on to another clash since.
   Future<void> answer({
     required String id,
+    required String target,
     required ClashAnswer action,
     bool applyToRest = false,
   }) async {
@@ -112,6 +115,7 @@ class TransfersService {
       'transfersAnswer',
       jsonEncode({
         'id': id,
+        'target': target,
         'action': action.wire,
         'apply_to_rest': applyToRest,
       }),

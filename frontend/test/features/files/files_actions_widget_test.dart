@@ -439,9 +439,42 @@ void main() {
 
       expect(jsonDecode(engine.callsTo('transfersAnswer').single.payload), {
         'id': 'job1',
+        'target': 'conn:abc/brief.pdf',
         'action': 'keep',
         'apply_to_rest': true,
       });
+    });
+
+    testWidgets('the engine says whether Replace loses the old file', (
+      tester,
+    ) async {
+      // A download goes to a picked folder, which is no place that resolves.
+      final engine = _engine(
+        more: {
+          'resolve': (_) => failEnvelope('UNKNOWN_LOCATION'),
+          'transfersList': (_) => okEnvelope({
+            'jobs': [
+              jobJson(
+                'job1',
+                kind: 'download',
+                state: 'needs_answer',
+                source: 'conn:abc/brief.pdf',
+                dest: 'local:p0123456789ab',
+                clash: {...clashJson(), 'replace_loses_old': false},
+              ),
+            ],
+          }),
+        },
+      );
+      await _pump(
+        tester,
+        const TransferClashHost(child: Scaffold(body: SizedBox())),
+        engine: engine,
+        size: const Size(390, 844),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await _settle(tester);
+      expect(find.text('REPLACE'), findsOneWidget);
     });
   });
 

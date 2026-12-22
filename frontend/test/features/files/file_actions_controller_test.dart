@@ -329,10 +329,16 @@ void main() {
       final queue = container.read(transferQueueProvider.notifier);
       await container.read(transferQueueProvider.future);
 
-      await queue.answer('job1', ClashAnswer.skip, applyToRest: true);
+      await queue.answer(
+        'job1',
+        ClashAnswer.skip,
+        target: 'conn:abc/brief.pdf',
+        applyToRest: true,
+      );
 
       expect(jsonDecode(engine.callsTo('transfersAnswer').single.payload), {
         'id': 'job1',
+        'target': 'conn:abc/brief.pdf',
         'action': 'skip',
         'apply_to_rest': true,
       });

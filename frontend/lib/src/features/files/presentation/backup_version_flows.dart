@@ -14,9 +14,11 @@ import '../../account/application/workspace_admin_providers.dart';
 import '../../account/data/workspace_admin_models.dart';
 import '../../account/presentation/restore_approval_screens.dart';
 import '../application/backup_places.dart';
+import '../application/file_actions_controller.dart';
 import '../application/files_clock.dart';
 import '../application/files_providers.dart';
 import '../domain/backup_versions.dart';
+import '../domain/file_actions.dart';
 import '../domain/folder_path.dart';
 import '../domain/location_models.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -55,6 +57,11 @@ Future<void> showRestoreVersionDialog(
   );
   if (pick == null || !context.mounted) return;
   try {
+    // Refused before the approval is asked for: a one-time approval is spent
+    // when it is given.
+    await ref
+        .read(fileActionsControllerProvider.notifier)
+        .checkTransfer(entry: entry, destFolderId: pick.dest, move: false);
     final workspaceId = await ref.read(
       backupWorkspaceIdProvider(repository.id).future,
     );
@@ -68,7 +75,7 @@ Future<void> showRestoreVersionDialog(
         backupName: repository.name,
         scope: 'restore',
         versionAt: versionTime,
-        paths: [entry.name],
+        paths: [snapshotItemPath(entry.id)],
         itemCount: 1,
       ),
     );
@@ -325,41 +332,39 @@ class _FindVersionsState extends ConsumerState<_FindVersions> {
       _poll?.cancel();
       _poll = null;
     }).ignore();
+    _stop = () =>
+        unawaited(service.cancel(_requestId).catchError((Object _) {}));
   }
 
   @override
   void dispose() {
+    // Still polling means still scanning; nobody waits for the answer now.
+    if (_poll != null) _stop();
     _poll?.cancel();
     super.dispose();
   }
 
-  void _stop() {
-    unawaited(
-      ref
-          .read(backupVersionsServiceProvider)
-          .cancel(_requestId)
-          .catchError((Object _) {}),
-    );
+  /// Ends the scan. Also runs while the sheet goes away, when `ref` is gone.
+  late final VoidCallback _stop;
+
+  /// Shows a file: a picture here, any other type in the system app.
+  void _view(FileEntry entry) {
+    final show = isPreviewable(entry.name) ? previewFileFlow : openFileFlow;
+    unawaited(show(context, ref, entry, placeTitle: widget.parent.place.title));
   }
 
   void _run(BackupVersion version, _VersionAction action) {
     final name = widget.entry.name;
     switch (action) {
       case _VersionAction.preview when !version.isFolder:
-        unawaited(
-          previewFileFlow(
-            context,
-            ref,
-            FileEntry(
-              id: version.id,
-              name: name,
-              path: '',
-              isFolder: false,
-              size: version.size,
-              modified: version.modified,
-              deletedSince: false,
-            ),
-            placeTitle: widget.parent.place.title,
+        _view(
+          FileEntry(
+            id: version.id,
+            name: name,
+            path: '',
+            isFolder: false,
+            size: version.size,
+            modified: version.modified,
           ),
         );
       case _VersionAction.preview:
@@ -504,20 +509,14 @@ class _FindVersionsState extends ConsumerState<_FindVersions> {
   Widget _currentRow(BuildContext context, LiveItem live) {
     final name = widget.entry.name;
     final isFolder = live.isFolder;
-    void preview() => unawaited(
-      previewFileFlow(
-        context,
-        ref,
-        FileEntry(
-          id: live.id,
-          name: name,
-          path: '',
-          isFolder: false,
-          size: live.size,
-          modified: live.modified,
-          deletedSince: false,
-        ),
-        placeTitle: widget.parent.place.title,
+    void preview() => _view(
+      FileEntry(
+        id: live.id,
+        name: name,
+        path: '',
+        isFolder: false,
+        size: live.size,
+        modified: live.modified,
       ),
     );
     // A file opens the folder that holds it; a folder opens itself.

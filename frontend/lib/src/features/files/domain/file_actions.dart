@@ -115,11 +115,12 @@ enum ClashAnswer {
 
 /// Replace keeps the old file only where the storage has a trash or
 /// versions. Otherwise the label says it is lost.
-String replaceLabel(LocationCapabilities destination) {
-  final recoverable =
-      destination.systemTrash || destination.ownTrash || destination.versioning;
-  return recoverable ? 'Replace' : "Replace (the old file can't be recovered)";
-}
+String replaceLabel({required bool losesOld}) =>
+    losesOld ? "Replace (the old file can't be recovered)" : 'Replace';
+
+/// Whether a file replaced in a place with [caps] is gone for good.
+bool replaceLosesOld(LocationCapabilities caps) =>
+    !(caps.systemTrash || caps.ownTrash || caps.versioning);
 
 /// Whether [action] may run on an entry, or on the folder itself for
 /// [FileAction.newFolder].

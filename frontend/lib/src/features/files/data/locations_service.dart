@@ -116,16 +116,6 @@ class LocationsService {
     await _call('localCopyCancel', requestId);
   }
 
-  /// Web only: the bytes of a file on a connection, for a browser download.
-  /// Returns the base64 text the engine sends in `bytes`.
-  Future<String> readFile({required String id, int maxBytes = 0}) async {
-    final data = await _call(
-      'readFile',
-      jsonEncode({'id': id, 'max_bytes': maxBytes}),
-    );
-    return data['bytes'] as String? ?? '';
-  }
-
   Future<Map<String, dynamic>> _call(String method, String payload) =>
       callEngine(_invoke, method, payload);
 }

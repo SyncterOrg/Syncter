@@ -198,9 +198,15 @@ class TransferQueue extends _$TransferQueue {
   Future<void> answer(
     String id,
     ClashAnswer action, {
+    required String target,
     bool applyToRest = false,
   }) => _act(
-    () => _service.answer(id: id, action: action, applyToRest: applyToRest),
+    () => _service.answer(
+      id: id,
+      target: target,
+      action: action,
+      applyToRest: applyToRest,
+    ),
   );
 
   Future<void> _act(Future<void> Function() call) async {

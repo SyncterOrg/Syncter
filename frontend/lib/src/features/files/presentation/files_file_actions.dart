@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
+    show TargetPlatform, debugPrint, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/widgets/app_icons.dart';
@@ -15,13 +15,16 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
+import '../application/backup_places.dart';
+import '../application/file_actions_controller.dart' show ActionDenied;
 import '../application/files_providers.dart';
 import '../application/transfer_queue.dart';
-import '../data/browser_download.dart';
+import '../domain/backup_versions.dart';
 import '../domain/file_actions.dart';
 import '../domain/folder_path.dart';
 import '../domain/location_models.dart';
 import 'backup_copy_out.dart';
+import 'destination_picker.dart';
 import 'files_errors.dart';
 import 'files_image.dart';
 
@@ -34,8 +37,7 @@ String _newRequestId() {
 }
 
 /// The file actions a file's menu adds to the entry actions: open and
-/// preview for a file, download for a connection item. Download is a browser
-/// save on web, where only files are offered.
+/// preview for a file, download for a connection item.
 List<FileAction> fileMenuActions(
   FileLocation location,
   List<FileEntry> entries,
@@ -46,21 +48,18 @@ List<FileAction> fileMenuActions(
     if (single != null && !single.isFolder) FileAction.open,
     if (single != null && !single.isFolder && isPreviewable(single.name))
       FileAction.preview,
-    if (location.isConnection && (!kIsWeb || entries.every((e) => !e.isFolder)))
-      FileAction.download,
+    if (location.isConnection) FileAction.download,
   ];
 }
 
-/// Opens [entry] with the system app. A file on a connection is fetched
-/// first, under the open limit.
+/// Opens [entry] with the system app. A file on a connection or in a backup
+/// is fetched first, under the open limit; the other app gets that copy.
 Future<void> openFileFlow(
   BuildContext context,
   WidgetRef ref,
   FileEntry entry, {
   required String placeTitle,
 }) async {
-  if (!await approveCopyOut(context, ref, entries: [entry])) return;
-  if (!context.mounted) return;
   final path = await _fetchLocalPath(
     context,
     ref,
@@ -68,8 +67,20 @@ Future<void> openFileFlow(
     placeTitle: placeTitle,
   );
   if (path == null || !context.mounted) return;
+  // Asked once the file is here: a one-time approval is spent when given.
+  if (!await approveCopyOut(context, ref, entries: [entry])) return;
+  if (!context.mounted) return;
   final error = await openExtractedFile(path);
-  if (error != null && context.mounted) {
+  if (!context.mounted) return;
+  if (error == null) {
+    if (_opensACopy(entry)) {
+      showToneToast(
+        context,
+        message: 'This is a copy',
+        sub: "Changes to it aren't saved to $placeTitle.",
+      );
+    }
+  } else {
     debugPrint('[FilesOpen] open failed');
     showToneToast(
       context,
@@ -101,8 +112,7 @@ Future<void> previewFileFlow(
   );
 }
 
-/// Downloads [entries] from connections. On native they go into a folder the
-/// person picks; on web each file is saved through the browser.
+/// Downloads [entries] from connections into a folder the person picks.
 Future<void> downloadFlow(
   BuildContext context,
   WidgetRef ref, {
@@ -110,9 +120,6 @@ Future<void> downloadFlow(
   required String fromPlace,
 }) async {
   if (entries.isEmpty) return;
-  if (!await approveCopyOut(context, ref, entries: entries)) return;
-  if (!context.mounted) return;
-  if (kIsWeb) return _downloadInBrowser(context, ref, entries);
   final folder = await ref.read(downloadFolderPickerProvider)();
   if (folder == null || folder.trim().isEmpty || !context.mounted) return;
   try {
@@ -121,29 +128,11 @@ Future<void> downloadFlow(
         .addDownloads(
           sources: [for (final entry in entries) entry.id],
           folder: folder,
-          places: (from: fromPlace, to: 'This device'),
+          places: (from: fromPlace, to: p.basename(folder)),
         );
   } catch (error) {
     debugPrint('[FilesDownload] failed: ${error.runtimeType}');
     if (context.mounted) showFilesError(context, error);
-  }
-}
-
-Future<void> _downloadInBrowser(
-  BuildContext context,
-  WidgetRef ref,
-  List<FileEntry> entries,
-) async {
-  final service = ref.read(locationsServiceProvider);
-  for (final entry in entries) {
-    try {
-      final bytes = base64Decode(await service.readFile(id: entry.id));
-      await saveBytesInBrowser(entry.name, bytes);
-    } catch (error) {
-      debugPrint('[FilesDownload] browser save failed: ${error.runtimeType}');
-      if (context.mounted) showFilesError(context, error);
-      return;
-    }
   }
 }
 
@@ -197,7 +186,9 @@ Future<void> uploadPaths(
     final location = await ref.read(
       folderLocationProvider(dest.locationId).future,
     );
-    if (!location.capabilities.write) return;
+    if (!location.capabilities.write) {
+      throw const ActionDenied(FileAction.copyTo);
+    }
     await ref
         .read(transferQueueProvider.notifier)
         .addUploads(
@@ -211,10 +202,14 @@ Future<void> uploadPaths(
   }
 }
 
+/// Whether [entry] opens as a copy: it is not a file on this device.
+bool _opensACopy(FileEntry entry) =>
+    entry.id.startsWith('conn:') || isSnapshotLocationId(entry.id);
+
 /// The local path of [entry]. A file on this device is read in place. A file
-/// on a connection is copied first, under [openLimitBytes]: a progress sheet
-/// with Cancel shows while it copies, and a file above the limit gets the
-/// download sheet. Null when the file cannot be opened.
+/// on a connection or in a backup is copied first, under [openLimitBytes]: a
+/// progress sheet with Cancel shows while it copies, and a file above the
+/// limit gets the too-large sheet. Null when the file cannot be opened.
 Future<String?> _fetchLocalPath(
   BuildContext context,
   WidgetRef ref,
@@ -223,7 +218,7 @@ Future<String?> _fetchLocalPath(
 }) async {
   final service = ref.read(locationsServiceProvider);
   final requestId = _newRequestId();
-  if (!entry.id.startsWith('conn:')) {
+  if (!_opensACopy(entry)) {
     try {
       return (await service.localCopy(id: entry.id, requestId: requestId)).path;
     } catch (error) {
@@ -231,6 +226,12 @@ Future<String?> _fetchLocalPath(
       if (context.mounted) showFilesError(context, error);
       return null;
     }
+  }
+
+  final inBackup = isSnapshotLocationId(entry.id);
+  if (inBackup && entry.size > openLimitBytes) {
+    await _showTooLarge(context, ref, entry, placeTitle: placeTitle);
+    return null;
   }
 
   var cancelled = false;
@@ -251,11 +252,15 @@ Future<String?> _fetchLocalPath(
         name: entry.name,
         onCancel: () {
           cancelled = true;
-          unawaited(
-            service
-                .cancelLocalCopy(requestId)
-                .catchError((Object _) => Future<void>.value()),
-          );
+          // The engine can only stop every read from a backup at once, also
+          // one of another screen. This one ends in the engine's own cache.
+          if (!inBackup) {
+            unawaited(
+              service
+                  .cancelLocalCopy(requestId)
+                  .catchError((Object _) => Future<void>.value()),
+            );
+          }
           closeSheet();
         },
       ),
@@ -263,34 +268,39 @@ Future<String?> _fetchLocalPath(
   );
 
   try {
-    final copy = await service.localCopy(
-      id: entry.id,
-      requestId: requestId,
-      maxBytes: openLimitBytes,
-    );
+    final path = inBackup
+        ? await ref.read(backupItemCopyProvider)(entry)
+        : (await service.localCopy(
+            id: entry.id,
+            requestId: requestId,
+            maxBytes: openLimitBytes,
+          )).path;
     closeSheet();
-    return copy.path;
-  } on LocationsException catch (error) {
+    return cancelled ? null : path;
+  } catch (error) {
     closeSheet();
     if (cancelled || !context.mounted) return null;
-    if (error.code == 'TOO_LARGE') {
+    final code = error is LocationsException ? error.code : '';
+    if (code == 'TOO_LARGE') {
       await _showTooLarge(context, ref, entry, placeTitle: placeTitle);
-    } else if (error.code != 'CANCELLED') {
-      debugPrint('[FilesOpen] fetch failed: ${error.code}');
+    } else if (code != 'CANCELLED') {
+      debugPrint('[FilesOpen] fetch failed: ${error.runtimeType} $code');
       showFilesError(context, error);
     }
     return null;
   }
 }
 
-/// The sheet for a file above the open limit: download it instead.
+/// The sheet for a file above the open limit: download it instead, or copy it
+/// out of its backup.
 Future<void> _showTooLarge(
   BuildContext context,
   WidgetRef ref,
   FileEntry entry, {
   required String placeTitle,
 }) async {
-  final download = await showToneSheet<bool>(
+  final inBackup = isSnapshotLocationId(entry.id);
+  final go = await showToneSheet<bool>(
     context,
     title: 'This file is too large to open here',
     builder: (sheetContext) => Column(
@@ -298,12 +308,14 @@ Future<void> _showTooLarge(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Download it to this device to open it.',
+          inBackup
+              ? 'Copy it to a folder on this device to open it.'
+              : 'Download it to this device to open it.',
           style: context.toneCaption,
         ),
         const SizedBox(height: 20),
         ToneButton(
-          label: 'Download',
+          label: inBackup ? 'Copy to…' : 'Download',
           expand: true,
           onPressed: () => Navigator.of(sheetContext).pop(true),
         ),
@@ -318,7 +330,16 @@ Future<void> _showTooLarge(
       ],
     ),
   );
-  if (download != true || !context.mounted) return;
+  if (go != true || !context.mounted) return;
+  if (inBackup) {
+    return transferFlow(
+      context,
+      ref,
+      entries: [entry],
+      move: false,
+      sourcePlaceTitle: placeTitle,
+    );
+  }
   await downloadFlow(context, ref, entries: [entry], fromPlace: placeTitle);
 }
 

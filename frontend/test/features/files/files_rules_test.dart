@@ -112,20 +112,21 @@ void main() {
       final s3 = _place('conn:abc/', plainS3Caps);
 
       expect(
-        replaceLabel(s3.capabilities),
+        replaceLabel(losesOld: replaceLosesOld(s3.capabilities)),
         "Replace (the old file can't be recovered)",
       );
     });
 
     test('a local folder and a Drive keep the old file', () {
       expect(
-        replaceLabel(const LocationCapabilities(systemTrash: true)),
-        'Replace',
+        replaceLosesOld(const LocationCapabilities(systemTrash: true)),
+        isFalse,
       );
       expect(
-        replaceLabel(const LocationCapabilities(ownTrash: true)),
-        'Replace',
+        replaceLosesOld(const LocationCapabilities(ownTrash: true)),
+        isFalse,
       );
+      expect(replaceLabel(losesOld: false), 'Replace');
     });
   });
 

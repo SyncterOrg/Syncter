@@ -9,7 +9,6 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../application/files_providers.dart';
 import '../application/transfer_queue.dart';
 import '../domain/file_actions.dart';
-import '../domain/location_models.dart';
 import '../domain/transfer_job.dart';
 import 'files_errors.dart';
 
@@ -27,12 +26,15 @@ Future<void> answerClashFlow(
 ) async {
   final clash = job.clash;
   if (clash == null) return;
-  // With no capabilities known, Replace is labelled as unrecoverable.
-  final destination = await ref
-      .read(locationsServiceProvider)
-      .resolve(job.dest)
-      .then<LocationCapabilities>((location) => location.capabilities)
-      .catchError((Object _) => const LocationCapabilities());
+  // An engine that does not say what Replace does: ask the place. With no
+  // capabilities known, Replace is labelled as unrecoverable.
+  final losesOld =
+      clash.replaceLosesOld ??
+      await ref
+          .read(locationsServiceProvider)
+          .resolve(job.dest)
+          .then((location) => replaceLosesOld(location.capabilities))
+          .catchError((Object _) => true);
   if (!context.mounted) return;
   final places = ref.read(transferQueueProvider.notifier).placesOf(job.id);
   final subtitle = places == null
@@ -44,7 +46,7 @@ Future<void> answerClashFlow(
     subtitle: subtitle,
     builder: (_) => _ClashBody(
       key: clashSheetKey,
-      replaceLabel: replaceLabel(destination),
+      replaceLabel: replaceLabel(losesOld: losesOld),
       more: clash.more,
     ),
   );
@@ -52,7 +54,12 @@ Future<void> answerClashFlow(
   try {
     await ref
         .read(transferQueueProvider.notifier)
-        .answer(job.id, choice.action, applyToRest: choice.applyToRest);
+        .answer(
+          job.id,
+          choice.action,
+          target: clash.target,
+          applyToRest: choice.applyToRest,
+        );
   } catch (error) {
     debugPrint('[FilesClash] answer failed: ${error.runtimeType}');
     if (context.mounted) showFilesError(context, error);
