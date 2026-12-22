@@ -48,9 +48,9 @@ needs a direct FFI backend connection.
   destination. On the first run, the **First two-way run** sheet asks which side
   wins files changed on both sides: **Newer wins**, **Local wins**, or **Remote
   wins**. A first run only copies; it deletes nothing. Later runs use the pair's
-  conflict handling. In a folder with 10 or more files, a run that would delete
-  a large share of them, or finds every file changed, stops and shows you the
-  list first.
+  conflict handling, and the versions you do not keep go to the trash copy. In a
+  folder with 10 or more files, a run that would delete a large share of them,
+  or finds every file changed, stops and shows you the list first.
 
 ## Skip files in a sync pair
 
@@ -64,9 +64,11 @@ files.
 
 Open a pair to choose **Run now** or **Dry run**, edit it with **Edit pair**,
 delete it with **Delete pair**, and see **Recent runs** and the **Conflicts**
-section. A file that changed on both sides is listed once. Conflicts offer
-**Keep local**, **Keep remote**, **Keep both**, or **Dismiss**. The versions
-you do not keep go to the trash folder.
+section. Conflicts offer **Keep local**, **Keep remote**, **Keep both**, or
+**Dismiss**. Every file has one entry. A dismissed conflict stays away until the
+file changes on both sides again. A conflict cannot be resolved while its pair
+is syncing.
+
 Running pairs appear in **Sync activity**; choose **Cancel** to stop a run. Only
 one Syncter process runs a pair at a time; if another process is syncing it,
 Syncter asks you to wait for that run to finish.
