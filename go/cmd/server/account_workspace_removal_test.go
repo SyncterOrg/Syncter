@@ -12,10 +12,10 @@ func (s *accountTestServer) workspaceWithTeamKeyForTest(t *testing.T, owner work
 	id := s.createWorkspaceForTest(t, owner, name)
 	keys := "/api/v1/workspaces/" + id + "/keys"
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys, map[string]any{"ciphertext": []byte("team-1"), "generation": 0}, owner.token), http.StatusOK)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusOK)
 	for _, member := range members {
 		s.joinWorkspaceForTest(t, owner, member, id, workspaceRoleMember)
-		accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+		accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusOK)
 	}
 	return id
 }

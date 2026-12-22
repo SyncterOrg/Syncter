@@ -32,13 +32,12 @@ type Share struct {
 	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
-	// UploadedAt is set once the content is stored. Shares from before this column
-	// have only a size.
+	// UploadedAt is set once the content is stored.
 	UploadedAt *time.Time `json:"-"`
 }
 
 func (share *Share) ready() bool {
-	return share.UploadedAt != nil || share.Size > 0
+	return share.UploadedAt != nil
 }
 
 // Share limits, per account and hour.
@@ -46,15 +45,6 @@ const (
 	shareCreateLimit    = 120
 	shareKeyLookupLimit = 120
 )
-
-// UserShareKey is the sharing key an account published last. Older apps read only this
-// one; DeviceShareKey has one for each device.
-type UserShareKey struct {
-	UserID    string    `gorm:"primaryKey" json:"-"`
-	PublicKey string    `json:"public_key"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
 
 // DeviceShareKey is the public sharing key of one device. The private half never leaves
 // the device, so a share is locked to the key of every device of the recipient.
@@ -124,14 +114,8 @@ func (s *SyncServer) handlePutShareKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	publicKey := strings.TrimSpace(req.PublicKey)
-	now := time.Now()
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Save(&DeviceShareKey{DeviceID: accountRequestDeviceID(r), UserID: user.ID, PublicKey: publicKey, UpdatedAt: now}).Error; err != nil {
-			return err
-		}
-		return tx.Save(&UserShareKey{UserID: user.ID, PublicKey: publicKey, UpdatedAt: now}).Error
-	})
-	if err != nil {
+	key := DeviceShareKey{DeviceID: accountRequestDeviceID(r), UserID: user.ID, PublicKey: publicKey, UpdatedAt: time.Now()}
+	if err := s.db.Save(&key).Error; err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not save key")
 		return
 	}
@@ -152,8 +136,7 @@ func (s *SyncServer) shareRecipient(email string) (*User, error) {
 }
 
 // sharePublicKeys lists the sharing keys of an account's signed-in devices, the newest
-// first. A key from before keys were kept for each device is added last, because its
-// device may not have published it again yet.
+// first.
 func (s *SyncServer) sharePublicKeys(userID string) ([]string, error) {
 	var devices []DeviceShareKey
 	if err := s.db.Where("user_id = ?", userID).Order("updated_at DESC").Find(&devices).Error; err != nil {
@@ -165,19 +148,10 @@ func (s *SyncServer) sharePublicKeys(userID string) ([]string, error) {
 		return nil, err
 	}
 	keys := []string{}
-	known := false
-	var last UserShareKey
-	if err := s.db.First(&last, "user_id = ?", userID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
 	for _, device := range devices {
-		known = known || device.PublicKey == last.PublicKey
 		if slices.Contains(active, device.DeviceID) && !slices.Contains(keys, device.PublicKey) {
 			keys = append(keys, device.PublicKey)
 		}
-	}
-	if last.PublicKey != "" && !known {
-		keys = append(keys, last.PublicKey)
 	}
 	return keys, nil
 }
@@ -214,7 +188,7 @@ func (s *SyncServer) handleGetShareKey(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusNotFound, "no_key", "Recipient has not published a sharing key")
 		return
 	}
-	accountWriteJSON(w, http.StatusOK, map[string]any{"email": user.Email, "public_key": keys[0], "public_keys": keys})
+	accountWriteJSON(w, http.StatusOK, map[string]any{"email": user.Email, "public_keys": keys})
 }
 
 func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
@@ -479,7 +453,7 @@ func (s *SyncServer) handleDownloadShare(w http.ResponseWriter, r *http.Request)
 			accountWriteError(w, http.StatusForbidden, "forbidden", "Not authorized")
 			return
 		}
-		// A share from before only confirmed accounts could receive one.
+		// Only confirmed accounts open shares.
 		if _, ok := s.keysAccount(w, r); !ok {
 			return
 		}

@@ -43,7 +43,7 @@ type workspaceCopyView struct {
 type workspaceCopyInput struct {
 	UserID     string `json:"userId"`
 	WrappedKey string `json:"wrappedKey"`
-	// KeyGeneration is the team key inside the copy. Older apps send none.
+	// KeyGeneration is the team key inside the copy.
 	KeyGeneration int64 `json:"keyGeneration"`
 }
 
@@ -326,7 +326,7 @@ func (s *SyncServer) handlePutWorkspaceCopy(w http.ResponseWriter, r *http.Reque
 		if publicKey == "" {
 			return errTeamMemberKeyMissing
 		}
-		if req.KeyGeneration != 0 && req.KeyGeneration != workspace.KeyGeneration {
+		if req.KeyGeneration != workspace.KeyGeneration {
 			return errTeamKeyChanged
 		}
 		if target.UserID != access.user.ID && !access.permissions[permManageMembers] {

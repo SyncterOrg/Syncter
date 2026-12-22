@@ -60,10 +60,52 @@ func databaseLogger(out io.Writer) logger.Interface {
 	})
 }
 
-// autoMigrateCore creates the tables that predate the account model. It runs
-// the same on SQLite and PostgreSQL.
-func autoMigrateCore(db *gorm.DB) error {
-	return db.AutoMigrate(&User{}, &AccessLog{}, &OAuthProviderCredential{}, &Share{}, &UserShareKey{}, &DeviceShareKey{})
+// createTables makes every table that is not there yet, the same on SQLite and
+// PostgreSQL.
+func createTables(db *gorm.DB) error {
+	return db.AutoMigrate(
+		&User{},
+		&AccessLog{},
+		&OAuthProviderCredential{},
+		&Share{},
+		&DeviceShareKey{},
+		&MFAFactor{},
+		&MFARecoveryCode{},
+		&AccountOTP{},
+		&SocialIdentity{},
+		&Device{},
+		&SessionChallenge{},
+		&KeyBundle{},
+		&KeyCopy{},
+		&KeyBundleArchive{},
+		&DeviceApproval{},
+		&MFAChallenge{},
+		&SignInTap{},
+		&Workspace{},
+		&WorkspaceMember{},
+		&WorkspaceRole{},
+		&WorkspacePolicy{},
+		&WorkspaceKeyCopy{},
+		&WorkspaceAuditKeyCopy{},
+		&WorkspaceBundle{},
+		&WorkspaceBundleArchive{},
+		&WorkspaceInvite{},
+		&WorkspaceRemoval{},
+		&WorkspaceRestoreRequest{},
+		&WorkspaceAuditEntry{},
+		&WorkspaceSSOConfig{},
+		&WorkspaceDomain{},
+		&WorkspaceSSOFlow{},
+		&SocialSignInFlow{},
+		&AppleRevocation{},
+		&KeyHandover{},
+		&PasswordChangeGrant{},
+		&AccountAlert{},
+		&AccountAlertRead{},
+		&AccountSignInFailure{},
+		&PasskeyCredential{},
+		&PasskeyCeremony{},
+	)
 }
 
 func isPostgresURL(raw string) bool {

@@ -2,8 +2,6 @@ package main
 
 import (
 	"time"
-
-	"gorm.io/gorm"
 )
 
 // MFAFactor is the per-account MFA configuration. TOTPSecretEncrypted is
@@ -222,49 +220,6 @@ type AccountSignInFailure struct {
 	ID        string    `gorm:"primaryKey" json:"-"`
 	UserID    string    `gorm:"index;not null" json:"-"`
 	CreatedAt time.Time `gorm:"index" json:"-"`
-}
-
-// migrateAccountModels creates/updates the tables owned by the account,
-// MFA, and social-login implementation.
-func migrateAccountModels(db *gorm.DB) error {
-	return db.AutoMigrate(
-		&MFAFactor{},
-		&MFARecoveryCode{},
-		&AccountOTP{},
-		&SocialIdentity{},
-		&Device{},
-		&SessionChallenge{},
-		&KeyBundle{},
-		&KeyCopy{},
-		&KeyBundleArchive{},
-		&DeviceApproval{},
-		&MFAChallenge{},
-		&SignInTap{},
-		&Workspace{},
-		&WorkspaceMember{},
-		&WorkspaceRole{},
-		&WorkspacePolicy{},
-		&WorkspaceKeyCopy{},
-		&WorkspaceAuditKeyCopy{},
-		&WorkspaceBundle{},
-		&WorkspaceBundleArchive{},
-		&WorkspaceInvite{},
-		&WorkspaceRemoval{},
-		&WorkspaceRestoreRequest{},
-		&WorkspaceAuditEntry{},
-		&WorkspaceSSOConfig{},
-		&WorkspaceDomain{},
-		&WorkspaceSSOFlow{},
-		&SocialSignInFlow{},
-		&AppleRevocation{},
-		&KeyHandover{},
-		&PasswordChangeGrant{},
-		&AccountAlert{},
-		&AccountAlertRead{},
-		&AccountSignInFailure{},
-		&PasskeyCredential{},
-		&PasskeyCeremony{},
-	)
 }
 
 // PasskeyCredential is a passkey or security key of an account. ID is the

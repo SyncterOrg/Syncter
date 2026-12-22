@@ -1199,8 +1199,8 @@ var errWorkspacePolicyChanged = errors.New("workspace policy version changed")
 
 // handlePutWorkspacePolicies replaces the whole policy set. Restore approvers who are
 // not active members are left out. Turning on 2FA requires the caller to have 2FA
-// too. A client that sends the version it read is refused when somebody saved in
-// between; a client that sends none replaces what is stored.
+// too. The client sends the version it read and is refused when somebody saved in
+// between.
 func (s *SyncServer) handlePutWorkspacePolicies(w http.ResponseWriter, r *http.Request) {
 	access, ok := s.workspaceAccessFor(w, r, permManagePolicies)
 	if !ok {
@@ -1246,7 +1246,7 @@ func (s *SyncServer) handlePutWorkspacePolicies(w http.ResponseWriter, r *http.R
 		if current, err = s.loadWorkspacePolicyFrom(tx, access.workspace.ID); err != nil {
 			return err
 		}
-		if policy.Version != 0 && policy.Version != current.Version {
+		if policy.Version != current.Version {
 			return errWorkspacePolicyChanged
 		}
 		approvers := make([]string, 0, len(policy.RestoreApproval.ApproverIDs))

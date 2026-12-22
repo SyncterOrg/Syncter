@@ -22,13 +22,6 @@ const accountDeleteDomain = "syncter-account-delete-v1"
 // alert row: every alert of the account is deleted with it.
 const accountDeleteAlertKind = "account_deleted"
 
-// accountLegacyUserTables are tables of earlier schemas. A new database does not
-// create them, but an existing one keeps them, so their rows of the account go too.
-var accountLegacyUserTables = []string{
-	"user_vaults", "user_settings", "repository_data", "sync_documents",
-	"cloud_recovery_enrollments", "cloud_recovery_requests", "cloud_recovery_audits",
-}
-
 type accountDeleteRequest struct {
 	Challenge string `json:"challenge"`
 	Signature string `json:"signature"`
@@ -307,9 +300,6 @@ func (s *SyncServer) deleteAccountRows(user *User) ([]Share, []accountBlockingWo
 		if err := tx.Delete(&SocialIdentity{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&UserShareKey{}, "user_id = ?", userID).Error; err != nil {
-			return err
-		}
 		if err := tx.Delete(&DeviceShareKey{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
@@ -318,14 +308,6 @@ func (s *SyncServer) deleteAccountRows(user *User) ([]Share, []accountBlockingWo
 		}
 		if err := tx.Delete(&AccessLog{}, "user_id = ?", userID).Error; err != nil {
 			return err
-		}
-		for _, table := range accountLegacyUserTables {
-			if !tx.Migrator().HasTable(table) || !tx.Migrator().HasColumn(table, "user_id") {
-				continue
-			}
-			if err := tx.Exec("DELETE FROM "+table+" WHERE user_id = ?", userID).Error; err != nil {
-				return err
-			}
 		}
 		if err := tx.Delete(&Device{}, "user_id = ?", userID).Error; err != nil {
 			return err

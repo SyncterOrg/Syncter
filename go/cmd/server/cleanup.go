@@ -45,14 +45,8 @@ func (s *SyncServer) cleanUp(now time.Time) {
 	s.sweepShares(now)
 }
 
-// sweepAccessLogs removes old entries. Earlier versions stored the internet address
-// of each entry; those are cleared.
+// sweepAccessLogs removes old entries.
 func (s *SyncServer) sweepAccessLogs(now time.Time) {
-	if s.db.Migrator().HasColumn(&AccessLog{}, "ip") {
-		if err := s.db.Exec("UPDATE access_logs SET ip = '' WHERE ip <> ''").Error; err != nil {
-			log.Printf("[cleanup] clear addresses failed: %v", err)
-		}
-	}
 	if err := s.db.Where("created_at < ?", now.Add(-accessLogMaxAge)).Delete(&AccessLog{}).Error; err != nil {
 		log.Printf("[cleanup] remove old access log entries failed: %v", err)
 	}
@@ -61,7 +55,7 @@ func (s *SyncServer) sweepAccessLogs(now time.Time) {
 // sweepShares removes the files and rows of shares that ended or were never finished.
 func (s *SyncServer) sweepShares(now time.Time) {
 	var shares []Share
-	err := s.db.Where("revoked_at < ? OR expires_at < ? OR (uploaded_at IS NULL AND size = 0 AND created_at < ?)",
+	err := s.db.Where("revoked_at < ? OR expires_at < ? OR (uploaded_at IS NULL AND created_at < ?)",
 		now.Add(-shareEndedMaxAge), now.Add(-shareEndedMaxAge), now.Add(-shareUploadMaxAge)).Find(&shares).Error
 	if err != nil {
 		log.Printf("[cleanup] read ended shares failed: %v", err)

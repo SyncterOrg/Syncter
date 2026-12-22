@@ -283,8 +283,7 @@ func (s *SyncServer) handlePasswordResetCode(w http.ResponseWriter, r *http.Requ
 
 // accountCanReset reports whether a reset may set the account's password. An
 // account made with a social provider has no password and signs in there. Every
-// other account can: one from before the device sign-in key, one made by company
-// sign-in, and one whose address was never confirmed, however it was made (the
+// other account can: one made by company sign-in, and one whose address was never confirmed, however it was made (the
 // person who reads the mailbox must be able to claim it).
 func (s *SyncServer) accountCanReset(user *User) bool {
 	if user.SignInKeyHash != "" || !user.EmailVerified {

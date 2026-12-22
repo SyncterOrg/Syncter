@@ -160,11 +160,8 @@ func newAccountTestServerWithDB(t *testing.T, db *gorm.DB) *accountTestServer {
 	t.Setenv("APP_ENV", "test")
 	t.Setenv("SMTP_HOST", "")
 
-	if err := autoMigrateCore(db); err != nil {
+	if err := createTables(db); err != nil {
 		t.Fatalf("migrate core models: %v", err)
-	}
-	if err := migrateAccountModels(db); err != nil {
-		t.Fatalf("migrate account models: %v", err)
 	}
 
 	mailer := &accountTestMailer{}

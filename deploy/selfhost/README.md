@@ -275,14 +275,10 @@ docker compose ps
 
 - Pin image tags (`SYNCTER_IMAGE_TAG=2026-10-26`) and keep the previous image
   locally for rollback.
-- SQLite migrations run on startup and are forward-only. A backup is mandatory
+- At start the server adds the tables and columns that are missing. Make a backup
   before every upgrade.
 - Rollback: set `SYNCTER_IMAGE_TAG` to the previous tag and `docker compose up -d`.
-  If a schema migration is incompatible with the old binary, restore the backup
-  instead of downgrading in place.
-- Accounts from a server without device sign-in keys cannot sign in with their
-  old password. The people reset it by email (**Forgot password**), so SMTP must
-  work before that upgrade. Their account and two-step sign-in stay.
+  Restore the backup only when the data itself is damaged.
 - `docker compose down` preserves the named volume; only `-v` removes it.
 
 ## Helm

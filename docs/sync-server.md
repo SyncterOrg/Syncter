@@ -42,12 +42,7 @@ files or backups on the machine it runs on.
 ## Accounts, devices and sessions
 
 Sign-in lives under `/api/v1/accounts/*`. Every access token carries a device
-id; a token without one is refused as `Invalid token`. The old password sign-in
-routes (`/api/v1/auth/signup`, `/api/v1/auth/login`, `/api/v1/auth/login/mfa`,
-`/api/v1/auth/refresh`, `/api/v1/auth/password/reset*`), the social routes under
-`/api/v1/auth/social/*`, the settings route and the sync document routes are
-removed and answer 404. Existing databases keep their `user_settings` and
-`sync_documents` tables unused; nothing is dropped.
+id; a token without one is refused as `Invalid token`.
 
 - **Sign-in key.** Email users derive a sign-in key from their password on the
   device with Argon2id. `POST /api/v1/accounts/kdf` returns the salt and the
@@ -118,9 +113,8 @@ removed and answer 404. Existing databases keep their `user_settings` and
   (`.mmdb`) to fill in the city of each device. Download the free city file from
   <https://db-ip.com/db/lite.php> and update it monthly. Without the setting, or
   when the file cannot be opened, cities stay empty. Only the city name is
-  stored. The internet address is neither stored nor logged; earlier versions
-  stored it in `access_logs`, and the server clears those values at start. City data:
-  IP geolocation by DB-IP (https://db-ip.com).
+  stored. The internet address is neither stored nor logged. City data: IP
+  geolocation by DB-IP (https://db-ip.com).
 - **Limits by address.** The limits named "per IP" below count the address of the
   caller. IPv6 callers count per /64 network. Behind a reverse proxy set
   `TRUST_PROXY=true`: the server then reads the last entry of `X-Forwarded-For`,
@@ -435,9 +429,9 @@ gets the same 404 `workspace_not_found` as an unknown id.
   device limit and sign-in length, and the web-app block. It stores the other
   controls for devices to enforce. Turning on 2FA requires that the caller has
   2FA too (409 `two_factor_not_enabled`). The answer carries a `version`. Send it
-  back with a save: when somebody else saved in between, the answer is 409
-  `policy_changed` with the current `policies`. A save without `version` replaces
-  what is stored. Restore approvers who are not active members are left out.
+  back with a save: when it is missing or somebody else saved in between, the answer
+  is 409 `policy_changed` with the current `policies`. Restore approvers who are not
+  active members are left out.
 - **Team key.** `GET .../keys` returns the workspace bundle and the caller's
   copy. `PUT .../keys` writes the bundle by compare-and-set on its generation,
   for members who can create backups or manage members. `PUT .../keys/copies`
@@ -446,8 +440,8 @@ gets the same 404 `workspace_not_found` as an unknown id.
   `company_sign_in` (the default team key mode) any active member's device may
   use these two calls and the team key change; under `admin_signed_invites` and
   `admin_approval` only members with manage members may (403
-  `permission_denied`). A copy may name the team key it carries (`keyGeneration`);
-  a copy of an older key is refused (409 `key_generation_conflict`). Only members
+  `permission_denied`). A copy names the team key it carries (`keyGeneration`);
+  a copy of another key is refused (409 `key_generation_conflict`). Only members
   with manage members replace a current copy of somebody else; for others the call
   succeeds and leaves that copy as it is.
 - **Team key change.** `POST .../keys/rotate` replaces the workspace bundle and
@@ -496,8 +490,8 @@ gets the same 404 `workspace_not_found` as an unknown id.
   (`publicKey`, `wrappedKey` for its own copy; 409 `generation_conflict` once it
   exists). `GET .../audit-key/copy` returns the caller's copy, `GET
   .../audit-key/waiting` lists readers without a copy of the current generation,
-  and `PUT .../audit-key/copies` (`userId`, `wrappedKey`, and `keyGeneration` if
-  known: 409 `generation_conflict` when the key changed since) adds one (409
+  and `PUT .../audit-key/copies` (`userId`, `wrappedKey` and `keyGeneration`:
+  409 `generation_conflict` when the key changed since) adds one (409
   `not_reader` for a member who cannot read the log). `PUT .../audit-key` changes the
   key: `publicKey`, the current `generation` (compare-and-set), and exactly one copy
   for each current reader who has an account key (400 `copies_mismatch`). It removes
@@ -654,8 +648,8 @@ make and receive shares.
 
 - **Sharing keys.** `PUT /api/v1/shares/key` with `{"public_key"}` publishes the key
   of the calling device. `GET /api/v1/shares/key?email=` returns `public_keys`, one for
-  each signed-in device of that person, newest first, and `public_key`, the first of
-  them, for older apps. 404 `not_found` or `no_key` when there is none.
+  each signed-in device of that person, newest first. 404
+  `not_found` or `no_key` when there is none.
 - **Create.** `POST /api/v1/shares` with `kind` (`account` or `public`),
   `recipient_email`, `wrapped_key`, `file_path`, `snapshot_id` and `expires_at` (Unix
   seconds). `wrapped_key` is returned as it was sent. Then `PUT
@@ -724,7 +718,7 @@ from the share storage folder, sends one security mail to the address, and answe
 | `AccountOTP`, `SocialIdentity`, `SocialSignInFlow`, `WorkspaceSSOFlow` | Deleted for the account's user ID or confirmed email. |
 | `SocialIdentity` Apple token | Moved to `AppleRevocation` in the deletion's transaction when Apple sign-in is configured, then revoked at Apple. |
 | `AppleRevocation` (new, names no account) | Created by the deletion. The server tries the revoke at once. A failure is retried by the hourly cleanup with backoff (1 hour, then 2, 4, 8, 16 and 24 hours), and the row is dropped after 7 days. |
-| `UserShareKey`, `DeviceShareKey`, `OAuthProviderCredential`, `AccessLog` | Deleted for the account. |
+| `DeviceShareKey`, `OAuthProviderCredential`, `AccessLog` | Deleted for the account. |
 | `Share` | Deleted where the account owns it, is the recipient, or confirmed the recipient's email. Its share file is removed. |
 | `WorkspaceMember` (other workspaces) | Membership ends, with the usual key-change flags. |
 | `Workspace` and its rows (owned alone) | Deleted with all workspace tables: invites, removals, key copies, audit copies and entries, bundles and their archive, policies, roles, members, SSO config, domains, SSO flows, restore requests. |
@@ -732,7 +726,6 @@ from the share storage folder, sends one security mail to the address, and answe
 | `WorkspaceKeyCopy`, `WorkspaceAuditKeyCopy` | Deleted for the account. |
 | `WorkspaceRestoreRequest` | Deleted where the account is the requester. |
 | `WorkspaceAuditEntry`, `WorkspaceBundleArchive`, `WorkspaceRemoval`, creator fields | Kept in workspaces that go on. They name the person by id, or by a keyed hash of the address. The person is taken out of the restore approvers. |
-| Legacy user tables (`user_vaults`, `user_settings`, `repository_data`, `sync_documents`, `cloud_recovery_enrollments`, `cloud_recovery_requests`, `cloud_recovery_audits`) | Rows of the account deleted where the table and its `user_id` column exist. |
 
 A failed Apple revocation never blocks the deletion. The server logs each failed attempt
 and the give-up without the token.
@@ -746,25 +739,7 @@ files, and takes the backup off the account's list when it is gone. A backup tha
 be reached, opened or found keeps the account. Backups on another device's own disk stay
 there. Team backups are never deleted by the app.
 
-## Removed server copies
-
-The server no longer holds these, and the routes answer 404:
-
-- Synchronized settings (`/api/v1/settings`) and sync documents
-  (`/api/v1/sync/documents/{kind}`).
-- Cloud Recovery (`/api/v1/recovery/*`) and its recovery key service.
-- The server vault copy (`/api/v1/vault`).
-- Readable repository data (`/api/v1/repositories`, `/api/v1/sync`).
-- Stored storage logins (`/api/v1/repositories/credentials`).
-- The embedded web client's access to backups on the server's own machine.
-
-The rows of these features stay in the database; nothing reads them and nothing is
-dropped.
-
-An account from before the device sign-in key cannot sign in with its old password.
-The person resets it by email (**Forgot password**) and keeps the account and its
-two-step sign-in. When two old accounts differ only in the letter case of their
-address, only the older one can be reached.
+## Storage logins
 
 Storage logins and backup settings live in the account key bundle, locked for
 the server. The OAuth start, exchange and refresh proxy stays: it holds only the
@@ -803,9 +778,7 @@ for `deploy.sh` and `API_IP` for `dns.sh`.
   `DROPBOX_*` managed OAuth credentials. The server refuses to start without
   `JWT_SECRET` and `DATA_ENCRYPTION_KEY`. For local development only,
   `SYNCTER_INSECURE_DEV_DEFAULTS=1` allows both to be missing, and `APP_ENV=dev` or
-  `test` allows a missing `DATA_ENCRYPTION_KEY`. A server that ran without
-  `DATA_ENCRYPTION_KEY` used `JWT_SECRET` in its place: set `DATA_ENCRYPTION_KEY` to
-  that same value, or its stored secrets cannot be read.
+  `test` allows a missing `DATA_ENCRYPTION_KEY`.
 - **Proxy:** `TRUST_PROXY` is `true` in the compose file, because every request comes
   through Traefik.
 - **Data:** `/var/lib/syncter` (holds `sync.db`) is bind-mounted at `/data`; the
@@ -839,15 +812,11 @@ docker images syncter-api            # pick the previous tag
 SYNCTER_API_TAG=<tag> docker compose up -d --wait
 ```
 
-The server only adds tables and columns, so the previous version still runs on the
-migrated database. Put a database copy back only when the data itself is damaged:
-stop the server, delete `sync.db-wal`, `sync.db-shm` and `sync.db-journal` next to
-`sync.db`, and then copy the files of the backup there. Changes made since the copy
-are lost.
-
-The former systemd unit `syncter-server` (port 1916) is disabled but left
-installed; `sync.db.pre-docker-*` in `/var/lib/syncter` is the database copy
-taken at the cut-over.
+At start the server adds the tables and columns that are missing and removes none, so
+the previous version still runs on the same database. Put a database copy back only
+when the data itself is damaged: stop the server, delete `sync.db-wal`, `sync.db-shm`
+and `sync.db-journal` next to `sync.db`, and then copy the files of the backup there.
+Changes made since the copy are lost.
 
 ### Production OAuth callback URLs
 

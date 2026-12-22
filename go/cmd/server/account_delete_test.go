@@ -40,7 +40,7 @@ func deviceIDForUser(t *testing.T, s *accountTestServer, userID string) string {
 func deleteTestServer(t *testing.T) *accountTestServer {
 	t.Helper()
 	s := newAccountTestServer(t)
-	if err := s.db.AutoMigrate(&Share{}, &UserShareKey{}, &OAuthProviderCredential{}); err != nil {
+	if err := s.db.AutoMigrate(&Share{}, &DeviceShareKey{}, &OAuthProviderCredential{}); err != nil {
 		t.Fatalf("migrate share tables: %v", err)
 	}
 	return s
@@ -66,7 +66,7 @@ func (s *accountTestServer) seedAccountRows(t *testing.T, user *User, deviceID s
 		&AccountAlertRead{AlertID: "al-" + userID, DeviceID: deviceID, ReadAt: now},
 		&AccountSignInFailure{ID: "sf-" + userID, UserID: userID, CreatedAt: now},
 		&SessionChallenge{ID: "sc-" + userID, DeviceID: deviceID, ExpiresAt: later, CreatedAt: now},
-		&UserShareKey{UserID: userID, PublicKey: "pk"},
+		&DeviceShareKey{DeviceID: "share-key-" + userID, UserID: userID, PublicKey: "pk"},
 		&OAuthProviderCredential{ID: "oa-" + userID, UserID: userID, Provider: "google", ClientID: "c", ClientSecret: "s"},
 		&AccessLog{ID: "log-" + userID, UserID: userID, Action: "login"},
 		&WorkspaceInvite{ID: "wi-" + userID, WorkspaceID: otherWorkspace, Kind: "email", Email: user.Email, Role: workspaceRoleMember, TokenHash: "th-" + userID, Status: "pending", ExpiresAt: later, InvitedBy: "someone-else"},
@@ -86,13 +86,6 @@ func (s *accountTestServer) seedAccountRows(t *testing.T, user *User, deviceID s
 		if err := os.WriteFile(filepath.Join(shareDir, name), []byte("file"), 0o600); err != nil {
 			t.Fatalf("write share file: %v", err)
 		}
-	}
-	// An earlier schema kept this table; an existing database still has its rows.
-	if err := s.db.Exec("CREATE TABLE IF NOT EXISTS user_settings (id text, user_id text)").Error; err != nil {
-		t.Fatalf("create legacy table: %v", err)
-	}
-	if err := s.db.Exec("INSERT INTO user_settings (id, user_id) VALUES (?, ?)", "legacy-"+userID, userID).Error; err != nil {
-		t.Fatalf("seed legacy table: %v", err)
 	}
 }
 
@@ -123,7 +116,7 @@ func (s *accountTestServer) accountRowCounts(t *testing.T, user *User, deviceIDs
 	count("KeyHandover", &KeyHandover{}, "user_id = ?", userID)
 	count("AccountAlert", &AccountAlert{}, "user_id = ?", userID)
 	count("AccountSignInFailure", &AccountSignInFailure{}, "user_id = ?", userID)
-	count("UserShareKey", &UserShareKey{}, "user_id = ?", userID)
+	count("DeviceShareKey", &DeviceShareKey{}, "user_id = ?", userID)
 	count("OAuthProviderCredential", &OAuthProviderCredential{}, "user_id = ?", userID)
 	count("AccessLog", &AccessLog{}, "user_id = ?", userID)
 	count("WorkspaceMember", &WorkspaceMember{}, "user_id = ?", userID)
@@ -134,11 +127,6 @@ func (s *accountTestServer) accountRowCounts(t *testing.T, user *User, deviceIDs
 	count("SocialSignInFlow", &SocialSignInFlow{}, "email = ?", user.Email)
 	count("WorkspaceSSOFlow", &WorkspaceSSOFlow{}, "email = ?", user.Email)
 	count("Share (owner or recipient)", &Share{}, "owner_id = ? OR recipient_id = ?", userID, userID)
-	var legacy int64
-	if err := s.db.Table("user_settings").Where("user_id = ?", userID).Count(&legacy).Error; err != nil {
-		t.Fatalf("count legacy table: %v", err)
-	}
-	counts["legacy user_settings"] = legacy
 	if len(deviceIDs) > 0 {
 		count("SessionChallenge", &SessionChallenge{}, "device_id IN ?", deviceIDs)
 		count("AccountAlertRead", &AccountAlertRead{}, "device_id IN ?", deviceIDs)

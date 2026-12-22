@@ -25,10 +25,7 @@ func shareTestServer(t *testing.T) (*httptest.Server, *SyncServer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := autoMigrateCore(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateAccountModels(db); err != nil {
+	if err := createTables(db); err != nil {
 		t.Fatal(err)
 	}
 	server := &SyncServer{db: db, jwtSecret: "share-test-secret"}
@@ -170,12 +167,12 @@ func TestSharesGoOnlyToConfirmedAddresses(t *testing.T) {
 	early := sessionString(t, s.signUpForTest(t, "friend@example.com", newSessionTestDevice(t, "Early"), sessionTestSignInKey(t)), "accessToken")
 
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, "/api/v1/shares/key", map[string]any{"public_key": "EARLY"}, early), http.StatusForbidden)
-	// A key from before this rule is not handed out either.
+	// A key that is stored for it is not handed out either.
 	friend, err := s.accountFindUserByEmail("friend@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.Create(&UserShareKey{UserID: friend.ID, PublicKey: "EARLY"}).Error; err != nil {
+	if err := s.db.Create(&DeviceShareKey{DeviceID: "early", UserID: friend.ID, PublicKey: "EARLY"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/shares/key?email=friend@example.com", nil, owner.token), http.StatusNotFound)
@@ -211,8 +208,8 @@ func TestShareKeysAreKeptForEachDevice(t *testing.T) {
 	s.publishShareKeyForTest(t, friend.token, "PHONE")
 	s.publishShareKeyForTest(t, laptopToken, "LAPTOP")
 	s.publishShareKeyForTest(t, friend.token, "PHONE") // the app publishes at every start
-	if got := lookUp(); got["public_key"] != "PHONE" || stringsJoinAny(got["public_keys"]) != "PHONE,LAPTOP" {
-		t.Fatalf("keys = %v, want both devices, and the newest alone for older apps", got)
+	if got := lookUp(); stringsJoinAny(got["public_keys"]) != "PHONE,LAPTOP" {
+		t.Fatalf("keys = %v, want both devices, the newest first", got)
 	}
 
 	// A device that is signed out no longer gets new shares.
@@ -220,14 +217,6 @@ func TestShareKeysAreKeptForEachDevice(t *testing.T) {
 		"/api/v1/accounts/devices/"+sessionDeviceID(t, laptop)+"/sign-out", nil, friend.token), http.StatusOK)
 	if got := stringsJoinAny(lookUp()["public_keys"]); got != "PHONE" {
 		t.Fatalf("keys after the laptop signed out = %s", got)
-	}
-
-	// A key from before devices had their own stays usable until its device publishes again.
-	if err := s.db.Where("1 = 1").Delete(&DeviceShareKey{}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if got := stringsJoinAny(lookUp()["public_keys"]); got != "PHONE" {
-		t.Fatalf("key of an older app = %s", got)
 	}
 }
 
@@ -357,7 +346,6 @@ func TestCleanUpRemovesEndedShares(t *testing.T) {
 		{ID: "ends-later", UploadedAt: &old, CreatedAt: old, ExpiresAt: &soon},
 		{ID: "just-expired", UploadedAt: &old, CreatedAt: old, ExpiresAt: &justNow},
 		{ID: "uploading", CreatedAt: now.Add(-time.Hour)},
-		{ID: "old-version", Size: 3, CreatedAt: old}, // from before uploads had a time
 	}
 	drop := []Share{
 		{ID: "expired", UploadedAt: &old, CreatedAt: old, ExpiresAt: &old},
@@ -387,7 +375,7 @@ func TestCleanUpRemovesEndedShares(t *testing.T) {
 	if err := s.db.Model(&Share{}).Order("id").Pluck("id", &left).Error; err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(left, ",") != "active,ends-later,just-expired,old-version,uploading" {
+	if strings.Join(left, ",") != "active,ends-later,just-expired,uploading" {
 		t.Fatalf("shares left = %v", left)
 	}
 	if files, _ := filepath.Glob(filepath.Join(shareStorageDir(), "*")); len(files) != len(keep) {

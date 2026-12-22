@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -119,8 +118,8 @@ func TestPostgresAccountLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("openDatabase on PostgreSQL: %v", err)
 	}
-	if err := autoMigrateCore(db); err != nil {
-		t.Fatalf("core migrate on PostgreSQL: %v", err)
+	if err := createTables(db); err != nil {
+		t.Fatalf("create tables on PostgreSQL: %v", err)
 	}
 
 	s := newAccountTestServerWithDB(t, db)
@@ -154,100 +153,6 @@ func randomSchemaSuffix(t *testing.T) uint32 {
 		t.Fatalf("random suffix: %v", err)
 	}
 	return uint32(raw[0])<<24 | uint32(raw[1])<<16 | uint32(raw[2])<<8 | uint32(raw[3])
-}
-
-// TestFreshDatabaseHasNoRemovedTables guards the cleanup of the server-side
-// copies of keys and repository data. A new database must not create them.
-func TestFreshDatabaseHasNoRemovedTables(t *testing.T) {
-	t.Setenv("DATABASE_URL", "")
-	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "fresh.db"))
-	db, err := openDatabase()
-	if err != nil {
-		t.Fatalf("openDatabase: %v", err)
-	}
-	if err := autoMigrateCore(db); err != nil {
-		t.Fatalf("core migrate: %v", err)
-	}
-	if err := migrateAccountModels(db); err != nil {
-		t.Fatalf("account migrate: %v", err)
-	}
-	for _, table := range []string{"repository_data", "user_vaults", "cloud_recovery_enrollments", "cloud_recovery_requests", "cloud_recovery_audits", "user_settings", "sync_documents"} {
-		if db.Migrator().HasTable(table) {
-			t.Errorf("fresh database has removed table %q", table)
-		}
-	}
-	for _, table := range []string{"key_bundles", "key_copies", "devices", "mfa_factors"} {
-		if !db.Migrator().HasTable(table) {
-			t.Errorf("fresh database lacks table %q", table)
-		}
-	}
-	if !db.Migrator().HasTable(&OAuthProviderCredential{}) {
-		t.Error("fresh database lacks the custom OAuth app table")
-	}
-}
-
-// TestOldSchemaStartsAndSignsUp opens a database made by the old server: it has
-// the password column, user_settings and sync_documents. The server must start
-// on it, keep those tables and rows, and still sign up and sign in.
-func TestOldSchemaStartsAndSignsUp(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old.db")
-	t.Setenv("DATABASE_URL", "")
-	t.Setenv("DB_PATH", path)
-	old, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, stmt := range []string{
-		`CREATE TABLE users (id text PRIMARY KEY, email text UNIQUE, password text, email_verified numeric DEFAULT false, email_verified_at datetime, created_at datetime, updated_at datetime, last_sync_at datetime)`,
-		`CREATE TABLE user_settings (id text PRIMARY KEY, user_id text UNIQUE, theme text, language text, auto_backup numeric, backup_interval integer, created_at datetime, updated_at datetime)`,
-		`CREATE TABLE sync_documents (id text PRIMARY KEY, user_id text, body blob, created_at datetime, updated_at datetime)`,
-		`INSERT INTO users (id, email, password) VALUES ('old-user', 'old@example.com', '$2a$10$legacyhashlegacyhashlegacyhashlegacyhashlegacyhashlegac')`,
-		`INSERT INTO user_settings (id, user_id, theme) VALUES ('old-settings', 'old-user', 'dark')`,
-		`INSERT INTO sync_documents (id, user_id, body) VALUES ('old-doc', 'old-user', x'00')`,
-	} {
-		if err := old.Exec(stmt).Error; err != nil {
-			t.Fatalf("old schema %q: %v", stmt, err)
-		}
-	}
-	if sqlDB, err := old.DB(); err == nil {
-		_ = sqlDB.Close()
-	}
-
-	db, err := openDatabase()
-	if err != nil {
-		t.Fatalf("openDatabase on old schema: %v", err)
-	}
-	if err := autoMigrateCore(db); err != nil {
-		t.Fatalf("core migrate on old schema: %v", err)
-	}
-	if err := migrateAccountModels(db); err != nil {
-		t.Fatalf("account migrate on old schema: %v", err)
-	}
-	for _, table := range []string{"user_settings", "sync_documents"} {
-		if !db.Migrator().HasTable(table) {
-			t.Errorf("old table %q was dropped", table)
-		}
-	}
-	var legacy int64
-	db.Table("users").Where("id = ? AND password IS NOT NULL", "old-user").Count(&legacy)
-	if legacy != 1 {
-		t.Fatalf("legacy user row changed: count=%d", legacy)
-	}
-
-	s := newAccountTestServerWithDB(t, db)
-	key := sessionTestSignInKey(t)
-	s.forgetSignUpLimit()
-	s.signUpForTest(t, "new@example.com", newSessionTestDevice(t, "Phone"), key)
-	s.markVerifiedForTest(t, "new@example.com")
-	login := s.loginRawForTest(t, "new@example.com", key, newSessionTestDevice(t, "Laptop"))
-	accountTestExpectStatus(t, login, http.StatusOK)
-
-	// The old password does not carry over. The person sets a new one by email and
-	// is in the same account.
-	claimed := s.loginForTest(t, "old@example.com", newSessionTestDevice(t, "Phone"), s.resetForTest(t, "old@example.com", nil))
-	if claimed["userId"] != "old-user" {
-		t.Fatalf("signed in to %v, want the old account", claimed["userId"])
-	}
 }
 
 // openTestDatabase opens a new SQLite file the way the server does.
@@ -297,10 +202,7 @@ func TestSQLiteTakesParallelWrites(t *testing.T) {
 // simply not there.
 func TestDatabaseLogHoldsNoValues(t *testing.T) {
 	db := openTestDatabase(t)
-	if err := autoMigrateCore(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateAccountModels(db); err != nil {
+	if err := createTables(db); err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder
@@ -322,25 +224,24 @@ func TestDatabaseLogHoldsNoValues(t *testing.T) {
 	}
 }
 
-// Earlier versions stored the internet address with each log entry. The clean-up
-// clears those and removes entries that are too old.
-func TestCleanUpClearsStoredAddresses(t *testing.T) {
-	s := newAccountTestServerWithDB(t, openTestDatabase(t))
-	if err := s.db.Exec("ALTER TABLE access_logs ADD COLUMN ip text").Error; err != nil {
+func TestCleanUpRemovesOldAccessLogs(t *testing.T) {
+	db := openTestDatabase(t)
+	if err := createTables(db); err != nil {
 		t.Fatal(err)
 	}
+	s := newAccountTestServerWithDB(t, db)
 	now := time.Now()
 	for id, at := range map[string]time.Time{"new": now, "old": now.Add(-accessLogMaxAge - time.Hour)} {
-		if err := s.db.Exec("INSERT INTO access_logs (id, user_id, action, ip, created_at) VALUES (?, 'person', 'login', '203.0.113.5', ?)", id, at).Error; err != nil {
+		if err := s.db.Create(&AccessLog{ID: id, UserID: "person", Action: "login", CreatedAt: at}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	s.sweepAccessLogs(now)
-	var rows []struct{ ID, IP string }
-	if err := s.db.Raw("SELECT id, ip FROM access_logs").Scan(&rows).Error; err != nil {
+	var left []string
+	if err := s.db.Model(&AccessLog{}).Pluck("id", &left).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].ID != "new" || rows[0].IP != "" {
-		t.Fatalf("entries left = %+v", rows)
+	if len(left) != 1 || left[0] != "new" {
+		t.Fatalf("entries left = %v", left)
 	}
 }

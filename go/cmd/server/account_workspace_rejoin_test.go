@@ -159,7 +159,7 @@ func TestApproverWhoLeavesIsTakenOutOfThePolicy(t *testing.T) {
 
 	// An app that still shows the person can save the policy: the name is dropped.
 	stale := withPolicy(read, "sharing", "inside_workspace")
-	delete(stale, "version")
+	stale["version"] = now["version"]
 	saved := accountTestDo(t, s.mux, http.MethodPut, policies, stale, owner.token)
 	accountTestExpectStatus(t, saved, http.StatusOK)
 	kept := accountTestMap(t, saved)["policies"].(map[string]any)["restoreApproval"].(map[string]any)["approverIds"].([]any)
@@ -184,10 +184,10 @@ func TestPolicySaveDoesNotOverwriteANewerOne(t *testing.T) {
 	}
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, policies, withPolicy(body, "sharing", "inside_workspace"), owner.token), http.StatusOK)
 
-	// An older app sends no version and still saves.
+	// A save without a version is refused too.
 	old := withPolicy(read, "sharing", "public")
 	delete(old, "version")
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, policies, old, owner.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, policies, old, owner.token), http.StatusConflict)
 }
 
 // A role an open invite would give counts as in use.

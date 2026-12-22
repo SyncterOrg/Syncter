@@ -29,7 +29,7 @@ type User struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 	LastSyncAt      *time.Time `json:"last_sync_at"`
 	// KDFSalt, KDFParams and SignInKeyHash belong to the device-derived sign-in
-	// key flow. Accounts created through the old password flow leave them empty.
+	// key flow. Accounts made by social or company sign-in leave them empty.
 	KDFSalt       string `json:"-"`
 	KDFParams     string `json:"-"`
 	SignInKeyHash string `json:"-"`
@@ -109,12 +109,8 @@ func main() {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 
-	// Auto-migrate tables
-	if err := autoMigrateCore(db); err != nil {
-		log.Fatalf("Failed to migrate tables: %v", err)
-	}
-	if err := migrateAccountModels(db); err != nil {
-		log.Fatalf("Failed to migrate account tables: %v", err)
+	if err := createTables(db); err != nil {
+		log.Fatalf("Failed to create tables: %v", err)
 	}
 
 	// Create server
@@ -141,7 +137,7 @@ func main() {
 		// The key falls back to JWT_SECRET. Changing JWT_SECRET later would then make
 		// every stored secret unreadable, so only development may leave it out.
 		if os.Getenv("SYNCTER_INSECURE_DEV_DEFAULTS") != "1" && !accountIsDevOrTest() {
-			log.Fatalf("DATA_ENCRYPTION_KEY is required (generate one with `openssl rand -base64 32`). A server that ran without it used JWT_SECRET instead: set DATA_ENCRYPTION_KEY to that same value to keep its stored secrets readable")
+			log.Fatalf("DATA_ENCRYPTION_KEY is required (generate one with `openssl rand -base64 32`).")
 		}
 		log.Printf("WARNING: DATA_ENCRYPTION_KEY is unset; stored secrets are locked with JWT_SECRET")
 	}

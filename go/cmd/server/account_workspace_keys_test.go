@@ -56,7 +56,7 @@ func TestTeamKeyCopyHandOutAndWaitingList(t *testing.T) {
 	s.inviteByEmailForTest(t, owner, id, noKey.email, workspaceRoleMember)
 	accountTestExpectStatus(t, s.acceptEmailInviteForTest(t, noKey), http.StatusOK)
 
-	ownerCopy := accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token)
+	ownerCopy := accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token)
 	accountTestExpectStatus(t, ownerCopy, http.StatusOK)
 
 	waiting := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, keys+"/waiting", nil, owner.token))["members"].([]any)
@@ -65,16 +65,16 @@ func TestTeamKeyCopyHandOutAndWaitingList(t *testing.T) {
 	}
 
 	// Under company sign-in (the default) any member's device may hand out copies.
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": keysTestBytes(t, 48)}, member.token), http.StatusOK)
-	missingKey := accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": noKey.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, member.token), http.StatusOK)
+	missingKey := accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": noKey.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token)
 	accountTestExpectStatus(t, missingKey, http.StatusConflict)
 	if accountTestMap(t, missingKey)["code"] != "member_key_missing" {
 		t.Fatalf("no-key member: %s", missingKey.Body.String())
 	}
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": "!!"}, owner.token), http.StatusBadRequest)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": outsider.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusNotFound)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": "!!", "keyGeneration": 1}, owner.token), http.StatusBadRequest)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": outsider.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusNotFound)
 
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusOK)
 	read := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, keys, nil, member.token))
 	if read["copy"] == nil || read["copy"].(map[string]any)["keyGeneration"] != float64(1) {
 		t.Fatalf("member has no copy after hand-out: %v", read)
@@ -88,7 +88,7 @@ func TestTeamKeyCopyHandOutAndWaitingList(t *testing.T) {
 	// Other team key modes give copies out only to members who manage members.
 	s.setPolicyForTest(t, owner, id, func(policy map[string]any) { policy["teamKeyMode"] = "admin_signed_invites" })
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, keys+"/waiting", nil, member.token), http.StatusForbidden)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": noKey.userID, "wrappedKey": keysTestBytes(t, 48)}, member.token), http.StatusForbidden)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": noKey.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, member.token), http.StatusForbidden)
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, keys+"/waiting", nil, owner.token), http.StatusOK)
 }
 
@@ -100,9 +100,9 @@ func TestTeamKeyChangeReplacesEveryCopyAtomically(t *testing.T) {
 	id := s.createWorkspaceForTest(t, owner, "Rotate")
 	keys := "/api/v1/workspaces/" + id + "/keys"
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys, map[string]any{"ciphertext": []byte("b1"), "generation": 0}, owner.token), http.StatusOK)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusOK)
 	s.joinWorkspaceForTest(t, owner, member, id, workspaceRoleMember)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": member.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusOK)
 
 	s.setPolicyForTest(t, owner, id, func(policy map[string]any) { policy["teamKeyMode"] = "admin_approval" })
 	s.inviteByEmailForTest(t, owner, id, pending.email, workspaceRoleMember)
@@ -181,7 +181,7 @@ func TestLowRoleCannotReplaceTheTeamKeys(t *testing.T) {
 	id := s.workspaceWithTeamKeyForTest(t, owner, "Acme")
 	s.joinWorkspaceForTest(t, owner, low, id, workspaceRoleRestore)
 	keys := "/api/v1/workspaces/" + id + "/keys"
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": low.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": low.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusOK)
 	copyOf := func(user workspaceTestUser) any {
 		return accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, keys, nil, user.token))["copy"].(map[string]any)["wrappedKey"]
 	}
@@ -198,13 +198,13 @@ func TestLowRoleCannotReplaceTheTeamKeys(t *testing.T) {
 		t.Fatalf("change of the team key: %s", refused.Body.String())
 	}
 	before := copyOf(owner)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}, low.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, low.token), http.StatusOK)
 	if copyOf(owner) != before {
 		t.Fatal("a restore-only member replaced the Owner's copy")
 	}
 	// Their own copy, and one somebody waits for, are theirs to write.
 	mine := keysTestBytes(t, 48)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": low.userID, "wrappedKey": mine}, low.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": low.userID, "wrappedKey": mine, "keyGeneration": 1}, low.token), http.StatusOK)
 	if copyOf(low) != mine {
 		t.Fatal("a member cannot renew their own copy")
 	}
@@ -275,7 +275,7 @@ func TestCopyOfAnOlderTeamKeyIsRefused(t *testing.T) {
 		t.Fatalf("copy of the older key: %s", refused.Body.String())
 	}
 	accountTestExpectStatus(t, put(map[string]any{"keyGeneration": old + 1}), http.StatusOK)
-	accountTestExpectStatus(t, put(nil), http.StatusOK) // an older app sends no generation
+	accountTestExpectStatus(t, put(nil), http.StatusConflict)
 }
 
 func (s *accountTestServer) workspaceKeyGenerationForTest(t *testing.T, user workspaceTestUser, workspaceID string) float64 {
@@ -303,5 +303,5 @@ func TestTeamKeyChangeDoesNotWaitForAPersonWithoutKeys(t *testing.T) {
 		t.Fatalf("waiting = %v", waiting)
 	}
 	accountTestExpectStatus(t, s.putBundleForTest(t, bare.token, 0), http.StatusOK)
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": bare.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": bare.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 2}, owner.token), http.StatusOK)
 }

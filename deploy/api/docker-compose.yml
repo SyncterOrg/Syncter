@@ -25,7 +25,7 @@ services:
       # Every request comes from Traefik, which adds the caller's address to
       # X-Forwarded-For. Without this all people share one rate limit.
       TRUST_PROXY: "true"
-    # Owner of /var/lib/syncter on the host (the former systemd user).
+    # Owner of /var/lib/syncter on the host.
     user: "${SYNCTER_UID:-999}:${SYNCTER_GID:-987}"
     volumes:
       - /var/lib/syncter:/data

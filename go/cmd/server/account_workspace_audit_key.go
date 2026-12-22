@@ -393,10 +393,10 @@ func (s *SyncServer) handlePutAuditKeyCopy(w http.ResponseWriter, r *http.Reques
 		if err != nil {
 			return err
 		}
-		// The copy says which audit key it carries, when the app sends it. An old key
+		// The copy says which audit key it carries. An old key
 		// saved as the current one would lock the reader out.
 		if workspace.AuditKeyGeneration != access.workspace.AuditKeyGeneration ||
-			(req.KeyGeneration != 0 && req.KeyGeneration != workspace.AuditKeyGeneration) {
+			req.KeyGeneration != workspace.AuditKeyGeneration {
 			return errAuditKeyConflict
 		}
 		return upsertAuditKeyCopy(tx, workspace.ID, target.UserID, access.user.ID, workspace.AuditKeyGeneration, wrapped)

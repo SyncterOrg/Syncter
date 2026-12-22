@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,18 +11,7 @@ import (
 // putPolicyForTest saves the workspace policy with the restore approval set as given.
 func (s *accountTestServer) putPolicyForTest(t *testing.T, actor workspaceTestUser, workspaceID string, approval restoreApprovalPolicy) {
 	t.Helper()
-	policy := defaultWorkspacePolicy()
-	policy.RestoreApproval = approval
-	policy.Version = 0 // like a client that does not send the version it read
-	raw, err := json.Marshal(policy)
-	if err != nil {
-		t.Fatalf("marshal policy: %v", err)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil {
-		t.Fatalf("policy body: %v", err)
-	}
-	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, "/api/v1/workspaces/"+workspaceID+"/policies", body, actor.token), http.StatusOK)
+	s.setPolicyForTest(t, actor, workspaceID, func(p map[string]any) { p["restoreApproval"] = approval })
 }
 
 // createRoleForTest makes a custom role and returns its id.
@@ -181,9 +169,9 @@ func TestAuditKeyCreateCopyWaitingAndChange(t *testing.T) {
 
 	copies := key + "/copies"
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, copies,
-		map[string]any{"userId": plain.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusConflict)
+		map[string]any{"userId": plain.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusConflict)
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, copies,
-		map[string]any{"userId": admin.userID, "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
+		map[string]any{"userId": admin.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, owner.token), http.StatusOK)
 
 	// A change needs one copy per current reader and a matching generation.
 	change := map[string]any{"publicKey": keysTestBytes(t, 32), "generation": int64(0), "copies": []any{}}
@@ -503,7 +491,7 @@ func TestStartOverPutsAnAuditReaderBackOnTheWaitingList(t *testing.T) {
 		map[string]any{"publicKey": keysTestBytes(t, 32), "wrappedKey": keysTestBytes(t, 48)}, owner.token), http.StatusOK)
 	wrapped := keysTestBytes(t, 48)
 	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPut, key+"/copies",
-		map[string]any{"userId": reader.userID, "wrappedKey": wrapped}, owner.token), http.StatusOK)
+		map[string]any{"userId": reader.userID, "wrappedKey": wrapped, "keyGeneration": 1}, owner.token), http.StatusOK)
 
 	accountTestExpectStatus(t, a.startOver(t, a.startOverBody(t, a.requestCode(t))), http.StatusOK)
 

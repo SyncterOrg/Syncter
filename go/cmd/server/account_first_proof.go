@@ -37,10 +37,8 @@ func proveAddressTx(tx *gorm.DB, userID string, keepTwoStep bool, now time.Time)
 	if err := tx.Delete(&MFAChallenge{}, "user_id = ?", userID).Error; err != nil {
 		return false, err
 	}
-	for _, keys := range []any{&UserShareKey{}, &DeviceShareKey{}} {
-		if err := tx.Delete(keys, "user_id = ?", userID).Error; err != nil {
-			return false, err
-		}
+	if err := tx.Delete(&DeviceShareKey{}, "user_id = ?", userID).Error; err != nil {
+		return false, err
 	}
 
 	// A provider that did not verify the address does not prove who owns it.

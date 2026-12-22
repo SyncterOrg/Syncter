@@ -200,7 +200,7 @@ func TestStartOverRemovesTheAccountsTeamKeyCopies(t *testing.T) {
 	id := a.s.createWorkspaceForTest(t, owner, "Team after start over")
 	keys := "/api/v1/workspaces/" + id + "/keys"
 	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPut, keys, map[string]any{"ciphertext": []byte("team"), "generation": 0}, a.token), http.StatusOK)
-	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48)}, a.token), http.StatusOK)
+	accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPut, keys+"/copies", map[string]any{"userId": owner.userID, "wrappedKey": keysTestBytes(t, 48), "keyGeneration": 1}, a.token), http.StatusOK)
 	if a.s.teamCopyCountForTest(t, id, owner.userID) != 1 {
 		t.Fatalf("team copy not written")
 	}
