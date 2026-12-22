@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -133,6 +134,22 @@ func TestStorageSignInUsesThePersonsOwnApp(t *testing.T) {
 	if tokens := connect(""); tokens["clientId"] != "server-app" {
 		t.Fatalf("without a session: signed in with %v", tokens["clientId"])
 	}
+
+	// The person's choice wins over what is saved, and own never falls back to server.
+	choose := func(own bool, token string) *httptest.ResponseRecorder {
+		return accountTestDo(t, mux, http.MethodPost, "/api/v1/oauth/start", map[string]any{
+			"provider": "google", "redirectUri": "http://127.0.0.1:9/cb", "useCustomProviderCredentials": own,
+		}, token)
+	}
+	for own, want := range map[bool]string{true: "client_id=own-app", false: "client_id=server-app"} {
+		started := choose(own, person.token)
+		accountTestExpectStatus(t, started, http.StatusOK)
+		if address, _ := accountTestMap(t, started)["authorizationUrl"].(string); !strings.Contains(address, want) {
+			t.Fatalf("own=%v opened %q", own, address)
+		}
+	}
+	other := s.workspaceTestUser(t, "no-own-app@example.com")
+	accountTestExpectStatus(t, choose(true, other.token), http.StatusBadRequest)
 
 	renew := func(token, client string) *httptest.ResponseRecorder {
 		return accountTestDo(t, mux, http.MethodPost, "/api/v1/oauth/refresh",

@@ -80,6 +80,7 @@ export const DOC_ART: Record<string, string> = {
   settings: 'devices',
   troubleshooting: 'error',
   'ignore-rules': 'skipped',
+  'own-storage-app': 'signin',
 };
 
 /** Role tags shown beside the lede on Developer pages. */

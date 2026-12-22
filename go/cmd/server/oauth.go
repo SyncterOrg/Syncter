@@ -59,6 +59,9 @@ type oauthStartRequest struct {
 	Provider     string `json:"provider"`
 	RedirectURI  string `json:"redirectUri"`
 	ClientIDHint string `json:"clientIdHint"`
+	// OwnApp is the person's choice between their own app and the server's. Without
+	// it, a saved own app is used.
+	OwnApp *bool `json:"useCustomProviderCredentials"`
 }
 
 type oauthStartResponse struct {
@@ -168,21 +171,21 @@ func (s *SyncServer) managedOAuthAppCredentials(provider string) (oauthAppCreden
 		clientID := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID"))
 		clientSecret := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET"))
 		if clientID == "" {
-			return oauthAppCredentials{}, fmt.Errorf("server-managed Google OAuth is not configured")
+			return oauthAppCredentials{}, errors.New("this server has no app for Google Drive; sign in with your own app")
 		}
 		return oauthAppCredentials{ClientID: clientID, ClientSecret: clientSecret}, nil
 	case "onedrive":
 		clientID := strings.TrimSpace(os.Getenv("ONEDRIVE_CLIENT_ID"))
 		clientSecret := strings.TrimSpace(os.Getenv("ONEDRIVE_CLIENT_SECRET"))
 		if clientID == "" {
-			return oauthAppCredentials{}, fmt.Errorf("server-managed OneDrive OAuth is not configured")
+			return oauthAppCredentials{}, errors.New("this server has no app for OneDrive; sign in with your own app")
 		}
 		return oauthAppCredentials{ClientID: clientID, ClientSecret: clientSecret}, nil
 	case "dropbox":
 		clientID := strings.TrimSpace(os.Getenv("DROPBOX_CLIENT_ID"))
 		clientSecret := strings.TrimSpace(os.Getenv("DROPBOX_CLIENT_SECRET"))
 		if clientID == "" {
-			return oauthAppCredentials{}, fmt.Errorf("server-managed Dropbox OAuth is not configured")
+			return oauthAppCredentials{}, errors.New("this server has no app for Dropbox; sign in with your own app")
 		}
 		return oauthAppCredentials{ClientID: clientID, ClientSecret: clientSecret}, nil
 	default:
@@ -192,7 +195,7 @@ func (s *SyncServer) managedOAuthAppCredentials(provider string) (oauthAppCreden
 
 // errOwnOAuthAppUnreadable means the person's own app is saved but its secret does
 // not open, for example after DATA_ENCRYPTION_KEY changed.
-var errOwnOAuthAppUnreadable = errors.New("your own app could not be read; save it again in Settings")
+var errOwnOAuthAppUnreadable = errors.New("your own app could not be read; enter its client ID and secret again")
 
 // loadCustomOAuthAppCredentials reads the app the account saved for a provider. An
 // error never turns into "no own app": the sign-in would then quietly use another app.
@@ -621,9 +624,14 @@ func (s *SyncServer) handleStartOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	credentials, err := s.resolveOAuthAppCredentials(userID, provider, true, req.ClientIDHint)
+	credentials, err := s.resolveOAuthAppCredentials(userID, provider, req.OwnApp == nil || *req.OwnApp, req.ClientIDHint)
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+	// Never fall back to the server's app: it may open less than the person expects.
+	if req.OwnApp != nil && *req.OwnApp && !credentials.Own {
+		accountWriteError(w, http.StatusBadRequest, "own_app_missing", "No app of your own is saved for this storage. Enter its client ID and secret.")
 		return
 	}
 

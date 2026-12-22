@@ -24,10 +24,12 @@ import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_select_field.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_steps.dart';
-import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/application/account_status_provider.dart';
 import '../../account/application/workspace_providers.dart';
+import '../../account/presentation/account_flow.dart';
+import '../../account/presentation/sign_in_screen.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -39,6 +41,7 @@ import '../../setup/presentation/setup_screen.dart';
 import '../application/connect_controller.dart';
 import '../data/connection_service.dart';
 import '../domain/static_connection_config.dart';
+import 'own_storage_app_section.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
   /// The backup whose storage signs in again. The screen then closes with the
@@ -576,7 +579,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 class _ProviderAttempt {
   final String provider;
   final bool useCustomProviderCredentials;
-  final String customClientId;
+
+  /// The person picked the app, instead of getting the saved one.
+  final bool appChosen;
   final String account;
   final String host;
   final String port;
@@ -591,7 +596,7 @@ class _ProviderAttempt {
   const _ProviderAttempt({
     required this.provider,
     this.useCustomProviderCredentials = false,
-    this.customClientId = '',
+    this.appChosen = false,
     this.account = '',
     this.host = '',
     this.port = '',
@@ -708,6 +713,16 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   bool _isLoading = false;
   UiErrorCopy? get _localNetworkNotice => widget.networkNotice;
   bool _useCustomProviderCredentials = false;
+
+  /// The person picked an app themselves, so a saved one no longer decides.
+  bool _appChosen = false;
+  bool _hasAccount = false;
+  String? _savedClientId;
+
+  /// An own app is kept in the Syncter account.
+  bool get _needsAccount =>
+      _signsInInBrowser && _useCustomProviderCredentials && !_hasAccount;
+
   String _s3Provider = 'AWS';
   String _webdavVendor = 'other';
   final Set<String> _revealed = <String>{};
@@ -718,7 +733,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     final attempt = widget.initialAttempt;
     if (attempt != null) {
       _useCustomProviderCredentials = attempt.useCustomProviderCredentials;
-      _customClientIdCtrl.text = attempt.customClientId;
+      _appChosen = attempt.appChosen;
       _accountCtrl.text = attempt.account;
       _hostCtrl.text = attempt.host;
       _portCtrl.text = attempt.port;
@@ -737,6 +752,40 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       _sftpKeyFileCtrl.text = attempt.sftpKeyFile;
     }
     _applyDefaultPort();
+    if (_signsInInBrowser) unawaited(_loadOwnApp());
+  }
+
+  /// Reads whether the account keeps an own app for this provider. A saved one
+  /// is chosen from the start: signing in again with another app could hide
+  /// files that only the own app opens.
+  Future<void> _loadOwnApp() async {
+    try {
+      final account = await widget.ref.read(engineAccountStatusProvider.future);
+      final hasAccount = account.signedIn && !account.sessionExpired;
+      if (!mounted) return;
+      setState(() => _hasAccount = hasAccount);
+      if (!hasAccount) return;
+      final saved = await widget.ref
+          .read(syncClientServiceProvider)
+          .getCustomOAuthAppSummary(widget.provider);
+      if (!mounted || !saved.configured) return;
+      setState(() {
+        _savedClientId = saved.clientIdMask;
+        if (!_appChosen) _useCustomProviderCredentials = true;
+      });
+    } catch (error) {
+      debugPrint('[ConnectSheet] own app not read: $error');
+    }
+  }
+
+  Future<void> _signInToSyncter() async {
+    await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(accountFlowRoute((_) => const SignInScreen()));
+    if (!mounted) return;
+    widget.ref.invalidate(engineAccountStatusProvider);
+    await _loadOwnApp();
   }
 
   void _applyDefaultPort() {
@@ -781,41 +830,19 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_signsInInBrowser) ...[
-            const ToneSectionLabel('OAuth app'),
-            ToneSelectField<String>(
-              value: _useCustomProviderCredentials ? 'custom' : 'server',
-              options: const [
-                ToneSelectOption(value: 'server', label: 'Server-managed app'),
-                ToneSelectOption(value: 'custom', label: 'Custom OAuth app'),
-              ],
-              onChanged: _isLoading
-                  ? null
-                  : (value) => setState(() {
-                      _useCustomProviderCredentials = value == 'custom';
-                    }),
+            OwnStorageAppSection(
+              provider: widget.provider,
+              ownApp: _useCustomProviderCredentials,
+              onChanged: (value) => setState(() {
+                _appChosen = true;
+                _useCustomProviderCredentials = value;
+              }),
+              signedIn: _hasAccount,
+              savedClientId: _savedClientId,
+              clientId: _customClientIdCtrl,
+              clientSecret: _customClientSecretCtrl,
+              enabled: !_isLoading,
             ),
-            if (widget.provider == 'google') ...[
-              const SizedBox(height: 8),
-              ToneNote(
-                _useCustomProviderCredentials
-                    ? 'With your own Google app, Syncter can open all files in your Drive.'
-                    : 'Syncter sees only the files it makes in your Drive. To use folders that are already there, choose Custom OAuth app.',
-              ),
-            ],
-            if (_useCustomProviderCredentials) ...[
-              const SizedBox(height: 20),
-              _field(
-                _customClientIdCtrl,
-                'Custom OAuth client ID',
-                hint: 'Paste the client ID',
-              ),
-              const SizedBox(height: 20),
-              _secretField(
-                _customClientSecretCtrl,
-                'Custom OAuth client secret',
-                hint: 'Paste the client secret',
-              ),
-            ],
             const SizedBox(height: 24),
           ],
           if (!_signsInInBrowser) ...[
@@ -838,6 +865,8 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             key: AppTestKeys.connectionSubmit,
             label: _localNetworkNotice != null
                 ? 'Try again'
+                : _needsAccount
+                ? 'Sign in to Syncter'
                 : _signsInInBrowser
                 ? 'Sign in'
                 : widget.reconnect != null
@@ -846,7 +875,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             icon: _localNetworkNotice != null ? 'refresh-cw' : null,
             loading: _isLoading,
             expand: true,
-            onPressed: _onConnect,
+            onPressed: _needsAccount ? _signInToSyncter : _onConnect,
           ),
         ],
       ),
@@ -1072,15 +1101,19 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     final customClientId = _customClientIdCtrl.text.trim();
     final customClientSecret = _customClientSecretCtrl.text.trim();
 
-    if (_useCustomProviderCredentials &&
-        customClientSecret.isNotEmpty &&
-        customClientId.isEmpty) {
-      showToneToast(
-        context,
-        message: 'Client ID is required when saving a custom OAuth app',
-        type: ToneToastType.warning,
-      );
-      return;
+    if (_signsInInBrowser && _useCustomProviderCredentials) {
+      final needsSecret = ownStorageAppNeedsSecret(widget.provider);
+      final missing = customClientId.isEmpty
+          ? customClientSecret.isNotEmpty || _savedClientId == null
+                ? 'Enter the client ID of your app'
+                : null
+          : needsSecret && customClientSecret.isEmpty
+          ? 'Enter the client secret of your app'
+          : null;
+      if (missing != null) {
+        showToneToast(context, message: missing, type: ToneToastType.warning);
+        return;
+      }
     }
 
     setState(() => _isLoading = true);
@@ -1130,7 +1163,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         _ProviderAttempt(
           provider: widget.provider,
           useCustomProviderCredentials: _useCustomProviderCredentials,
-          customClientId: customClientId,
+          appChosen: _appChosen,
           account: _accountCtrl.text.trim(),
           host: _hostCtrl.text.trim(),
           port: _portCtrl.text.trim(),

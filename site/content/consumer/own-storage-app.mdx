@@ -1,0 +1,73 @@
+---
+title: Use your own storage app
+description: Sign in to Google Drive, OneDrive or Dropbox with an app you registered yourself.
+---
+
+Syncter signs in to Google Drive, OneDrive and Dropbox with its own app. That
+works without any set-up, and most people never need this page.
+
+Make an app of your own when:
+
+- you want Syncter to open folders that are **already in your Google Drive**.
+  With Syncter's app it sees only the files it made there. Google lets a public
+  app open a whole Drive only after a paid audit every year;
+- your company allows only its own apps;
+- you run [your own Syncter server](/docs/developer/self-hosting).
+
+It is free. You need a Syncter account, because the account keeps your app,
+encrypted, for all your devices.
+
+## In Syncter
+
+1. Open the storage (**Google Drive**, **OneDrive** or **Dropbox**) and choose
+   **My own app** under **Sign in with**.
+2. Copy the **redirect addresses** it shows. You enter them at the provider, see
+   below. The web app shows a different address: add that one too if you use it.
+3. Paste the **client ID** and the **client secret** of your app, and choose
+   **Sign in**.
+
+Syncter remembers the app. The next time, it is already chosen.
+
+On the command line, use
+`syncter connection add --with google --client-id <ID>`.
+
+## Make an app at Google
+
+1. [Create a project](https://console.cloud.google.com/projectcreate).
+2. [Turn on the Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)
+   in that project.
+3. [Set up the sign-in page](https://console.cloud.google.com/auth/overview):
+   any name, your mail address, and **External** as the audience.
+4. On the [Audience](https://console.cloud.google.com/auth/audience) page, choose
+   **Publish app**. Skip this and Google ends every sign-in after 7 days.
+5. [Create a client](https://console.cloud.google.com/auth/clients/create) of the
+   type **Web application**. Under **Authorized redirect URIs**, add every
+   address Syncter shows.
+6. Copy the client ID and the client secret into Syncter.
+
+When you sign in, Google warns that it has not verified the app. It is your own
+app: choose **Advanced**, then go on.
+
+## Make an app at Microsoft
+
+1. In [Microsoft Entra](https://entra.microsoft.com/), open **App
+   registrations** and choose **New registration**. For a private OneDrive, pick
+   the account type that includes personal Microsoft accounts.
+2. Under **Authentication**, add the platform **Mobile and desktop
+   applications** with every address Syncter shows.
+3. Copy the **Application (client) ID** into Syncter. It needs no secret.
+
+## Make an app at Dropbox
+
+1. [Create an app](https://www.dropbox.com/developers/apps/create) with **Scoped
+   access** and **Full Dropbox**.
+2. On the **Permissions** tab, turn on reading and writing for
+   `files.metadata`, `files.content` and `sharing`, and submit.
+3. On the **Settings** tab, add every address Syncter shows under **Redirect
+   URIs**, then copy the **App key** (the client ID) and the **App secret**.
+
+## Change the app later
+
+At Google, files belong to the app that made them. If you go back from your own
+app to Syncter's, Syncter no longer sees the files your own app made. Going from
+Syncter's app to your own is safe: your own app opens the whole Drive.

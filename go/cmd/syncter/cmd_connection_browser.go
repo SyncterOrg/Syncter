@@ -72,11 +72,14 @@ func signInAtProvider(provider string, status io.Writer) (cfg map[string]string,
 		AuthorizationURL string `json:"authorizationUrl"`
 		State            string `json:"state"`
 	}
-	if err := postOAuth(http.MethodPost, "/api/v1/oauth/start", map[string]any{
-		"provider":                     provider,
-		"redirectUri":                  fmt.Sprintf("http://localhost:%d%s", ln.Addr().(*net.TCPAddr).Port, providerCallbackPath),
-		"useCustomProviderCredentials": ownApp,
-	}, &started); err != nil {
+	start := map[string]any{
+		"provider":    provider,
+		"redirectUri": fmt.Sprintf("http://localhost:%d%s", ln.Addr().(*net.TCPAddr).Port, providerCallbackPath),
+	}
+	if ownApp {
+		start["useCustomProviderCredentials"] = true
+	}
+	if err := postOAuth(http.MethodPost, "/api/v1/oauth/start", start, &started); err != nil {
 		return nil, 0, err
 	}
 	var pasted <-chan string

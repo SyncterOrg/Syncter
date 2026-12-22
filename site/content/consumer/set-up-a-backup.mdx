@@ -33,8 +33,8 @@ offers:
 
   Syncter opens the storage once before it saves it.
 
-  With Google Drive, Syncter sees only the files it made itself. See
-  [Use folders that are already in your Google Drive](#use-folders-that-are-already-in-your-google-drive).
+  With Google Drive, Syncter sees only the files it made itself. To use folders
+  that are already there, [use your own storage app](/docs/consumer/own-storage-app).
 - **Connect an existing backup** — point at a backup you already created and
   enter its **Existing backup password**, or choose **Use a recovery key instead**.
 
@@ -45,33 +45,6 @@ backup** to finish, or **Connect an existing backup** when reusing an existing
 repository. On S3, R2, and B2 the field is **Bucket / path**, such as
 `mybucket/restic-backups`; on SMB it is **Share / path**, such as
 `teamshare/restic-backups`.
-
-### Use folders that are already in your Google Drive
-
-Backups and folder syncs that Syncter makes in your Drive work without any
-set-up. Syncter cannot see your other files there. Google allows that to a
-public app only after a paid audit every year.
-
-To let Syncter open the whole Drive, sign in with a Google app of your own. It
-is free, and you need a Syncter account to store it:
-
-1. Open the [Google Cloud console](https://console.cloud.google.com/), create a
-   project, and turn on the **Google Drive API** in it.
-2. Set up the **Google Auth Platform** for **External** users. On its
-   **Audience** page, choose **Publish app**. While the app is in testing,
-   Google ends every sign-in after 7 days.
-3. Create a client of the type **Web application** with the redirect address
-   `http://localhost:8080/oauth/callback`. For the web app, add
-   `https://api.syncter.com/`.
-4. In Syncter, choose **Google Drive**, then **Custom OAuth app**, and enter the
-   client ID and the client secret. Google warns that it has not verified the
-   app: that is your own app.
-
-On the command line, use `syncter connection add --with google --client-id <ID>`.
-
-Google ties files to the app that made them. If you change the app later,
-Syncter no longer sees files made with the other app, unless the new one opens
-the whole Drive.
 
 ## Choose what to protect
 

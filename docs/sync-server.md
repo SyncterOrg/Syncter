@@ -700,8 +700,10 @@ make and receive shares.
 
 `/api/v1/oauth/start`, `/exchange` and `/refresh` broker the sign-in at Google,
 OneDrive and Dropbox. They work without a session, because an app without an account
-can connect a storage too. When the request carries a session, the server uses the
-person's own app credentials if they saved some. A start, or a renewal of a login made
+can connect a storage too. When the request carries a session,
+`useCustomProviderCredentials` picks the person's own app (`true`, or 400
+`own_app_missing` when none is saved) or the server's app (`false`). Without the
+field the server uses the person's own app if they saved one. A start, or a renewal of a login made
 with the person's own app, answers 401 `invalid_token` when the session has ended,
 instead of silently using the server's app. With the server's Google app, Syncter
 asks for `drive.file`: it sees only the files it made itself. Access to the whole
