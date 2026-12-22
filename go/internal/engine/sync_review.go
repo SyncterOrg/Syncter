@@ -81,18 +81,21 @@ type syncReviewFile struct {
 	ModTime int64  `json:"mod_time"`
 }
 
-// syncReview is the preview: the files a run would delete or
-// copy when a side is empty. Files is the full list as saved; the poll caps
+// syncReview is the preview: the files a run would delete or copy when a side
+// is empty or changed as a whole. Files is the full list as saved; the poll caps
 // it at syncReviewFilesCap through capped, Count and Bytes stay exact.
 type syncReview struct {
-	ID    string           `json:"id"`
-	Kind  string           `json:"kind"`
-	Side  string           `json:"side"`
-	Path  string           `json:"path"`
-	Name  string           `json:"name"`
-	Files []syncReviewFile `json:"files"`
-	Count int              `json:"count"`
-	Bytes int64            `json:"bytes"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Side string `json:"side"`
+	// Reason is empty for an empty side, "many_deleted" when a large share of
+	// Side's files is gone, "all_changed" when every file of it changed.
+	Reason string           `json:"reason,omitempty"`
+	Path   string           `json:"path"`
+	Name   string           `json:"name"`
+	Files  []syncReviewFile `json:"files"`
+	Count  int              `json:"count"`
+	Bytes  int64            `json:"bytes"`
 }
 
 // capped is the reported view: the first syncReviewFilesCap paths of the
@@ -114,6 +117,7 @@ type syncEmptySideTrip struct {
 	side    string
 	path    string
 	kind    string
+	reason  string // "" for an empty side; see syncReview.Reason
 	message string
 	files   map[string]int64
 	// mtimes carries each file's modified time in Unix nanoseconds from the
@@ -163,26 +167,23 @@ func (e *syncEmptySideError) Unwrap() error { return e.syncManagerError }
 // already maps ("source folder is empty; nothing was changed").
 func newSyncEmptySideError(trip syncEmptySideTrip) *syncEmptySideError {
 	return &syncEmptySideError{
-		syncManagerError: newSyncError(syncCodeSourceEmpty, "%s; nothing was changed", trip.message),
+		syncManagerError: newSyncError(syncCodeSourceEmpty, "%s", trip.message),
 		trip:             trip,
 	}
 }
 
 func newSyncReview(trip syncEmptySideTrip) *syncReview {
-	return newSyncReviewFromFiles(trip.kind, trip.side, trip.path, trip.files, trip.mtimes)
-}
-
-func newSyncReviewFromFiles(kind, side, p string, files map[string]int64, mtimes map[string]int64) *syncReview {
 	review := &syncReview{
-		ID:    newSyncReviewID(),
-		Kind:  kind,
-		Side:  side,
-		Path:  p,
-		Name:  syncSideName(p),
-		Files: make([]syncReviewFile, 0, len(files)),
+		ID:     newSyncReviewID(),
+		Kind:   trip.kind,
+		Side:   trip.side,
+		Reason: trip.reason,
+		Path:   trip.path,
+		Name:   syncSideName(trip.path),
+		Files:  make([]syncReviewFile, 0, len(trip.files)),
 	}
-	for rel, size := range files {
-		review.Files = append(review.Files, syncReviewFile{Path: rel, Size: size, ModTime: mtimes[rel]})
+	for rel, size := range trip.files {
+		review.Files = append(review.Files, syncReviewFile{Path: rel, Size: size, ModTime: trip.mtimes[rel]})
 		review.Count++
 		review.Bytes += size
 	}

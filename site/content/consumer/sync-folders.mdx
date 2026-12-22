@@ -47,7 +47,10 @@ needs a direct FFI backend connection.
 - **Two-way** keeps both sides in sync and requires exactly one source and one
   destination. On the first run, the **First two-way run** sheet asks which side
   wins files changed on both sides: **Newer wins**, **Local wins**, or **Remote
-  wins**. Later runs use the pair's conflict handling.
+  wins**. A first run only copies; it deletes nothing. Later runs use the pair's
+  conflict handling. In a folder with 10 or more files, a run that would delete
+  a large share of them, or finds every file changed, stops and shows you the
+  list first.
 
 ## Skip files in a sync pair
 

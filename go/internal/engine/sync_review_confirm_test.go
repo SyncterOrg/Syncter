@@ -395,8 +395,9 @@ func TestConfirmedTwoWayDeleteGoesToTrash(t *testing.T) {
 	}
 	wantFiles(t, right)
 	trash := filepath.Join(root, "_syncter-trash", "right")
-	wantFiles(t, trash, "a.txt", "b.txt")
-	for name, want := range map[string]string{"a.txt": "alpha", "b.txt": "bravo"} {
+	wantNames(t, "trash", trashed(t, trash), "a.txt", "b.txt")
+	for i, want := range []string{"alpha", "bravo"} {
+		name := dirEntries(t, trash)[i]
 		raw, err := os.ReadFile(filepath.Join(trash, name))
 		if err != nil || string(raw) != want {
 			t.Errorf("trashed %s = %q, %v; want %q", name, raw, err, want)

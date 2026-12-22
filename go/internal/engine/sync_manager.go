@@ -4,23 +4,20 @@ package engine
 
 // Async working-folder sync manager.
 //
-// Copy and mirror run through rclone's CopyDir/Sync with a per-run context and
-// per-run fs.ConfigInfo. Dry-run uses rclone's native ConfigInfo.DryRun, filters
-// are applied with rclone's filter context, and mirror's maxDelete is enforced
-// both by a preflight destination-only count and by ConfigInfo.MaxDelete before
-// each delete. Progress comes from rclone accounting stats plus the preflight
-// source counts; the preflight means progress can be reported before rclone's
-// transfer queue is populated.
-//
-// TODO: Move and bisync are intentionally out of scope. ConflictSuffix is
-// accepted but only Copy/Mirror exist, so there is no conflict handling yet.
+// Copy, mirror and move run through rclone's CopyDir/Sync/MoveDir and two-way
+// through its bisync, with a per-run context and per-run fs.ConfigInfo. Dry-run
+// uses rclone's native ConfigInfo.DryRun, filters are applied with rclone's
+// filter context, and mirror's maxDelete is enforced both by a preflight
+// destination-only count and by ConfigInfo.MaxDelete before each delete.
+// Progress comes from rclone accounting stats plus the preflight source counts;
+// the preflight means progress can be reported before rclone's transfer queue
+// is populated.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -147,12 +144,14 @@ type syncStartRequest struct {
 	DryRun              bool           `json:"dryRun"`
 	Filters             []string       `json:"filters"`
 	IncludeSourceFolder bool           `json:"includeSourceFolder"`
-	// MaxDelete applies to mirror only. Zero means unlimited; a positive value
-	// is checked against the cumulative destination-only preflight count and is
-	// also installed in rclone's ConfigInfo.MaxDelete as a per-delete guard.
+	// MaxDelete is a file count for mirror: zero means unlimited, a positive
+	// value is checked against the cumulative destination-only preflight count
+	// and is also installed in rclone's ConfigInfo.MaxDelete as a per-delete
+	// guard. For two-way it is the percentage of a side's files whose deletion
+	// needs a review.
 	MaxDelete int64 `json:"maxDelete"`
-	// ConflictSuffix is accepted for forward compatibility. Copy and mirror
-	// do not have conflict resolution yet, so it is currently unused.
+	// ConflictSuffix marks the copies a two-way run keeps of a file that
+	// changed on both sides.
 	ConflictSuffix string `json:"conflictSuffix"`
 	// TrashPath enables rclone's --backup-dir for overwritten/deleted files.
 	// It is a path on the destination remote (or a local directory path).
@@ -176,8 +175,9 @@ type syncStartRequest struct {
 	// the run skips the re-check tries and passes the empty-side guard once,
 	// deleting only files that were on the list and are still there.
 	ConfirmReviewID string `json:"confirmReviewId"`
-	// AllowEmptySide runs once past the empty-side guard, whatever it
-	// deletes, without tries (CLI --allow-empty-side).
+	// AllowEmptySide runs once past the empty-side guard and the two-way
+	// bulk-change stop, whatever it deletes, without tries (CLI
+	// --allow-empty-side).
 	AllowEmptySide bool `json:"allowEmptySide"`
 }
 
@@ -720,6 +720,19 @@ func validateSyncRequest(req *syncStartRequest) error {
 	if req.Mode != syncModeTwoWay && req.MaxDelete < 0 {
 		return newSyncError(syncCodeInvalidMaxDelete, "maxDelete must be zero (unlimited) or greater")
 	}
+	if req.Mode == syncModeMove && len(req.Destinations) > 1 {
+		return newSyncError(syncCodeInvalidInput, "move takes one destination: the first would take every file and leave none for the others")
+	}
+	if req.Mode == syncModeMirror {
+		targets := map[string]bool{}
+		for _, source := range req.Sources {
+			target := combineSyncDestinationPath("", source.Path, req.IncludeSourceFolder)
+			if targets[target] {
+				return newSyncError(syncCodeInvalidInput, "two source folders cannot mirror into the same destination folder: each would delete the files of the other")
+			}
+			targets[target] = true
+		}
+	}
 
 	for i := range req.Sources {
 		req.Sources[i].Remote = strings.TrimSpace(req.Sources[i].Remote)
@@ -892,8 +905,9 @@ type syncPairPlan struct {
 	source     syncEndpoint
 	destPath   string
 	destRemote string
-	srcFs      fs.Fs
-	dstFs      fs.Fs
+	// Both sides without the paths in excluded.
+	srcFs *syncPlanFs
+	dstFs *syncPlanFs
 	// Files listed during preflight, when the mode can delete.
 	sourceFiles map[string]int64
 	destFiles   map[string]int64
@@ -909,17 +923,17 @@ type syncPairPlan struct {
 	matchers   *syncMatchers
 	baseFilter *filter.Filter
 	// excluded carries this pair's hidden paths: the ignore rules plus the
-	// files skipped because they could not be read. It builds filterCtx, so
-	// a newly skipped file only has to be added here.
+	// files skipped because they could not be read. srcFs and dstFs leave them
+	// out, so a newly skipped file only has to be added here.
 	excluded *excludedSet
 	// skipped counts the source files of this pair that could not be read;
 	// skipReason is the first of them. They turn an empty source from a
 	// "nothing to sync" stop into a "source cannot be read" stop.
 	skipped    int
 	skipReason string
-	// filterCtx carries this pair's per-plan filter (ignore rules first,
-	// then legacy filters and trash).
-	filterCtx context.Context
+	// firstRun is the winning side of a two-way run that only copies and
+	// writes new listings; "" compares with the listings of the last run.
+	firstRun string
 	// listingSnap is the state of the bisync listings just before the current
 	// attempt, so the restore after a failed attempt can prove that rclone's
 	// "-err" file is the baseline the attempt started from.
@@ -964,12 +978,7 @@ func saveSyncGuard(req *syncStartRequest, updates map[string]int64) {
 		for k, v := range updates {
 			existing[k] = v
 		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return
-		}
-		if raw, err := json.Marshal(existing); err == nil {
-			_ = os.WriteFile(syncGuardFile(dir), raw, 0o600)
-		}
+		_ = writeSyncStateFile(syncGuardFile(dir), existing)
 		return
 	}
 	syncGuardMu.Lock()
@@ -984,66 +993,6 @@ func localEndpointPath(ep syncEndpoint) (string, bool) {
 		return "", false
 	}
 	return filepath.FromSlash(strings.TrimSpace(ep.Path)), true
-}
-
-// listLocalSyncFiles walks a local endpoint directly, so a permission error
-// on any subfolder is surfaced instead of being turned into an empty listing.
-func listLocalSyncFiles(ctx context.Context, root string) (map[string]int64, error) {
-	files := map[string]int64{}
-	filterCfg := filter.GetConfig(ctx)
-	var walk func(abs, rel string) error
-	walk = func(abs, rel string) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		info, err := os.Lstat(abs)
-		if err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return nil
-		}
-		if !info.IsDir() {
-			if info.Mode().IsRegular() {
-				if filterCfg == nil || filterCfg.IncludeRemote(rel) {
-					files[rel] = info.Size()
-				}
-			}
-			return nil
-		}
-		f, err := os.Open(abs)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		for {
-			names, err := f.Readdirnames(1024)
-			for _, name := range names {
-				childAbs := filepath.Join(abs, name)
-				childRel := name
-				if rel != "" {
-					childRel = rel + "/" + name
-				}
-				if err := walk(childAbs, childRel); err != nil {
-					return err
-				}
-			}
-			if err == io.EOF && len(names) == 0 {
-				break
-			}
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := walk(root, ""); err != nil {
-		return nil, err
-	}
-	return files, nil
 }
 
 func classifySourceListError(path string, err error) error {
@@ -1091,6 +1040,11 @@ func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, re
 	if err != nil {
 		return err
 	}
+	if !req.DryRun {
+		if err := beginSyncSetup(ctx, req, plans); err != nil {
+			return newSyncError(syncCodeInternalError, "record the state of the pair: %v", err)
+		}
+	}
 	if syncAfterPreflightTest != nil {
 		syncAfterPreflightTest()
 	}
@@ -1131,10 +1085,17 @@ func (r *rcloneSyncRunner) Run(parent context.Context, req *syncStartRequest, re
 	if executeErr != nil {
 		return executeErr
 	}
+	if !req.DryRun && plans[0].firstRun != "" { // the first run has finished
+		if err := saveSyncSetup(req.StateDir, syncSetup{ID: syncSetupID(req)}); err != nil {
+			return newSyncError(syncCodeInternalError, "record the state of the pair: %v", err)
+		}
+	}
 	// A confirmed delete leaves files the list did not name untouched; when
 	// any remain the run stops again with a new review of them, after the confirmed part has run.
 	if confirm != nil && len(confirm.kept) > 0 {
-		return stopEmptySideReview(req, reporter, confirm.trip, confirm.kept, confirm.keptMtimes)
+		trip := confirm.trip
+		trip.files, trip.mtimes = confirm.kept, confirm.keptMtimes
+		return stopEmptySideReview(req, reporter, trip)
 	}
 	return nil
 }
@@ -1173,14 +1134,22 @@ func (r *rcloneSyncRunner) executeConfirmedTwoWayDeletes(ctx context.Context, re
 		if req.DryRun {
 			continue
 		}
+		// Without its trash the run stops here: a file is never deleted for
+		// good when the pair says it is kept.
 		var backup fs.Fs
+		trashCtx := ctx
 		if strings.TrimSpace(req.TrashPath) != "" {
-			if trashDir, err := syncTrashDir(sidePath, req.TrashPath, sideRemote); err == nil {
-				remote, remotePath := splitRemotePath(trashDir)
-				if f, fsErr := syncterrclone.NewRcloneFS(ctx, remote, remotePath); fsErr == nil {
-					backup = f
-				}
+			trashDir, err := syncTrashDir(sidePath, req.TrashPath, sideRemote)
+			if err != nil {
+				return newSyncError(syncCodeInvalidInput, "invalid trash path: %v", err)
 			}
+			remote, remotePath := splitRemotePath(trashDir)
+			trash, err := syncterrclone.NewRcloneFS(ctx, remote, remotePath)
+			if err != nil {
+				return newSyncError(syncCodeDestinationError, "open the trash folder: %v", err)
+			}
+			backup = trash
+			trashCtx = withTrashSuffix(ctx)
 		}
 		// A kept file is copied to the empty side first, so a copy that
 		// fails stops the run before anything is deleted. Copying is what a
@@ -1206,7 +1175,7 @@ func (r *rcloneSyncRunner) executeConfirmedTwoWayDeletes(ctx context.Context, re
 				return newSyncError(syncCodeSyncError, "confirmed delete %q: %v", rel, err)
 			}
 			if backup != nil {
-				err = operations.DeleteFileWithBackupDir(ctx, object, backup)
+				err = operations.DeleteFileWithBackupDir(trashCtx, object, backup)
 			} else {
 				err = operations.DeleteFile(ctx, object)
 			}
@@ -1242,12 +1211,16 @@ func (r *rcloneSyncRunner) executeConfirmedTwoWayDeletes(ctx context.Context, re
 				return newSyncError(syncCodeSyncError, "keep directory %q: %v", entry.rel, err)
 			}
 		}
-		// Rebuild both listings from the surviving set. An empty set writes
-		// nothing: bisync refuses an empty prior listing, and the guard
-		// stops a run whose side is still empty before bisync starts.
+		// Rebuild both listings from the surviving set, and count what is left
+		// on both sides for the next run.
 		if err := writeSyncBisyncListings(ctx, plan, req.Workdir, entries, hashType); err != nil {
 			return newSyncError(syncCodeSyncError, "update bisync listing: %v", err)
 		}
+		left := map[string]int64{}
+		for rel, size := range confirm.kept {
+			left[rel] = size
+		}
+		plan.sourceFiles, plan.destFiles = left, left
 	}
 	if !req.DryRun {
 		saveSyncPairGuard(req, plans)
@@ -1336,15 +1309,15 @@ func collectSyncListingEntries(ctx context.Context, plan *syncPairPlan, f fs.Fs,
 // prior listings must hold the same paths with the same attributes (bisync
 // checks them against each other before it runs), and after a confirmed
 // delete both directories hold the same surviving files, so one collection
-// written twice is exactly right. It writes nothing when the set is empty:
-// an empty prior listing stops the next run, and the empty-side guard stops
-// that run before bisync starts anyway.
+// written twice is exactly right. For an empty set it removes the listings:
+// bisync refuses an empty one, and the old ones name files that are gone.
 func writeSyncBisyncListings(ctx context.Context, plan *syncPairPlan, workdir string, entries []syncListingEntry, hashType hash.Type) error {
 	base := bisyncListingBase(ctx, plan, workdir)
 	if base == "" {
 		return nil
 	}
 	if len(entries) == 0 {
+		dropBisyncListings(base)
 		return nil
 	}
 	var buf strings.Builder
@@ -1395,7 +1368,7 @@ func (r *rcloneSyncRunner) preflightWithEmptySideWait(ctx context.Context, req *
 			return nil, nil, err
 		}
 		if req.DryRun || recheck > syncEmptySideTries {
-			return nil, nil, stopEmptySideReview(req, reporter, tripErr.trip, nil, nil)
+			return nil, nil, stopEmptySideReview(req, reporter, tripErr.trip)
 		}
 		if wr, ok := reporter.(syncWaitingReporter); ok {
 			wr.reportWaiting(&syncWaitingInfo{
@@ -1418,18 +1391,10 @@ func (r *rcloneSyncRunner) preflightWithEmptySideWait(ctx context.Context, req *
 	}
 }
 
-// stopEmptySideReview saves the review under the pair's state dir, reports
-// it in the poll data and returns the SOURCE_EMPTY stop (kept overrides the
-// trip's files: the files a confirmed run left untouched, with keptMtimes
-// their recorded modified times).
-func stopEmptySideReview(req *syncStartRequest, reporter syncReporter, trip syncEmptySideTrip, kept map[string]int64, keptMtimes map[string]int64) error {
-	files := trip.files
-	mtimes := trip.mtimes
-	if kept != nil {
-		files = kept
-		mtimes = keptMtimes
-	}
-	review := newSyncReviewFromFiles(trip.kind, trip.side, trip.path, files, mtimes)
+// stopEmptySideReview saves the review of a trip under the pair's state dir,
+// reports it in the poll data and returns the SOURCE_EMPTY stop.
+func stopEmptySideReview(req *syncStartRequest, reporter syncReporter, trip syncEmptySideTrip) error {
+	review := newSyncReview(trip)
 	if !req.DryRun {
 		_ = saveSyncReviewFile(req.StateDir, review)
 	}
@@ -1486,6 +1451,7 @@ func syncTransfers(req *syncStartRequest) (transfers, checkers int) {
 func buildSyncRunContext(parent context.Context, req *syncStartRequest) (context.Context, error) {
 	ctx, ci := fs.AddConfig(parent)
 	ci.UseListR = true
+	ci.TerminalColorMode = fs.TerminalColorModeNever // bisync colours its error texts
 	ci.Transfers, ci.Checkers = syncTransfers(req)
 	ci.DryRun = req.DryRun
 	// Copy is additive and must never overwrite an existing destination file
@@ -1502,7 +1468,7 @@ func buildSyncRunContext(parent context.Context, req *syncStartRequest) (context
 		ci.MaxDelete = req.MaxDelete
 	}
 
-	parsedFilter, err := buildSyncFilter(req, nil)
+	parsedFilter, err := buildSyncFilter(req)
 	if err != nil {
 		return nil, err
 	}
@@ -1520,6 +1486,10 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 	var plannedDeletes int64
 	needsTreeCounts := req.Mode == syncModeMirror || req.Mode == syncModeMove || req.Mode == syncModeTwoWay
 	guard := loadSyncGuard(req)
+	setup, setupID := loadSyncSetup(req.StateDir), syncSetupID(req)
+	if setup != nil && setup.ID != setupID {
+		guard = map[string]int64{} // counts of other folders
+	}
 	baseFilter := filter.GetConfig(ctx)
 	rules := ignore.ParseRules(req.ExcludeRules)
 	warnings := newWarningCollector()
@@ -1607,7 +1577,7 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 			if req.Mode != syncModeCopy {
 				dstMatcher = ignore.NewMatcher(rules, dstTree, pickedRel)
 			}
-			matchers := &syncMatchers{list: []*ignore.Matcher{srcMatcher}}
+			matchers := &syncMatchers{list: []*ignore.Matcher{srcMatcher}, trash: strings.Trim(strings.TrimSpace(req.TrashPath), "/")}
 			if dstMatcher != nil {
 				matchers.list = append(matchers.list, dstMatcher)
 			}
@@ -1673,13 +1643,38 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 				destFiles = nil
 			}
 
+			plan := syncPairPlan{
+				source:      source,
+				destPath:    destPath,
+				destRemote:  destination.Remote,
+				srcFs:       newSyncPlanFs(srcFs.Fs, excluded),
+				dstFs:       newSyncPlanFs(dstFs.Fs, excluded),
+				sourceFiles: sourceFiles,
+				destFiles:   destFiles,
+				srcAbs:      srcAbs,
+				srcRels:     srcRels,
+				matchers:    matchers,
+				baseFilter:  baseFilter,
+				excluded:    excluded,
+				skipped:     planSkipped,
+				skipReason:  planSkipReason,
+			}
+			if req.Mode == syncModeTwoWay {
+				shortenBisyncNames(plan.srcFs, plan.dstFs)
+				plan.firstRun, err = twoWayStart(req, setup, setupID, guard, &plan,
+					bisyncListingBase(ctx, &plan, req.Workdir), len(sourceFiles) == 0 && len(destFiles) == 0)
+				if err != nil {
+					return nil, nil, err
+				}
+			}
+
 			// confirm is set when confirmReviewId passed this pair's
 			// empty-side guard; it carries the files the confirm keeps.
 			var confirm *syncConfirmState
-			if needsTreeCounts && !req.AllowEmptySide {
-				srcKey := syncSideKey(source.Remote, source.Path)
-				dstKey := syncSideKey(destination.Remote, destPath)
-				prevSrc, prevDst := guard[srcKey], guard[dstKey]
+			// A first two-way run copies in both directions and deletes
+			// nothing, so an empty side needs no review.
+			if needsTreeCounts && plan.firstRun == "" && (!req.AllowEmptySide || req.Mode == syncModeTwoWay) {
+				prevDst := guard[syncSideKey(destination.Remote, destPath)]
 				srcCount, dstCount := int64(len(sourceFiles)), int64(len(destFiles))
 				rawDst := dstRes.rawHasFiles
 				// A source whose files are all skipped is not an empty
@@ -1700,7 +1695,7 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 						side:    syncSideSource,
 						path:    source.Path,
 						kind:    syncReviewKindDelete,
-						message: "source folder is empty",
+						message: "source folder is empty; nothing was changed",
 						files:   destFiles,
 						mtimes:  dstRes.mtimes,
 					}
@@ -1710,7 +1705,7 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 						side:    syncSideDestination,
 						path:    syncDestinationSidePath(destination.Path, destPath),
 						kind:    kind,
-						message: "destination folder is empty",
+						message: "destination folder is empty; nothing was changed",
 						files:   sourceFiles,
 						mtimes:  srcRes.mtimes,
 					}
@@ -1750,13 +1745,14 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 					// onto the source's files: they are the ones at risk.
 					// With no source files left nothing is at risk, so both
 					// sides empty is a normal success.
-					if trip == nil && dstCount == 0 && srcCount > 0 &&
-						(prevDst > 0 || prevSrc > 0) && !rawDst {
+					if trip == nil && dstCount == 0 && srcCount > 0 {
 						trip = destEmptyTrip(syncReviewKindDelete)
 					}
 				}
 				if trip != nil {
-					if strings.TrimSpace(req.ConfirmReviewID) != "" {
+					if req.AllowEmptySide {
+						confirm = &syncConfirmState{trip: *trip, confirmedDelete: true}
+					} else if strings.TrimSpace(req.ConfirmReviewID) != "" {
 						// The listed files live on the side that still has
 						// them; its rclone precision is the tolerance for the
 						// modified-time check.
@@ -1787,11 +1783,6 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 				}
 			}
 
-			planFilter, err := buildSyncFilter(req, excluded.rcloneRules())
-			if err != nil {
-				return nil, nil, err
-			}
-			planCtx := filter.ReplaceConfig(ctx, planFilter)
 			if confirm != nil {
 				if confirmState == nil {
 					confirmState = confirm
@@ -1808,23 +1799,7 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 					}
 				}
 			}
-			plans = append(plans, syncPairPlan{
-				source:      source,
-				destPath:    destPath,
-				destRemote:  destination.Remote,
-				srcFs:       srcFs,
-				dstFs:       dstFs,
-				sourceFiles: sourceFiles,
-				destFiles:   destFiles,
-				srcAbs:      srcAbs,
-				srcRels:     srcRels,
-				matchers:    matchers,
-				baseFilter:  baseFilter,
-				excluded:    excluded,
-				skipped:     planSkipped,
-				skipReason:  planSkipReason,
-				filterCtx:   planCtx,
-			})
+			plans = append(plans, plan)
 		}
 	}
 	reporter.reportCurrentPath("")
@@ -1859,39 +1834,43 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 		reporter.reportPhase(phase)
 
 		for attempt := 0; ; attempt++ {
-			planCtx := plan.filterCtx
-			if planCtx == nil {
-				planCtx = ctx
-			}
-			if req.Mode != syncModeTwoWay && strings.TrimSpace(req.TrashPath) != "" {
-				trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote)
-				if trashErr != nil {
-					return newSyncError(syncCodeInvalidInput, "invalid trash path: %v", trashErr)
+			planCtx := ctx
+			if strings.TrimSpace(req.TrashPath) != "" {
+				planCtx = withTrashSuffix(ctx)
+				if req.Mode != syncModeTwoWay { // bisync takes one folder per side
+					trashDir, trashErr := syncTrashDir(plan.destPath, req.TrashPath, plan.destRemote)
+					if trashErr != nil {
+						return newSyncError(syncCodeInvalidInput, "invalid trash path: %v", trashErr)
+					}
+					fs.GetConfig(planCtx).BackupDir = trashDir
 				}
-				var ci *fs.ConfigInfo
-				planCtx, ci = fs.AddConfig(planCtx)
-				ci.BackupDir = trashDir
-				ci.Suffix = time.Now().Format(".20060102-150405")
 			}
 
 			err := r.runPlan(ctx, req, plan, planCtx, reporter)
 			if err == nil {
 				break
 			}
+			// Put a failed bisync's listings back before anything else: a
+			// failed attempt renames them, a cancelled one too, and every
+			// later run of the pair would stop until they are back. The
+			// restore proves they are the ones this attempt started from and
+			// refuses anything else.
+			var restoreErr error
+			if req.Mode == syncModeTwoWay {
+				restoreErr = restoreBisyncListings(context.WithoutCancel(ctx), plan, req.Workdir, plan.listingSnap, err)
+			}
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			var stop *syncEmptySideError
+			if errors.As(err, &stop) || syncErrorCode(err) == syncCodeReviewMismatch || syncErrorCode(err) == syncCodeRunExists {
+				return err
+			}
+			if restoreErr != nil {
+				return restoreErr
+			}
 			if syncAfterAttemptTest != nil {
 				syncAfterAttemptTest(attempt)
-			}
-			// Put a failed bisync's listings back before anything else: a
-			// failed attempt renames them, and every later run of the pair
-			// would stop until they are back. The restore proves they are the
-			// ones this attempt started from and refuses anything else.
-			if req.Mode == syncModeTwoWay {
-				if restoreErr := restoreBisyncListings(ctx, plan, req.Workdir, plan.listingSnap, err); restoreErr != nil {
-					return restoreErr
-				}
 			}
 			// Only a source file that cannot be read is skipped: it is hidden
 			// from this run's filter and the plan runs again, so the rest of
@@ -1926,16 +1905,11 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 			// are skipped now, so this attempt must run as a clean one or its
 			// deletions would be blocked forever.
 			accounting.Stats(ctx).ResetErrors()
-			planFilter, filterErr := buildSyncFilter(req, plan.excluded.rcloneRules())
-			if filterErr != nil {
-				return filterErr
-			}
-			plan.filterCtx = filter.ReplaceConfig(ctx, planFilter)
 			if sr, ok := reporter.(syncSkippedReporter); ok {
 				sr.reportSkipped(skips.list(), skips.count())
 			}
 		}
-		if strings.TrimSpace(req.TrashPath) != "" && req.TrashRetentionDays > 0 {
+		if strings.TrimSpace(req.TrashPath) != "" && req.TrashRetentionDays > 0 && !req.DryRun {
 			if req.Mode == syncModeTwoWay {
 				for _, endpoint := range []struct {
 					path   string
@@ -1966,6 +1940,11 @@ func saveSyncPairGuard(req *syncStartRequest, plans []syncPairPlan) {
 	updates := map[string]int64{}
 	for _, plan := range plans {
 		if plan.sourceFiles == nil || plan.destFiles == nil {
+			continue
+		}
+		// Files that could not be read are not counted, and a count of zero
+		// would say that both sides have nothing to lose.
+		if req.Mode == syncModeTwoWay && plan.skipped > 0 {
 			continue
 		}
 		srcKey := syncSideKey(plan.source.Remote, plan.source.Path)
@@ -2005,7 +1984,11 @@ func (r *rcloneSyncRunner) runPlan(ctx context.Context, req *syncStartRequest, p
 		if len(plan.sourceFiles) == 0 && len(plan.destFiles) == 0 {
 			// Both sides are empty: nothing would be compared or
 			// transferred, and rclone refuses to bisync against an empty
-			// side, so the run is a normal success.
+			// side, so the run is a normal success. The next files are a
+			// first run; old listings would name them as deleted.
+			if !req.DryRun && plan.skipped == 0 {
+				dropBisyncListings(bisyncListingBase(ctx, plan, req.Workdir))
+			}
 			return nil
 		}
 		return r.runBisyncPlan(planCtx, req, plan, reporter)
@@ -2039,14 +2022,11 @@ func syncPlanFailure(err error, req *syncStartRequest, plan *syncPairPlan) error
 
 func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequest, plan *syncPairPlan, reporter syncReporter) error {
 	resyncMode := bisync.PreferNone
-	if req.Resync {
-		resyncMode = parseBisyncPrefer(req.ResyncMode, bisync.PreferNone)
-		if resyncMode == bisync.PreferNone {
-			resyncMode = bisync.PreferNewer
-		}
+	if plan.firstRun != "" {
+		resyncMode = parseBisyncPrefer(plan.firstRun, bisync.PreferNewer)
 	}
 	opts := &bisync.Options{
-		Resync:             req.Resync,
+		Resync:             plan.firstRun != "",
 		ResyncMode:         resyncMode,
 		CheckAccess:        req.CheckAccess,
 		CreateEmptySrcDirs: true,
@@ -2082,21 +2062,33 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 	}
 
 	reporter.reportPhase("bisyncing")
+	base := bisyncListingBase(ctx, plan, opts.Workdir)
+	if !req.DryRun {
+		if err := waitForBisyncLock(ctx, base, time.Duration(opts.MaxLock)); err != nil {
+			return err
+		}
+	}
 	// Recorded before rclone runs: after a failure only a listing that still
 	// matches it may be put back (restoreBisyncListings).
 	plan.listingSnap = snapshotBisyncListings(ctx, plan, opts.Workdir)
-	if err := bisync.Bisync(ctx, plan.srcFs, plan.dstFs, opts); err != nil {
+	err := bisync.Bisync(ctx, plan.srcFs, plan.dstFs, opts)
+	if isBisyncBulkStop(err) && ctx.Err() == nil {
+		if err := passBulkChange(ctx, req, reporter, plan, base); err != nil {
+			return err
+		}
+		opts.Force = true
+		err = bisync.Bisync(ctx, plan.srcFs, plan.dstFs, opts)
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if errors.Is(err, bisync.ErrBisyncAborted) {
+			// rclone only logs why it aborted; the last counted error says it.
+			if cause := accounting.Stats(ctx).GetLastError(); cause != nil {
+				err = cause
+			}
 			return newSyncError("BISYNC_ABORTED", "bisync aborted: %v", err)
-		}
-		lower := strings.ToLower(err.Error())
-		// rclone refuses to run without listings and tells the user to
-		// resync; the app shows its resync card for this code.
-		if strings.Contains(lower, "resync") || strings.Contains(lower, "cannot find prior") {
-			return newSyncError("NEEDS_RESYNC", "bisync needs a resync: %v", err)
 		}
 		return newSyncError(syncCodeSyncError, "bisync failed: %v", err)
 	}
@@ -2156,9 +2148,14 @@ func parseBisyncConflictLoser(raw string) bisync.ConflictLoserAction {
 	}
 }
 
-// syncTrashDir returns a non-overlapping backup directory for one destination.
-// The trash root is a sibling of the sync root so rclone never treats the
-// backup hierarchy as part of the synced tree.
+// withTrashSuffix dates the files a run moves to the trash. Retention reads
+// this date, and it keeps two versions of one file apart.
+func withTrashSuffix(ctx context.Context) context.Context {
+	ctx, ci := fs.AddConfig(ctx)
+	ci.Suffix = time.Now().Format(".20060102-150405")
+	return ctx
+}
+
 // cleanTrashOlderThan removes stale backup entries after a run. Cleanup is
 // best-effort: a trash failure must not turn a successful sync into a failure.
 func cleanTrashOlderThan(ctx context.Context, trashDir string, days int) {
@@ -2179,20 +2176,15 @@ func cleanTrashOlderThan(ctx context.Context, trashDir string, days int) {
 	}
 	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	_ = operations.ListFn(ctx, f, func(object fs.Object) {
-		entryTime := object.ModTime(ctx)
-		if parsed, ok := trashEntryTime(object.Remote()); ok {
-			entryTime = parsed
+		// An entry without a date says nothing about when it was trashed: its
+		// own time is the time of the file's last edit. It stays.
+		if trashed, ok := trashEntryTime(object.Remote()); ok && trashed.Before(cutoff) {
+			_ = object.Remove(ctx)
 		}
-		if !entryTime.Before(cutoff) {
-			return
-		}
-		_ = object.Remove(ctx)
 	})
 }
 
-// trashEntryTime reads rclone's ".20060102-150405" backup suffix. Using the
-// file's source mtime would delete an old file that was trashed today, or keep
-// a recently modified file far past retention.
+// trashEntryTime reads rclone's ".20060102-150405" backup suffix.
 func trashEntryTime(remote string) (time.Time, bool) {
 	extension := path.Ext(remote)
 	if len(extension) != 16 || extension[0] != '.' {
@@ -2219,6 +2211,10 @@ func splitRemotePath(full string) (string, string) {
 	return "local", full
 }
 
+// syncTrashDir returns the trash folder of one side. It is a sibling of the
+// sync root, so the trash is never part of the synced tree. Where nothing can
+// be created beside the root (a mounted disk, a bucket, a share) it lies inside
+// the root, and the run's filter leaves it out.
 func syncTrashDir(destPath, trashPath, destRemote string) (string, error) {
 	trashPath = strings.TrimSpace(trashPath)
 	if trashPath == "" {
@@ -2232,6 +2228,9 @@ func syncTrashDir(destPath, trashPath, destRemote string) (string, error) {
 	if local {
 		cleanDest = filepath.Clean(cleanDest)
 		trashRoot := filepath.Clean(filepath.Join(filepath.Dir(cleanDest), trashPath))
+		if _, err := os.Lstat(trashRoot); err != nil && resticops.IsPermissionError(resticops.ProbeLocalWritable(trashRoot)) {
+			trashRoot = filepath.Join(cleanDest, trashPath)
+		}
 		base := filepath.Base(cleanDest)
 		if base == "." || base == string(filepath.Separator) || base == "" {
 			base = "root"
@@ -2242,6 +2241,11 @@ func syncTrashDir(destPath, trashPath, destRemote string) (string, error) {
 	}
 	cleanDest = path.Clean(cleanDest)
 	trashRoot := path.Clean(path.Join(path.Dir(cleanDest), trashPath))
+	if top := strings.Trim(cleanDest, "/"); top != "" && top != "." && !strings.Contains(top, "/") {
+		if t := syncterrclone.RemoteType(destRemote); t == "smb" || syncterrclone.ObjectStore(t) {
+			trashRoot = path.Join(top, trashPath)
+		}
+	}
 	base := path.Base(cleanDest)
 	if base == "." || base == "/" || base == "" {
 		base = "root"

@@ -56,36 +56,6 @@ func RcloneUpdateOptimizationSettings(inputJSON *C.char) *C.char {
 	return C.CString(engine.RcloneUpdateOptimizationSettings(C.GoString(inputJSON)))
 }
 
-//export RcloneSync
-func RcloneSync(inputJSON *C.char) *C.char {
-	return C.CString(engine.RcloneSync(C.GoString(inputJSON)))
-}
-
-//export RcloneCopy
-func RcloneCopy(inputJSON *C.char) *C.char {
-	return C.CString(engine.RcloneCopy(C.GoString(inputJSON)))
-}
-
-//export RcloneBisync
-func RcloneBisync(inputJSON *C.char) *C.char {
-	return C.CString(engine.RcloneBisync(C.GoString(inputJSON)))
-}
-
-//export RcloneCheckRemote
-func RcloneCheckRemote(inputJSON *C.char) *C.char {
-	return C.CString(engine.RcloneCheckRemote(C.GoString(inputJSON)))
-}
-
-//export RcloneBisyncResync
-func RcloneBisyncResync(inputJSON *C.char) *C.char {
-	return C.CString(engine.RcloneBisyncResync(C.GoString(inputJSON)))
-}
-
-//export RcloneGetSyncProgress
-func RcloneGetSyncProgress() *C.char {
-	return C.CString(engine.RcloneGetSyncProgress())
-}
-
 //export RclonePublicShareLink
 func RclonePublicShareLink(inputJSON *C.char) *C.char {
 	return C.CString(engine.RclonePublicShareLink(C.GoString(inputJSON)))
