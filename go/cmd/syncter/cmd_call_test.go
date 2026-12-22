@@ -14,9 +14,10 @@ func TestCallRefusesWorkThatWouldStopWithTheCommand(t *testing.T) {
 		"SyncStart":                   "syncter pair run",
 		"FilesPin":                    "syncter files pin",
 		"AccountBrowserSignInStart":   "syncter account sign-in --with",
-		"TransfersAdd":                "the Syncter app",
-		"TransfersStart":              "the Syncter app",
-		"WebDAVStart":                 "the Syncter app",
+		"TransfersAdd":                "syncter files copy",
+		"TransfersAddRestore":         "syncter files restore",
+		"TransfersStart":              "syncter files transfers",
+		"WebDAVStartByBackup":         "syncter webdav",
 		"DriveMount":                  "the Syncter app",
 		"AccountPasskeyRegisterBegin": "the Syncter app",
 	} {
@@ -124,6 +125,7 @@ func TestCallChecksARestoreBeforeItUsesTheApproval(t *testing.T) {
 			"sourceBackupId": id, "source_remote": "local", "source_path": repoDir,
 			"destinationBackupId": "unknown", "destination_remote": "local", "destination_path": dest,
 		}},
+		{"ResticAddKeyByBackup", "restore", map[string]any{"username": "me"}},
 	} {
 		acc.req = approvedRequest(id, c.kind)
 		_, _, err := runCLICapture(t, "call", c.method, mustJSON(c.params), "-r", "r", "--approval", "req-1")
@@ -161,6 +163,7 @@ func TestCallRestoreScopes(t *testing.T) {
 		{"RcloneExtractFileWithProgressByBackup", `{"backupId":"b"}`, "b", scopeCopyOut},
 		{"RcloneExportSnapshotArchiveByBackup", `{"backupId":"b"}`, "b", scopeBulkDownload},
 		{"ResticCopyByBackups", `{"sourceBackupId":"b","destinationBackupId":"c"}`, "b", scopeCopyOut},
+		{"ResticAddKeyByBackup", `{"backupId":"b"}`, "b", scopeWholeBackup},
 		{"ResticCheckByBackup", `{"backupId":"b"}`, "", ""},
 	} {
 		if _, ok := methods[c.name]; !ok {

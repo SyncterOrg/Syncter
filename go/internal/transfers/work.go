@@ -15,6 +15,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
+	fsx "github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/accounting"
 	"github.com/rclone/rclone/fs/operations"
 )
@@ -635,7 +636,10 @@ func copyFile(ctx context.Context, from, to locations.Resolved, move bool) error
 	if err != nil {
 		return err
 	}
-	opCtx := srcFs.OpContext(ctx)
+	// Without this rclone leaves out a file whose size and time are those of the
+	// one it replaces, and a move then deletes the only new copy.
+	opCtx, ci := fsx.AddConfig(srcFs.OpContext(ctx))
+	ci.IgnoreTimes = true
 	if move {
 		return operations.MoveFile(opCtx, dstFs.Fs, srcFs.Fs, toBase, fromBase)
 	}

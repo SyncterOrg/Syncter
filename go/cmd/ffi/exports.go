@@ -108,10 +108,10 @@ func SyncResolveConflict(inputJSON *C.char) (out *C.char) {
 	return C.CString(engine.SyncResolveConflict(C.GoString(inputJSON)))
 }
 
-//export WebDAVStart
-func WebDAVStart(inputJSON *C.char) (out *C.char) {
+//export WebDAVStartByBackup
+func WebDAVStartByBackup(inputJSON *C.char) (out *C.char) {
 	defer guard(&out)
-	return C.CString(engine.WebDAVStart(C.GoString(inputJSON)))
+	return C.CString(engine.WebDAVStartByBackup(C.GoString(inputJSON)))
 }
 
 //export WebDAVStop

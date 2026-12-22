@@ -14,7 +14,9 @@ import (
 var webdavMu sync.Mutex
 var webdavServer *resticwebdav.Server
 
-func WebDAVStart(inputJSON string) string {
+// startWebDAV serves the snapshots of the repository that the request names and
+// opens with its password.
+func startWebDAV(inputJSON string) string {
 	if inputJSON == "" {
 		return encodeResponse(false, nil, "request JSON is required", "INVALID_INPUT")
 	}

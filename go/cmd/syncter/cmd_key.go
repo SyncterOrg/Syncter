@@ -69,6 +69,10 @@ Adding a key adds a restic key; the app keeps using its own key.`,
 		if err != nil {
 			return err
 		}
+		// The new password opens the whole backup outside Syncter.
+		if err := checkRestoreApproval(approvals, s.Repo.ID, scopeWholeBackup, approvalRequest); err != nil {
+			return err
+		}
 		req := s.target()
 		req["new_password"] = newPassword
 		req["username"] = keyUser
@@ -135,5 +139,6 @@ func init() {
 	keyCmd.AddCommand(keyListCmd, keyAddCmd, keyRemoveCmd)
 	keyAddCmd.Flags().StringVar(&keyUser, "user", "", "username stored with the key")
 	keyAddCmd.Flags().StringVar(&keyHost, "host", "", "hostname stored with the key")
+	keyAddCmd.Flags().StringVar(&approvalRequest, "approval", "", "approved restore request ID, required for a workspace backup that needs approval")
 	keyRemoveCmd.Flags().BoolVar(&keyYes, "yes", false, "confirm removing the key")
 }

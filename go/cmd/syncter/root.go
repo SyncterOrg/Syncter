@@ -46,6 +46,10 @@ func newRootCmd() *cobra.Command {
 		statsCmd,
 		diffCmd,
 		dumpCmd,
+		exportCmd,
+		copyCmd,
+		rewriteCmd,
+		webdavCmd,
 		keyCmd,
 		repairCmd,
 		prefsCmd,
@@ -58,6 +62,7 @@ func newRootCmd() *cobra.Command {
 		workspaceCmd,
 		jobsCmd,
 		filesCmd,
+		shareCmd,
 		installCmd,
 	)
 	return root

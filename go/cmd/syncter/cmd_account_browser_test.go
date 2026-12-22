@@ -15,7 +15,7 @@ import (
 // the answers it passes on.
 func browserCallbackFixture(t *testing.T) (*httptest.Server, *browserCallback) {
 	t.Helper()
-	cb := newBrowserCallback()
+	cb := newBrowserCallback(browserCallbackPath)
 	srv := httptest.NewServer(cb)
 	t.Cleanup(srv.Close)
 	return srv, cb

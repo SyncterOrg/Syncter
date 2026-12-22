@@ -249,7 +249,7 @@ class FFIBridge {
     return _unsupported('rclone public links');
   }
 
-  static Future<Map<String, dynamic>> startWebDav(String password) async {
+  static Future<Map<String, dynamic>> startWebDav(String backupId) async {
     return _unsupported('WebDAV browsing');
   }
 

@@ -219,6 +219,10 @@ func TestWithin(t *testing.T) {
 		{false, "a/bc", "a/b", false},
 		{false, "a", "a/b", false},
 		{false, "x/y", "a", false},
+		{false, "a/b", "", true},
+		{false, "", "a", false},
+		{false, "/a/b", "", false},
+		{false, "../a", "", false},
 		{true, "/Users/me/r/data", "/Users/me/r", true},
 		{true, "/Users/me/rx", "/Users/me/r", false},
 	}

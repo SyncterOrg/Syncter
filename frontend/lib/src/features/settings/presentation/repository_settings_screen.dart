@@ -30,6 +30,9 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../account/application/workspace_admin_providers.dart';
+import '../../account/data/workspace_admin_models.dart';
+import '../../account/presentation/restore_approval_screens.dart';
 import '../../backup/data/backup_settings_writer.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
@@ -965,10 +968,49 @@ class _RepositorySettingsScreenState
     }
   }
 
+  /// Asks for approval first when this backup is in a workspace whose policy
+  /// needs it: what [scope] names leaves the backup. Personal backups never
+  /// ask. An approval can be good for one use, so this comes last, once the
+  /// backup is open. False, after telling the person, when there is none.
+  Future<bool> _approved(String scope) async {
+    final workspaceId = await ref.read(
+      backupWorkspaceIdProvider(_repository.id).future,
+    );
+    if (workspaceId.isEmpty) return mounted;
+    await ref
+        .read(selectedRepositorySessionFacadeProvider)
+        .connectRepository(_repository);
+    if (!mounted) return false;
+    try {
+      final approved = await requireRestoreApproval(
+        context,
+        ref,
+        workspaceId: workspaceId,
+        details: RestoreRequestDetails(
+          backupId: _repository.id,
+          backupName: _repository.name,
+          scope: scope,
+        ),
+      );
+      return approved && mounted;
+    } on Object catch (error) {
+      debugPrint('[RepositorySettings] approval check failed: $error');
+      if (mounted) {
+        showToneToast(
+          context,
+          message: approvalErrorText(error),
+          type: ToneToastType.error,
+        );
+      }
+      return false;
+    }
+  }
+
   Future<void> _startWebDav() async {
     if (_startingWebDav) return;
     setState(() => _startingWebDav = true);
     try {
+      if (!await _approved('whole_backup')) return;
       await ref.read(webDavServerProvider.notifier).start(_repository);
       if (mounted) setState(() => _webDavResult = null);
     } on Object catch (error) {
@@ -1239,7 +1281,7 @@ class _RepositorySettingsScreenState
         backupId: destinationBackupId,
         password: settings.password,
       );
-      if (!mounted) return;
+      if (!await _approved('copy_out') || !mounted) return;
       final ffi = session.ffiRepository;
       setState(() {
         _isCopying = true;
@@ -1355,6 +1397,8 @@ class _RepositorySettingsScreenState
       final session = await ref
           .read(selectedRepositorySessionFacadeProvider)
           .connectRepository(_repository);
+      // The new password opens the whole backup outside Syncter.
+      if (!await _approved('whole_backup')) return;
       final id = await session.ffiRepository.addKey(
         backupId: session.repository.id,
         newPassword: value.password,

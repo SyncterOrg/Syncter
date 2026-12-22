@@ -18,11 +18,12 @@ var (
 	restoreDelete    bool
 	restoreYes       bool
 	restoreSparse    bool
+	restoreInclude   []string
 )
 
 var restoreCmd = &cobra.Command{
 	Use:   "restore <snapshot|latest>",
-	Short: "Restore a snapshot into a directory",
+	Short: "Restore a snapshot, or chosen files and folders of it, into a directory",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		defer cancelOnInterrupt()()
@@ -52,8 +53,17 @@ var restoreCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		scope := scopeWholeBackup
+		if len(restoreInclude) > 0 {
+			scope = scopeItems
+		}
+		for _, p := range restoreInclude {
+			if err := requireInSnapshot(s.target(), snapshotID, p, true); err != nil {
+				return err
+			}
+		}
 		if !restoreDryRun {
-			if err := checkRestoreApproval(approvals, s.Repo.ID, scopeWholeBackup, approvalRequest); err != nil {
+			if err := checkRestoreApproval(approvals, s.Repo.ID, scope, approvalRequest); err != nil {
 				return err
 			}
 		}
@@ -65,6 +75,7 @@ var restoreCmd = &cobra.Command{
 		req["delete"] = restoreDelete
 		req["confirm_delete"] = restoreDelete && restoreYes
 		req["sparse"] = restoreSparse
+		req["include_paths"] = restoreInclude
 		data, err := parseEnvelope(engine.RcloneRestoreAdvancedByBackup(mustJSON(req)))
 		if err != nil {
 			return err
@@ -113,6 +124,7 @@ func printRestored(data json.RawMessage, done string) error {
 
 func init() {
 	restoreCmd.Flags().StringVar(&restoreTarget, "target", "", "directory to restore into (required)")
+	restoreCmd.Flags().StringArrayVar(&restoreInclude, "include", nil, "restore only this file or folder of the snapshot (repeatable; see: syncter ls)")
 	restoreCmd.Flags().StringVar(&restoreOverwrite, "overwrite", "if-changed", "overwrite policy: always, if-changed, if-newer, never")
 	restoreCmd.Flags().BoolVar(&restoreDryRun, "dry-run", false, "show what would be restored")
 	restoreCmd.Flags().BoolVar(&restoreDelete, "delete", false, "delete files in the target that are not in the snapshot")

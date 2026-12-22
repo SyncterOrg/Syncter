@@ -120,6 +120,26 @@ func ownerOf(raw []byte) string {
 // device IDs to device names. This device's backups come first, then the rest
 // by ID. The result holds no key or login.
 func (s *Store) ListBackups(names map[string]string) ([]BackupEntry, error) {
+	return s.listBackups(names, true)
+}
+
+// BackupPaths returns the paths of the backups stored with the login storage, by
+// any device. A recent copy of the bundles on this device answers.
+func (s *Store) BackupPaths(storage string) ([]string, error) {
+	list, err := s.listBackups(nil, false)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, b := range list {
+		if b.Storage == storage {
+			out = append(out, b.Path)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) listBackups(names map[string]string, fresh bool) ([]BackupEntry, error) {
 	var out []BackupEntry
 	if src := s.bundle(); src != nil {
 		me := src.DeviceID()
@@ -127,7 +147,7 @@ func (s *Store) ListBackups(names map[string]string) ([]BackupEntry, error) {
 		sort.Strings(scopes[1:])
 		seen := map[string]bool{}
 		for _, scope := range scopes {
-			k, err := src.Read(scope, true)
+			k, err := src.Read(scope, fresh)
 			if err != nil {
 				if scope == "" {
 					return nil, err

@@ -88,7 +88,9 @@ syncter status
 syncter repo list
 syncter -r <repo> snapshots
 syncter -r <repo> backup ~/Documents
-syncter -r <repo> restore latest --target ~/restore
+syncter -r <repo> restore latest --target ~/restore --include ~/Documents/taxes
+syncter -r <repo> export latest all.zip
+syncter -r <repo> copy --to <other-repo>
 syncter call --list
 ```
 
@@ -96,6 +98,19 @@ The vault opens with this computer's device key, so scripts need no password.
 
 Settings and vault changes work while the app is open: both sides lock the
 vault file, and the app reloads within a few seconds when the CLI writes.
+
+Accounts, storage, files and shares work without the app too:
+
+```bash
+syncter account create --email <email>
+syncter connection add sftp            # asks for the login
+syncter connection add --with google   # signs in in the browser
+syncter repo add --name Photos --path photos --connection <connection> --init
+syncter files list
+syncter files upload ~/report.pdf <folder-location>
+syncter files transfers list
+syncter share create ~/report.pdf      # prints a link
+```
 
 Folder sync pairs, backup policies and conflicts work without the app:
 
@@ -136,8 +151,8 @@ Pause, resume and cancel:
   uploaded and releases the repository lock. Run the same command again to
   resume: the uploaded data is reused.
 - Ctrl-C stops every other long command the same way (`check`, `prune`,
-  `restore`, `dump`, `repair`, `forget`, `diff`, `stats`, `call`): it releases
-  the lock and exits 130. A second Ctrl-C exits at once.
+  `restore`, `export`, `copy`, `rewrite`, `dump`, `repair`, `forget`, `diff`,
+  `stats`, `call`): it releases the lock and exits 130. A second Ctrl-C exits at once.
 - A killed or crashed backup cannot save its last uploads. `syncter check`
   reports the unused pack files it leaves as non-critical; `syncter prune`
   removes them.

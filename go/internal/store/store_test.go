@@ -1261,3 +1261,28 @@ func TestPruneHistoryKeepsTheNewest(t *testing.T) {
 		t.Errorf("deleted %d, left %q, want 4 and the newest, live and paused rows", n, left)
 	}
 }
+
+func TestSaveAndDeleteConnection(t *testing.T) {
+	s := mustOpen(t, newTestDB(t))
+	c := Connection{ID: "conn-1", Provider: "webdav", DisplayName: "Home", RcloneConfig: `{"type":"webdav"}`, CreatedAt: 1, UpdatedAt: 1}
+	if err := s.SaveConnection(c); err != nil {
+		t.Fatal(err)
+	}
+	c.DisplayName, c.TokenExpiresAt, c.CreatedAt, c.UpdatedAt = "Office", 9, 5, 5
+	if err := s.SaveConnection(c); err != nil {
+		t.Fatal(err)
+	}
+	conns, err := s.Connections()
+	if err != nil || len(conns) != 1 {
+		t.Fatalf("connections = %d (%v), want one", len(conns), err)
+	}
+	if got := conns[0]; got.DisplayName != "Office" || got.TokenExpiresAt != 9 || got.CreatedAt != 1 || got.UpdatedAt != 5 {
+		t.Errorf("saved %+v; want the new values and the first created time", got)
+	}
+	if err := s.DeleteConnection(c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if conns, err := s.Connections(); err != nil || len(conns) != 0 {
+		t.Errorf("connections = %d (%v) after the delete", len(conns), err)
+	}
+}

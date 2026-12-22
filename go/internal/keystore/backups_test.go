@@ -193,6 +193,29 @@ func TestMissFromCopyReadsServerOnce(t *testing.T) {
 	}
 }
 
+// The paths of a storage come from the copy on this device while it is recent.
+func TestBackupPathsReadTheCopy(t *testing.T) {
+	src := newFakeSource("device-a")
+	seed := newSourceStore(src)
+	for id, storage := range map[string]string{"repo-1": "conn-a", "repo-2": "conn-b"} {
+		if err := seed.PutSettings(id, BackupSettings{Connection: storage, Path: "path/" + id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	personal, err := src.Read("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := &copySource{fakeSource: src, copy: map[string]Keys{"": personal}}
+	paths, err := newSourceStore(cs).BackupPaths("conn-b")
+	if err != nil || len(paths) != 1 || paths[0] != "path/repo-2" {
+		t.Fatalf("paths = %v, %v", paths, err)
+	}
+	if cs.serverReads != 0 {
+		t.Fatalf("%d server reads, want 0", cs.serverReads)
+	}
+}
+
 // forgetKey true also drops the access key, as a deletion marker in the bundle.
 func TestForgetBackupWithKeyMarksKey(t *testing.T) {
 	src := newFakeSource("device-a")

@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rclone/rclone/fs"
 	fsconfig "github.com/rclone/rclone/fs/config"
@@ -124,6 +125,36 @@ func TestUploadPickedFileAndFolder(t *testing.T) {
 	s.assertStored("tree/sub/two.txt")
 	if got := jobs[0].Mode; got != "stream" {
 		t.Fatalf("mode = %q, want stream", got)
+	}
+}
+
+// Replace writes the new file also when its size and time are those of the old
+// one, for a copy and for a move, which removes the file here.
+func TestReplaceAFileOfTheSameSizeAndTime(t *testing.T) {
+	for _, kind := range []string{"copy", "move"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newStorageFixture(t)
+			// The memory storage keeps files in a top-level folder only.
+			file, at := filepath.Join(s.a, "box", "x.txt"), time.Unix(1_700_000_000, 0)
+			put := func(text string) {
+				writeFile(t, file, text)
+				if err := os.Chtimes(file, at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put("old")
+			s.waitState(s.add("copy", "local:a/box", s.storage), StateDone)
+			put("new")
+			id := s.add(kind, "local:a/box/x.txt", s.storage+"/box")
+			s.waitState(id, StateNeedsAnswer)
+			if err := s.m.Answer(id, "replace", false, ""); err != nil {
+				t.Fatal(err)
+			}
+			s.waitState(id, StateDone)
+			if got := s.body("box/x.txt"); got != "new" {
+				t.Errorf("the storage holds %q, want the new file", got)
+			}
+		})
 	}
 }
 

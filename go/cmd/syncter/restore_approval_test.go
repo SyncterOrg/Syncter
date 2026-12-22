@@ -134,3 +134,20 @@ func TestServerKindMapsWholeBackupToRestore(t *testing.T) {
 		t.Fatal("server kinds wrong")
 	}
 }
+
+// A new password opens the whole backup outside Syncter.
+func TestAPasswordKeyOfAWorkspaceBackupAsksForAnApproval(t *testing.T) {
+	newLocalRepo(t, 1)
+	t.Setenv("SYNCTER_NEW_REPO_PASSWORD", "another-password")
+	id := storedRepo(t, "r").ID
+	acc := &fakeRestoreAccount{workspace: "w1", count: 1, required: true}
+	useApprovals(t, acc)
+	if _, _, err := runCLICapture(t, "key", "add"); err == nil || !strings.Contains(err.Error(), "--scope "+scopeWholeBackup) {
+		t.Errorf("without an approval: %v", err)
+	}
+	acc.req = approvedRequest(id, "restore")
+	mustRunCLI(t, "key", "add", "--approval", "req-1")
+	if acc.useCalls != 1 {
+		t.Errorf("the approval was used %d times", acc.useCalls)
+	}
+}

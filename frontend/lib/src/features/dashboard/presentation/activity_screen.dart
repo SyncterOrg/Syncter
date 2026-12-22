@@ -425,6 +425,20 @@ ActivityFeedItem folderRunActivityItem({
       openPairPage: true,
     );
   }
+  if (error.contains('BACKUP_STORAGE')) {
+    return ActivityFeedItem(
+      id: 'folder-$id',
+      kind: ActivityKind.folderSync,
+      title: 'Sync stopped',
+      detail: pairName,
+      subtitle: '$pairName · $syncBackupStorageCause',
+      time: time,
+      role: ToneRole.rose,
+      icon: 'refresh-cw',
+      pairId: pairId,
+      openPairPage: true,
+    );
+  }
   return ActivityFeedItem(
     id: 'folder-$id',
     kind: ActivityKind.folderSync,

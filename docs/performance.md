@@ -144,7 +144,7 @@ restic fork → `internal/backend` → `internal/adapter` → rclone.
 | Prune / check / repair / unlock | `RepositorySettingsScreen`, `MaintenanceRunner` | `ResticPruneAdvancedByBackup`, `ResticCheckAdvancedByBackup`, `ResticRepairIndexByBackup`, `ResticRepairSnapshotsByBackup`, `ResticUnlockByBackup` | lock, list packs, put/delete index and packs |
 | Stats | `repositoryStatsProvider` → `getRepoStats` | `RcloneGetRepoStatsByBackup` | list snapshots |
 | Copy to another location | `RepositorySettingsScreen` → `copySnapshots` | `ResticCopyByBackups`, `ResticCopyProgress` | reads source packs, writes target packs |
-| Keys, WebDAV, share link | `RepositorySettingsScreen`, `RcloneShareScreen` | `ResticListKeysByBackup`, `ResticAddKeyByBackup`, `ResticRemoveKeyByBackup`, `WebDAVStart`, `RclonePublicShareLink` | per action |
+| Keys, WebDAV, share link | `RepositorySettingsScreen`, `RcloneShareScreen` | `ResticListKeysByBackup`, `ResticAddKeyByBackup`, `ResticRemoveKeyByBackup`, `WebDAVStartByBackup`, `RclonePublicShareLink` | per action |
 | Folder sync | `FolderSyncRunner` → `FFIBridge.startFolderSync` / `pollFolderSync` (50-500 ms) | `SyncStart`, `SyncPoll`, `SyncCancel` | rclone copy/sync/bisync (one PUT per new file) |
 
 ## What keeps it fast

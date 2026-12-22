@@ -146,7 +146,7 @@ var vaultRecoveryRenewCmd = &cobra.Command{
 	Use:   "renew",
 	Short: "Make a new recovery key and stop the old one",
 	Long: "Make a new recovery key for the vault and its backups. The old one stops working. " +
-		"The new key is printed once, on stderr. Signed in, the account's recovery key is the one that counts; renew it in the Syncter app.",
+		"The new key is printed once, on stderr. Signed in, the account's recovery key is the one that counts; renew it with: syncter account recovery-key renew",
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := confirmLoss(vaultRecoveryYes, "the recovery key you saved before stops working", ""); err != nil {

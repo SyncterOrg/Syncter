@@ -626,6 +626,30 @@ func TestPairAddEditRemove(t *testing.T) {
 		t.Errorf("UpdatedAt = %d, want >= %d", edited.UpdatedAt, p.UpdatedAt)
 	}
 
+	if out, err := runCLI(t, "pair", "edit", "nightly",
+		"--network", "wifiOnly", "--battery-aware=false", "--charging-only"); err != nil {
+		t.Fatalf("pair edit: %v (out %q)", err, out)
+	}
+	edited = openPair(t, "nightly")
+	if edited.NetworkConstraint != "wifiOnly" || edited.BatteryAware || !edited.ChargingOnly ||
+		edited.EncryptionMode != "required" || edited.IntervalMinutes != 60 {
+		t.Errorf("conditions after the edit: %+v", edited)
+	}
+
+	// A sync into a backup's storage, or over it, can destroy the backup.
+	for _, args := range [][]string{
+		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:srv/alpha/data"},
+		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:/srv"},
+		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:./srv/alpha"},
+		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:other/../srv/alpha"},
+		{"pair", "add", "bad", "--from", "conn-1:srv/alpha", "--to", "conn-1:other", "--mode", "move"},
+		{"pair", "edit", "nightly", "--to", "conn-1:srv/alpha"},
+	} {
+		if _, err := runCLI(t, args...); err == nil || !strings.Contains(err.Error(), "can destroy the backup") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+
 	// Unknown destination connection fails and names the way to find ids.
 	out, err := runCLI(t, "pair", "add", "broken",
 		"--from", srcDir, "--to", "nope:backup")

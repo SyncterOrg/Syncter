@@ -339,3 +339,27 @@ func TestASecondInterruptEndsAStuckSync(t *testing.T) {
 		}
 	}
 }
+
+func TestRepoAddWithTheRecoveryKey(t *testing.T) {
+	newSandboxDB(t)
+	repoDir := filepath.Join(t.TempDir(), "repo")
+	_, stderr, err := runCLICapture(t, "vault", "init")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := recoveryKeyFromStderr(t, stderr)
+	mustRunCLI(t, "repo", "add", "--name", "r", "--path", repoDir, "--init")
+	mustRunCLI(t, "repo", "remove", "r", "--yes", "--forget-key")
+
+	add := []string{"repo", "add", "--name", "again", "--path", repoDir, "--existing", "--recovery-key"}
+	stdinFrom(t, "not a key\n")
+	if _, _, err := runCLICapture(t, add...); err == nil {
+		t.Fatal("a wrong recovery key was accepted")
+	}
+	if out := mustRunCLI(t, "repo", "list"); strings.Contains(out, "again") {
+		t.Error("the repository was added without its key")
+	}
+	stdinFrom(t, key+"\n")
+	mustRunCLI(t, add...)
+	mustRunCLI(t, "snapshots")
+}

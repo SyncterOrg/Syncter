@@ -16,13 +16,20 @@ Run `syncter install` to link it into a PATH directory (macOS/Linux). Build it
 alone with `cd go && go build -o syncter ./cmd/syncter`.
 
 The CLI opens the local vault with this computer's device key, so it asks for no
-vault password. Account commands ask for a password on the terminal without echo, or
-read it from stdin with `--password-stdin`.
+vault password. Passwords, keys, codes and storage logins never go in an argument:
+a command asks for them on the terminal without echo, or reads them from stdin with a
+flag such as `--password-stdin`, or from a file.
 
 A new recovery key is printed once, on stderr, by the command that makes it:
-`syncter vault init`, `syncter vault recovery renew`, and `syncter account sign-in`
-when it sets up your keys. `syncter vault init --json` puts it in the JSON instead.
-No command prints a backup's access key.
+`syncter vault init`, `syncter vault recovery renew`, `syncter account recovery-key
+renew`, `syncter account start-over`, and any account command that sets up your keys.
+`syncter vault init --json` puts it in the JSON instead. No command prints a backup's
+access key.
+
+Files on this computer, on a connection and in a backup have a location, such as
+`local:<place>/<path>`. `syncter files list` prints them, and the other `files`
+commands take them. A command that starts a transfer runs until the transfer ends.
+Ctrl-C cancels it, and `syncter files transfers` shows what is left to do.
 
 With `--json` a command prints its result as JSON on stdout. Warnings, progress and
 errors are plain text on stderr, with or without `--json`. Scripts should look at the
@@ -38,7 +45,7 @@ exit code:
 | `12` | The repository password is wrong |
 | `130` | Stopped with Ctrl-C |
 
-Commands that delete or give something up need `--yes`. Some ask a question instead
+Commands that delete, replace or give something up need `--yes`. Some ask a question instead
 when you run them on a terminal.
 
 This page is generated from the current `--help` output by
@@ -63,11 +70,13 @@ Available Commands:
   call        Call an engine method directly
   check       Verify repository consistency
   completion  Generate the autocompletion script for the specified shell
-  connection  Inspect cloud connections
+  connection  Cloud and server storage that backups, sync pairs and Files use
+  copy        Copy snapshots into another backup
   daemon      Run scheduled backups and folder syncs without the app
   diff        Compare two snapshots
   dump        Extract one file from a snapshot
-  files       Backup versions, files kept on this device, and the name index
+  export      Export a whole snapshot as a ZIP file
+  files       Files of this computer, connections and backups: list, copy, move, delete, restore
   forget      Remove snapshots, by id or by keep-policy
   help        Help about any command
   install     Link the syncter binary into a PATH directory
@@ -80,13 +89,16 @@ Available Commands:
   prune       Reclaim unused space in the repository
   repair      Repair the repository index or snapshots
   repo        List and inspect repositories
-  restore     Restore a snapshot into a directory
+  restore     Restore a snapshot, or chosen files and folders of it, into a directory
+  rewrite     Make a copy of a snapshot without some files or folders
+  share       Share a file with a link or with another Syncter account
   snapshots   List snapshots of the selected repository
   stats       Show repository statistics
   status      Show local Syncter status
   unlock      Remove stale locks from the repository
   vault       Inspect and manage the encrypted vault
   version     Print the syncter version
+  webdav      Browse the snapshots of a repository over WebDAV, until Ctrl-C
   workspace   Manage workspaces: members, roles, policies, invites, restores and the audit log
 
 Flags:
@@ -111,17 +123,22 @@ Usage:
   syncter account [command]
 
 Available Commands:
-  alerts      Security alerts for this account
-  approvals   Requests from other devices that wait for an answer here
-  delete      Delete your Syncter account and its keys
-  devices     List or sign out this account's devices
-  not-me      Answer "This wasn't me" for a key handover alert
-  passkeys    Passkeys and security keys on the account (adding one needs a phone, computer or browser)
-  password    Manage this account's password
-  sign-in     Sign this computer in to a Syncter account
-  sign-out    Sign this computer out of its Syncter account
-  status      Show the account this computer is signed in to
-  two-step    Show and change the second steps for signing in
+  alerts        Security alerts for this account
+  approvals     Requests from other devices that wait for an answer here
+  confirm-email Finish a new account with the code from its email
+  create        Create a Syncter account and sign this computer in
+  delete        Delete your Syncter account and its keys
+  devices       List, rename or sign out this account's devices
+  not-me        Answer "This wasn't me" for a key handover alert
+  passkeys      Passkeys and security keys on the account (adding one needs a phone, computer or browser)
+  password      Manage this account's password
+  recovery-key  Manage the account's recovery key
+  sign-in       Sign this computer in to a Syncter account
+  sign-out      Sign this computer out of its Syncter account
+  start-over    Give the account new keys when nothing opens the old ones
+  status        Show the account this computer is signed in to
+  two-step      Show and change the second steps for signing in
+  unlock        Open the account's keys on this computer
 
 Flags:
   -h, --help   help for account
@@ -249,6 +266,49 @@ Global Flags:
   -r, --repo string       repository name or id
 ````
 
+### syncter account confirm-email
+
+````text
+Finish a new account with the code from its email
+
+Usage:
+  syncter account confirm-email [flags]
+
+Flags:
+      --code-stdin   read the code from stdin instead of the terminal
+  -h, --help         help for confirm-email
+      --resend       send a new code first
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter account create
+
+````text
+Create an account and sign this computer in. A code goes to the email address
+and is asked for on the terminal. With --password-stdin the command ends after
+the code is sent; finish with 'syncter account confirm-email --code-stdin'.
+The account's recovery key is shown once, on stderr.
+
+Usage:
+  syncter account create [flags]
+
+Flags:
+      --device-name string   name for this computer in the account's device list (default: this computer's host name)
+      --email string         account email (required)
+  -h, --help                 help for create
+      --password-stdin       read the password from stdin instead of the terminal
+      --server string        Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
 ### syncter account delete
 
 ````text
@@ -277,13 +337,14 @@ Global Flags:
 ### syncter account devices
 
 ````text
-List or sign out this account's devices
+List, rename or sign out this account's devices
 
 Usage:
   syncter account devices [command]
 
 Available Commands:
   list        List this account's devices
+  rename      Rename a device of this account
   sign-out    Sign another device of this account out
 
 Flags:
@@ -307,6 +368,23 @@ Usage:
 
 Flags:
   -h, --help   help for list
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter account devices rename
+
+````text
+Rename a device of this account
+
+Usage:
+  syncter account devices rename <device-id> <name> [flags]
+
+Flags:
+  -h, --help   help for rename
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -441,6 +519,7 @@ Usage:
 
 Available Commands:
   change           Change this account's password
+  reset            Set a new password when you forgot yours
   set-after-not-me Set a new password after This wasn't me, within 15 minutes
 
 Flags:
@@ -474,6 +553,33 @@ Global Flags:
   -r, --repo string       repository name or id
 ````
 
+### syncter account password reset
+
+````text
+Set a new password with a code from the account's email. This computer need not
+be signed in. Without a terminal the command only sends the code; run it again
+with --code-stdin to give the code, the new password and, when the account has a
+second step, its code, one per line.
+
+The new password signs in, but it opens your keys only after another device or
+the recovery key opened them once. See 'syncter account unlock'.
+
+Usage:
+  syncter account password reset [flags]
+
+Flags:
+      --code-stdin        read the code, the new password and a second-step code from stdin, one per line
+      --email string      account email (required)
+  -h, --help              help for reset
+      --server string     Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
+      --two-step string   second step to use when the account has one: app, email or backup-code (default "app")
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
 ### syncter account password set-after-not-me
 
 ````text
@@ -488,6 +594,85 @@ Usage:
 Flags:
   -h, --help             help for set-after-not-me
       --password-stdin   read the new password from stdin, one line
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter account recovery-key
+
+````text
+Manage the account's recovery key
+
+Usage:
+  syncter account recovery-key [command]
+
+Available Commands:
+  renew       Make a new recovery key and stop the old one
+  saved       Say that you saved the recovery key
+  try-old     Open backups from before Start over with their recovery key
+
+Flags:
+  -h, --help   help for recovery-key
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+
+Use "syncter account recovery-key [command] --help" for more information about a command.
+````
+
+### syncter account recovery-key renew
+
+````text
+Make a new recovery key for the account. The old one stops working. The new key
+is shown once, on stderr. The command asks first; --yes skips the question.
+
+Usage:
+  syncter account recovery-key renew [flags]
+
+Flags:
+  -h, --help   help for renew
+      --yes    renew without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter account recovery-key saved
+
+````text
+Say that you saved the account's recovery key. The recovery key this computer had
+before it signed in then stops working for your backups.
+
+Usage:
+  syncter account recovery-key saved [flags]
+
+Flags:
+  -h, --help   help for saved
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter account recovery-key try-old
+
+````text
+Open backups from before Start over with their recovery key
+
+Usage:
+  syncter account recovery-key try-old [flags]
+
+Flags:
+  -h, --help           help for try-old
+      --secret-stdin   read the password or recovery key from stdin instead of the terminal
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -534,6 +719,34 @@ Usage:
 Flags:
   -h, --help   help for sign-out
       --yes    sign out without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter account start-over
+
+````text
+Give the account new keys. Use this only when no other device, password,
+passkey or recovery key opens the old ones. Nothing is deleted: your earlier
+backups stay locked until you find your old recovery key, and workspace backups
+come back from your team.
+
+A code goes to the account's email. Without a terminal the command only sends
+it; run it again with --code-stdin to give the code and, when the account has a
+second step, its code, one per line. The new recovery key is shown once, on stderr.
+The command asks first; --yes skips the question.
+
+Usage:
+  syncter account start-over [flags]
+
+Flags:
+      --code-stdin        read the code and a second-step code from stdin, one per line
+  -h, --help              help for start-over
+      --two-step string   second step to use when the account has one: app or backup-code (default "app")
+      --yes               start over without asking
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -820,6 +1033,28 @@ Global Flags:
   -r, --repo string       repository name or id
 ````
 
+### syncter account unlock
+
+````text
+Open the account's keys on this computer after sign-in, when 'syncter account
+status' says they are not open. --with device asks your other devices: the command
+shows a number, and you pick it there. --with password and --with recovery-key ask
+for it on the terminal without echo, or read it from stdin with --secret-stdin.
+
+Usage:
+  syncter account unlock [flags]
+
+Flags:
+  -h, --help           help for unlock
+      --secret-stdin   read the password or recovery key from stdin instead of the terminal
+      --with string    open the keys with device, password or recovery-key
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
 ## syncter backup
 
 ````text
@@ -1062,13 +1297,17 @@ Global Flags:
 ## syncter connection
 
 ````text
-Inspect cloud connections
+Cloud and server storage that backups, sync pairs and Files use
 
 Usage:
   syncter connection [command]
 
 Available Commands:
+  add         Connect a storage: try its login once, then save it
+  edit        Rename a connection or change its login
   list        List cloud connections
+  remove      Forget a connection and its login; the files on the storage stay
+  test        Open a connection once to see that its login works
 
 Flags:
   -h, --help   help for connection
@@ -1079,6 +1318,67 @@ Global Flags:
   -r, --repo string       repository name or id
 
 Use "syncter connection [command] --help" for more information about a command.
+````
+
+### syncter connection add
+
+````text
+Connect a storage: try its login once, then save it. Give the storage type and
+answer the questions; secrets are asked for without echo. Without a terminal the
+login is a JSON object on stdin, or in the file of --rclone-config, with the
+field names of rclone. Google Drive, OneDrive and Dropbox sign in in the browser:
+use --with. A login never goes in an argument.
+
+Usage:
+  syncter connection add [s3|cloudflare|b2|sftp|smb|webdav] [flags]
+
+Examples:
+  syncter connection add sftp
+  syncter connection add webdav < login.json
+  syncter connection add --with google
+
+Flags:
+      --client-id string       sign in with your own app at the provider; its secret is asked for
+      --client-secret-stdin    read the secret of your own app from stdin
+  -h, --help                   help for add
+      --name string            name of the connection in the lists
+      --no-browser             print the sign-in address instead of opening a browser
+      --rclone-config string   path to a JSON file with the login fields; write a password as you would type it, not in rclone's hidden form
+      --with string            sign in in the browser: google, onedrive or dropbox
+      --workspace string       keep the login in this workspace, for all its members
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter connection edit
+
+````text
+Rename a connection with --name, or change its login with --login. On a
+terminal --login asks for each field; an empty answer keeps what is there.
+Without a terminal it reads a JSON object with the changed fields from stdin, or
+from the file of --rclone-config; an empty text removes a field. A connection to
+Google Drive, OneDrive or Dropbox signs in again in the browser.
+
+Usage:
+  syncter connection edit <connection> [flags]
+
+Flags:
+      --client-id string       sign in with your own app at the provider; its secret is asked for
+      --client-secret-stdin    read the secret of your own app from stdin
+  -h, --help                   help for edit
+      --login                  change the login
+      --name string            name of the connection in the lists
+      --no-browser             print the sign-in address instead of opening a browser
+      --rclone-config string   path to a JSON file with the login fields; write a password as you would type it, not in rclone's hidden form
+      --yes                    move to another server or account without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter connection list
@@ -1094,6 +1394,64 @@ Aliases:
 
 Flags:
   -h, --help   help for list
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter connection remove
+
+````text
+Forget a connection and its login; the files on the storage stay
+
+Usage:
+  syncter connection remove <connection> [flags]
+
+Flags:
+  -h, --help   help for remove
+      --yes    remove without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter connection test
+
+````text
+Open a connection once to see that its login works
+
+Usage:
+  syncter connection test <connection> [flags]
+
+Flags:
+  -h, --help   help for test
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+## syncter copy
+
+````text
+Copy snapshots of the selected repository into another one of this computer.
+Without snapshots it copies all of them, or those of --host and --tag. Snapshots
+that are there already are skipped.
+
+Usage:
+  syncter copy --to <repository> [snapshot...] [flags]
+
+Flags:
+      --approval string   approved restore request ID, required for a workspace backup that needs approval
+  -h, --help              help for copy
+      --host string       copy only snapshots of this computer name
+      --tag stringArray   copy only snapshots with this tag (repeatable)
+      --to string         repository to copy into, by name or id (required)
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -1167,22 +1525,55 @@ Global Flags:
   -r, --repo string       repository name or id
 ````
 
+## syncter export
+
+````text
+Export a whole snapshot as a ZIP file
+
+Usage:
+  syncter export <snapshot|latest> <file.zip> [flags]
+
+Flags:
+      --approval string   approved restore request ID, required for a workspace backup that needs approval
+      --force             overwrite an existing file
+  -h, --help              help for export
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
 ## syncter files
 
 ````text
-Backup versions, files kept on this device and the opt-in name index of
-the Files browser. Locations are the IDs the app uses: a connection path is
-conn:<token>/<path>, a backup item is snap:<repo>/<snapshot>/<path>.
+The Files browser of the app: list, copy, move, rename and delete files of
+this computer and of connections, restore files of backups, keep files on this
+device, and find names. Locations are the IDs the app uses: local:<place>/<path>
+on this computer, conn:<token>/<path> on a connection and
+snap:<backup>/<snapshot-id>/<path> in a backup. "syncter files list" prints them.
 
 Usage:
   syncter files [command]
 
 Available Commands:
+  copy        Copy files or folders into a folder
+  delete      Delete files or folders
+  download    Copy files or folders of a connection into a folder of this computer
+  folder      Folders of this computer that Files offers beside the usual ones
   index       Turn the name index on or off for a connection or backup repository, or rebuild it
+  list        List a folder, or without one the places you can start from
+  mkdir       Make a folder
+  move        Move files or folders into a folder
   pin         Keep a connection file or folder on this device
+  pin-limit   Limit the space that files kept on this device take, for example 20G
   pins        List the files and folders kept on this device
+  rename      Give a file or folder a new name
+  restore     Restore one file or folder of a backup into a folder
   search      Find names in the places that have the name index on
+  transfers   The transfer list: copies, moves, uploads, downloads and restores
   unpin       Stop keeping a file or folder on this device and remove the copy
+  upload      Copy files or folders of this computer into a folder
   versions    List every backup snapshot in which an item exists, newest first
 
 Flags:
@@ -1196,6 +1587,120 @@ Global Flags:
 Use "syncter files [command] --help" for more information about a command.
 ````
 
+### syncter files copy
+
+````text
+Copy files or folders into a folder
+
+Usage:
+  syncter files copy <location>... <folder-location> [flags]
+
+Flags:
+  -h, --help               help for copy
+      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+      --yes                replace files that can't be recovered without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files delete
+
+````text
+Delete files or folders. Files of this computer go to the Trash. A connection
+with its own trash or versions keeps the old files there. On any other connection
+the files are gone for good, so the command asks first or needs --yes.
+
+Usage:
+  syncter files delete <location>... [flags]
+
+Flags:
+  -h, --help   help for delete
+      --yes    delete files that can't be recovered without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files download
+
+````text
+Copy files or folders of a connection into a folder of this computer
+
+Usage:
+  syncter files download <location>... <folder> [flags]
+
+Flags:
+  -h, --help               help for download
+      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files folder
+
+````text
+Folders of this computer that Files offers beside the usual ones
+
+Usage:
+  syncter files folder [command]
+
+Available Commands:
+  add         Offer a folder of this computer in Files
+  remove      Stop offering a folder you added; the folder itself stays
+
+Flags:
+  -h, --help   help for folder
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+
+Use "syncter files folder [command] --help" for more information about a command.
+````
+
+### syncter files folder add
+
+````text
+Offer a folder of this computer in Files
+
+Usage:
+  syncter files folder add <path> [flags]
+
+Flags:
+  -h, --help   help for add
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files folder remove
+
+````text
+Stop offering a folder you added; the folder itself stays
+
+Usage:
+  syncter files folder remove <location> [flags]
+
+Flags:
+  -h, --help   help for remove
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
 ### syncter files index
 
 ````text
@@ -1205,6 +1710,7 @@ Usage:
   syncter files index [command]
 
 Available Commands:
+  list        List the places that have the name index on
   off         Turn the name index off and remove its names
   on          Turn the name index on and build it
   rebuild     Build the name index again
@@ -1218,6 +1724,26 @@ Global Flags:
   -r, --repo string       repository name or id
 
 Use "syncter files index [command] --help" for more information about a command.
+````
+
+### syncter files index list
+
+````text
+List the places that have the name index on
+
+Usage:
+  syncter files index list [flags]
+
+Aliases:
+  list, ls
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
 ````
 
 ### syncter files index off
@@ -1271,6 +1797,62 @@ Global Flags:
   -r, --repo string       repository name or id
 ````
 
+### syncter files list
+
+````text
+List a folder, or without one the places you can start from
+
+Usage:
+  syncter files list [folder-location] [flags]
+
+Aliases:
+  list, ls
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files mkdir
+
+````text
+Make a folder
+
+Usage:
+  syncter files mkdir <folder-location> <name> [flags]
+
+Flags:
+  -h, --help   help for mkdir
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files move
+
+````text
+Move files or folders into a folder
+
+Usage:
+  syncter files move <location>... <folder-location> [flags]
+
+Flags:
+  -h, --help               help for move
+      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+      --yes                replace files that can't be recovered without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
 ### syncter files pin
 
 ````text
@@ -1283,6 +1865,23 @@ Usage:
 
 Flags:
   -h, --help   help for pin
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files pin-limit
+
+````text
+Limit the space that files kept on this device take, for example 20G
+
+Usage:
+  syncter files pin-limit <size|off> [flags]
+
+Flags:
+  -h, --help   help for pin-limit
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -1307,6 +1906,46 @@ Global Flags:
   -r, --repo string       repository name or id
 ````
 
+### syncter files rename
+
+````text
+Give a file or folder a new name
+
+Usage:
+  syncter files rename <location> <name> [flags]
+
+Flags:
+  -h, --help   help for rename
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files restore
+
+````text
+Restore one file or folder of a backup into a folder of this computer or of a
+connection. An item of the same name stays; the restored one gets the date in
+its name. With --replace the restored item takes the place of the current one,
+which goes to the Trash. For a whole backup use "syncter restore".
+
+Usage:
+  syncter files restore <backup-item> <folder-location> [flags]
+
+Flags:
+      --approval string   approved restore request ID, required for a workspace backup that needs approval
+  -h, --help              help for restore
+      --replace string    location of the current item, which the restored one replaces
+      --yes               replace files that can't be recovered without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
 ### syncter files search
 
 ````text
@@ -1324,6 +1963,164 @@ Global Flags:
   -r, --repo string       repository name or id
 ````
 
+### syncter files transfers
+
+````text
+The transfer list of the app: copies, moves, uploads, downloads and restores.
+One program runs it at a time. While the Syncter app or "syncter daemon" runs, it
+does the work and a command here follows it; else the command does the work.
+
+Usage:
+  syncter files transfers [command]
+
+Available Commands:
+  answer      Say what happens to a file that is there already, and go on
+  cancel      Stop transfers
+  clear       Remove finished, failed and cancelled transfers from the list
+  list        List the transfers, oldest first
+  pause       Pause transfers after their current file
+  resume      Go on with paused transfers and wait until they end
+  retry       Run failed or cancelled transfers again and wait until they end
+
+Flags:
+  -h, --help   help for transfers
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+
+Use "syncter files transfers [command] --help" for more information about a command.
+````
+
+### syncter files transfers answer
+
+````text
+Say what happens to a file that is there already, and go on
+
+Usage:
+  syncter files transfers answer <transfer-id> <replace|skip|keep> [flags]
+
+Flags:
+  -h, --help   help for answer
+      --rest   use the same answer for the rest of this transfer
+      --yes    replace files that can't be recovered without asking
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files transfers cancel
+
+````text
+Stop transfers
+
+Usage:
+  syncter files transfers cancel <transfer-id>... [flags]
+
+Flags:
+  -h, --help   help for cancel
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files transfers clear
+
+````text
+Remove finished, failed and cancelled transfers from the list
+
+Usage:
+  syncter files transfers clear [flags]
+
+Flags:
+  -h, --help   help for clear
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files transfers list
+
+````text
+List the transfers, oldest first
+
+Usage:
+  syncter files transfers list [flags]
+
+Aliases:
+  list, ls
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files transfers pause
+
+````text
+Pause transfers after their current file
+
+Usage:
+  syncter files transfers pause [transfer-id]... [flags]
+
+Flags:
+      --all    pause every transfer
+  -h, --help   help for pause
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files transfers resume
+
+````text
+Go on with paused transfers and wait until they end
+
+Usage:
+  syncter files transfers resume [transfer-id]... [flags]
+
+Flags:
+      --all                resume every paused transfer
+  -h, --help               help for resume
+      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files transfers retry
+
+````text
+Run failed or cancelled transfers again and wait until they end
+
+Usage:
+  syncter files transfers retry <transfer-id>... [flags]
+
+Flags:
+  -h, --help               help for retry
+      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
 ### syncter files unpin
 
 ````text
@@ -1334,6 +2131,25 @@ Usage:
 
 Flags:
   -h, --help   help for unpin
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter files upload
+
+````text
+Copy files or folders of this computer into a folder
+
+Usage:
+  syncter files upload <path>... <folder-location> [flags]
+
+Flags:
+  -h, --help               help for upload
+      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+      --yes                replace files that can't be recovered without asking
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -1542,9 +2358,10 @@ Usage:
   syncter key add [flags]
 
 Flags:
-  -h, --help          help for add
-      --host string   hostname stored with the key
-      --user string   username stored with the key
+      --approval string   approved restore request ID, required for a workspace backup that needs approval
+  -h, --help              help for add
+      --host string       hostname stored with the key
+      --user string       username stored with the key
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -1645,6 +2462,8 @@ Usage:
   syncter pair add <name> [flags]
 
 Flags:
+      --battery-aware                 skip runs on a low battery (default true)
+      --charging-only                 wait for a charger when the battery is low
       --clear-excludes                clear Never sync entries and both follow answers before applying other flags
       --debounce int                  onChange schedule: seconds to wait for changes to settle (default 5)
       --exclude-path stringArray      exclude a file or folder path (repeatable)
@@ -1657,6 +2476,7 @@ Flags:
       --interval int                  interval schedule: minutes between runs (1-10080) (default 30)
       --max-delete int                maximum number of files one run may delete (default 100)
       --mode string                   sync mode: copy, mirror, move or twoWay (default "copy")
+      --network string                network constraint: any|wifiOnly|unmeteredOnly (default "any")
       --no-source-folder              do not sync the source folder itself
       --no-trash                      delete files instead of moving them to trash
       --schedule string               schedule type: manual, interval or onChange (default "onChange")
@@ -1712,6 +2532,8 @@ Usage:
   syncter pair edit <pair> [flags]
 
 Flags:
+      --battery-aware                 skip runs on a low battery (default true)
+      --charging-only                 wait for a charger when the battery is low
       --clear-excludes                clear Never sync entries and both follow answers before applying other flags
       --debounce int                  onChange schedule: seconds to wait for changes to settle (default 5)
       --exclude-path stringArray      exclude a file or folder path (repeatable)
@@ -1725,6 +2547,7 @@ Flags:
       --max-delete int                maximum number of files one run may delete (default 100)
       --mode string                   sync mode: copy, mirror, move or twoWay (default "copy")
       --name string                   new name for the sync pair
+      --network string                network constraint: any|wifiOnly|unmeteredOnly (default "any")
       --no-source-folder              do not sync the source folder itself
       --no-trash                      delete files instead of moving them to trash
       --schedule string               schedule type: manual, interval or onChange (default "onChange")
@@ -2145,12 +2968,14 @@ Usage:
   syncter repo add [flags]
 
 Flags:
+      --connection string      put the repository on this connection, by name or id (see: syncter connection list)
       --existing               connect an existing repository (key from SYNCTER_REPO_PASSWORD)
   -h, --help                   help for add
       --init                   create a new repository with a generated key
       --name string            repository name (required)
       --path string            repository path (required)
       --rclone-config string   path to a JSON file with the rclone remote config; write a password as you would type it, not in rclone's hidden form
+      --recovery-key           with --existing: open it with its recovery key, from the terminal or stdin
       --remote string          rclone remote name (required unless --type local)
       --type string            repository type: local or the rclone remote type (default "local")
 
@@ -2243,20 +3068,167 @@ Global Flags:
 ## syncter restore
 
 ````text
-Restore a snapshot into a directory
+Restore a snapshot, or chosen files and folders of it, into a directory
 
 Usage:
   syncter restore <snapshot|latest> [flags]
 
 Flags:
-      --approval string    approved restore request ID, required for a workspace backup that needs approval
-      --delete             delete files in the target that are not in the snapshot
-      --dry-run            show what would be restored
-  -h, --help               help for restore
-      --overwrite string   overwrite policy: always, if-changed, if-newer, never (default "if-changed")
-      --sparse             restore sparse files efficiently
-      --target string      directory to restore into (required)
-      --yes                confirm destructive operations
+      --approval string       approved restore request ID, required for a workspace backup that needs approval
+      --delete                delete files in the target that are not in the snapshot
+      --dry-run               show what would be restored
+  -h, --help                  help for restore
+      --include stringArray   restore only this file or folder of the snapshot (repeatable; see: syncter ls)
+      --overwrite string      overwrite policy: always, if-changed, if-newer, never (default "if-changed")
+      --sparse                restore sparse files efficiently
+      --target string         directory to restore into (required)
+      --yes                   confirm destructive operations
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+## syncter rewrite
+
+````text
+Make a copy of a snapshot without some files or folders. The old snapshot stays;
+to free its space, remove it with: syncter forget, then: syncter prune.
+
+Usage:
+  syncter rewrite <snapshot|latest> --exclude <path>... [flags]
+
+Flags:
+      --exclude stringArray   full path in the snapshot to leave out (repeatable; see: syncter ls)
+  -h, --help                  help for rewrite
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+## syncter share
+
+````text
+Share a file with a link or with another Syncter account
+
+Usage:
+  syncter share [command]
+
+Available Commands:
+  cloud-link  Put a file on a connection and get the provider's public link to it
+  create      Share a file: anyone with the link can open it, or one Syncter account
+  list        List the files you share and the files shared with you
+  open        Download the file behind a share link into a folder
+  stop        Stop a share and delete its copy on the server; your file stays
+
+Flags:
+  -h, --help   help for share
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+
+Use "syncter share [command] --help" for more information about a command.
+````
+
+### syncter share cloud-link
+
+````text
+Put a file on a connection and get the provider's own public link to it. Anyone
+with the link can open the file. It is not encrypted. When another file has that
+name already, the new one gets a free name. Not every storage gives links.
+
+Usage:
+  syncter share cloud-link <file> <connection>:<path> [flags]
+
+Flags:
+      --days int   days until the share ends (default 7)
+  -h, --help       help for cloud-link
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter share create
+
+````text
+Encrypt a file on this computer and put it on the Syncter server. The server
+sees only the file's name. The command prints a link that opens the file; whoever
+has the link can open it. With --with, only the account with that email address
+can open the file, in the Syncter app, and there is no link.
+
+Usage:
+  syncter share create <file> [flags]
+
+Flags:
+      --days int      days until the share ends (default 7)
+  -h, --help          help for create
+      --with string   share only with the Syncter account of this email address
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter share list
+
+````text
+List the files you share and the files shared with you
+
+Usage:
+  syncter share list [flags]
+
+Aliases:
+  list, ls
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter share open
+
+````text
+Download the file behind a share link into a folder, the current one when none is
+named. The link holds the key to the file, so it is asked for and never goes in an
+argument. In a script, pass it on stdin with --link-stdin.
+
+Usage:
+  syncter share open [folder] [flags]
+
+Flags:
+      --force        overwrite an existing file
+  -h, --help         help for open
+      --link-stdin   read the link from stdin
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+### syncter share stop
+
+````text
+Stop a share and delete its copy on the server; your file stays
+
+Usage:
+  syncter share stop <share> [flags]
+
+Flags:
+  -h, --help   help for stop
+      --yes    stop without asking
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)
@@ -2441,7 +3413,7 @@ Use "syncter vault recovery [command] --help" for more information about a comma
 ### syncter vault recovery renew
 
 ````text
-Make a new recovery key for the vault and its backups. The old one stops working. The new key is printed once, on stderr. Signed in, the account's recovery key is the one that counts; renew it in the Syncter app.
+Make a new recovery key for the vault and its backups. The old one stops working. The new key is printed once, on stderr. Signed in, the account's recovery key is the one that counts; renew it with: syncter account recovery-key renew
 
 Usage:
   syncter vault recovery renew [flags]
@@ -2483,6 +3455,26 @@ Usage:
 
 Flags:
   -h, --help   help for version
+
+Global Flags:
+      --data-dir string   Syncter data directory (default: the desktop app's)
+      --json              print machine-readable JSON
+  -r, --repo string       repository name or id
+````
+
+## syncter webdav
+
+````text
+Browse the snapshots of a repository over WebDAV. Only this computer can open the
+address, and nobody can change files there. The address holds a token that opens
+the backup: keep it to yourself. The server stops with the command.
+
+Usage:
+  syncter webdav [flags]
+
+Flags:
+      --approval string   approved restore request ID, required for a workspace backup that needs approval
+  -h, --help              help for webdav
 
 Global Flags:
       --data-dir string   Syncter data directory (default: the desktop app's)

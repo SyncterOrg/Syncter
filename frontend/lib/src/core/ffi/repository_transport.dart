@@ -142,7 +142,7 @@ abstract class _RepositoryTransport {
     int expireSeconds,
   });
 
-  Future<Map<String, dynamic>> startWebDav(String password);
+  Future<Map<String, dynamic>> startWebDav(String backupId);
 
   Future<void> stopWebDav();
 
@@ -542,9 +542,9 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
   }
 
   @override
-  Future<Map<String, dynamic>> startWebDav(String password) async {
+  Future<Map<String, dynamic>> startWebDav(String backupId) async {
     return _onOwnConnection(() async {
-      final result = await FFIBridge.startWebDav(password);
+      final result = await FFIBridge.startWebDav(backupId);
       _require(result, 'startWebDav');
       return _resultDataMap(result);
     });

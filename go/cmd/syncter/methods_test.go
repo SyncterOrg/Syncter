@@ -140,12 +140,11 @@ var passwordFunctions = []string{
 }
 
 // passwordExceptions are the public calls that still take a secret the person
-// types, and not a restic password: a backup key typed once to connect a backup, and
-// the local WebDAV server's password. Account calls take account passwords and are
-// exempt by prefix in passwordFieldViolations.
+// types, and not a restic password: a backup key typed once to connect a backup.
+// Account calls take account passwords and are exempt by prefix in
+// passwordFieldViolations.
 var passwordExceptions = map[string]bool{
 	"KeyStoreConnectBackup": true,
-	"WebDAVStart":           true,
 }
 
 // passwordFieldViolations returns the names of engine request fields that

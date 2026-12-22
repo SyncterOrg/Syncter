@@ -191,6 +191,12 @@ class _FolderSyncSectionState extends ConsumerState<FolderSyncSection> {
         role: ToneRole.rose,
       );
     }
+    if (code == 'BACKUP_STORAGE') {
+      return (
+        text: 'Sync stopped · $syncBackupStorageCause',
+        role: ToneRole.rose,
+      );
+    }
     if (code != 'SOURCE_EMPTY') return null;
     final review = syncEmptySideReview(run.statsJson);
     if (review == null) return null;

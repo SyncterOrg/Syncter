@@ -101,7 +101,8 @@ type Manager struct {
 
 	mu      sync.Mutex
 	st      *store.Store
-	enabled bool // true between Start and Stop: only then do jobs run
+	enabled bool            // true between Start and Stop: only then do jobs run
+	only    map[string]bool // when set, the only jobs that run; see StartOnly
 	active  map[string]*run
 	waiting map[string]bool // queued jobs whose places are not open, or that have no room, yet
 	wake    *time.Timer     // tries the waiting jobs again
@@ -172,14 +173,58 @@ func (m *Manager) Start() error {
 	return nil
 }
 
+// StartOnly is Start for the jobs named by ids. The other jobs stay queued.
+func (m *Manager) StartOnly(ids []string) error {
+	m.mu.Lock()
+	m.only = make(map[string]bool, len(ids))
+	for _, id := range ids {
+		m.only[id] = true
+	}
+	m.mu.Unlock()
+	return m.Start()
+}
+
+// Look takes over what another process changed in the stored list: jobs it
+// added, answered or resumed start, and running jobs it paused or cancelled stop.
+func (m *Manager) Look() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.enabled {
+		return
+	}
+	m.followListLocked()
+	m.pumpLocked()
+}
+
+func (m *Manager) followListLocked() {
+	for id, r := range m.active {
+		j, err := m.st.TransferJobByID(id)
+		if err != nil {
+			continue
+		}
+		switch j.State {
+		case StateCancelled:
+			r.userCancel = true
+			r.cancel()
+		case StatePaused:
+			r.pausing = true
+		case StateQueued: // resumed while its current file was still copied
+			r.pausing = false
+			_ = m.updateLocked(id, func(j *store.TransferJob) { j.State = StateRunning })
+		}
+	}
+}
+
 // Stop interrupts running jobs. Each returns to queued and resumes at its
 // current file on the next Start. It waits until they stop.
 func (m *Manager) Stop() {
 	m.mu.Lock()
 	m.enabled = false
+	m.only = nil
 	if m.wake != nil {
 		m.wake.Stop()
 	}
+	m.followListLocked() // a pause or cancel of another process still counts
 	for _, r := range m.active {
 		r.cancel()
 	}
@@ -458,48 +503,51 @@ func (m *Manager) Retry(id string) error {
 // Cancel ends a job. A running job stops at once; its current file may be
 // left partly copied.
 func (m *Manager) Cancel(id string) error {
-	running, err := m.cancel(id)
-	if err == nil && running == nil {
-		m.dropStaged(id)
-	}
+	_, err := m.cancel(id)
 	return err
 }
 
 // CancelAndWait is Cancel that returns when the job has stopped.
 func (m *Manager) CancelAndWait(id string) error {
 	running, err := m.cancel(id)
-	if err != nil {
-		return err
+	if running != nil {
+		<-running.ended
 	}
-	if running == nil {
-		m.dropStaged(id)
-		return nil
-	}
-	<-running.ended
-	return nil
+	return err
 }
 
 // cancel marks a job as cancelled. It returns the run to wait for when the job
-// is running; that run cleans up after itself.
+// is running; that run cleans up after itself. A job that runs in another process
+// is marked only: that process stops it when it looks at the list.
 func (m *Manager) cancel(id string) (*run, error) {
+	running, elsewhere, err := m.markCancelled(id)
+	if err == nil && running == nil && !elsewhere {
+		m.dropStaged(id)
+	}
+	return running, err
+}
+
+func (m *Manager) markCancelled(id string) (running *run, elsewhere bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.openLocked(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if r := m.active[id]; r != nil {
 		r.userCancel = true
 		r.cancel()
-		return r, nil
+		return r, false, nil
 	}
-	return nil, m.updateChecked(id, func(j *store.TransferJob) error {
+	err = m.updateChecked(id, func(j *store.TransferJob) error {
 		switch j.State {
-		case StateQueued, StatePaused, StateNeedsAnswer, StateFailed:
+		case StateQueued, StateRunning, StatePaused, StateNeedsAnswer, StateFailed:
+			elsewhere = j.State == StateRunning
 			j.State = StateCancelled
 			return nil
 		}
 		return fail("JOB_STATE", "this job cannot be cancelled now")
 	})
+	return nil, elsewhere, err
 }
 
 // PauseAll pauses every queued or running job that can be paused. Sync, pin and
@@ -592,18 +640,17 @@ func (m *Manager) change(id string, fn func(*store.TransferJob) error) error {
 
 // updateChecked is updateLocked with fn's own error.
 func (m *Manager) updateChecked(id string, fn func(*store.TransferJob) error) error {
-	j, err := m.st.TransferJobByID(id)
+	err := m.st.UpdateTransferJob(id, func(j *store.TransferJob) error {
+		if err := fn(j); err != nil {
+			return err
+		}
+		j.UpdatedAt = m.stamp()
+		return nil
+	})
 	if errors.Is(err, store.ErrNotFound) {
 		return fail("NOT_FOUND", "no transfer with that ID")
 	}
-	if err != nil {
-		return err
-	}
-	if err := fn(&j); err != nil {
-		return err
-	}
-	j.UpdatedAt = m.stamp()
-	return m.st.SaveTransferJob(j)
+	return err
 }
 
 // updateLocked applies fn to a stored job. Callers hold the lock.
@@ -631,7 +678,7 @@ func (m *Manager) pumpLocked() {
 		}
 	}
 	for _, j := range jobs {
-		if j.State != StateQueued || m.waiting[j.ID] || m.active[j.ID] != nil {
+		if j.State != StateQueued || m.waiting[j.ID] || m.active[j.ID] != nil || (m.only != nil && !m.only[j.ID]) {
 			continue
 		}
 		if j.Kind == KindPin && m.hooks.Fits != nil && !m.hooks.Fits(j) {
@@ -648,13 +695,17 @@ func (m *Manager) pumpLocked() {
 		ctx, cancel := context.WithCancel(context.Background())
 		m.active[j.ID] = &run{cancel: cancel, slots: slots, ended: make(chan struct{})}
 		m.wg.Add(1)
-		j.State = StateRunning
-		j.UpdatedAt = m.stamp()
-		if err := m.st.SaveTransferJob(j); err != nil {
+		if err := m.updateChecked(j.ID, func(j *store.TransferJob) error {
+			if j.State != StateQueued {
+				return fail("JOB_STATE", "this job was changed meanwhile")
+			}
+			j.State = StateRunning
+			return nil
+		}); err != nil {
 			cancel()
 			m.wg.Done()
 			delete(m.active, j.ID)
-			return
+			continue
 		}
 		go m.execute(ctx, j.ID)
 	}

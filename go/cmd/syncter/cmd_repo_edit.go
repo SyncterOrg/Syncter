@@ -25,6 +25,8 @@ var (
 	repoAddConfig   string
 	repoAddInit     bool
 	repoAddExisting bool
+	repoAddConn     string
+	repoAddRecovery bool
 )
 
 var repoRemoveYes bool
@@ -53,6 +55,20 @@ var repoAddCmd = &cobra.Command{
 		}
 		if repoAddInit == repoAddExisting {
 			return errors.New("pass exactly one of --init or --existing")
+		}
+		if repoAddRecovery && !repoAddExisting {
+			return errors.New("--recovery-key needs --existing")
+		}
+		if repoAddConn != "" {
+			if cmd.Flags().Changed("type") || repoAddRemote != "" || repoAddConfig != "" {
+				return errors.New("use --connection without --type, --remote and --rclone-config")
+			}
+			c, err := loadConnection(repoAddConn)
+			if err != nil {
+				return err
+			}
+			// The login of a connection is stored under the connection's ID.
+			repoAddConn, repoAddType, repoAddRemote = c.ID, "rclone", c.ID
 		}
 		if repoAddType == "" {
 			repoAddType = "local"
@@ -143,15 +159,21 @@ var repoAddCmd = &cobra.Command{
 				return err
 			}
 		} else {
-			key, err := readSecret("Repository password", "SYNCTER_REPO_PASSWORD")
+			connect, req := engine.KeyStoreConnectBackup, map[string]any{"backupId": id}
+			if repoAddRecovery {
+				connect = engine.KeyStoreConnectWithRecoveryKey
+				req["remote"], req["path"] = remote, path
+				req["recoveryKey"], err = readRecoveryKey()
+			} else {
+				req["password"], err = readSecret("Repository password", "SYNCTER_REPO_PASSWORD")
+			}
 			if err != nil {
 				return err
 			}
 			if _, err := parseEnvelope(engine.RcloneConnect(remote, path)); err != nil {
 				return err
 			}
-			if _, err := parseEnvelope(engine.KeyStoreConnectBackup(
-				mustJSON(map[string]any{"backupId": id, "password": key}))); err != nil {
+			if _, err := parseEnvelope(connect(mustJSON(req))); err != nil {
 				return err
 			}
 			if _, err := parseEnvelope(engine.RclonePrepareRepositoryByBackup(id)); err != nil {
@@ -165,6 +187,7 @@ var repoAddCmd = &cobra.Command{
 			Path:         path,
 			Type:         repoAddType,
 			RemoteName:   remote,
+			ConnectionID: repoAddConn,
 			RcloneConfig: configJSON,
 		}); err != nil {
 			_ = engine.ForgetBackupKey(v, id)
@@ -337,8 +360,10 @@ func init() {
 	repoAddCmd.Flags().StringVar(&repoAddType, "type", "local", "repository type: local or the rclone remote type")
 	repoAddCmd.Flags().StringVar(&repoAddRemote, "remote", "", "rclone remote name (required unless --type local)")
 	repoAddCmd.Flags().StringVar(&repoAddConfig, "rclone-config", "", "path to a JSON file with the rclone remote config; write a password as you would type it, not in rclone's hidden form")
+	repoAddCmd.Flags().StringVar(&repoAddConn, "connection", "", "put the repository on this connection, by name or id (see: syncter connection list)")
 	repoAddCmd.Flags().BoolVar(&repoAddInit, "init", false, "create a new repository with a generated key")
 	repoAddCmd.Flags().BoolVar(&repoAddExisting, "existing", false, "connect an existing repository (key from SYNCTER_REPO_PASSWORD)")
+	repoAddCmd.Flags().BoolVar(&repoAddRecovery, "recovery-key", false, "with --existing: open it with its recovery key, from the terminal or stdin")
 	repoRemoveCmd.Flags().BoolVar(&repoRemoveYes, "yes", false, "confirm removing the repository")
 	repoRemoveCmd.Flags().BoolVar(&repoRemoveForgetKey, "forget-key", false, "also drop the repository key from the vault")
 	repoEditCmd.Flags().StringVar(&repoEditName, "name", "", "new name")

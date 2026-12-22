@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -44,17 +46,66 @@ func startTransfers() error {
 	return transferManager().Start()
 }
 
+// transfersLookEvery is how often a running queue looks for what another process,
+// such as the command line, changed in the list.
+const transfersLookEvery = time.Second
+
+var transfersLookStop chan struct{} // guarded by transfersMu
+
 // TransfersLeaseAcquired starts the queue when this process takes the scheduler
 // lock. It runs after DriveLeaseAcquired, so the database path is set.
 func TransfersLeaseAcquired() {
 	if err := startTransfers(); err != nil {
 		fmt.Fprintln(os.Stderr, "transfer queue did not start:", err)
 	}
+	watchTransferList()
+}
+
+// TransfersRunOnly runs the named jobs in this process and leaves the others
+// queued. The caller holds the scheduler lock and calls TransfersLeaseReleased
+// at the end.
+func TransfersRunOnly(ids []string) error {
+	if err := transferManager().StartOnly(ids); err != nil {
+		return err
+	}
+	watchTransferList()
+	return nil
+}
+
+// watchTransferList has the queue look at the list until the lease is released.
+func watchTransferList() {
+	m := transferManager()
+	transfersMu.Lock()
+	defer transfersMu.Unlock()
+	if transfersLookStop != nil {
+		return
+	}
+	stop := make(chan struct{})
+	transfersLookStop = stop
+	go func() {
+		defer crash.Guard("transfer list")
+		every := time.NewTicker(transfersLookEvery)
+		defer every.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-every.C:
+				m.Look()
+			}
+		}
+	}()
 }
 
 // TransfersLeaseReleased stops the queue when this process gives up the lock.
 // Running jobs return to queued and resume on the next start.
 func TransfersLeaseReleased() {
+	transfersMu.Lock()
+	if transfersLookStop != nil {
+		close(transfersLookStop)
+		transfersLookStop = nil
+	}
+	transfersMu.Unlock()
 	transferManager().Stop()
 }
 
