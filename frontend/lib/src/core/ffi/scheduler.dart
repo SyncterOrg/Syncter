@@ -274,7 +274,6 @@ class SchedulerWaitingCleanup {
 class SchedulerState {
   const SchedulerState({
     required this.running,
-    required this.mode,
     required this.lease,
     required this.vault,
     required this.active,
@@ -293,7 +292,6 @@ class SchedulerState {
     final rawWaiting = json['waitingCleanups'];
     return SchedulerState(
       running: _asBool(json['running']),
-      mode: _asString(json['mode']),
       lease: _asString(json['lease']),
       vault: rawVault is Map
           ? SchedulerVaultState.fromJson(_asMap(rawVault))
@@ -326,7 +324,6 @@ class SchedulerState {
 
   static const initial = SchedulerState(
     running: false,
-    mode: '',
     lease: 'waiting',
     vault: SchedulerVaultState.notSet,
     active: null,
@@ -337,7 +334,6 @@ class SchedulerState {
   );
 
   final bool running;
-  final String mode;
 
   /// `held` or `waiting`.
   final String lease;

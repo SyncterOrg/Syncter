@@ -18,7 +18,6 @@ Future<void> _until(bool Function() condition) async {
 
 Map<String, dynamic> _stateJson({bool active = false}) => {
   'running': true,
-  'mode': 'desktop',
   'lease': 'held',
   'vault': {'unlocked': true, 'reason': ''},
   'active': active

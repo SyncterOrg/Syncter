@@ -7,28 +7,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
+	"github.com/SyncterOrg/Syncter/go/internal/logins"
 	"github.com/SyncterOrg/Syncter/go/internal/oauthrefresh"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	fsconfig "github.com/rclone/rclone/fs/config"
-)
-
-// Keys of a stored login that are the engine's own and never reach rclone.
-const (
-	// loginSecretsHidden marks a login whose passwords are already in rclone's
-	// hidden form. Without it they are as the person typed them.
-	loginSecretsHidden = "secretsHidden"
-	// loginHostKey is the known-hosts line of the SFTP server the login was
-	// first used with.
-	loginHostKey = "hostKey"
 )
 
 // loginRemote is a remote registered from a stored login. token is the login's
@@ -189,6 +178,7 @@ func keepLoginsFresh() (stop func()) {
 }
 
 func renewExpiringLogins() {
+	defer crash.Guard("login renewal")
 	loginRemotesMu.Lock()
 	tokens := make(map[string]string, len(loginRemotes))
 	for name, r := range loginRemotes {
@@ -244,22 +234,8 @@ func KeyStoreLoginUpdate(inputJSON string) string {
 	if err := checkLoginRight(in.Token); err != nil {
 		return keyFail(err)
 	}
-	cfg, err := keyStore().Login(in.Token)
-	if err != nil {
-		return keyFail(err)
-	}
-	if cfg[loginSecretsHidden] != "" {
-		typed := map[string]string{"type": cfg["type"]}
-		for key, value := range in.Config {
-			typed[key] = value
-		}
-		if typed, err = hidePasswords(typed, false); err != nil {
-			return encodeResponse(false, nil, err.Error(), "CONFIG_ERROR")
-		}
-		in.Config = typed
-	}
 	// Whoever enters the login again accepts the server that answers now.
-	in.Config[loginHostKey] = ""
+	in.Config[logins.HostKey] = ""
 	if err := keyStore().UpdateLogin(in.Token, in.Config); err != nil {
 		return keyFail(err)
 	}
@@ -334,7 +310,7 @@ func ensureLoginRemote(remote, token string, cfg map[string]string, renew bool) 
 		return err
 	}
 	if learned {
-		if err := keyStore().UpdateLogin(token, map[string]string{loginHostKey: cfg[loginHostKey]}); err != nil {
+		if err := keyStore().UpdateLogin(token, map[string]string{logins.HostKey: cfg[logins.HostKey]}); err != nil {
 			debuglog.Printf("[KeyStoreLogin] host key not saved: %v", err)
 		}
 	}
@@ -343,27 +319,22 @@ func ensureLoginRemote(remote, token string, cfg map[string]string, renew bool) 
 
 // registerLogin writes the login cfg into the rclone section remote. An SFTP
 // login that knows no server yet takes the key of the one that answers: learned
-// says that the returned login has it and must be stored.
+// says that the returned login has it and must be stored. Without a key it is not
+// registered: rclone would send the password to whatever server answers.
 func registerLogin(remote, token string, cfg map[string]string) (out map[string]string, learned bool, err error) {
 	if hostKeyMissing(cfg) {
 		line, err := readHostKey(cfg)
 		if err != nil {
-			// Not reachable now. The next use asks again.
-			debuglog.Printf("[KeyStoreLogin] host key not read: %v", err)
-		} else {
-			cfg = keystore.MergeLogin(cfg, map[string]string{loginHostKey: line})
-			learned = true
+			return nil, false, &AccessError{Code: "HOST_KEY_NOT_READ", Message: hostKeyNotReadMessage + err.Error()}
 		}
+		cfg = keystore.MergeLogin(cfg, map[string]string{logins.HostKey: line})
+		learned = true
 	}
-	section := keystore.MergeLogin(cfg, map[string]string{
-		keystore.LoginRemoteName: "", loginSecretsHidden: "", loginHostKey: "",
-	})
-	if cfg[loginSecretsHidden] == "" {
-		if section, err = hidePasswords(section, false); err != nil {
-			return nil, false, &AccessError{Code: "CONFIG_ERROR", Message: err.Error()}
-		}
+	section, err := logins.Section(cfg)
+	if err != nil {
+		return nil, false, &AccessError{Code: "CONFIG_ERROR", Message: err.Error()}
 	}
-	if err := pinHostKey(token, cfg[loginHostKey], section); err != nil {
+	if err := pinHostKey(token, cfg[logins.HostKey], section); err != nil {
 		return nil, false, &AccessError{Code: "CONFIG_ERROR", Message: err.Error()}
 	}
 	if err := writeRemote(remote, section); err != nil {
@@ -373,46 +344,24 @@ func registerLogin(remote, token string, cfg map[string]string) (out map[string]
 	return cfg, learned, nil
 }
 
-// loginIdentity are the fields that say which server and which person a login
-// is for.
-var loginIdentity = []string{"type", "host", "user", "url", "endpoint", "account", "access_key_id"}
-
-// sameLogin reports whether two logins are for the same server and person.
-func sameLogin(a, b map[string]string) bool {
-	norm := func(s string) string {
-		return strings.ToLower(strings.TrimRight(strings.TrimSpace(s), "/"))
-	}
-	for _, key := range loginIdentity {
-		if norm(a[key]) != norm(b[key]) {
-			return false
-		}
-	}
-	return true
-}
-
 // StoreLogin keeps cfg as the login of remote in the key store, in the bundle
 // of workspaceID or else the personal one, and registers the remote. It returns
-// the login's token. secretsHidden says that the passwords come from an rclone
-// config, already in its hidden form. Another server's or person's login under
-// this name is replaced only when reconnect says so: backups that use it would
-// go to the wrong place.
-func StoreLogin(v *vault.Vault, remote string, cfg map[string]string, workspaceID string, secretsHidden, reconnect bool) (string, error) {
+// the login's token. The passwords are as somebody typed them. Another server's
+// or person's login under this name is replaced only when reconnect says so:
+// backups that use it would go to the wrong place.
+func StoreLogin(v *vault.Vault, remote string, cfg map[string]string, workspaceID string, reconnect bool) (string, error) {
 	adoptVault(v)
 	if remote == "" || len(cfg) == 0 {
 		return "", &AccessError{Code: "INVALID_INPUT", Message: "remoteName and config are required"}
 	}
 	token := locations.ConnectionToken(remote)
 	defer lockLoginRemote(remote)()
-	if old, err := keyStore().Login(token); err == nil && !reconnect && !sameLogin(old, cfg) {
-		return "", &AccessError{Code: "LOGIN_EXISTS",
-			Message: "A connection with this name already signs in somewhere else. Use another name."}
+	if old, err := keyStore().Login(token); err == nil && !reconnect && !logins.Same(old, cfg) {
+		return "", &AccessError{Code: "LOGIN_EXISTS", Message: logins.ExistsMessage}
 	}
 	// The remote name is kept with the login, so another device can register
 	// the remote from the token alone.
-	own := map[string]string{keystore.LoginRemoteName: remote, loginSecretsHidden: "", loginHostKey: ""}
-	if secretsHidden {
-		own[loginSecretsHidden] = "1"
-	}
+	own := map[string]string{keystore.LoginRemoteName: remote, logins.HostKey: ""}
 	stored, _, err := registerLogin(remote, token, keystore.MergeLogin(cfg, own))
 	if err != nil {
 		return "", err
@@ -432,19 +381,6 @@ func LoginRow(token string, cfg map[string]string) map[string]string {
 	return row
 }
 
-// errRemoteRegister means a login's remote could not be registered in rclone.
-var errRemoteRegister = errors.New("engine: remote not registered from its login")
-
-// loginRemoteName returns the rclone remote name of the login under token. A
-// login saved without one gets a name derived from its token the first time it
-// is used; the derived name is the same on every device and every run.
-func loginRemoteName(token string, cfg map[string]string) string {
-	if name := cfg[keystore.LoginRemoteName]; name != "" {
-		return name
-	}
-	return "syncter-" + token
-}
-
 // connectLoginRemote registers the remote of the login under token. Another
 // device, or this device after a restart, needs no secret from the app to reach
 // the connection. It returns the remote name.
@@ -453,11 +389,11 @@ func connectLoginRemote(token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	remote := loginRemoteName(token, cfg)
-	if err := ensureLoginRemote(remote, token, cfg, false); err != nil {
-		return "", fmt.Errorf("%w: %v", errRemoteRegister, err)
+	remote := cfg[keystore.LoginRemoteName]
+	if remote == "" {
+		return "", keystore.ErrNoLogin
 	}
-	return remote, nil
+	return remote, ensureLoginRemote(remote, token, cfg, false)
 }
 
 // registered reports whether rclone holds a remote named remote.

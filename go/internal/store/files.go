@@ -4,82 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 )
-
-// The app's database migration to version 14 creates the Files tables; the
-// store also creates them on the first write, for databases made before it.
-const filesSchema = `
-CREATE TABLE IF NOT EXISTS files_local_folders (
-	id        TEXT PRIMARY KEY,
-	path      TEXT NOT NULL UNIQUE,
-	added_at  TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS files_transfer_jobs (
-	seq           INTEGER PRIMARY KEY AUTOINCREMENT,
-	id            TEXT NOT NULL UNIQUE,
-	kind          TEXT NOT NULL,
-	source        TEXT NOT NULL,
-	dest          TEXT NOT NULL,
-	state         TEXT NOT NULL,
-	mode          TEXT NOT NULL DEFAULT '',
-	bytes_done    INTEGER NOT NULL DEFAULT 0,
-	bytes_total   INTEGER NOT NULL DEFAULT 0,
-	items_done    INTEGER NOT NULL DEFAULT 0,
-	items_total   INTEGER NOT NULL DEFAULT 0,
-	current       TEXT NOT NULL DEFAULT '',
-	cursor        TEXT NOT NULL DEFAULT '',
-	policy        TEXT NOT NULL DEFAULT '',
-	answer        TEXT NOT NULL DEFAULT '',
-	clash_json    TEXT NOT NULL DEFAULT '',
-	error_code    TEXT NOT NULL DEFAULT '',
-	error_message TEXT NOT NULL DEFAULT '',
-	created_at    TEXT NOT NULL,
-	updated_at    TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS files_pins (
-	id          TEXT PRIMARY KEY,
-	location    TEXT NOT NULL UNIQUE,
-	kind        TEXT NOT NULL,
-	cache_path  TEXT NOT NULL,
-	pair_id     TEXT NOT NULL DEFAULT '',
-	est_bytes   INTEGER NOT NULL DEFAULT 0,
-	state       TEXT NOT NULL,
-	job_id      TEXT NOT NULL DEFAULT '',
-	created_at  TEXT NOT NULL,
-	pinned_at   TEXT NOT NULL DEFAULT ''
-);
-CREATE TABLE IF NOT EXISTS files_settings (
-	key   TEXT PRIMARY KEY,
-	value TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS files_index_places (
-	place    TEXT PRIMARY KEY,
-	added_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS files_name_index (
-	place     TEXT NOT NULL,
-	path      TEXT NOT NULL,
-	parent    TEXT NOT NULL,
-	location  TEXT NOT NULL,
-	name      TEXT NOT NULL,
-	is_folder INTEGER NOT NULL,
-	PRIMARY KEY (place, path)
-);
-CREATE INDEX IF NOT EXISTS files_name_index_parent ON files_name_index (place, parent);
-CREATE INDEX IF NOT EXISTS files_name_index_name ON files_name_index (name COLLATE NOCASE);`
-
-// ensureFiles creates the Files tables once per handle. A read-only database
-// is left alone.
-func (s *Store) ensureFiles() error {
-	if err := s.checkWritable(); err != nil {
-		return err
-	}
-	s.filesOnce.Do(func() {
-		_, s.filesErr = s.db.Exec(filesSchema)
-	})
-	return s.filesErr
-}
 
 // LocalFolder is a folder the person added on this device.
 type LocalFolder struct {
@@ -88,18 +13,9 @@ type LocalFolder struct {
 	AddedAt string `json:"added_at"`
 }
 
-// missingTable reports the error of reading a Files table that a database
-// from before this step does not have yet. Reads then see no rows.
-func missingTable(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "no such table")
-}
-
 // LocalFolders lists the folders added on this device, in the order added.
 func (s *Store) LocalFolders() ([]LocalFolder, error) {
 	rows, err := s.db.Query(`SELECT id, path, added_at FROM files_local_folders ORDER BY added_at, id`)
-	if missingTable(err) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +33,7 @@ func (s *Store) LocalFolders() ([]LocalFolder, error) {
 
 // AddLocalFolder records a folder added on this device.
 func (s *Store) AddLocalFolder(f LocalFolder) error {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`INSERT INTO files_local_folders (id, path, added_at) VALUES (?, ?, ?)`,
@@ -128,7 +44,7 @@ func (s *Store) AddLocalFolder(f LocalFolder) error {
 // RemoveLocalFolder forgets an added folder. The folder itself is not touched.
 // It reports whether a row was removed.
 func (s *Store) RemoveLocalFolder(id string) (bool, error) {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return false, err
 	}
 	res, err := s.db.Exec(`DELETE FROM files_local_folders WHERE id = ?`, id)
@@ -201,9 +117,6 @@ func scanTransferJob(row scanner) (TransferJob, error) {
 // TransferJobs lists the transfer queue in the order the jobs were added.
 func (s *Store) TransferJobs() ([]TransferJob, error) {
 	rows, err := s.db.Query(`SELECT ` + transferColumns + ` FROM files_transfer_jobs ORDER BY seq`)
-	if missingTable(err) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +134,7 @@ func (s *Store) TransferJobs() ([]TransferJob, error) {
 
 // TransferJobByID returns one job, or ErrNotFound.
 func (s *Store) TransferJobByID(id string) (TransferJob, error) {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return TransferJob{}, err
 	}
 	j, err := scanTransferJob(s.db.QueryRow(`SELECT `+transferColumns+` FROM files_transfer_jobs WHERE id = ?`, id))
@@ -238,7 +151,7 @@ func (s *Store) SaveTransferJob(j TransferJob) error {
 
 // SaveTransferJobs is SaveTransferJob for several jobs: all are saved, or none.
 func (s *Store) SaveTransferJobs(jobs []TransferJob) error {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return err
 	}
 	tx, err := s.db.Begin()
@@ -282,7 +195,7 @@ func saveTransferJob(tx *sql.Tx, j TransferJob) error {
 // DeleteTransferJobs removes the jobs in the given states and reports how
 // many rows went.
 func (s *Store) DeleteTransferJobs(states ...string) (int64, error) {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return 0, err
 	}
 	var n int64

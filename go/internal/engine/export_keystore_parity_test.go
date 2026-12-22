@@ -278,13 +278,6 @@ func parityCases() []parityCase {
 			func(f *parityFixture) string {
 				return ResticRepairSnapshotsByBackup(f.tJSON(map[string]any{"snapshot_ids": []string{f.snapshot}, "dry_run": true}))
 			}},
-		{"ResticUpgradeRepositoryLayout",
-			func(f *parityFixture) string {
-				return ResticUpgradeRepositoryLayout(f.pJSON(map[string]any{"confirm": false}))
-			},
-			func(f *parityFixture) string {
-				return ResticUpgradeRepositoryLayoutByBackup(f.tJSON(map[string]any{"confirm": false}))
-			}},
 		{"ResticCopy",
 			func(f *parityFixture) string {
 				f.ensureDest()
@@ -382,8 +375,8 @@ func TestEveryTwinMatchesItsPasswordExport(t *testing.T) {
 	mustEnvelope(t, VaultCreateLocal(`{"vaultPath":"`+vaultPath+`","vaultKeyB64":"`+keyTestKey()+`"}`))
 
 	cases := parityCases()
-	if len(cases) != 29 {
-		t.Fatalf("parity table has %d cases, want 29", len(cases))
+	if len(cases) != 28 {
+		t.Fatalf("parity table has %d cases, want 28", len(cases))
 	}
 	for _, c := range cases {
 		c := c

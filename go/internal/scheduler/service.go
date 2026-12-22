@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
@@ -55,7 +56,6 @@ type Options struct {
 	VaultPath    string
 	CacheDir     string
 	TempDir      string
-	Mode         string
 
 	Store *store.Store
 	Vault *vault.Vault
@@ -80,7 +80,6 @@ type StartRequest struct {
 	VaultPath    string `json:"vault_path"`
 	CacheDir     string `json:"cache_dir"`
 	TempDir      string `json:"temp_dir"`
-	Mode         string `json:"mode"`
 }
 
 // StartResult is the data of SyncterSchedulerStart.
@@ -172,7 +171,6 @@ type VaultState struct {
 // State is the data of SyncterSchedulerState.
 type State struct {
 	Running bool         `json:"running"`
-	Mode    string       `json:"mode"`
 	Lease   string       `json:"lease"`
 	Vault   VaultState   `json:"vault"`
 	Active  *Active      `json:"active"`
@@ -211,7 +209,6 @@ type Service struct {
 	retiredVaults []*vault.Vault
 	keyOffWatch   bool
 
-	mode       string
 	running    bool
 	loopCtx    context.Context
 	loopCancel context.CancelCauseFunc
@@ -257,12 +254,8 @@ type Service struct {
 // NewService creates a service with explicit options. The store is opened
 // lazily by Start/RunOnce unless Options.Store is already supplied.
 func NewService(opts Options) *Service {
-	if opts.Mode == "" {
-		opts.Mode = "desktop"
-	}
 	s := &Service{
 		opts:        opts,
-		mode:        opts.Mode,
 		vaultPath:   opts.VaultPath,
 		vaultReason: "not_set",
 		wakeCh:      make(chan struct{}, 1),
@@ -387,10 +380,6 @@ func (s *Service) configurePaths(req StartRequest) error {
 	if req.TempDir != "" {
 		s.opts.TempDir = req.TempDir
 	}
-	if req.Mode != "" {
-		s.opts.Mode = req.Mode
-		s.mode = req.Mode
-	}
 	s.slot.SetLockDir(s.opts.DataDir)
 	return nil
 }
@@ -429,9 +418,6 @@ func (s *Service) Start(req StartRequest) (StartResult, error) {
 	if req.DataDir == "" || req.DatabasePath == "" {
 		return StartResult{}, newError("INVALID_INPUT", "data_dir and database_path are required")
 	}
-	if req.Mode == "" {
-		req.Mode = "desktop"
-	}
 	s.mu.Lock()
 	if s.running || s.runOnceRunning {
 		lease := "waiting"
@@ -468,7 +454,6 @@ func (s *Service) Start(req StartRequest) (StartResult, error) {
 	s.loopCancel = cancel
 	s.loopDone = done
 	s.running = true
-	s.mode = s.opts.Mode
 	// A new service session re-arms once-per-launch app-open backups.
 	s.queue = nil
 	s.maint = nil
@@ -480,8 +465,7 @@ func (s *Service) Start(req StartRequest) (StartResult, error) {
 
 	lease := s.acquireLease()
 	if lease == "held" {
-		engine.DriveLeaseAcquired(s.opts.DataDir, s.opts.DatabasePath, s.currentVault)
-		engine.TransfersLeaseAcquired()
+		s.leaseAcquired()
 	}
 	status := "started"
 	if lease != "held" {
@@ -539,6 +523,7 @@ func (s *Service) startTeamSync() {
 	}
 	go func() {
 		defer s.teamBusy.Store(false)
+		defer crash.Guard("team sync")
 		if err := engine.AccountTeamSync(); err != nil {
 			s.logf("team sync: %v", err)
 		}
@@ -579,12 +564,18 @@ func (s *Service) loop(ctx context.Context, done chan struct{}) {
 			held := s.leaseHeld
 			s.mu.Unlock()
 			if !held && s.acquireLease() == "held" {
-				engine.DriveLeaseAcquired(s.opts.DataDir, s.opts.DatabasePath, s.currentVault)
-				engine.TransfersLeaseAcquired()
+				s.leaseAcquired()
 				s.evaluate(ctx, true, false)
 			}
 		}
 	}
+}
+
+// leaseAcquired starts the drive and the transfers, which run in one process.
+func (s *Service) leaseAcquired() {
+	defer crash.Guard("scheduler lease")
+	engine.DriveLeaseAcquired(s.opts.DataDir, s.opts.DatabasePath, s.currentVault)
+	engine.TransfersLeaseAcquired()
 }
 
 func (s *Service) vaultUsableLocked() bool {
@@ -619,7 +610,7 @@ func (s *Service) backupJob(ctx context.Context, job store.SyncJob, repo store.R
 	}
 	backup := s.opts.Backup
 	if backup == nil {
-		backup = EngineBackupJob(s.store, v)
+		backup = EngineBackupJob(v)
 	}
 	done := make(chan struct{})
 	go s.trackBackupProgress(ctx, job.ID, done)
@@ -647,6 +638,7 @@ func (s *Service) trackBackupProgress(ctx context.Context, jobID string, done <-
 
 func trackJobProgress(ctx context.Context, interval time.Duration, jobID string,
 	progress func() engine.BackupProgress, done <-chan struct{}, onTick func(engine.BackupProgress)) {
+	defer crash.Guard("backup progress")
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -942,9 +934,10 @@ func (s *Service) runPairOnChange(ctx context.Context, pair store.SyncPair) erro
 // evaluate runs one serialized scheduler round: lease, recovery/resume,
 // queue, maintenance and folder sync. All automatic work is skipped while the
 // vault is locked or key-off is pending.
-func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSync bool) (int, error) {
+func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSync bool) (started int, err error) {
 	s.evalMu.Lock()
 	defer s.evalMu.Unlock()
+	defer crash.Catch("scheduler round", &err)
 	s.mu.Lock()
 	s.evaluating = true
 	s.maintHeld = false
@@ -1132,6 +1125,7 @@ func RunFolderRound(folderSyncs func(), wake chan struct{}, every time.Duration,
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer crash.Guard("folder sync round")
 		folderSyncs()
 	}()
 	if every <= 0 {
@@ -1275,7 +1269,7 @@ func (s *Service) buildMissingWorkersLocked() {
 		ops := s.opts.MaintenanceOps
 		v := s.vault
 		if ops == nil {
-			ops = maintenance.EngineOps(s.store, v)
+			ops = maintenance.EngineOps(v)
 		}
 		s.maint = &maintenance.Runner{
 			Store: s.store,
@@ -1690,6 +1684,7 @@ func (s *Service) ClearVault() (cleared, pending bool) {
 // watchKeyOffProgress clears a pending key-off once a manual backup that does
 // not hold the scheduler's active slot finishes its engine backup.
 func (s *Service) watchKeyOffProgress() {
+	defer crash.Guard("key off")
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for range ticker.C {
@@ -1713,7 +1708,6 @@ func (s *Service) State() State {
 	s.mu.Lock()
 	state := State{
 		Running:           s.running || s.runOnceRunning,
-		Mode:              s.mode,
 		Lease:             "waiting",
 		PermissionBlocked: s.permBlocked,
 		LastError:         s.lastErr,

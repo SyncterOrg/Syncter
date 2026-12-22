@@ -237,8 +237,8 @@ func runState(t *testing.T, raw *sql.DB, id string) (status string, finishedAt, 
 }
 
 func localEndpoints() (sources, destinations string) {
-	return `[{"kind":"local","path":"/data/src"}]`,
-		`[{"kind":"local","path":"/data/dst"}]`
+	return `[{"kind":"local","localPath":"/data/src"}]`,
+		`[{"kind":"local","localPath":"/data/dst"}]`
 }
 
 // TestRunCopyPair covers a copy pair from a local source to a remote
@@ -248,8 +248,8 @@ func TestRunCopyPair(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3","provider":"AWS"}`)
 	insertPair(t, raw, "pair-1", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 		"filters_json":      `["*.tmp","*.log"]`,
 		"conflict_suffix":   ".cc",
 		"max_delete_count":  42,
@@ -351,8 +351,8 @@ func TestRunEncryption(t *testing.T) {
 	for _, id := range []string{"pair-enc", "pair-novault"} {
 		insertPair(t, raw, id, map[string]any{
 			"encryption_mode":   "required",
-			"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-			"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+			"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+			"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 		})
 	}
 
@@ -419,8 +419,8 @@ func TestRunTwoWayRequest(t *testing.T) {
 		"include_source_folder": 1,
 		"max_delete_percent":    12.6,
 		"conflict_policy":       "dest",
-		"sources_json":          `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json":     `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":          `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json":     `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 	})
 
 	eng := &fakeEngine{}

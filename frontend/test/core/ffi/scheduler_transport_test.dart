@@ -29,7 +29,7 @@ void main() {
       tempDir: '/tmp/restic',
     );
 
-    final result = transport.start(paths, mode: 'worker');
+    final result = transport.start(paths);
 
     expect(result.status, 'started');
     expect(result.lease, 'held');
@@ -41,7 +41,6 @@ void main() {
       'vault_path': '/data/vault.json',
       'cache_dir': '/cache/restic',
       'temp_dir': '/tmp/restic',
-      'mode': 'worker',
     });
   });
 
@@ -58,7 +57,6 @@ void main() {
     expect(decodeSchedulerInput(ffi.calls.single.input), {
       'data_dir': '/data',
       'database_path': '/db',
-      'mode': 'desktop',
     });
   });
 
@@ -150,7 +148,6 @@ void main() {
       'SyncterSchedulerState',
       (_) => schedulerOk({
         'running': true,
-        'mode': 'desktop',
         'lease': 'held',
         'vault': {'unlocked': true, 'reason': ''},
         'active': {
@@ -198,7 +195,6 @@ void main() {
     final state = transport.state();
     expect(ffi.calls.single.input, isNull);
     expect(state.running, isTrue);
-    expect(state.mode, 'desktop');
     expect(state.lease, 'held');
     expect(state.leaseHeld, isTrue);
     expect(state.vault.unlocked, isTrue);
@@ -233,7 +229,6 @@ void main() {
       'SyncterSchedulerState',
       (_) => schedulerOk({
         'running': false,
-        'mode': 'desktop',
         'lease': 'waiting',
         'vault': {'unlocked': true, 'reason': 'key_off_pending'},
         'active': null,

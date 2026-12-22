@@ -114,9 +114,7 @@ var repoAddCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			if cfg, err = session.FreshConfig(cmd.Context(), st, cfg, false, nil); err != nil {
-				return err
-			}
+			cfg = session.FreshConfig(cmd.Context(), st, cfg)
 			// The login goes to the key store. The database keeps only what the
 			// lists show, and the token that names the login.
 			if configJSON, err = storeLogin(remote, cfg, ""); err != nil {

@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fstest/mockobject"
 )
@@ -38,11 +39,15 @@ func TestParallelRangeReaderReturnsExactRangeInOrder(t *testing.T) {
 
 type failingObject struct {
 	*mockobject.ContentMockObject
-	opens atomic.Int32
+	opens  atomic.Int32
+	panics bool
 }
 
 func (o *failingObject) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadCloser, error) {
 	if o.opens.Add(1) == 2 {
+		if o.panics {
+			panic("boom")
+		}
 		return nil, errors.New("boom")
 	}
 	return o.ContentMockObject.Open(ctx, options...)
@@ -65,5 +70,14 @@ func TestObjectCacheIsBounded(t *testing.T) {
 	}
 	if n := len(c.objects); n > objectCacheLimit {
 		t.Fatalf("cache holds %d objects, limit %d", n, objectCacheLimit)
+	}
+}
+
+func TestParallelRangeReaderReportsAPanic(t *testing.T) {
+	obj := &failingObject{panics: true, ContentMockObject: mockobject.New("pack").WithContent(make([]byte, 100), mockobject.SeekModeNone)}
+	rd := openParallel(context.Background(), obj, 0, 100, 10, 1)
+	defer rd.Close()
+	if _, err := io.ReadAll(rd); !errors.Is(err, crash.Err) {
+		t.Fatalf("error = %v", err)
 	}
 }

@@ -67,7 +67,6 @@ void main() {
         'vault_path': '/support/syncter-vault.json',
         'cache_dir': '/cache/restic',
         'temp_dir': '/tmp/restic',
-        'mode': 'desktop',
       });
       // The service opens the vault with the device key itself.
       expect(ffi.callsFor('SyncterSchedulerSetVault'), isEmpty);

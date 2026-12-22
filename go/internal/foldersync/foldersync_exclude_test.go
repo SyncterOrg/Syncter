@@ -10,8 +10,8 @@ func TestRunStoresIgnoreProblems(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
 	insertPair(t, raw, "pair-ignore", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 	})
 	eng := &fakeEngine{pollFn: func(string) (map[string]any, error) {
 		return map[string]any{
@@ -76,8 +76,8 @@ func TestRunStoresSkippedFiles(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
 	insertPair(t, raw, "pair-skipped", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 	})
 	eng := &fakeEngine{pollFn: func(string) (map[string]any, error) {
 		return map[string]any{
@@ -127,8 +127,8 @@ func TestRunCarriesExcludeRules(t *testing.T) {
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
 	excludeJSON := `{"entries":[{"kind":"pattern","value":"*.tmp"}],"follow_gitignore":true,"follow_stignore":null}`
 	insertPair(t, raw, "pair-excl", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 		"exclude_json":      excludeJSON,
 	})
 	eng := &fakeEngine{}
@@ -153,8 +153,8 @@ func TestRunCarriesEmptyExcludeRulesDefault(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
 	insertPair(t, raw, "pair-default", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 	})
 	eng := &fakeEngine{}
 	remotes := &remoteRecorder{}
@@ -172,8 +172,8 @@ func TestRunCarriesInvalidStoredExcludeRulesAsEmpty(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertConnection(t, raw, "conn-1", `{"type":"s3"}`)
 	insertPair(t, raw, "pair-invalid", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"remote","connectionId":"conn-1","path":"backups"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"remote","remoteName":"conn-1","path":"backups"}]`,
 		"exclude_json":      `not json`,
 	})
 	eng := &fakeEngine{}

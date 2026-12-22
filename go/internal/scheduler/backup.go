@@ -16,8 +16,8 @@ import (
 
 // EngineBackup backs repo up through the engine, resolving the repository's
 // own target so the UI's current connection is never changed or reused.
-func EngineBackup(st *store.Store, v *vault.Vault) BackupFunc {
-	jobBackup := EngineBackupJob(st, v)
+func EngineBackup(v *vault.Vault) BackupFunc {
+	jobBackup := EngineBackupJob(v)
 	return func(ctx context.Context, repo store.Repository, sources []string) (BackupResult, error) {
 		return jobBackup(ctx, store.SyncJob{}, repo, sources)
 	}
@@ -25,9 +25,9 @@ func EngineBackup(st *store.Store, v *vault.Vault) BackupFunc {
 
 // EngineBackupJob is EngineBackup carrying the sync job id into the engine's
 // backup request for job-scoped cancel and progress ownership.
-func EngineBackupJob(st *store.Store, v *vault.Vault) BackupJobFunc {
+func EngineBackupJob(v *vault.Vault) BackupJobFunc {
 	return func(ctx context.Context, job store.SyncJob, repo store.Repository, sources []string) (BackupResult, error) {
-		r, err := session.Target(ctx, st, v, repo)
+		r, err := session.Target(v, repo)
 		if err != nil {
 			return BackupResult{}, err
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/account"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
@@ -66,7 +67,10 @@ func storeFor(v *vault.Vault) *keystore.Store {
 func keyFail(err error) string {
 	var verr *vault.Error
 	var aerr *account.Error
+	var accessErr *AccessError
 	switch {
+	case errors.As(err, &accessErr):
+		return encodeResponse(false, nil, accessErr.Message, accessErr.Code)
 	case errors.As(err, &verr):
 		return encodeResponse(false, nil, verr.Message, verr.Code)
 	case errors.As(err, &aerr):
@@ -95,8 +99,6 @@ func keyFail(err error) string {
 		return encodeResponse(false, nil, "Could not reach Syncter, and this device has no saved copy of the keys.", "KEYS_OFFLINE")
 	case errors.Is(err, keystore.ErrNotOwner):
 		return encodeResponse(false, nil, "Another device owns these backup settings.", "NOT_OWNER")
-	case errors.Is(err, errRemoteRegister):
-		return encodeResponse(false, nil, "The storage connection could not be set up on this device.", "REMOTE_REGISTER_FAILED")
 	case errors.Is(err, errRecoverySlot):
 		return encodeResponse(false, nil, "The recovery key could not be added to a backup.", "RECOVERY_SLOT_FAILED")
 	}
@@ -407,6 +409,7 @@ func StartRecoveryKeyRemovals(v *vault.Vault) <-chan struct{} {
 	}
 	go func() {
 		defer close(done)
+		defer crash.Guard("recovery key removal")
 		_, _ = finishRecoveryRemovals(v)
 	}()
 	return done
@@ -463,17 +466,15 @@ func checkLoginRight(token string) error {
 // remote is registered and its config kept in the key store under the
 // connection token. A workspaceId keeps the login in that workspace's bundle,
 // for every member's device; the role must allow managing the storage.
-// secretsHidden says that the passwords are in rclone's hidden form, as in an
-// rclone config. A login for another server or person under the same name gives
-// LOGIN_EXISTS unless reconnect is set.
-// Input: {"remoteName", "config", "workspaceId"?, "secretsHidden"?, "reconnect"?}.
+// The passwords are as somebody typed them. A login for another server or person
+// under the same name gives LOGIN_EXISTS unless reconnect is set.
+// Input: {"remoteName", "config", "workspaceId"?, "reconnect"?}.
 // Output: {"token"}.
 func KeyStoreRegisterLogin(inputJSON string) string {
 	var in struct {
 		registerRemoteInput
-		WorkspaceID   string `json:"workspaceId"`
-		SecretsHidden bool   `json:"secretsHidden"`
-		Reconnect     bool   `json:"reconnect"`
+		WorkspaceID string `json:"workspaceId"`
+		Reconnect   bool   `json:"reconnect"`
 	}
 	if err := keyInput(inputJSON, &in); err != nil || in.RemoteName == "" {
 		return encodeResponse(false, nil, "remoteName is required", "INVALID_INPUT")
@@ -483,7 +484,7 @@ func KeyStoreRegisterLogin(inputJSON string) string {
 			return keyFail(err)
 		}
 	}
-	token, err := StoreLogin(nil, in.RemoteName, in.Config, in.WorkspaceID, in.SecretsHidden, in.Reconnect)
+	token, err := StoreLogin(nil, in.RemoteName, in.Config, in.WorkspaceID, in.Reconnect)
 	if err != nil {
 		return accessFail(err)
 	}

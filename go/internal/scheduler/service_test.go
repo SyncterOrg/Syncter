@@ -19,7 +19,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
-const appOpenPolicy = `{"mode":"backup","trigger":"onAppOpen","cronExpression":"@hourly","syncSources":["/data"]}`
+const appOpenPolicy = `{"trigger":"onAppOpen","cronExpression":"@hourly","syncSources":["/data"]}`
 
 func makeTestVault(t *testing.T) (string, []byte) {
 	t.Helper()
@@ -105,7 +105,7 @@ func TestServiceStartStopAndState(t *testing.T) {
 		return jobStatus(t, st) == "done"
 	})
 	state := svc.State()
-	if !state.Running || state.Mode != "desktop" || state.Lease != "held" ||
+	if !state.Running || state.Lease != "held" ||
 		!state.Vault.Unlocked || state.Vault.Reason != "" {
 		t.Fatalf("state = %+v, want running/held/unlocked", state)
 	}
@@ -423,7 +423,7 @@ func TestVaultLockKeyOffDuringBackupFinishesThenClears(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Keep the policy from queueing a second job while we test the queued one.
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +530,7 @@ func TestMobileConditionsGateScheduledBackups(t *testing.T) {
 	}, true)
 	addRepository(t, st, "repo-1")
 	setPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"],"chargingOnly":true,"network":"wifiOnly"}`)
+		`{"trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"],"chargingOnly":true,"network":"wifiOnly"}`)
 
 	run := func(battery int, charging bool, network string) RunOnceResult {
 		t.Helper()
@@ -591,7 +591,7 @@ func TestPauseResumeCancelJobScoped(t *testing.T) {
 		}
 	}, true)
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	id, err := st.InsertSyncJob("repo-1", "backup", "manual")
 	if err != nil {
 		t.Fatal(err)
@@ -654,7 +654,7 @@ func TestResumeDuringCancelledRunStartsWithoutBackoff(t *testing.T) {
 		return BackupResult{SnapshotID: "snap"}, nil
 	}, true)
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	id, err := st.InsertSyncJob("repo-1", "backup", "manual")
 	if err != nil {
 		t.Fatal(err)
@@ -757,7 +757,7 @@ func TestMaintenanceActiveStateAndJobScopedCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"onFileChange","syncSources":["/data"],"retention":{"autoCheck":true,"autoCleanup":false}}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"onFileChange","syncSources":["/data"],"retention":{"autoCheck":true,"autoCleanup":false}}`)
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -798,7 +798,7 @@ func TestServiceStopInterruptsAndRequeuesBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}

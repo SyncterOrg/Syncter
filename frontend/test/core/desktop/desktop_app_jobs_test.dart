@@ -27,7 +27,6 @@ BackupQueueJob _job({bool paused = false}) => BackupQueueJob(
 /// a name.
 const _slotHolder = SchedulerState(
   running: true,
-  mode: 'desktop',
   lease: 'held',
   vault: SchedulerVaultState(unlocked: true, reason: ''),
   active: SchedulerActive(

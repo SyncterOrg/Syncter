@@ -134,13 +134,13 @@ func putBackupSettings(st *store.Store, repoID string) error {
 	if err != nil {
 		return err
 	}
-	var old struct {
+	var saved struct {
 		Settings map[string]any `json:"settings"`
 	}
-	if err := json.Unmarshal(data, &old); err != nil {
+	if err := json.Unmarshal(data, &saved); err != nil {
 		return err
 	}
-	settings := old.Settings
+	settings := saved.Settings
 	if settings == nil {
 		settings = map[string]any{}
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
+	"github.com/SyncterOrg/Syncter/go/internal/logins"
 	"github.com/SyncterOrg/Syncter/go/internal/oauthrefresh"
 	fsconfig "github.com/rclone/rclone/fs/config"
 )
@@ -116,8 +117,18 @@ func registerWebLoginRemote(remote string) error {
 	if err != nil {
 		return err
 	}
-	cfg = refreshWebLogin(token, cfg)
-	for key, value := range cfg {
+	return writeWebLoginRemote(remote, token, refreshWebLogin(token, cfg))
+}
+
+// writeWebLoginRemote makes the login cfg under token the rclone section remote.
+// Nothing of an earlier login under this name stays.
+func writeWebLoginRemote(remote, token string, cfg map[string]string) error {
+	section, err := logins.Section(cfg)
+	if err != nil {
+		return err
+	}
+	fsconfig.LoadedData().DeleteSection(remote)
+	for key, value := range section {
 		fsconfig.FileSetValue(remote, key, value)
 	}
 	rememberWebLoginRemote(remote, token, cfg)
@@ -125,12 +136,15 @@ func registerWebLoginRemote(remote string) error {
 }
 
 // browserLoginRegister stores a login typed or sent once and registers its
-// remote. A workspaceId keeps the login in that workspace's bundle.
-// Input: {"remoteName", "config", "workspaceId"?}. Output: {"token"}.
+// remote. A workspaceId keeps the login in that workspace's bundle. The
+// passwords are as somebody typed them. A login for another server or person
+// under the same name gives LOGIN_EXISTS unless reconnect is set.
+// Input: {"remoteName", "config", "workspaceId"?, "reconnect"?}. Output: {"token"}.
 func browserLoginRegister(payload string) string {
 	var in struct {
 		registerRemoteInput
 		WorkspaceID string `json:"workspaceId"`
+		Reconnect   bool   `json:"reconnect"`
 	}
 	if err := json.Unmarshal([]byte(payload), &in); err != nil || strings.TrimSpace(in.RemoteName) == "" {
 		return encodeResponseJSON(false, nil, "remoteName is required", "INVALID_INPUT")
@@ -144,13 +158,18 @@ func browserLoginRegister(payload string) string {
 		}
 	}
 	token := locations.ConnectionToken(in.RemoteName)
-	if err := browserKeys.PutLoginIn(token, in.Config, in.WorkspaceID); err != nil {
+	if old, err := browserKeys.Login(token); err == nil && !in.Reconnect && !logins.Same(old, in.Config) {
+		return encodeResponseJSON(false, nil, logins.ExistsMessage, "LOGIN_EXISTS")
+	}
+	// The remote name is kept with the login, so another device can register
+	// the remote from the token alone.
+	cfg := keystore.MergeLogin(in.Config, map[string]string{keystore.LoginRemoteName: in.RemoteName})
+	if err := browserKeys.PutLoginIn(token, cfg, in.WorkspaceID); err != nil {
 		return browserKeyFail(err)
 	}
-	for key, value := range in.Config {
-		fsconfig.FileSetValue(in.RemoteName, key, value)
+	if err := writeWebLoginRemote(in.RemoteName, token, cfg); err != nil {
+		return encodeResponseJSON(false, nil, err.Error(), "CONFIG_ERROR")
 	}
-	rememberWebLoginRemote(in.RemoteName, token, in.Config)
 	return encodeResponseJSON(true, map[string]any{"token": token}, "", "")
 }
 

@@ -40,13 +40,9 @@ func scanPin(row scanner) (Pin, error) {
 	return p, err
 }
 
-// Pins lists the pins, oldest first. A database from before the Files tables
-// has none.
+// Pins lists the pins, oldest first.
 func (s *Store) Pins() ([]Pin, error) {
 	rows, err := s.db.Query(`SELECT ` + pinColumns + ` FROM files_pins ORDER BY created_at, id`)
-	if missingTable(err) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +60,7 @@ func (s *Store) Pins() ([]Pin, error) {
 
 // PinByID returns one pin, or ErrNotFound.
 func (s *Store) PinByID(id string) (Pin, error) {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return Pin{}, err
 	}
 	p, err := scanPin(s.db.QueryRow(`SELECT `+pinColumns+` FROM files_pins WHERE id = ?`, id))
@@ -76,7 +72,7 @@ func (s *Store) PinByID(id string) (Pin, error) {
 
 // PinByLocation returns the pin of a connection path, or ErrNotFound.
 func (s *Store) PinByLocation(location string) (Pin, error) {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return Pin{}, err
 	}
 	p, err := scanPin(s.db.QueryRow(`SELECT `+pinColumns+` FROM files_pins WHERE location = ?`, location))
@@ -88,7 +84,7 @@ func (s *Store) PinByLocation(location string) (Pin, error) {
 
 // SavePin inserts a pin or replaces the row of the same ID.
 func (s *Store) SavePin(p Pin) error {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`INSERT INTO files_pins (`+pinColumns+`)
@@ -104,7 +100,7 @@ func (s *Store) SavePin(p Pin) error {
 // FinishPin records that the copy of a pin is complete, with its size. It
 // reports false and stores nothing when the pin was removed meanwhile.
 func (s *Store) FinishPin(p Pin) (bool, error) {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return false, err
 	}
 	res, err := s.db.Exec(`UPDATE files_pins SET state = ?, est_bytes = ?, pinned_at = ? WHERE id = ?`,
@@ -118,7 +114,7 @@ func (s *Store) FinishPin(p Pin) (bool, error) {
 
 // DeletePin removes a pin row. It reports whether a row was removed.
 func (s *Store) DeletePin(id string) (bool, error) {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return false, err
 	}
 	res, err := s.db.Exec(`DELETE FROM files_pins WHERE id = ?`, id)
@@ -133,7 +129,7 @@ func (s *Store) DeletePin(id string) (bool, error) {
 func (s *Store) Setting(key string) (string, bool, error) {
 	var v string
 	err := s.db.QueryRow(`SELECT value FROM files_settings WHERE key = ?`, key).Scan(&v)
-	if missingTable(err) || errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
@@ -144,7 +140,7 @@ func (s *Store) Setting(key string) (string, bool, error) {
 
 // SetSetting stores one Files setting.
 func (s *Store) SetSetting(key, value string) error {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`INSERT INTO files_settings (key, value) VALUES (?, ?)
@@ -155,9 +151,6 @@ func (s *Store) SetSetting(key, value string) error {
 // IndexPlaces lists the places with the name index on, in the order turned on.
 func (s *Store) IndexPlaces() ([]string, error) {
 	rows, err := s.db.Query(`SELECT place FROM files_index_places ORDER BY added_at, place`)
-	if missingTable(err) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +183,7 @@ func (s *Store) IndexPlaceOn(place string) (bool, error) {
 // SetIndexPlace turns the name index on or off for a place. Turning it off
 // removes the place's rows.
 func (s *Store) SetIndexPlace(place string, on bool, at string) error {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return err
 	}
 	tx, err := s.db.Begin()
@@ -216,7 +209,7 @@ func (s *Store) SetIndexPlace(place string, on bool, at string) error {
 
 // ReplaceIndexPlace swaps every row of a place for rows, in one transaction.
 func (s *Store) ReplaceIndexPlace(place string, rows []NameRow) error {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return err
 	}
 	tx, err := s.db.Begin()
@@ -237,7 +230,7 @@ func (s *Store) ReplaceIndexPlace(place string, rows []NameRow) error {
 // (path folder) for rows; the rows below them are kept. Entries that a listing
 // no longer returns leave the index, with everything below them.
 func (s *Store) ReplaceIndexFolder(place, folder string, rows []NameRow) error {
-	if err := s.ensureFiles(); err != nil {
+	if err := s.checkWritable(); err != nil {
 		return err
 	}
 	tx, err := s.db.Begin()
@@ -315,9 +308,6 @@ func (s *Store) SearchNameIndex(query string, limit int) ([]NameRow, error) {
 	pattern := "%" + likeEscaper.Replace(query) + "%"
 	rows, err := s.db.Query(`SELECT place, path, location, name, is_folder FROM files_name_index
 		WHERE name LIKE ? ESCAPE '\' COLLATE NOCASE ORDER BY name COLLATE NOCASE, location, path LIMIT ?`, pattern, limit)
-	if missingTable(err) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, err
 	}

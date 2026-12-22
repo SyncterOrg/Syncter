@@ -15,10 +15,9 @@ import (
 	"golang.org/x/net/webdav"
 )
 
-// A login saved without a remote name is registered under a name derived from
-// its token. The connection keeps the token the app holds, and the app sends no
-// secret to use it.
-func TestLegacyLoginConnectionResolvesFromTokenAlone(t *testing.T) {
+// A connection is used by its token alone: the engine registers its remote from
+// the stored login, and the app sends no secret.
+func TestConnectionResolvesFromTokenAlone(t *testing.T) {
 	keyTestAppDB(t)
 	dir := t.TempDir()
 	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(dir, "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
@@ -26,12 +25,13 @@ func TestLegacyLoginConnectionResolvesFromTokenAlone(t *testing.T) {
 	davRoot := t.TempDir()
 	dav := httptest.NewServer(&webdav.Handler{FileSystem: webdav.Dir(davRoot), LockSystem: webdav.NewMemLS()})
 	t.Cleanup(dav.Close)
-	const legacy = "legacy-login-test"
-	t.Cleanup(func() { fsconfig.DeleteRemote("syncter-" + locations.ConnectionToken(legacy)) })
+	const remote = "token-alone-test"
+	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
 
-	// The login as an earlier build stored it: no remote name inside.
-	token := locations.ConnectionToken(legacy)
-	if err := keyStore().PutLogin(token, map[string]string{"type": "webdav", "url": dav.URL, "vendor": "other"}); err != nil {
+	token := locations.ConnectionToken(remote)
+	if err := keyStore().PutLogin(token, map[string]string{
+		"type": "webdav", "url": dav.URL, "vendor": "other", keystore.LoginRemoteName: remote,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	connID := locations.ID{Kind: locations.KindConn, Head: token}.Format()

@@ -66,6 +66,20 @@ func emptyStorage(t *testing.T, remote string) {
 	}
 }
 
+// body returns what the storage holds at rel.
+func (s *storageFixture) body(rel string) string {
+	s.t.Helper()
+	copied, err := locations.LocalFile(context.Background(), locations.Cache{Dir: s.t.TempDir(), Limit: locations.CacheLimit}, s.resolve(rel), 0)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	b, err := os.ReadFile(copied.Path)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return string(b)
+}
+
 func (s *storageFixture) resolve(rel string) locations.Resolved {
 	s.t.Helper()
 	r, err := locations.Resolve(s.storage+"/"+rel, s.src)

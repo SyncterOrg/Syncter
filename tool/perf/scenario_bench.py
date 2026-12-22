@@ -147,7 +147,7 @@ def run_scenario(args, target, name):
             for option in args.rclone_option:
                 key, value = option.split("=", 1)
                 config[key] = value
-            ffi.call_json("RcloneRegisterRemote", {"remoteName": remote, "config": config})
+            ffi.call_json("KeyStoreRegisterLogin", {"remoteName": remote, "config": config})
         req = {"sources": [str(data)], "backupId": backup_id, "compression": "auto", "skip_if_unchanged": True}
         backup = lambda: ffi.call_json("RcloneBackupAdvancedByBackup", req)  # noqa: E731
         s = Steps()

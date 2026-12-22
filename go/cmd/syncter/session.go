@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,7 +23,6 @@ var (
 	parseEnvelope   = session.ParseEnvelope
 	mustJSON        = session.MustJSON
 	configureEngine = session.Configure
-	effectiveRemote = session.EffectiveRemote
 	remoteConfigMap = session.ConfigMap
 	remoteOrLocal   = session.RemoteOrLocal
 )
@@ -96,7 +94,7 @@ func openRepo(flagRepo string) (*repoSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := session.Connect(context.Background(), st, v, repo)
+	r, err := session.Connect(v, repo)
 	if err != nil {
 		return nil, err
 	}

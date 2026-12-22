@@ -64,7 +64,7 @@ func TestNoteSlotBusyListsDueCleanupsAndRunsNothing(t *testing.T) {
 	addRepository(t, st, "repo-manual")
 	setPolicy(t, st, "repo-1", duePolicy)
 	setPolicy(t, st, "repo-manual",
-		`{"mode":"backup","trigger":"manual","retention":{"autoCheck":true,"autoCleanup":true}}`)
+		`{"trigger":"manual","retention":{"autoCheck":true,"autoCleanup":true}}`)
 
 	ops := &fakeOps{}
 	runner := &Runner{Store: st, Ops: ops}
@@ -228,7 +228,7 @@ func TestWaitingReadDoesNotWaitForScan(t *testing.T) {
 func TestSkipDuringCleanupStopsItWithoutPrune(t *testing.T) {
 	st := newStore(t)
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"scheduled","retention":{"autoCheck":false,"autoCleanup":true}}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"scheduled","retention":{"autoCheck":false,"autoCleanup":true}}`)
 
 	now := time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)
 	started := make(chan struct{}, 1)

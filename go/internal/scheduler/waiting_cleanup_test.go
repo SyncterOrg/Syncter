@@ -42,7 +42,7 @@ func TestWaitingCleanupShowsDuringSlotAndCancelRemovesRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`)
 
 	if _, err := svc.AcquireBackupSlot("manual-1", 0); err != nil {
 		t.Fatalf("AcquireBackupSlot: %v", err)
@@ -147,7 +147,7 @@ func newMaintenanceService(t *testing.T, ops maintenance.Ops, backup BackupJobFu
 	return svc, st
 }
 
-const cleanupOnlyPolicy = `{"mode":"backup","trigger":"scheduled","retention":{"autoCheck":false,"autoCleanup":true}}`
+const cleanupOnlyPolicy = `{"trigger":"scheduled","retention":{"autoCheck":false,"autoCleanup":true}}`
 
 // × on a cleanup that has just started stops it. Only the
 // cleanup's skip is written, no prune runs, and the run does not start again.
@@ -191,7 +191,7 @@ func TestCancelWaitingCleanupStopsRunningCleanup(t *testing.T) {
 func TestCancelWaitingCleanupDuringHealthCheckLetsCheckFinish(t *testing.T) {
 	ops := &checkBlockingMaintOps{started: make(chan struct{}, 1), release: make(chan struct{})}
 	svc, st := newMaintenanceService(t, ops, nil)
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`)
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestDueCleanupRunsBeforeQueuedBackup(t *testing.T) {
 		return BackupResult{}, nil
 	}
 	svc, st := newMaintenanceService(t, ops, backup)
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"],"retention":{"autoCheck":false,"autoCleanup":true}}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"],"retention":{"autoCheck":false,"autoCleanup":true}}`)
 	if _, err := st.InsertSyncJob("repo-1", "backup", "scheduled"); err != nil {
 		t.Fatalf("InsertSyncJob: %v", err)
 	}

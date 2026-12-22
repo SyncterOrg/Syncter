@@ -12,7 +12,6 @@ SchedulerState withAppBackups(SchedulerState state, BackupQueueState queue) {
   if (job == null && paused.isEmpty) return state;
   return SchedulerState(
     running: state.running,
-    mode: state.mode,
     lease: state.lease,
     vault: state.vault,
     active: job == null

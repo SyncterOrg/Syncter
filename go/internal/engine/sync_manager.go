@@ -22,13 +22,13 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"sort"
 	"strings"
 	stdsync "sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	syncterrclone "github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -166,7 +166,6 @@ type syncStartRequest struct {
 	ConflictLoser   string          `json:"conflictLoser"`
 	Workdir         string          `json:"workdir"`
 	StateDir        string          `json:"stateDir"`
-	CheckAccess     bool            `json:"checkAccess"`
 	Resilient       bool            `json:"resilient"`
 	Recover         bool            `json:"recover"`
 	MaxLockSeconds  int             `json:"maxLockSeconds"`
@@ -610,8 +609,8 @@ func (m *syncRunManager) execute(run *syncRun, req *syncStartRequest) {
 	group := syncStatsGroupName(req.RunID)
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			fmt.Fprintf(os.Stderr, "[SyncManager] run %s panicked: %v\n%s\n", req.RunID, recovered, debug.Stack())
-			run.finish(fmt.Errorf("internal sync panic: %v", recovered), false)
+			crash.Log("folder sync", recovered)
+			run.finish(newSyncError(syncCodeInternalError, crash.Message), false)
 		}
 		deleteSyncStatsGroup(group)
 	}()
@@ -925,7 +924,7 @@ type syncPairPlan struct {
 	srcAbs  string
 	srcRels []string
 	// matchers is the union of both sides' ignore rules and baseFilter the
-	// pair's legacy rclone filters, exactly as preflight applied them.
+	// pair's rclone filter rules, exactly as preflight applied them.
 	matchers   *syncMatchers
 	baseFilter *filter.Filter
 	// excluded carries this pair's hidden paths: the ignore rules plus the
@@ -2027,7 +2026,6 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 	opts := &bisync.Options{
 		Resync:             plan.firstRun != "",
 		ResyncMode:         resyncMode,
-		CheckAccess:        req.CheckAccess,
 		CreateEmptySrcDirs: true,
 		MaxDelete:          int(req.MaxDelete),
 		Workdir:            req.Workdir,
@@ -2062,9 +2060,15 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 
 	reporter.reportPhase("bisyncing")
 	base := bisyncListingBase(ctx, plan, opts.Workdir)
-	if plan.firstRun != "" && !req.DryRun {
+	if plan.firstRun != "" {
 		// The other modes make a new destination folder; bisync only fails.
 		if _, err := plan.dstFs.List(ctx, ""); errors.Is(err, fs.ErrorDirNotFound) {
+			if req.DryRun { // the first run into a new folder copies everything there
+				if err := rclonesync.CopyDir(ctx, plan.dstFs, plan.srcFs, true); err != nil {
+					return newSyncError(syncCodeSyncError, "bisync failed: %v", err)
+				}
+				return nil
+			}
 			if err := plan.dstFs.Mkdir(ctx, ""); err != nil {
 				return newSyncError(syncCodeDestinationError, "make the folder %q: %v", plan.destPath, err)
 			}
@@ -2247,34 +2251,8 @@ func syncTrashDir(destPath, trashPath, destRemote string) (string, error) {
 	return strings.TrimSpace(destRemote) + ":" + path.Join(trashRoot, base), nil
 }
 
-// listSyncFiles respects the run's filter and stats contexts. A missing
-// destination root is treated as empty so the first mirror run can create it.
-func listSyncFiles(ctx context.Context, f fs.Fs, allowMissing bool) (map[string]int64, uint64, error) {
-	files := make(map[string]int64)
-	var totalBytes uint64
-	var mu stdsync.Mutex
-
-	err := operations.ListFn(ctx, f, func(object fs.Object) {
-		size := object.Size()
-		if size < 0 {
-			size = 0
-		}
-		mu.Lock()
-		files[object.Remote()] = size
-		totalBytes += uint64(size)
-		mu.Unlock()
-	})
-	if err != nil && !(allowMissing && errors.Is(err, fs.ErrorDirNotFound)) {
-		return nil, 0, err
-	}
-	return files, totalBytes, nil
-}
-
 func (r *rcloneSyncRunner) monitorAccounting(ctx context.Context, reporter syncReporter, stop <-chan struct{}, refusals *syncRefusalSweep) {
-	defer func() {
-		// Stats are advisory; a panic here must not take down the FFI process.
-		_ = recover()
-	}()
+	defer crash.Guard("folder sync progress") // the numbers are advisory
 
 	ticker := time.NewTicker(syncStatsPollPeriod)
 	defer ticker.Stop()
@@ -2327,7 +2305,8 @@ func nonNegative(value any) uint64 {
 func syncFFIGuard(fn func() string) (result string) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result = encodeResponse(false, nil, fmt.Sprintf("internal sync error: %v", recovered), syncCodeInternalError)
+			crash.Log("folder sync", recovered)
+			result = encodeResponse(false, nil, crash.Message, syncCodeInternalError)
 		}
 	}()
 	return fn()

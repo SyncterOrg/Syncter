@@ -10,7 +10,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
@@ -33,9 +32,6 @@ const errSchemaNewer = "database schema is newer than this CLI; update Syncter"
 type Store struct {
 	db       *sql.DB
 	ReadOnly bool
-
-	filesOnce sync.Once
-	filesErr  error
 }
 
 // scanner is satisfied by *sql.Row and *sql.Rows.
@@ -44,7 +40,7 @@ type scanner interface {
 }
 
 // Open opens the database at path without creating it. It fails when the file
-// is missing or its schema version is older than SupportedSchemaVersion.
+// is missing or not complete yet, as while the app creates it.
 func Open(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
@@ -73,7 +69,7 @@ func Open(path string) (*Store, error) {
 	case version < SupportedSchemaVersion:
 		db.Close()
 		return nil, fmt.Errorf(
-			"Syncter database schema %d is older than %d and cannot be opened; it was not changed",
+			"the Syncter database is not complete (schema %d, needed %d); start the Syncter app, then try again",
 			version, SupportedSchemaVersion)
 	}
 	return s, nil
@@ -200,27 +196,6 @@ func (s *Store) DeleteRepository(id string) error {
 	return nil
 }
 
-// UpdateRepositoryRcloneConfig rewrites the rclone config of the repository
-// whose remote name and path match the given values (trimmed on both sides).
-// It reports whether a row was updated.
-func (s *Store) UpdateRepositoryRcloneConfig(remoteName, path, rcloneConfig string) (bool, error) {
-	if err := s.checkWritable(); err != nil {
-		return false, err
-	}
-	res, err := s.db.Exec(
-		`UPDATE repositories SET rclone_config = ?
-		 WHERE trim(remote_name) = trim(?) AND trim(path) = trim(?)`,
-		rcloneConfig, remoteName, path)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
 // RemoveRepositorySnapshotData deletes the cached snapshot summaries of a
 // repository. Missing rows are not an error.
 func (s *Store) RemoveRepositorySnapshotData(repositoryID string) error {
@@ -290,44 +265,6 @@ func (s *Store) Connection(id string) (Connection, error) {
 		return Connection{}, err
 	}
 	return c, nil
-}
-
-// ConnectionRcloneConfig returns the rclone config (OAuth tokens) of a
-// connection. It returns ErrNotFound (wrapped) when no row matches.
-func (s *Store) ConnectionRcloneConfig(id string) (string, error) {
-	var config string
-	err := s.db.QueryRow(
-		`SELECT rclone_config FROM connections WHERE id = ?`, id).Scan(&config)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("connection %q: %w", id, ErrNotFound)
-	}
-	if err != nil {
-		return "", err
-	}
-	return config, nil
-}
-
-// UpdateConnectionRcloneConfig replaces a connection's rclone config and
-// bumps updated_at. It returns ErrNotFound (wrapped) when no row was
-// updated.
-func (s *Store) UpdateConnectionRcloneConfig(id, rcloneConfig string) error {
-	if err := s.checkWritable(); err != nil {
-		return err
-	}
-	res, err := s.db.Exec(
-		`UPDATE connections SET rclone_config = ?, updated_at = ? WHERE id = ?`,
-		rcloneConfig, time.Now().UnixMilli(), id)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return fmt.Errorf("connection %q: %w", id, ErrNotFound)
-	}
-	return nil
 }
 
 // --- preferences ---

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -41,8 +42,10 @@ func ReadFileContent(ctx context.Context, repo *client_adapter.Repository, conte
 	load := func(lo, hi int) chan window {
 		done := make(chan window, 1)
 		go func() {
-			chunks, err := loadBlobs(ctx, repo, contentIDs[lo:hi])
-			done <- window{chunks, err}
+			var w window
+			defer func() { done <- w }()
+			defer crash.Catch("backup read", &w.err)
+			w.chunks, w.err = loadBlobs(ctx, repo, contentIDs[lo:hi])
 		}()
 		return done
 	}
@@ -151,7 +154,14 @@ func loadBlobs(ctx context.Context, repo *client_adapter.Repository, ids []clien
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			err := repo.LoadBlobsFromPack(ctx, p.pack, p.blobs, func(handle client_adapter.BlobHandle, buf []byte, err error) error {
+			var err error
+			defer func() {
+				if err != nil {
+					setErr(err)
+				}
+			}()
+			defer crash.Catch("backup read", &err)
+			err = repo.LoadBlobsFromPack(ctx, p.pack, p.blobs, func(handle client_adapter.BlobHandle, buf []byte, err error) error {
 				if err != nil {
 					return fmt.Errorf("load blob %s: %w", handle.ID, err)
 				}
@@ -165,9 +175,6 @@ func loadBlobs(ctx context.Context, repo *client_adapter.Repository, ids []clien
 				}
 				return nil
 			})
-			if err != nil {
-				setErr(err)
-			}
 		}(p)
 	}
 	wg.Wait()

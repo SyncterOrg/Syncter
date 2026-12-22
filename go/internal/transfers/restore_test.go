@@ -163,8 +163,8 @@ func TestRestoreReplaceOnStorage(t *testing.T) {
 	id := b.add("copy", "local:a/notes.txt", b.storage)
 	b.waitState(id, StateDone)
 	b.waitState(b.restore(b.storage, b.storage+"/notes.txt"), StateDone)
-	if body, err := locations.ReadFile(context.Background(), b.resolve("notes.txt"), 0); err != nil || string(body) != "from the backup" {
-		t.Fatalf("the storage holds %q (%v)", body, err)
+	if body := b.body("notes.txt"); body != "from the backup" {
+		t.Fatalf("the storage holds %q", body)
 	}
 
 	b.write = func(at string) error {

@@ -30,7 +30,6 @@ func snapshotLocation(p string) string {
 // SelectionFilter returns a restorer SelectFilter that restores the given
 // snapshot paths: each selected file, each selected folder with everything
 // inside it, and the folders above them (created, not restored in full).
-// Selecting a folder used to restore only the empty folder.
 func SelectionFilter(paths []string) func(item string, isDir bool) (selected bool, childMayBeSelected bool) {
 	chosen := make(map[string]bool, len(paths))
 	above := make(map[string]bool)

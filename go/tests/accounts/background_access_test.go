@@ -75,7 +75,7 @@ func TestBackgroundWorkUsesAccountKeysAgainstRealServer(t *testing.T) {
 		ID: "p1", Name: "p1", Mode: "mirror", Enabled: true, ScheduleType: "manual", Status: "idle", EncryptionMode: "required",
 		TrashEnabled: true, TrashPath: "_syncter-trash", TrashRetentionDays: 30, MaxDeleteCount: 100,
 		Sources:      ends([]map[string]string{{"kind": "local", "localPath": source}}),
-		Destinations: ends([]map[string]string{{"kind": "remote", "connectionId": remote, "path": "pair"}}),
+		Destinations: ends([]map[string]string{{"kind": "remote", "remoteName": remote, "path": "pair"}}),
 		UpdatedAt:    time.Now().UnixMilli(),
 	}))
 
@@ -86,16 +86,16 @@ func TestBackgroundWorkUsesAccountKeysAgainstRealServer(t *testing.T) {
 		repo, err := st.Repository("b1")
 		must(t, err)
 		ctx := context.Background()
-		if _, err := session.Connect(ctx, st, v, repo); err != nil {
+		if _, err := session.Connect(v, repo); err != nil {
 			t.Errorf("%s: CLI connect: %v", when, err)
 		}
 		fsconfig.DeleteRemote(remote)
 		must(t, os.WriteFile(filepath.Join(source, "note.txt"), []byte(when), 0o600))
-		if _, err := scheduler.EngineBackup(st, v)(ctx, repo, []string{source}); err != nil {
+		if _, err := scheduler.EngineBackup(v)(ctx, repo, []string{source}); err != nil {
 			t.Errorf("%s: scheduled backup: %v", when, err)
 		}
 		fsconfig.DeleteRemote(remote)
-		ops := maintenance.EngineOps(st, v)
+		ops := maintenance.EngineOps(v)
 		if healthy, detail, err := ops.Check(ctx, repo); err != nil || !healthy {
 			t.Errorf("%s: health check: %v %s", when, err, detail)
 		}

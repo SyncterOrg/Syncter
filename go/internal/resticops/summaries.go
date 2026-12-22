@@ -25,8 +25,8 @@ func SnapshotSummary(snapshotID string, sn *client_adapter.Snapshot) map[string]
 		"tags":     sn.Tags,
 		"excludes": excludes,
 	}
-	// Older snapshots carry no summary; omit the keys so the app hides the
-	// file count and size instead of showing zero.
+	// A snapshot that another restic program made may have no summary; omit the
+	// keys so the app hides the file count and size instead of showing zero.
 	if sn.Summary != nil {
 		data["files"] = sn.Summary.TotalFilesProcessed
 		data["size"] = sn.Summary.TotalBytesProcessed

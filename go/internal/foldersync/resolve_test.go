@@ -84,8 +84,8 @@ func TestResolveConflictValidation(t *testing.T) {
 func TestResolveConflictKeep(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertPair(t, raw, "pair-keep", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"local","path":"/data/dst"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"local","localPath":"/data/dst"}]`,
 	})
 	conflictID := "pair-keep:path1:docs/a.txt"
 	if err := st.SaveSyncConflict(store.SyncConflict{
@@ -139,8 +139,8 @@ func TestResolveConflictKeep(t *testing.T) {
 func TestResolveConflictEngineFailure(t *testing.T) {
 	st, raw := newTestStore(t)
 	insertPair(t, raw, "pair-fail", map[string]any{
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"local","path":"/data/dst"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"local","localPath":"/data/dst"}]`,
 	})
 	if err := st.SaveSyncConflict(store.SyncConflict{
 		ID: "pair-fail:path1:a.txt", PairID: "pair-fail", RunID: "run-1", Path: "a.txt",
@@ -201,8 +201,8 @@ func insertTwoWayPair(t *testing.T, raw *sql.DB) {
 	t.Helper()
 	insertPair(t, raw, "pair", map[string]any{
 		"mode":              "twoWay",
-		"sources_json":      `[{"kind":"local","path":"/data/src"}]`,
-		"destinations_json": `[{"kind":"local","path":"/data/dst"}]`,
+		"sources_json":      `[{"kind":"local","localPath":"/data/src"}]`,
+		"destinations_json": `[{"kind":"local","localPath":"/data/dst"}]`,
 	})
 }
 

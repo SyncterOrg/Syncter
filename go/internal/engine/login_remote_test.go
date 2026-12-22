@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,9 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/keystore"
+	"github.com/SyncterOrg/Syncter/go/internal/logins"
 	syncterrclone "github.com/SyncterOrg/Syncter/go/internal/rclone"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	fsconfig "github.com/rclone/rclone/fs/config"
-	"github.com/rclone/rclone/fs/config/obscure"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -66,12 +69,6 @@ func TestTypedPasswordReachesTheServer(t *testing.T) {
 	// Letters and digits of these lengths also read as rclone's hidden form.
 	for _, typed := range []string{"Zk4vT9sQ2mLx8RbN1cWd7HpY", "Zk4vT9sQ2mLx8RbN1cWd7H", "short one", strings.Repeat("aB3", 11)[:32]} {
 		cfg := map[string]string{"type": "webdav", "url": url, "vendor": "other", "user": "u", "pass": typed}
-		if out := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": cfg})); !envelopeOK(out) {
-			t.Fatal(out)
-		}
-		if got := seen(remote); got != typed {
-			t.Errorf("registered: the server got %q, typed %q", got, typed)
-		}
 		token := keyTestDataString(t, KeyStoreRegisterLogin(mustJSON(map[string]any{"remoteName": remote, "config": cfg})), "token")
 		if got := seen(remote); got != typed {
 			t.Errorf("stored: the server got %q, typed %q", got, typed)
@@ -91,35 +88,8 @@ func TestTypedPasswordReachesTheServer(t *testing.T) {
 			t.Errorf("edited: the server got %q, typed %q", got, edited)
 		}
 	}
-}
-
-// A login from an rclone config brings its passwords hidden. They stay as they
-// are, and a password typed over one of them later still arrives as typed.
-func TestHiddenPasswordFromAnRcloneConfig(t *testing.T) {
-	loginTestVault(t)
-	url, seen := passwordSeen(t)
-	const remote = "conf-dav"
-	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
-	token, err := StoreLogin(nil, remote, map[string]string{
-		"type": "webdav", "url": url, "vendor": "other", "user": "u", "pass": obscure.MustObscure("from the file"),
-	}, "", true, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := seen(remote); got != "from the file" {
-		t.Errorf("the server got %q", got)
-	}
-	const typed = "Zk4vT9sQ2mLx8RbN1cWd7HpY"
-	if out := KeyStoreLoginUpdate(mustJSON(map[string]any{"token": token, "config": map[string]string{"pass": typed}})); !envelopeOK(out) {
-		t.Fatal(out)
-	}
-	if got := seen(remote); got != typed {
-		t.Errorf("after an edit the server got %q, typed %q", got, typed)
-	}
-	for _, key := range []string{loginSecretsHidden, "remoteName", loginHostKey} {
-		if got := fsconfig.GetValue(remote, key); got != "" {
-			t.Errorf("rclone's section holds the engine's own field %s", key)
-		}
+	if fsconfig.GetValue(remote, keystore.LoginRemoteName) != "" {
+		t.Error("rclone's section holds the engine's own field")
 	}
 }
 
@@ -171,9 +141,9 @@ func TestSectionWithoutItsSecretIsRegisteredAgain(t *testing.T) {
 	token := keyTestDataString(t, KeyStoreRegisterLogin(mustJSON(map[string]any{"remoteName": remote, "config": map[string]string{
 		"type": "webdav", "url": url, "vendor": "other", "user": "u", "pass": "the password",
 	}})), "token")
-	if err := RegisterSavedRow(remote, map[string]string{"type": "webdav", "url": url, "user": "u"}); err != nil {
-		t.Fatal(err)
-	}
+	// The process holds the section, but not from a login, and without its secret.
+	forgetLoginRemote(remote)
+	registerTestRemote(t, remote, map[string]string{"type": "webdav", "url": url, "user": "u"})
 	if _, err := connectLoginRemote(token); err != nil {
 		t.Fatal(err)
 	}
@@ -351,8 +321,8 @@ func TestChangedServerKeyStopsTheConnection(t *testing.T) {
 		t.Fatal("reading the server's key sent the password")
 	}
 	cfg, err := keyStore().Login(token)
-	if err != nil || !strings.Contains(cfg[loginHostKey], "ssh-ed25519") {
-		t.Fatalf("stored server key = %q, %v", cfg[loginHostKey], err)
+	if err != nil || !strings.Contains(cfg[logins.HostKey], "ssh-ed25519") {
+		t.Fatalf("stored server key = %q, %v", cfg[logins.HostKey], err)
 	}
 
 	connect := func() string {
@@ -385,28 +355,72 @@ func TestChangedServerKeyStopsTheConnection(t *testing.T) {
 	}
 }
 
-// A login stored without a server key takes it at its next connection, and one
-// whose server is away is still registered.
-func TestOldSFTPLoginTakesTheServerKey(t *testing.T) {
+// A login that knows no server key yet takes it at its next use. While the
+// server is away the login is refused, so that no password goes to a server
+// nobody checked, and the use after that tries again.
+func TestSFTPLoginWaitsForTheServerKey(t *testing.T) {
 	loginTestVault(t)
 	srv := startSSHServer(t)
 	host, port, _ := net.SplitHostPort(srv.addr)
-	if err := keyStore().PutLogin("old-token", map[string]string{"type": "sftp", "host": host, "port": port, "user": "u"}); err != nil {
+	const remote = "sftp-later"
+	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
+	cfg := map[string]string{"type": "sftp", "host": host, "port": "1", "user": "u", "pass": "p", keystore.LoginRemoteName: remote}
+	if err := keyStore().PutLogin("token", cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := keyStore().PutLogin("away-token", map[string]string{"type": "sftp", "host": "127.0.0.1", "port": "1", "user": "u"}); err != nil {
+	out := LocationsResolve(mustJSON(map[string]string{"id": "conn:token"}))
+	code, _ := keyTestEnvelope(t, out)["code"].(string)
+	if code != "HOST_KEY_NOT_READ" || !resticops.Retryable(code, out) {
+		t.Fatalf("server away: %s", out)
+	}
+	if registered(remote) {
+		t.Fatal("rclone holds a server that nobody checked")
+	}
+
+	if err := keyStore().UpdateLogin("token", map[string]string{"port": port}); err != nil {
 		t.Fatal(err)
 	}
-	for token, known := range map[string]bool{"old-token": true, "away-token": false} {
-		remote, err := connectLoginRemote(token)
+	if _, err := connectLoginRemote("token"); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := keyStore().Login("token")
+	if stored[logins.HostKey] == "" || fsconfig.GetValue(remote, "known_hosts_file") == "" {
+		t.Error("the server's key was not kept")
+	}
+}
+
+// A proxy between this device and the server changes nothing about the check.
+func TestServerKeyIsReadThroughAProxy(t *testing.T) {
+	srv := startSSHServer(t)
+	host, port, _ := net.SplitHostPort(srv.addr)
+	var asked atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		up, err := net.Dial("tcp", r.Host)
 		if err != nil {
-			t.Fatalf("%s: %v", token, err)
+			w.WriteHeader(http.StatusBadGateway)
+			return
 		}
-		t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
-		cfg, _ := keyStore().Login(token)
-		if (cfg[loginHostKey] != "") != known || (fsconfig.GetValue(remote, "known_hosts_file") != "") != known {
-			t.Errorf("%s: key stored %v, checked %v, want %v", token,
-				cfg[loginHostKey] != "", fsconfig.GetValue(remote, "known_hosts_file") != "", known)
+		defer up.Close()
+		w.WriteHeader(http.StatusOK)
+		down, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer down.Close()
+		go io.Copy(up, down)
+		io.Copy(down, up)
+	}))
+	defer proxy.Close()
+	cfg := map[string]string{"type": "sftp", "host": host, "port": port, "user": "u", "http_proxy": proxy.URL}
+	if !hostKeyMissing(cfg) {
+		t.Fatal("a login behind a proxy is not checked")
+	}
+	// Now and then the server's first bytes come together with the proxy's answer.
+	for i := int32(1); i <= 20; i++ {
+		line, err := readHostKey(cfg)
+		if err != nil || !strings.Contains(line, "ssh-ed25519") || asked.Load() != i {
+			t.Fatalf("try %d: key %q, %v, %d connections through the proxy", i, line, err, asked.Load())
 		}
 	}
 }

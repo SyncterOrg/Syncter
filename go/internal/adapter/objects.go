@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/rclone/rclone/fs"
 )
 
@@ -124,6 +125,7 @@ func openParallel(ctx context.Context, obj fs.Object, offset, length int64, chun
 			end := min(start+chunkSize, offset+length) - 1
 			go func(chunk *rangeChunk, start, end int64) {
 				defer close(chunk.done)
+				defer crash.Catch("storage read", &chunk.err)
 				started := time.Now()
 				defer func() { traceOp("range", obj.Remote(), started) }()
 				rc, err := obj.Open(ctx, &fs.RangeOption{Start: start, End: end})

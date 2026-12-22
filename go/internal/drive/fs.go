@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"golang.org/x/net/webdav"
 )
 
@@ -436,7 +437,10 @@ func newUpload(ctx context.Context, files Files, id, name string, body interface
 	pr, pw := io.Pipe()
 	u := &upload{ctx: ctx, pw: pw, done: make(chan error, 1), name: name, body: body}
 	go func() {
-		err := files.Create(ctx, id, pr)
+		err := func() (err error) {
+			defer crash.Catch("drive upload", &err)
+			return files.Create(ctx, id, pr)
+		}()
 		// A failed create must unblock the writer, or the request hangs.
 		pr.CloseWithError(err)
 		u.done <- err

@@ -342,13 +342,13 @@ func TestSchemaVersionNewer(t *testing.T) {
 	}
 }
 
-func TestSchemaVersionOlder(t *testing.T) {
+func TestIncompleteDatabaseIsRefused(t *testing.T) {
 	path := newTestDB(t)
 	raw, err := sql.Open("sqlite3", path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
 	}
-	if _, err := raw.Exec(`PRAGMA user_version = 11`); err != nil {
+	if _, err := raw.Exec(`PRAGMA user_version = 0`); err != nil {
 		raw.Close()
 		t.Fatalf("set user_version: %v", err)
 	}
@@ -363,9 +363,9 @@ func TestSchemaVersionOlder(t *testing.T) {
 
 	_, err = Open(path)
 	if err == nil {
-		t.Fatal("Open succeeded on schema 11, want error")
+		t.Fatal("Open succeeded on a database without a schema, want error")
 	}
-	want := fmt.Sprintf("Syncter database schema 11 is older than %d and cannot be opened; it was not changed", SupportedSchemaVersion)
+	want := fmt.Sprintf("the Syncter database is not complete (schema 0, needed %d); start the Syncter app, then try again", SupportedSchemaVersion)
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %q, want it to contain %q", err, want)
 	}
@@ -651,99 +651,6 @@ func TestSaveSyncConflict(t *testing.T) {
 	}
 }
 
-func TestUpdateRepositoryRcloneConfig(t *testing.T) {
-	path := newTestDB(t)
-
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("raw open: %v", err)
-	}
-	if _, err := raw.Exec(
-		`INSERT INTO repositories (id, name, path, password, remote_name)
-		 VALUES (?, ?, ?, ?, ?)`,
-		"repo-1", "Backup", "  /srv/backup  ", "", "  b2  "); err != nil {
-		raw.Close()
-		t.Fatalf("raw insert: %v", err)
-	}
-	if err := raw.Close(); err != nil {
-		t.Fatalf("raw close: %v", err)
-	}
-
-	s := mustOpen(t, path)
-
-	ok, err := s.UpdateRepositoryRcloneConfig("b2", "/srv/backup", "[remote]\ntype = s3")
-	if err != nil {
-		t.Fatalf("UpdateRepositoryRcloneConfig: %v", err)
-	}
-	if !ok {
-		t.Fatal("UpdateRepositoryRcloneConfig matched no row, want true")
-	}
-	var config string
-	if err := s.db.QueryRow(
-		`SELECT rclone_config FROM repositories WHERE id = 'repo-1'`,
-	).Scan(&config); err != nil {
-		t.Fatalf("read rclone_config: %v", err)
-	}
-	if config != "[remote]\ntype = s3" {
-		t.Errorf("rclone_config = %q, want the written config", config)
-	}
-
-	ok, err = s.UpdateRepositoryRcloneConfig("nope", "/srv/backup", "x")
-	if err != nil {
-		t.Fatalf("UpdateRepositoryRcloneConfig (no match): %v", err)
-	}
-	if ok {
-		t.Error("UpdateRepositoryRcloneConfig(no match) = true, want false")
-	}
-}
-
-func TestConnectionRcloneConfigUpdate(t *testing.T) {
-	path := newTestDB(t)
-
-	raw, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatalf("raw open: %v", err)
-	}
-	if _, err := raw.Exec(
-		`INSERT INTO connections
-			(id, provider, display_name, rclone_config, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		"conn-1", "google", "Google", `{"token":"old"}`, int64(1), int64(1)); err != nil {
-		raw.Close()
-		t.Fatalf("raw insert: %v", err)
-	}
-	if err := raw.Close(); err != nil {
-		t.Fatalf("raw close: %v", err)
-	}
-
-	s := mustOpen(t, path)
-
-	got, err := s.ConnectionRcloneConfig("conn-1")
-	if err != nil {
-		t.Fatalf("ConnectionRcloneConfig: %v", err)
-	}
-	if got != `{"token":"old"}` {
-		t.Errorf("ConnectionRcloneConfig = %q, want old token", got)
-	}
-	if _, err := s.ConnectionRcloneConfig("nope"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("ConnectionRcloneConfig(missing) err = %v, want ErrNotFound", err)
-	}
-
-	if err := s.UpdateConnectionRcloneConfig("conn-1", `{"token":"new"}`); err != nil {
-		t.Fatalf("UpdateConnectionRcloneConfig: %v", err)
-	}
-	got, err = s.ConnectionRcloneConfig("conn-1")
-	if err != nil {
-		t.Fatalf("ConnectionRcloneConfig after update: %v", err)
-	}
-	if got != `{"token":"new"}` {
-		t.Errorf("ConnectionRcloneConfig = %q, want new token", got)
-	}
-	if err := s.UpdateConnectionRcloneConfig("nope", "x"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("UpdateConnectionRcloneConfig(missing) err = %v, want ErrNotFound", err)
-	}
-}
-
 func TestRemoveRepositorySnapshotData(t *testing.T) {
 	path := newTestDB(t)
 
@@ -904,11 +811,11 @@ func TestSaveSyncPairRoundTrip(t *testing.T) {
 			`[{"kind":"remote","connectionId":"conn-1","remoteName":"conn-1","path":"b","localPath":null}]`),
 		LastRunID: "run-1", UpdatedAt: 1000,
 		IncludeSourceFolder: false,
-		Filters: json.RawMessage(`["*.tmp"]`), DebounceSeconds: 7,
+		Filters:             json.RawMessage(`["*.tmp"]`), DebounceSeconds: 7,
 		ConflictPolicy: "keep", ConflictSuffix: ".x",
 		MaxDeleteCount: 5, MaxDeletePercent: 12.5,
 		TrashEnabled: false, TrashPath: "t", TrashRetentionDays: 3,
-		EncryptionMode: "none",
+		EncryptionMode:    "none",
 		NetworkConstraint: "lan", BatteryAware: false, ChargingOnly: true,
 		NeedsResync: true, CreatedAt: 1000,
 		ExcludeJSON: json.RawMessage(`{"entries":[{"kind":"path","value":"/a/secret"}],"follow_gitignore":false,"follow_stignore":true}`),

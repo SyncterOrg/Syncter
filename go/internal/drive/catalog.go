@@ -87,7 +87,7 @@ func (c *storeCatalog) PairSides(ctx context.Context, key string) ([]Named, erro
 							return err
 						}
 					}
-					base = connectionName(conns, PairRemote(ep))
+					base = connectionName(conns, ep.RemoteName)
 				}
 				out = append(out, Named{Name: base + tag, Key: SideKey(letter, i)})
 			}
@@ -106,13 +106,9 @@ func sideBaseName(ep PairEndpoint) string {
 		}
 		return ""
 	}
-	folder := ep.LocalPath
-	if folder == "" {
-		folder = ep.Path
-	}
 	// A local side at a disk root has no folder name to show.
-	base := filepath.Base(folder)
-	if folder == "" || base == "." || base == "/" || base == string(filepath.Separator) || strings.HasSuffix(base, ":") {
+	base := filepath.Base(ep.LocalPath)
+	if ep.LocalPath == "" || base == "." || base == "/" || base == string(filepath.Separator) || strings.HasSuffix(base, ":") {
 		return "This device"
 	}
 	return base
@@ -202,19 +198,10 @@ func findRepository(d *Drive, key string) (store.Repository, bool, error) {
 // PairEndpoint is one source or destination of a sync pair as the app stores
 // it. A remote side names its connection; a local side names a folder.
 type PairEndpoint struct {
-	Kind         string `json:"kind"`
-	ConnectionID string `json:"connectionId"`
-	RemoteName   string `json:"remoteName"`
-	Path         string `json:"path"`
-	LocalPath    string `json:"localPath"`
-}
-
-// PairRemote is the rclone remote name of a remote side: its connection ID.
-func PairRemote(ep PairEndpoint) string {
-	if ep.RemoteName != "" {
-		return ep.RemoteName
-	}
-	return ep.ConnectionID
+	Kind       string `json:"kind"`
+	RemoteName string `json:"remoteName"`
+	Path       string `json:"path"`
+	LocalPath  string `json:"localPath"`
 }
 
 // SideKey is the key of one side of a pair: "a" for a source, "b" for a

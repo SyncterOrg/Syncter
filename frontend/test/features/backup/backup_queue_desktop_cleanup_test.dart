@@ -25,7 +25,6 @@ class _FakeSchedulerFfi implements SchedulerFfi {
       case 'SyncterSchedulerState':
         return _envelope({
           'running': true,
-          'mode': 'desktop',
           'lease': 'held',
           'waitingCleanups': waiting,
         });

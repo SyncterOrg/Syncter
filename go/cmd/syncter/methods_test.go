@@ -125,9 +125,9 @@ func TestMergeRepoTargetSkipsAccountMethods(t *testing.T) {
 	}
 }
 
-// removedPasswordExports are the exports that took a restic password, by name.
-// Their ID-based twins replace them on every public surface.
-var removedPasswordExports = []string{
+// passwordFunctions are the engine functions that take a restic password. Only
+// their ID-based twins are public.
+var passwordFunctions = []string{
 	"ResticCheck", "ResticCheckAdvanced", "RcloneListDir", "RcloneExtractFile",
 	"RcloneExtractFileWithProgress", "RcloneExtractSelection", "RcloneRestore",
 	"RcloneRestoreAdvanced", "RcloneBackup", "RcloneBackupAdvanced", "RcloneInit",
@@ -136,7 +136,7 @@ var removedPasswordExports = []string{
 	"ResticRepairIndex", "ResticPrune", "ResticPruneAdvanced", "ResticListKeys",
 	"ResticAddKey", "ResticRemoveKey", "ResticRepairSnapshots", "ResticCopy",
 	"RcloneDiffSnapshots", "RcloneRewriteSnapshot", "ResticUnlock",
-	"RcloneExportSnapshotArchive", "ResticUpgradeRepositoryLayout",
+	"RcloneExportSnapshotArchive",
 }
 
 // passwordExceptions are the public calls that still take a secret the person
@@ -241,9 +241,9 @@ func TestPasswordSurfaceIsGone(t *testing.T) {
 	if len(passwordFieldViolations(t, map[string]string{"ResticCheckAdvanced": "ResticCheckAdvanced"})) == 0 {
 		t.Fatal("password scan found nothing in ResticCheckAdvanced")
 	}
-	for _, name := range removedPasswordExports {
+	for _, name := range passwordFunctions {
 		if _, ok := methods[name]; ok {
-			t.Errorf("removed export %s is still in the call table", name)
+			t.Errorf("%s takes a password and is in the call table", name)
 		}
 	}
 	entries := map[string]string{}
@@ -259,13 +259,13 @@ func TestPasswordSurfaceIsGone(t *testing.T) {
 		t.Fatalf("read exports: %v", err)
 	}
 	exportRe := regexp.MustCompile(`^//export\s+(\w+)`)
-	removed := map[string]bool{}
-	for _, name := range removedPasswordExports {
-		removed[name] = true
+	takesPassword := map[string]bool{}
+	for _, name := range passwordFunctions {
+		takesPassword[name] = true
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
-		if m := exportRe.FindStringSubmatch(line); m != nil && removed[m[1]] {
-			t.Errorf("FFI still exports %s", m[1])
+		if m := exportRe.FindStringSubmatch(line); m != nil && takesPassword[m[1]] {
+			t.Errorf("FFI exports %s, which takes a password", m[1])
 		}
 	}
 	if !strings.Contains(string(raw), "func ResticCheckByBackup(backupID *C.char)") {

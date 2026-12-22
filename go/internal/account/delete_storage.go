@@ -13,10 +13,10 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// accountDeleteDirs are the repository directories of both layouts, in the order
+// accountDeleteDirs are the directories of a repository, in the order
 // they are emptied. The keys and the config file go last, so an interrupted
 // deletion can still be opened and finished.
-var accountDeleteDirs = []string{"data", "snapshots", "snapshot", "index", "locks", "lock", "keys", "key"}
+var accountDeleteDirs = []string{"data", "snapshots", "index", "locks", "keys"}
 
 // A repository names its files by their SHA-256; an unfinished upload adds an
 // ending to that name. Pack files sit in directories of two hex digits.

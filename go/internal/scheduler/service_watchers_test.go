@@ -58,7 +58,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 	}
 
 	rawA, _ := json.Marshal(map[string]any{
-		"mode": "backup", "trigger": "onFileChange",
+		"trigger":     "onFileChange",
 		"syncSources": []string{rootA}, "debounceSeconds": 10,
 	})
 	setPolicy(t, st, "repo-1", string(rawA))
@@ -69,7 +69,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 	})
 
 	rawB, _ := json.Marshal(map[string]any{
-		"mode": "backup", "trigger": "onFileChange",
+		"trigger":     "onFileChange",
 		"syncSources": []string{rootB}, "debounceSeconds": 30,
 	})
 	setPolicy(t, st, "repo-1", string(rawB))
@@ -82,8 +82,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources: json.RawMessage(`[{"kind":"local","path":"` + filepath.ToSlash(rootA) +
-			`","localPath":"` + filepath.ToSlash(rootA) + `"}]`),
+		Sources:         json.RawMessage(`[{"kind":"local","localPath":"` + filepath.ToSlash(rootA) + `"}]`),
 		DebounceSeconds: 7,
 		UpdatedAt:       time.Now().UnixMilli(),
 	})
@@ -140,7 +139,7 @@ func TestServiceWaitingForLeaseRunsNoWatchers(t *testing.T) {
 	addRepository(t, st, "repo-1")
 	root := t.TempDir()
 	raw, _ := json.Marshal(map[string]any{
-		"mode": "backup", "trigger": "onFileChange",
+		"trigger":     "onFileChange",
 		"syncSources": []string{root}, "debounceSeconds": 10,
 	})
 	setPolicy(t, st, "repo-1", string(raw))
@@ -185,15 +184,14 @@ func TestServiceStopStopsEveryWatcher(t *testing.T) {
 	addRepository(t, st, "repo-1")
 	root := t.TempDir()
 	raw, _ := json.Marshal(map[string]any{
-		"mode": "backup", "trigger": "onFileChange",
+		"trigger":     "onFileChange",
 		"syncSources": []string{root}, "debounceSeconds": 10,
 	})
 	setPolicy(t, st, "repo-1", string(raw))
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources: json.RawMessage(`[{"kind":"local","path":"` + filepath.ToSlash(root) +
-			`","localPath":"` + filepath.ToSlash(root) + `"}]`),
+		Sources:         json.RawMessage(`[{"kind":"local","localPath":"` + filepath.ToSlash(root) + `"}]`),
 		DebounceSeconds: 5,
 		UpdatedAt:       time.Now().UnixMilli(),
 	})
@@ -240,7 +238,7 @@ func TestServiceFileChangeQueuesAndRunsBackup(t *testing.T) {
 	}, true)
 	addRepository(t, st, "repo-1")
 	raw, _ := json.Marshal(map[string]any{
-		"mode": "backup", "trigger": "onFileChange",
+		"trigger":     "onFileChange",
 		"syncSources": []string{root}, "debounceSeconds": 2,
 	})
 	setPolicy(t, st, "repo-1", string(raw))
@@ -294,7 +292,7 @@ func TestExcludedServiceWatchPathDoesNotQueueBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(map[string]any{
-		"mode": "backup", "trigger": "onFileChange",
+		"trigger":     "onFileChange",
 		"syncSources": []string{root}, "debounceSeconds": 2,
 	})
 	setPolicy(t, st, "repo-1", string(raw))
@@ -332,7 +330,7 @@ func TestServiceReportsWatchSetupFailure(t *testing.T) {
 	addRepository(t, st, "repo-1")
 	missing := filepath.Join(t.TempDir(), "missing")
 	raw, _ := json.Marshal(map[string]any{
-		"mode": "backup", "trigger": "onFileChange",
+		"trigger":     "onFileChange",
 		"syncSources": []string{missing}, "debounceSeconds": 10,
 	})
 	setPolicy(t, st, "repo-1", string(raw))
@@ -358,7 +356,7 @@ func TestServiceWatchersLeaveNoGoroutines(t *testing.T) {
 	}, true)
 	addRepository(t, st, "repo-1")
 	raw, _ := json.Marshal(map[string]any{
-		"mode": "backup", "trigger": "onFileChange",
+		"trigger":     "onFileChange",
 		"syncSources": []string{root}, "debounceSeconds": 10,
 	})
 	setPolicy(t, st, "repo-1", string(raw))

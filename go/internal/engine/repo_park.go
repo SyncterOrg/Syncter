@@ -141,7 +141,7 @@ func renewRemoteConnections(remote string) {
 	}
 	renewed, err := backend.NewRcloneBackend(context.Background(), remote, path)
 	if err != nil {
-		debuglog.Printf("[RcloneRegisterRemote] reconnect: %v", err)
+		debuglog.Printf("[RenewConnections] reconnect: %v", err)
 		return
 	}
 	repoStateMu.Lock()

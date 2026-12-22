@@ -315,7 +315,7 @@ type syncPrewalkResult struct {
 }
 
 // prewalkLocalSyncTree walks a local sync root, evaluating the ignore matcher
-// on every entry and collecting only files the rules and legacy filter let
+// on every entry and collecting only files the rules and the rclone filter let
 // through. Excluded directories are not descended into.
 //
 // probe, when not nil, is called for every regular file that passes the
@@ -533,8 +533,8 @@ func prewalkRemoteSyncTree(
 // copy that is still running builds its result.
 const unfinishedItems = ".syncter-*.partial"
 
-// buildSyncFilter leaves out unfinished items, then what the legacy rclone
-// filter rules name, then the trash.
+// buildSyncFilter leaves out unfinished items, then what the pair's
+// rclone filter rules name, then the trash.
 func buildSyncFilter(req *syncStartRequest) (*filter.Filter, error) {
 	parsedFilter, err := filter.NewFilter(nil)
 	if err != nil {

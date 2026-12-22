@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/rclone/rclone/cmd/bisync"
 )
 
@@ -502,14 +503,14 @@ func TestSyncManagerFailureAndPanic(t *testing.T) {
 
 	t.Run("runner panic", func(t *testing.T) {
 		manager := newSyncRunManager(&fakeSyncRunner{run: func(ctx context.Context, req *syncStartRequest, reporter syncReporter) error {
-			panic("test panic")
+			panic("cannot read top-secret-value")
 		}})
 		runID, err := manager.Start(validSyncRequestJSON(t, nil))
 		if err != nil {
 			t.Fatalf("Start() error = %v", err)
 		}
 		snapshot := waitForSyncStatus(t, manager, runID, syncStatusFailed)
-		if !strings.Contains(snapshot.Error, "panic") {
+		if snapshot.Error != crash.Code+": "+crash.Message {
 			t.Fatalf("panic error = %q", snapshot.Error)
 		}
 	})

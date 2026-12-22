@@ -51,9 +51,6 @@ func DatabasePath() string { return filepath.Join(DataDir(), "syncter.sqlite") }
 // VaultPath returns the path of the encrypted vault file.
 func VaultPath() string { return filepath.Join(DataDir(), "syncter-vault.json") }
 
-// ControlPath returns the path of the control file.
-func ControlPath() string { return filepath.Join(DataDir(), "control.json") }
-
 // CacheDir returns the directory for cached data.
 func CacheDir() string {
 	if dir, err := os.UserCacheDir(); err == nil {

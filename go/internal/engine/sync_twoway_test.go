@@ -5,15 +5,18 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/rclone/rclone/fs"
 	fsconfig "github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/fs/filter"
+	rclonelog "github.com/rclone/rclone/fs/log"
 )
 
 func runSync(t *testing.T, req *syncStartRequest) error {
@@ -294,13 +297,11 @@ func TestTwoWayEncryptedDestinationMoved(t *testing.T) {
 		if err := os.MkdirAll(base, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if out := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": map[string]string{
+		registerTestRemote(t, remote, map[string]string{
 			"type": "crypt", "remote": "local:" + base, "password": "some password value",
 			"filename_encryption": "standard", "directory_name_encryption": "true",
 			"filename_encoding": "base64", "suffix": "none",
-		}})); !strings.Contains(out, `"success":true`) {
-			t.Fatal(out)
-		}
+		})
 	}
 	fsconfig.FileSetValue("local", "type", "local")
 	t.Cleanup(func() { fsconfig.DeleteRemote("local") })
@@ -331,12 +332,10 @@ func TestTwoWayEncryptedDestinationEmptied(t *testing.T) {
 	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
 	cloud := filepath.Join(root, "cloud")
 	emptySyncDir(t, cloud)
-	if out := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": map[string]string{
+	registerTestRemote(t, remote, map[string]string{
 		"type": "crypt", "remote": cloud, "password": "some password value",
 		"filename_encryption": "off", "directory_name_encryption": "false", "suffix": "none",
-	}})); !strings.Contains(out, `"success":true`) {
-		t.Fatal(out)
-	}
+	})
 	request := func(id string) *syncStartRequest {
 		req := withTrash(newReq(id))
 		req.Destinations = []syncEndpoint{{Remote: remote}}
@@ -705,4 +704,35 @@ func TestRunningRestoreIsLeftAlone(t *testing.T) {
 		mustSync(t, withTrash(syncRequestFor(syncModeMirror, src, dst, "mirror", nil)))
 		wantFiles(t, dst, partial+"/half.txt", "a.txt")
 	})
+}
+
+// A first run makes the folder it copies into. The dry run says what it would
+// copy there and makes nothing.
+func TestTwoWayDryRunIntoAMissingFolder(t *testing.T) {
+	_, left, right, _, _, newReq := newTwoWayPair(t)
+	writeSyncFiles(t, left, "a.txt", "sub/b.txt")
+	var mu sync.Mutex
+	var log strings.Builder
+	rclonelog.Handler.SetOutput(func(_ slog.Level, text string) {
+		mu.Lock()
+		defer mu.Unlock()
+		log.WriteString(text)
+	})
+	defer rclonelog.Handler.ResetOutput()
+	dry := newReq("prime-dry")
+	dry.DryRun = true
+	mustSync(t, dry)
+	mu.Lock()
+	said := log.String()
+	mu.Unlock()
+	for _, name := range []string{"a.txt", "sub/b.txt"} {
+		if !strings.Contains(said, name+": Skipped copy") {
+			t.Errorf("the dry run does not name %s: %s", name, said)
+		}
+	}
+	if _, err := os.Stat(right); !os.IsNotExist(err) {
+		t.Fatalf("the dry run made the folder (%v)", err)
+	}
+	mustSync(t, newReq("prime"))
+	wantFiles(t, right, "a.txt", "sub/b.txt")
 }

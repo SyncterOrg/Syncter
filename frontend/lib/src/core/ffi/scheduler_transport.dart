@@ -97,11 +97,9 @@ class SchedulerTransport {
     );
   }
 
-  SchedulerStartResult start(SchedulerPaths paths, {String mode = 'desktop'}) {
-    final json = paths.toJson();
-    if (mode.isNotEmpty) json['mode'] = mode;
+  SchedulerStartResult start(SchedulerPaths paths) {
     return SchedulerStartResult.fromJson(
-      _invoke('SyncterSchedulerStart', json),
+      _invoke('SyncterSchedulerStart', paths.toJson()),
     );
   }
 

@@ -121,13 +121,6 @@ typedef ResticPruneAdvanced = Pointer<Utf8> Function(Pointer<Utf8> input);
 typedef RcloneDisconnectFunc = Pointer<Utf8> Function();
 typedef RcloneDisconnect = Pointer<Utf8> Function();
 
-typedef RcloneUpdateOptimizationSettingsFunc = Pointer<Utf8> Function(
-  Pointer<Utf8> inputJSON,
-);
-typedef RcloneUpdateOptimizationSettings = Pointer<Utf8> Function(
-  Pointer<Utf8> inputJSON,
-);
-
 typedef RcloneListDirFunc = Pointer<Utf8> Function(
   Pointer<Utf8> snapshotID,
   Pointer<Utf8> browseDir,
@@ -616,13 +609,6 @@ class FFIBridge {
   static final RcloneDisconnect _rcloneDisconnect = _lib
       .lookup<NativeFunction<RcloneDisconnectFunc>>('RcloneDisconnect')
       .asFunction<RcloneDisconnect>();
-
-  static final RcloneUpdateOptimizationSettings
-  _rcloneUpdateOptimizationSettings = _lib
-      .lookup<NativeFunction<RcloneUpdateOptimizationSettingsFunc>>(
-        'RcloneUpdateOptimizationSettings',
-      )
-      .asFunction<RcloneUpdateOptimizationSettings>();
 
   // Lookup for getExtractProgress (lightweight, direct call)
   static final RcloneGetExtractProgressDart _rcloneGetExtractProgress = _lib
@@ -1677,26 +1663,6 @@ class FFIBridge {
     } catch (e, st) {
       _ffiLogError('RcloneExtractFileByBackup', e, st);
       rethrow;
-    }
-  }
-
-  static Future<Map<String, dynamic>> updateOptimizationSettings({
-    required int browseCacheMemoryCapMB,
-  }) async {
-    final config = {'browseCacheMemoryCapMB': browseCacheMemoryCapMB};
-    _ffiLogCall('RcloneUpdateOptimizationSettings', config);
-    final configJson = jsonEncode(config);
-    final configPtr = configJson.toNativeUtf8();
-    try {
-      final resultPtr = _rcloneUpdateOptimizationSettings(configPtr);
-      final result = _decodeJsonResponse(resultPtr);
-      _ffiLogResult('RcloneUpdateOptimizationSettings', result);
-      return result;
-    } catch (e, st) {
-      _ffiLogError('RcloneUpdateOptimizationSettings', e, st);
-      rethrow;
-    } finally {
-      _freeFfiInput(configPtr);
     }
   }
 

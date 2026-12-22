@@ -250,7 +250,7 @@ def run_target(args, target):
         ffi.call_json("SyncterConfigure", {"cache_dir": str(cache_dir), "debug_logging": bool(args.debug)})
         remote, config, repo_path = target_config(target, run_id, workdir)
         if config:
-            ffi.call_json("RcloneRegisterRemote", {"remoteName": remote, "config": config})
+            ffi.call_json("KeyStoreRegisterLogin", {"remoteName": remote, "config": config})
 
         rec = Recorder()
         backup_req = {"sources": [str(data_dir)], "backupId": backup_id, "tags": [], "include_patterns": [],
@@ -364,7 +364,7 @@ def reopen_main():
     ffi.call_json("AccountOpenVault", spec["vault"])
     # rclone's config lives in the library's memory, so a new process registers again.
     if spec["config"]:
-        ffi.call_json("RcloneRegisterRemote", {"remoteName": spec["remote"], "config": spec["config"]})
+        ffi.call_json("RcloneRegisterRemoteByLogin", {"remoteName": spec["remote"]})
     rec = Recorder()
     backup_id = spec["backupId"]
     sys.stdout = sys.stderr  # keep stdout for the JSON result

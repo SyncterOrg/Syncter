@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
-	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -23,17 +23,15 @@ type registerRemoteInput struct {
 }
 
 type invokeRequest struct {
-	RemoteName             string            `json:"remoteName"`
-	Remote                 string            `json:"remote"`
-	Path                   string            `json:"path"`
-	Password               string            `json:"password"`
-	SnapshotID             string            `json:"snapshotID"`
-	SnapshotIDs            []string          `json:"snapshotIDs"`
-	BrowseDir              string            `json:"browseDir"`
-	FilePath               string            `json:"filePath"`
-	ParentTreeID           string            `json:"parentTreeId"`
-	ConfigMap              map[string]string `json:"config"`
-	BrowseCacheMemoryCapMB int               `json:"browseCacheMemoryCapMB"`
+	RemoteName   string   `json:"remoteName"`
+	Remote       string   `json:"remote"`
+	Path         string   `json:"path"`
+	Password     string   `json:"password"`
+	SnapshotID   string   `json:"snapshotID"`
+	SnapshotIDs  []string `json:"snapshotIDs"`
+	BrowseDir    string   `json:"browseDir"`
+	FilePath     string   `json:"filePath"`
+	ParentTreeID string   `json:"parentTreeId"`
 }
 
 var jsFunctions []js.Func
@@ -108,7 +106,8 @@ func invokePromise(method, payload string) js.Value {
 		go func() {
 			defer func() {
 				if recovered := recover(); recovered != nil {
-					reject.Invoke(fmt.Sprintf("wasm panic in %s: %v", method, recovered))
+					crash.Log("web "+method, recovered)
+					reject.Invoke(crash.Message)
 				}
 			}()
 			resolve.Invoke(invoke(method, payload))
@@ -129,12 +128,8 @@ func invoke(method, payload string) (result string) {
 			// operation errors. Without a named result, assigning to the local
 			// payload here would recover the panic but return an empty string,
 			// causing the Dart bridge to fail later while decoding JSON.
-			result = encodeResponseJSON(
-				false,
-				nil,
-				fmt.Sprintf("wasm panic in %s: %v", method, recovered),
-				"GO_PANIC",
-			)
+			crash.Log("web "+method, recovered)
+			result = encodeResponseJSON(false, nil, crash.Message, crash.Code)
 		}
 	}()
 	// Write back a login token that rclone refreshed during this call.
@@ -185,7 +180,7 @@ func invoke(method, payload string) (result string) {
 	switch method {
 	case "connect":
 		return connectFromJSON(payload)
-	case "prune", "pruneAdvanced":
+	case "pruneAdvanced":
 		return pruneFromJSON(payload)
 	case "listSnapshots":
 		return listSnapshotsJSON()
@@ -217,10 +212,6 @@ func invoke(method, payload string) (result string) {
 		return cancelOperationFromJSON(payload)
 	case "configure":
 		return configureFromJSON(payload)
-	case "repositoryLayout":
-		return repositoryLayoutJSON()
-	case "upgradeRepositoryLayout":
-		return upgradeRepositoryLayoutFromJSON(payload)
 	case "disconnect":
 		return disconnectJSON()
 	case "initRepository":
@@ -241,15 +232,11 @@ func invoke(method, payload string) (result string) {
 		return getExtractProgressJSON()
 	case "getRepoStats":
 		return getRepoStatsFromJSON(payload)
-	case "updateOptimizationSettings":
-		return updateOptimizationSettingsFromJSON(payload)
 	case "unlockRepository":
 		return unlockFromJSON(payload)
-	case "locationsReadFile":
-		return locationsReadFileFromJSON(payload)
 	default:
-		if filesB7Methods[method] {
-			return filesB7Unsupported()
+		if filesUnsupportedMethods[method] {
+			return filesUnsupported()
 		}
 		return encodeResponseJSON(false, nil, fmt.Sprintf("unknown wasm method: %s", method), "UNKNOWN_METHOD")
 	}
@@ -266,11 +253,8 @@ func decodeRequest(payload string) (invokeRequest, error) {
 	return req, nil
 }
 
-func normalizeRemoteName(remoteName, fallback string) string {
+func normalizeRemoteName(remoteName string) string {
 	value := strings.TrimSpace(remoteName)
-	if value == "" {
-		value = strings.TrimSpace(fallback)
-	}
 	if value == "" {
 		value = "local"
 	}
@@ -295,7 +279,7 @@ func connectFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, "path is required", "INVALID_INPUT")
 	}
 
-	effectiveRemote := normalizeRemoteName(req.RemoteName, req.Remote)
+	effectiveRemote := normalizeRemoteName(req.RemoteName)
 	if effectiveRemote == "local" {
 		return localWebUnsupportedResponse()
 	}
@@ -435,7 +419,7 @@ func initRepositoryFromJSON(payload string) string {
 	}
 
 	ctx := context.Background()
-	effectiveRemote := normalizeRemoteName(req.Remote, req.RemoteName)
+	effectiveRemote := normalizeRemoteName(req.Remote)
 	if effectiveRemote == "local" {
 		return localWebUnsupportedResponse()
 	}
@@ -606,13 +590,4 @@ func getRepoStatsFromJSON(payload string) (out string) {
 		"compression_space_saving":      stats.CompressionSpaceSaving,
 		"compression_ratio":             stats.CompressionRatio,
 	}, "", "")
-}
-
-func updateOptimizationSettingsFromJSON(payload string) string {
-	req, err := decodeRequest(payload)
-	if err != nil {
-		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid settings: %v", err), "INVALID_INPUT")
-	}
-	rclone.SetBrowseCacheMemoryCap(req.BrowseCacheMemoryCapMB)
-	return encodeResponseJSON(true, map[string]interface{}{"browseCacheMemoryCapMB": req.BrowseCacheMemoryCapMB}, "", "")
 }

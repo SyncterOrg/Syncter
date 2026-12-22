@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
@@ -23,7 +24,6 @@ import (
 // Policy is the part of the app's SyncPolicy JSON (app_preferences key
 // "sync_policy::<repositoryId>") the daemon needs.
 type Policy struct {
-	Mode           string   `json:"mode"`
 	Trigger        string   `json:"trigger"`
 	CronExpression string   `json:"cronExpression"`
 	SyncSources    []string `json:"syncSources"`
@@ -161,10 +161,7 @@ func (q *Queue) EvaluateTriggers(ctx context.Context, triggers ...string) error 
 			continue // an unreadable policy is skipped, as in the app
 		}
 		trigger := normaliseTrigger(p.Trigger)
-		// Shortcut: only backup schedules run on their own. One-way and
-		// two-way schedules stay manual until that path is reviewed, and a
-		// blank trigger is the app's "manual".
-		if !allowed[trigger] || normaliseMode(p.Mode) != "backup" {
+		if !allowed[trigger] {
 			continue
 		}
 		if len(scheduledSources(p)) == 0 {
@@ -289,6 +286,15 @@ func (q *Queue) runQueuedJob(ctx context.Context, job store.SyncJob) (deferred b
 	return false, nil
 }
 
+// backUp runs the configured backup. A panic in it fails this job only.
+func (q *Queue) backUp(ctx context.Context, job store.SyncJob, repo store.Repository, sources []string) (res BackupResult, err error) {
+	defer crash.Catch("scheduled backup", &err)
+	if q.BackupJob != nil {
+		return q.BackupJob(ctx, job, repo, sources)
+	}
+	return q.Backup(ctx, repo, sources)
+}
+
 func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 	if job.SyncMode != "backup" {
 		return q.Store.MarkSyncJobFailed(job.ID,
@@ -319,6 +325,7 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
+		defer crash.Guard("pause check")
 		q.watchPause(runCtx, job.ID, cancel)
 	}()
 	defer func() {
@@ -328,12 +335,7 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 			q.OnJobEnd(job)
 		}
 	}()
-	var res BackupResult
-	if q.BackupJob != nil {
-		res, err = q.BackupJob(runCtx, job, repo, sources)
-	} else {
-		res, err = q.Backup(runCtx, repo, sources)
-	}
+	res, err := q.backUp(runCtx, job, repo, sources)
 	if err != nil {
 		status := q.jobStatus(job.ID)
 		switch {
@@ -546,15 +548,6 @@ func (q *Queue) policy(repositoryID string) Policy {
 		q.logf("decode sync policy for %s: %v", repositoryID, err)
 	}
 	return p
-}
-
-// normaliseMode mirrors SyncPolicy.fromJson: mode is "backup" unless it is
-// "oneWay" or "twoWay".
-func normaliseMode(v string) string {
-	if v == "oneWay" || v == "twoWay" {
-		return v
-	}
-	return "backup"
 }
 
 // normaliseTrigger mirrors SyncPolicy.fromJson: "scheduled", "onFileChange"

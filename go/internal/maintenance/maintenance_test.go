@@ -7,14 +7,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
-const duePolicy = `{"mode":"backup","trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`
+const duePolicy = `{"trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`
 
 type fakeOps struct {
 	calls    []string
@@ -103,10 +105,10 @@ func TestParseRetention(t *testing.T) {
 	}
 
 	got := ParseRetention(json.RawMessage(
-		`{"hourly":3,"keepDaily":5,"autoPrune":true,"autoCheck":false,` +
+		`{"hourly":3,"daily":5,"autoCheck":false,` +
 			`"autoCleanup":true,"checkIntervalHours":24}`))
 	if got.Hourly != 3 || got.Daily != 5 || got.Yearly != 2 {
-		t.Errorf("keep counts = %+v, want hourly 3, legacy keepDaily 5, yearly default 2", got)
+		t.Errorf("keep counts = %+v, want hourly 3, daily 5, yearly default 2", got)
 	}
 	if got.AutoCheck || !got.AutoCleanup || got.CheckIntervalHours != 24 {
 		t.Errorf("switches = %+v, want autoCheck off, autoCleanup on, interval 24", got)
@@ -132,6 +134,27 @@ func TestEvaluateSkipsWhenNotDue(t *testing.T) {
 	}
 	if len(ops.calls) != 0 {
 		t.Errorf("calls = %v, want none", ops.calls)
+	}
+}
+
+// A last run far in the future was before the clock was turned back. Waiting for
+// the clock to catch up would stop every check and clean-up until then.
+func TestEvaluateRunsAfterTheClockWasTurnedBack(t *testing.T) {
+	st := newStore(t)
+	addRepository(t, st, "repo-1")
+	setPolicy(t, st, "repo-1", duePolicy)
+	future := strconv.FormatInt(time.Now().AddDate(1, 0, 0).UnixMilli(), 10)
+	for _, key := range []string{lastCheckKey("repo-1"), lastCleanupKey("repo-1")} {
+		if err := st.SetPreference(key, future); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops := &fakeOps{}
+	if err := (&Runner{Store: st, Ops: ops}).Evaluate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ops.calls, []string{"check", "forget", "prune"}) {
+		t.Errorf("calls = %v, want [check forget prune]", ops.calls)
 	}
 }
 
@@ -171,28 +194,12 @@ func TestEvaluateRunsDueMaintenance(t *testing.T) {
 	}
 }
 
-func TestEvaluateIgnoresLegacyAutoPrune(t *testing.T) {
-	st := newStore(t)
-	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"scheduled","retention":{"autoPrune":true,"autoCheck":false}}`)
-
-	ops := &fakeOps{}
-	runner := &Runner{Store: st, Ops: ops}
-	if err := runner.Evaluate(context.Background()); err != nil {
-		t.Fatalf("Evaluate: %v", err)
-	}
-	if len(ops.calls) != 0 {
-		t.Errorf("calls = %v, want none: autoPrune must not enable cleanup", ops.calls)
-	}
-}
-
 func TestEvaluateSkipsManualMissingAndBusyRepositories(t *testing.T) {
 	st := newStore(t)
 	addRepository(t, st, "repo-manual")
 	addRepository(t, st, "repo-active")
 	setPolicy(t, st, "repo-manual",
-		`{"mode":"backup","trigger":"manual","retention":{"autoCheck":true,"autoCleanup":true}}`)
+		`{"trigger":"manual","retention":{"autoCheck":true,"autoCleanup":true}}`)
 	// A schedule for a location that no longer exists.
 	setPolicy(t, st, "ghost", duePolicy)
 	setPolicy(t, st, "repo-active", duePolicy)
@@ -427,6 +434,59 @@ func TestEvaluateTriesALockedBackupAgainSoon(t *testing.T) {
 			now = now.Add(2 * time.Minute)
 			if calls := evaluate(); !slices.Contains(calls, step) {
 				t.Fatalf("calls at the retry = %v, want %s", calls, step)
+			}
+		})
+	}
+}
+
+// A panic in one step is that step's failure: it is recorded, it waits for its
+// next time, and the next backup gets its turn.
+func TestPanicInAStepIsItsFailure(t *testing.T) {
+	for _, step := range []string{"check", "forget", "prune"} {
+		t.Run(step, func(t *testing.T) {
+			st := newStore(t)
+			for _, id := range []string{"repo-1", "repo-2"} {
+				addRepository(t, st, id)
+				setPolicy(t, st, id, duePolicy)
+			}
+			explode := func(name string, repo store.Repository) {
+				if name == step && repo.ID == "repo-1" {
+					panic("cannot read top-secret-value")
+				}
+			}
+			ops := &fakeOps{
+				checkFn: func(_ context.Context, repo store.Repository) (bool, string, error) {
+					explode("check", repo)
+					return true, "", nil
+				},
+				forgetFn: func(_ context.Context, repo store.Repository, _ Retention) (int, error) {
+					explode("forget", repo)
+					return 0, nil
+				},
+				pruneFn: func(_ context.Context, repo store.Repository) error {
+					explode("prune", repo)
+					return nil
+				},
+			}
+			runner := &Runner{Store: st, Ops: ops}
+			if err := runner.Evaluate(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			status := map[string]string{}
+			for _, e := range ledgerEntries(t, st) {
+				id, _ := e["repositoryId"].(string)
+				status[id], _ = e["status"].(string)
+				detail, _ := e["detail"].(string)
+				if id == "repo-1" && (!strings.Contains(detail, crash.Code) || strings.Contains(detail, "top-secret-value")) {
+					t.Fatalf("detail = %q", detail)
+				}
+			}
+			if status["repo-1"] != "error" || status["repo-2"] != "success" {
+				t.Fatalf("status = %v", status)
+			}
+			ops.calls = nil
+			if err := runner.Evaluate(context.Background()); err != nil || len(ops.calls) != 0 {
+				t.Fatalf("a second round ran %v (%v)", ops.calls, err)
 			}
 		})
 	}

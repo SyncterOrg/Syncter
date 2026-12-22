@@ -588,6 +588,16 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.warning,
         details: details,
       );
+    case 'HOST_KEY_NOT_READ':
+      return UiErrorCopy(
+        code: code,
+        title: "Couldn't check this server",
+        message:
+            'Syncter did not send your password, because it could not check '
+            'the identity of this server. Check the address and try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
     case 'LOGIN_EXISTS':
       return UiErrorCopy(
         code: code,

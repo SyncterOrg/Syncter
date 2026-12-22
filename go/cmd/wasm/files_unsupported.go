@@ -2,10 +2,10 @@
 
 package main
 
-// filesB7Methods are the Files exports the web build does not offer: backup
+// filesUnsupportedMethods are the Files exports the web build does not offer: backup
 // versions, pins, sync and restore jobs and the name index need a device or a
 // backup view the web does not have.
-var filesB7Methods = map[string]bool{
+var filesUnsupportedMethods = map[string]bool{
 	"filesVersions":         true,
 	"filesVersionsCancel":   true,
 	"filesVersionsProgress": true,
@@ -26,7 +26,7 @@ var filesB7Methods = map[string]bool{
 	"locationsLiveItem":     true,
 }
 
-// filesB7Unsupported answers a Files export the web build does not have.
-func filesB7Unsupported() string {
+// filesUnsupported answers a Files export the web build does not have.
+func filesUnsupported() string {
 	return encodeResponseJSON(false, nil, "This feature is not available in the web app.", "UNSUPPORTED_PLATFORM")
 }

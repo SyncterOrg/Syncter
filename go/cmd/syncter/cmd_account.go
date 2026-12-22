@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/account"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -998,6 +999,7 @@ func writeAccountResult(out io.Writer, v any, lines [][2]string) error {
 // refreshAccountSession rotates the session of a signed-in computer. Failures
 // go to logf; their text never includes a key or token.
 func refreshAccountSession(c accountClient, logf func(string, ...any)) {
+	defer crash.Guard("account session")
 	st, err := c.Status()
 	if err != nil {
 		logf("account: %v", err)
@@ -1022,6 +1024,7 @@ func accountPassDue(last, now time.Time) bool {
 // key or from a device copy, and it sends keys to waiting devices. A device that
 // has no keys yet is not an error, so its waiting is not logged each minute.
 func syncAccountPass(c accountClient, logf func(string, ...any)) {
+	defer crash.Guard("team sync")
 	st, err := c.Status()
 	if err != nil {
 		logf("account: %v", err)

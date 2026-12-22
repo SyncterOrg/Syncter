@@ -16,7 +16,6 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
-import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_pushed_header.dart';
 import '../../../core/widgets/tone/tone_row.dart';
@@ -64,7 +63,6 @@ import 'command_line_row.dart';
 import 'desktop_background_section.dart';
 import 'security_screen.dart';
 import 'tone_form_widgets.dart';
-import '../../../core/widgets/tone/tone_progress.dart';
 
 /// Shown in About. Keep in sync with the `version` in `pubspec.yaml`.
 const _appVersion = '1.0.0';
@@ -208,11 +206,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           'In the background',
           'Keep running · Start at login',
         ),
-      (
-        _SettingsSection.advanced,
-        'Advanced',
-        'Default backup compression · Browse cache',
-      ),
+      (_SettingsSection.advanced, 'Advanced', 'Default backup compression'),
       if (isDesktopPlatform())
         (
           _SettingsSection.drive,
@@ -776,46 +770,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _showGlobalCompressionSheet(context, ref);
         },
       ),
-      ...defaultsAsync.when(
-        data: (defaults) => [
-          ToneListRow(
-            title: 'Browse cache',
-            subtitle:
-                'Up to ${defaults.browseCacheMemoryCapMB} MB kept in memory.',
-            minHeight: rowH,
-            onTap: () {
-              setState(() => _section = _SettingsSection.advanced);
-              _showMemoryCapSheet(
-                context,
-                ref,
-                defaults.browseCacheMemoryCapMB,
-              );
-            },
-          ),
-        ],
-        loading: () => const [
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-            child: ToneProgressBar(
-              indeterminate: true,
-              role: ToneRole.device,
-              height: 4,
-              semanticLabel: 'Loading browse cache settings',
-            ),
-          ),
-        ],
-        error: (error, _) => [
-          _InlineError(
-            message: uiErrorMessage(
-              error,
-              fallback:
-                  'The browse cache setting could not be loaded. '
-                  'Please try again.',
-            ),
-            onRetry: () => ref.invalidate(globalBackupDefaultsProvider),
-          ),
-        ],
-      ),
       if (bundledCommandLineTool case final tool?)
         CommandLineRow(tool: tool, minHeight: rowH),
     ];
@@ -1184,125 +1138,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
           );
         },
-      ),
-    );
-  }
-
-  Future<void> _showMemoryCapSheet(
-    BuildContext context,
-    WidgetRef ref,
-    int currentCap,
-  ) async {
-    final controller = TextEditingController(text: currentCap.toString());
-    var saving = false;
-    String? fieldError;
-    String? saveError;
-    await showToneSheet<void>(
-      context,
-      title: 'Browse cache',
-      subtitle:
-          'Syncter can keep recently viewed folders in memory so repeat '
-          'browsing is faster. Higher limits use more memory but reduce '
-          'loading.',
-      builder: (sheetContext) => ToneSheetControllerOwner(
-        controller: controller,
-        child: StatefulBuilder(
-          builder: (sheetContext, setSheetState) {
-            Future<void> save() async {
-              if (saving) return;
-              final val = int.tryParse(controller.text.trim());
-              if (val == null || val <= 0) {
-                setSheetState(() {
-                  fieldError = 'Enter a number greater than 0.';
-                  saveError = null;
-                });
-                return;
-              }
-              setSheetState(() {
-                saving = true;
-                fieldError = null;
-                saveError = null;
-              });
-              try {
-                await ref
-                    .read(backupDefaultsServiceProvider)
-                    .setBrowseCacheMemoryCap(val);
-                if (!sheetContext.mounted) return;
-                ref.invalidate(globalBackupDefaultsProvider);
-                Navigator.of(sheetContext).pop();
-              } on Object catch (error) {
-                if (!sheetContext.mounted) return;
-                setSheetState(() {
-                  saving = false;
-                  saveError = uiErrorMessage(
-                    error,
-                    fallback:
-                        'Could not save the memory limit. Please try again.',
-                  );
-                });
-              }
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ToneField(
-                  controller: controller,
-                  label: 'Memory limit',
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  textInputAction: TextInputAction.done,
-                  enabled: !saving,
-                  errorText: fieldError,
-                  trailing: Padding(
-                    padding: const EdgeInsets.only(right: 9),
-                    child: Text(
-                      'MB',
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
-                        color: context.mono.muted,
-                      ),
-                    ),
-                  ),
-                  onFieldSubmitted: (_) => save(),
-                ),
-                if (saveError != null) ...[
-                  const SizedBox(height: 12),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      saveError!,
-                      style: context.toneBody.copyWith(
-                        fontSize: 13,
-                        height: 18 / 13,
-                        color: ToneRole.rose.accent(
-                          Theme.of(context).brightness,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                ToneButton(
-                  label: 'Save',
-                  expand: true,
-                  loading: saving,
-                  onPressed: saving ? null : save,
-                ),
-                const SizedBox(height: 8),
-                ToneSheetGhostButton(
-                  label: 'Cancel',
-                  onPressed: saving
-                      ? null
-                      : () => Navigator.of(sheetContext).pop(),
-                ),
-              ],
-            );
-          },
-        ),
       ),
     );
   }

@@ -17,13 +17,13 @@ import (
 
 // endpoint is one side of a pair, decoded like SyncEndpoint.fromJson: kind
 // is "remote" only when the JSON says so, anything else is "local", and
-// missing strings are "".
+// missing strings are "". A remote side has RemoteName and Path, a local one
+// LocalPath.
 type endpoint struct {
-	Kind         string `json:"kind"`
-	ConnectionID string `json:"connectionId"`
-	RemoteName   string `json:"remoteName"`
-	Path         string `json:"path"`
-	LocalPath    string `json:"localPath"`
+	Kind       string `json:"kind"`
+	RemoteName string `json:"remoteName"`
+	Path       string `json:"path"`
+	LocalPath  string `json:"localPath"`
 }
 
 // decodeEndpoints decodes a stored sources/destinations JSON array.
@@ -148,17 +148,13 @@ func (r *Runner) encodeEndpoint(
 ) (map[string]any, error) {
 	if ep.Kind == "local" {
 		// Not trimmed: a folder name may start or end with a space.
-		path := ep.LocalPath
-		if strings.TrimSpace(path) == "" {
-			path = ep.Path
-		}
-		if strings.TrimSpace(path) == "" {
+		if strings.TrimSpace(ep.LocalPath) == "" {
 			return nil, &Error{
 				Code:    "EMPTY_SOURCE_PATH",
 				Message: "A local sync folder is missing.",
 			}
 		}
-		return map[string]any{"remote": "", "path": path}, nil
+		return map[string]any{"remote": "", "path": ep.LocalPath}, nil
 	}
 
 	remote, err := r.connectionRemote(ctx, ep, registered)
@@ -169,23 +165,19 @@ func (r *Runner) encodeEndpoint(
 }
 
 // connectionRemote registers the storage of a remote endpoint and returns its
-// rclone remote. The app names a connection by its row; a kept folder, made in
-// Files, names it by the token of its login.
+// rclone remote. A connection of the app has a row under that name. A folder kept
+// in Files may have none: its connection is known from its login only.
 func (r *Runner) connectionRemote(ctx context.Context, ep endpoint, registered map[string]struct{}) (string, error) {
 	remote := strings.TrimSpace(ep.RemoteName)
-	id := strings.TrimSpace(ep.ConnectionID)
-	if id == "" {
-		id = remote
-	}
-	if id == "" {
+	if remote == "" {
 		return "", &Error{
 			Code:    "REMOTE_NOT_CONFIGURED",
 			Message: "A remote sync endpoint is missing its connection.",
 		}
 	}
-	connection, err := r.Store.Connection(id)
+	connection, err := r.Store.Connection(remote)
 	if errors.Is(err, store.ErrNotFound) {
-		return r.loginRemote(id, remote)
+		return r.loginRemote(remote)
 	}
 	if err != nil {
 		return "", err
@@ -201,33 +193,26 @@ func (r *Runner) connectionRemote(ctx context.Context, ep endpoint, registered m
 			Message: "The backend connection has invalid rclone config.",
 		}
 	}
-	if err := r.registerRow(ctx, connection.ID, config); err != nil {
+	if err := r.registerRow(connection.ID, config); err != nil {
 		return "", engineError("CONNECTION_REGISTER_FAILED", err)
 	}
 	return connection.ID, nil
 }
 
-// loginRemote registers the login that an endpoint without a connection row
-// names: by its token, or by the name of its remote.
-func (r *Runner) loginRemote(id, remote string) (string, error) {
-	tokens := []string{id}
-	if remote != "" {
-		tokens = append(tokens, locations.ConnectionToken(remote))
+// loginRemote registers remote from its login.
+func (r *Runner) loginRemote(remote string) (string, error) {
+	name, err := engine.StoredLoginRemote(r.Vault, remote, locations.ConnectionToken(remote), false)
+	if err == nil {
+		return name, nil
 	}
-	for _, token := range tokens {
-		name, err := engine.StoredLoginRemote(r.Vault, remote, token, false)
-		if err == nil {
-			return name, nil
-		}
-		var ae *engine.AccessError
-		if !errors.As(err, &ae) || ae.Code != "LOGIN_NOT_FOUND" {
-			return "", engineError("CONNECTION_REGISTER_FAILED", err)
+	var ae *engine.AccessError
+	if errors.As(err, &ae) && ae.Code == "LOGIN_NOT_FOUND" {
+		return "", &Error{
+			Code:    "CONNECTION_NOT_FOUND",
+			Message: "Backend connection " + remote + " was not found.",
 		}
 	}
-	return "", &Error{
-		Code:    "CONNECTION_NOT_FOUND",
-		Message: "Backend connection " + id + " was not found.",
-	}
+	return "", engineError("CONNECTION_REGISTER_FAILED", err)
 }
 
 // encodeDestination ports FolderSyncRunner._encodeDestination: the base

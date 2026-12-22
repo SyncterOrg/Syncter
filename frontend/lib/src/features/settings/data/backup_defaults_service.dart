@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
-import '../../../core/ffi/bridge_platform.dart';
 import '../../dashboard/domain/repository_config.dart';
 
 const kBackupCompressionAuto = 'auto';
@@ -47,23 +46,17 @@ String backupCompressionLabel(String value) {
 
 class GlobalBackupDefaults {
   final String compression;
-  final int browseCacheMemoryCapMB;
 
-  const GlobalBackupDefaults({
-    this.compression = kBackupCompressionAuto,
-    this.browseCacheMemoryCapMB = 512,
-  });
+  const GlobalBackupDefaults({this.compression = kBackupCompressionAuto});
 
   factory GlobalBackupDefaults.fromJson(Map<String, dynamic> json) {
     return GlobalBackupDefaults(
       compression: normalizeBackupCompression(json['compression'] as String?),
-      browseCacheMemoryCapMB: json['browseCacheMemoryCapMB'] as int? ?? 512,
     );
   }
 
   Map<String, dynamic> toJson() => {
     'compression': normalizeBackupCompression(compression),
-    'browseCacheMemoryCapMB': browseCacheMemoryCapMB,
   };
 }
 
@@ -90,23 +83,12 @@ class BackupDefaultsService {
     }
 
     try {
-      final defaults = GlobalBackupDefaults.fromJson(
+      return GlobalBackupDefaults.fromJson(
         Map<String, dynamic>.from(jsonDecode(raw) as Map),
       );
-      try {
-        await _syncOptimizationSettings(defaults);
-      } catch (e) {
-        // ignore: avoid_print
-        print('[Settings] Failed to sync optimization settings on read: $e');
-      }
-      return defaults;
     } catch (_) {
       return const GlobalBackupDefaults();
     }
-  }
-
-  Future<void> updateGlobalDefaults(GlobalBackupDefaults defaults) {
-    return _updateDefaults(defaults);
   }
 
   Future<String> getGlobalCompression() async {
@@ -114,26 +96,12 @@ class BackupDefaultsService {
   }
 
   Future<void> setGlobalCompression(String value) async {
-    final current = await getGlobalDefaults();
-    await _updateDefaults(
-      GlobalBackupDefaults(
-        compression: normalizeBackupCompression(value),
-        browseCacheMemoryCapMB: current.browseCacheMemoryCapMB,
-      ),
+    await updateGlobalDefaults(
+      GlobalBackupDefaults(compression: normalizeBackupCompression(value)),
     );
   }
 
-  Future<void> setBrowseCacheMemoryCap(int capMB) async {
-    final current = await getGlobalDefaults();
-    await _updateDefaults(
-      GlobalBackupDefaults(
-        compression: current.compression,
-        browseCacheMemoryCapMB: capMB,
-      ),
-    );
-  }
-
-  Future<void> _updateDefaults(GlobalBackupDefaults defaults) async {
+  Future<void> updateGlobalDefaults(GlobalBackupDefaults defaults) async {
     await _database
         .into(_database.appPreferences)
         .insertOnConflictUpdate(
@@ -142,14 +110,6 @@ class BackupDefaultsService {
             value: jsonEncode(defaults.toJson()),
           ),
         );
-
-    // Sync to Go FFI
-    try {
-      await _syncOptimizationSettings(defaults);
-    } catch (e) {
-      // ignore: avoid_print
-      print('[Settings] Failed to sync optimization settings to Go: $e');
-    }
   }
 
   Future<String> resolveCompressionForRepository(
@@ -167,11 +127,5 @@ class BackupDefaultsService {
       _database.appPreferences,
     )..where((table) => table.key.equals(key))).getSingleOrNull();
     return row?.value;
-  }
-
-  Future<void> _syncOptimizationSettings(GlobalBackupDefaults defaults) async {
-    await FFIBridge.updateOptimizationSettings(
-      browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
-    );
   }
 }

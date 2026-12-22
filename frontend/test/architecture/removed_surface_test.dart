@@ -103,7 +103,6 @@ void main() {
       'RcloneListSnapshots',
       'RclonePublicShareLink',
       'RcloneRegisterRemoteByLogin',
-      'RcloneUpdateOptimizationSettings',
     };
     final names = RegExp(r"'((?:Restic|Rclone)\w+)'")
         .allMatches(File('lib/src/core/ffi/bridge.dart').readAsStringSync())

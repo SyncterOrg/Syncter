@@ -298,3 +298,33 @@ func TestUnreadableFolderIsLeftOut(t *testing.T) {
 		t.Errorf("keys = %v, want [sync]", keys)
 	}
 }
+
+// A panic in the callback does not end the watcher: the next change calls it
+// again, and Close does not wait for the call that broke.
+func TestPanicInTheCallbackKeepsWatching(t *testing.T) {
+	calls := make(chan string, 4)
+	first := true
+	w, err := New(func(key string) {
+		calls <- key
+		if first {
+			first = false
+			panic("callback")
+		}
+	}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		waitCallback(t, calls)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

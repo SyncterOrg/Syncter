@@ -21,7 +21,9 @@ func TestAppAndBackgroundShareThePairKey(t *testing.T) {
 	src, dst := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(src, "a.txt"), "alpha")
 	writeFile(t, filepath.Join(src, "b.txt"), "beta")
-	insertConnection(t, raw, "conn_share", `{"type":"local"}`)
+	insertConnection(t, raw, "conn_share", session.MustJSON(map[string]string{
+		"type": "local", "loginToken": storeLogin(t, "conn_share", map[string]string{"type": "local"}),
+	}))
 	insertPair(t, raw, "pair-share", folderPair(src, "conn_share", dst, nil))
 
 	// The app asks the engine for the encryption remote.
@@ -65,8 +67,7 @@ func TestPairKeyFollowsAChangedDestination(t *testing.T) {
 
 // The database row of a connection holds the login token and display fields
 // only. A run signs in with the stored login, also in a process that never
-// opened the connection, and also after a section without the secret was left
-// behind.
+// opened the connection.
 func TestRunUsesTheStoredLogin(t *testing.T) {
 	v := openTestVault(t)
 	st, raw := newTestStore(t)
@@ -91,33 +92,23 @@ func TestRunUsesTheStoredLogin(t *testing.T) {
 	insertPair(t, raw, "pair-dav", folderPair(src, "conn_dav", "Docs", map[string]any{"encryption_mode": "none", "mode": "copy"}))
 
 	r := engineRunner(t, st, v)
-	for _, state := range []string{"restart", "left without its secret"} {
-		forgetRemote("conn_dav")
-		if state != "restart" {
-			if err := session.RegisterRemote("conn_dav", map[string]string{"type": "webdav", "url": srv.URL}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		signedIn.Store(0)
-		anonymous.Store(0)
-		_, _ = r.Run(t.Context(), "pair-dav", Options{})
-		if signedIn.Load() == 0 || anonymous.Load() != 0 {
-			t.Errorf("%s: %d requests with the login, %d without", state, signedIn.Load(), anonymous.Load())
-		}
+	forgetRemote("conn_dav") // a restart
+	_, _ = r.Run(t.Context(), "pair-dav", Options{})
+	if signedIn.Load() == 0 || anonymous.Load() != 0 {
+		t.Errorf("%d requests with the login, %d without", signedIn.Load(), anonymous.Load())
 	}
 }
 
-// A folder kept from Files names its connection by the login token, without a
-// connection row.
+// A folder kept from Files names its storage, without a connection row.
 func TestRunUsesALoginWithoutAConnectionRow(t *testing.T) {
 	v := openTestVault(t)
 	st, raw := newTestStore(t)
 	from, to := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(from, "a.txt"), "alpha")
-	token := storeLogin(t, "kept_remote", map[string]string{"type": "local"})
+	storeLogin(t, "kept_remote", map[string]string{"type": "local"})
 	insertPair(t, raw, "pair-kept", map[string]any{
 		"include_source_folder": 0,
-		"sources_json":          session.MustJSON([]map[string]string{{"kind": "remote", "connectionId": token, "remoteName": "kept_remote", "path": from}}),
+		"sources_json":          session.MustJSON([]map[string]string{{"kind": "remote", "remoteName": "kept_remote", "path": from}}),
 		"destinations_json":     session.MustJSON([]map[string]string{{"kind": "local", "localPath": to}}),
 	})
 	forgetRemote("kept_remote")

@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
-	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 )
 
 // ============================================================================
@@ -58,26 +56,5 @@ func RcloneGetRepoStats(inputJSON string) (out string) {
 		"total_uncompressed_size_bytes": stats.TotalUncompressedSize,
 		"compression_space_saving":      stats.CompressionSpaceSaving,
 		"compression_ratio":             stats.CompressionRatio,
-	}, "", "")
-}
-
-func RcloneUpdateOptimizationSettings(inputJSON string) string {
-	var settings struct {
-		BrowseCacheMemoryCapMB int `json:"browseCacheMemoryCapMB"`
-	}
-	if err := json.Unmarshal([]byte(inputJSON), &settings); err != nil {
-		return encodeResponse(false, nil, fmt.Sprintf("invalid settings: %v", err), "INVALID_INPUT")
-	}
-
-	browseCacheMemoryCapMB := settings.BrowseCacheMemoryCapMB
-	rclone.SetBrowseCacheMemoryCap(browseCacheMemoryCapMB)
-
-	debuglog.Printf(
-		"[DEBUG UpdateOptimizationSettings] listingMemory=%dMB\n",
-		browseCacheMemoryCapMB,
-	)
-
-	return encodeResponse(true, map[string]interface{}{
-		"browseCacheMemoryCapMB": browseCacheMemoryCapMB,
 	}, "", "")
 }

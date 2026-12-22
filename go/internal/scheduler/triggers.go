@@ -16,6 +16,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
+	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -325,8 +326,8 @@ func (t *Triggers) wantedKeys() (map[string]triggerSpec, error) {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			continue // an unreadable policy is skipped, as in the app
 		}
-		// Only backup policies with the file-change trigger watch sources.
-		if normaliseMode(p.Mode) != "backup" || normaliseTrigger(p.Trigger) != "onFileChange" {
+		// Only policies with the file-change trigger watch sources.
+		if normaliseTrigger(p.Trigger) != "onFileChange" {
 			continue
 		}
 		seconds := p.DebounceSeconds
@@ -496,7 +497,7 @@ func (t *Triggers) handleBackup(
 	if err := json.Unmarshal(raw, &policy); err != nil {
 		return
 	}
-	if normaliseMode(policy.Mode) != "backup" || normaliseTrigger(policy.Trigger) != "onFileChange" {
+	if normaliseTrigger(policy.Trigger) != "onFileChange" {
 		return
 	}
 	if !backupChangeRelevant(repo, policy.SyncSources, changes) {
@@ -592,7 +593,7 @@ func localDestinationRoots(pair store.SyncPair, sourceRoot string) []string {
 		if ep.Kind == "remote" {
 			continue
 		}
-		dest := ep.folder()
+		dest := ep.LocalPath
 		if dest == "" {
 			continue
 		}
@@ -698,7 +699,6 @@ func (t *Triggers) logBlocked(key, reason, format string, args ...any) {
 // triggerPolicy is the part of a stored SyncPolicy (app_preferences key
 // "sync_policy::<repositoryId>") the watchers need.
 type triggerPolicy struct {
-	Mode            string   `json:"mode"`
 	Trigger         string   `json:"trigger"`
 	SyncSources     []string `json:"syncSources"`
 	DebounceSeconds int      `json:"debounceSeconds"`
@@ -706,16 +706,7 @@ type triggerPolicy struct {
 
 type triggerEndpoint struct {
 	Kind      string `json:"kind"`
-	Path      string `json:"path"`
 	LocalPath string `json:"localPath"`
-}
-
-// folder is the folder of a local endpoint, or "" when it has none.
-func (ep triggerEndpoint) folder() string {
-	for _, path := range withoutBlanks([]string{ep.LocalPath, ep.Path}) {
-		return path
-	}
-	return ""
 }
 
 func parseTriggerEndpoints(raw json.RawMessage) []triggerEndpoint {
@@ -731,14 +722,14 @@ func parseTriggerEndpoints(raw json.RawMessage) []triggerEndpoint {
 }
 
 // firstLocalSource mirrors FolderSyncScheduler._firstLocalSource: the path
-// of the first non-remote source endpoint, localPath else path.
+// of the first non-remote source endpoint.
 func firstLocalSource(raw json.RawMessage) (string, bool) {
 	for _, ep := range parseTriggerEndpoints(raw) {
 		if ep.Kind == "remote" {
 			continue
 		}
-		if root := ep.folder(); root != "" {
-			return root, true
+		if strings.TrimSpace(ep.LocalPath) != "" {
+			return ep.LocalPath, true
 		}
 	}
 	return "", false
@@ -752,7 +743,7 @@ func watcherIgnoreRoots(dataDir, cacheDir, tempDir string) []string {
 		strings.TrimSpace(dataDir),
 		strings.TrimSpace(cacheDir),
 		strings.TrimSpace(tempDir),
-		filepath.Join(os.TempDir(), "syncter-restic"),
+		engine.TempDir(),
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		// The macOS app's container holds its own caches.

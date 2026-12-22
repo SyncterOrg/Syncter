@@ -44,7 +44,7 @@ func TestEngineOpsCancelsOnlyMaintenanceOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("vault.CreateWithKey: %v", err)
 	}
-	ops := engineOps{st: st, v: v}
+	ops := engineOps{v: v}
 	repo := store.Repository{ID: "repo-1", Name: "repo-1", Path: "/tmp/repo-1", Type: "local"}
 	owner := maintenanceOwner(repo)
 

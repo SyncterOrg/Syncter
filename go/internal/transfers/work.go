@@ -67,13 +67,12 @@ func readDryRun(s string) bool {
 	return err == nil && c.DryRun
 }
 
-// readCursor splits a stored cursor. A plain key is a cursor saved before the
-// cursor held more than the key.
+// readCursor reads a stored cursor. A job that has not started has none.
 func readCursor(s string) (cursor, error) {
-	if !strings.HasPrefix(s, "{") {
-		return cursor{Key: s}, nil
-	}
 	var c cursor
+	if s == "" {
+		return c, nil
+	}
 	if err := json.Unmarshal([]byte(s), &c); err != nil {
 		return cursor{}, err
 	}

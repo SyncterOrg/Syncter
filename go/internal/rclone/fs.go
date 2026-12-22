@@ -176,7 +176,7 @@ func newRcloneFS(ctx context.Context, remoteName, path string, repository bool) 
 
 	debuglog.Printf("[DEBUG NewRcloneFS] remoteName=%q path=%q fsPath=%q", remoteName, path, fsPath)
 
-	// Keep directory traversal optimized without exposing legacy tuning names.
+	// List whole folder trees at once where the storage can.
 	newCtx, ci := fs.AddConfig(ctx)
 	ci.UseListR = true
 	ctx = newCtx
@@ -227,9 +227,4 @@ func (rfs *RcloneFS) OpContext(ctx context.Context) context.Context {
 		return rfs.ctx
 	}
 	return fs.CopyConfig(ctx, rfs.ctx)
-}
-
-// FullPath returns the full remote path
-func (rfs *RcloneFS) FullPath() string {
-	return rfs.remote + ":" + rfs.path
 }

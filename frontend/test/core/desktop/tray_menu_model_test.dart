@@ -52,7 +52,6 @@ SchedulerState _state({
 }) {
   return SchedulerState(
     running: true,
-    mode: 'desktop',
     lease: 'held',
     vault: vault,
     active: active,

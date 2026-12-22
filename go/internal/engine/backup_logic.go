@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
@@ -138,12 +139,19 @@ func normalizePaths(values []string) ([]string, error) {
 	return out, nil
 }
 
-func runBackup(parent context.Context, req backupRequest) string {
+func runBackup(parent context.Context, req backupRequest) (result string) {
 	// Only one backup can update the shared repository and progress state.
 	if !backupMu.TryLock() {
 		return encodeResponse(false, nil, "a backup is already running", "BACKUP_BUSY")
 	}
 	defer backupMu.Unlock()
+	defer func() {
+		if r := recover(); r != nil {
+			crash.Log("backup", r)
+			finishBackupProgress("failed", nil)
+			result = encodeResponse(false, nil, crash.Message, crash.Code)
+		}
+	}()
 
 	ctx, release := opcancel.StartOwned(parent, opcancel.Backup, req.JobID)
 	defer release()
@@ -357,6 +365,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	scanCtx, stopScan := context.WithCancel(ctx)
 	defer stopScan()
 	go func() {
+		defer crash.Guard("backup size")
 		totalFiles, totalBytes := scanBackupSources(scanCtx, targets, selectByName, selectByInfo)
 		if scanCtx.Err() != nil {
 			return
@@ -493,6 +502,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 
 	snapshotDone := make(chan struct{})
 	go func() {
+		defer crash.Guard("backup log")
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 
@@ -531,6 +541,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	checkWG.Add(1)
 	go func() {
 		defer checkWG.Done()
+		defer crash.Guard("backup folder check")
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
 		for {

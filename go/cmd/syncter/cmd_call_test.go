@@ -99,6 +99,56 @@ func TestCallAsksForTheRestoreApproval(t *testing.T) {
 	}
 }
 
+// A mistake in the parameters does not use up the approval, which works once.
+func TestCallChecksARestoreBeforeItUsesTheApproval(t *testing.T) {
+	repoDir, _ := newLocalRepo(t, 1)
+	id, snap := storedRepo(t, "r").ID, snapshotIDs(t)[0]
+	dest := t.TempDir()
+	acc := &fakeRestoreAccount{workspace: "ws-1", count: 1, required: true}
+	useApprovals(t, acc)
+	noSnap := strings.Repeat("0", 64)
+	for _, c := range []struct {
+		method, kind string
+		params       any
+	}{
+		{"RcloneRestoreAdvancedByBackup", "restore", map[string]any{"snapshot_id": noSnap, "destination": dest}},
+		{"RcloneRestoreAdvancedByBackup", "restore", map[string]any{"snapshot_id": snap, "destination": dest, "overwrite": "perhaps"}},
+		{"RcloneRestoreAdvancedByBackup", "restore", map[string]any{"snapshot_id": snap, "destination": 7}},
+		{"RcloneRestoreAdvancedByBackup", scopeItems, map[string]any{"snapshot_id": snap, "destination": dest, "include_paths": []string{"/nowhere"}}},
+		{"RcloneRestoreByBackup", "restore", []string{noSnap, dest, id}},
+		{"RcloneExtractFileByBackup", scopeCopyOut, []string{snap, "/nowhere", id}},
+		{"RcloneExtractFileWithProgressByBackup", scopeCopyOut, map[string]any{"snapshot_id": snap, "file_path": "/nowhere"}},
+		{"RcloneExtractSelectionByBackup", scopeCopyOut, map[string]any{"snapshot_id": snap, "paths": []string{"/nowhere"}, "dest_path": dest}},
+		{"RcloneExportSnapshotArchiveByBackup", scopeBulkDownload, map[string]any{"snapshot_id": snap}},
+		{"ResticCopyByBackups", scopeCopyOut, map[string]any{
+			"sourceBackupId": id, "source_remote": "local", "source_path": repoDir,
+			"destinationBackupId": "unknown", "destination_remote": "local", "destination_path": dest,
+		}},
+	} {
+		acc.req = approvedRequest(id, c.kind)
+		_, _, err := runCLICapture(t, "call", c.method, mustJSON(c.params), "-r", "r", "--approval", "req-1")
+		if err == nil || acc.useCalls != 0 {
+			t.Errorf("%s %s: err = %v, approval used %d times", c.method, mustJSON(c.params), err, acc.useCalls)
+		}
+	}
+	acc.req = approvedRequest(id, scopeCopyOut)
+	list := mustRunCLI(t, "call", "RcloneListDirByBackup", mustJSON([]string{snap, "/", id}), "-r", "r")
+	var root struct {
+		Data struct {
+			Entries []struct{ Name string } `json:"entries"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(list), &root); err != nil || len(root.Data.Entries) == 0 {
+		t.Fatalf("listing = %s", list)
+	}
+	mustRunCLI(t, "call", "RcloneExtractSelectionByBackup", mustJSON(map[string]any{
+		"snapshot_id": snap, "paths": []string{"/" + root.Data.Entries[0].Name}, "dest_path": dest,
+	}), "-r", "r", "--approval", "req-1")
+	if left, _ := os.ReadDir(dest); len(left) == 0 || acc.useCalls != 1 {
+		t.Fatalf("approved copy: files %v, approval used %d times", left, acc.useCalls)
+	}
+}
+
 func TestCallRestoreScopes(t *testing.T) {
 	for _, c := range []struct{ name, params, id, scope string }{
 		{"RcloneRestoreAdvancedByBackup", `{"backupId":"b"}`, "b", scopeWholeBackup},

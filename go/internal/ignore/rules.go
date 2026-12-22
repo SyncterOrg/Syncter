@@ -93,19 +93,6 @@ func (r Rules) FollowsStignore() bool {
 	return r.FollowStignore != nil && *r.FollowStignore
 }
 
-// HasEntries reports whether any path or pattern entries exist.
-func (r Rules) HasEntries() bool {
-	for _, entry := range r.Entries {
-		if strings.TrimSpace(entry.Value) == "" {
-			continue
-		}
-		if entry.Kind == KindPath || entry.Kind == KindPattern {
-			return true
-		}
-	}
-	return false
-}
-
 // PathEntries returns the non-empty kind:path values in list order.
 func (r Rules) PathEntries() []string {
 	var out []string

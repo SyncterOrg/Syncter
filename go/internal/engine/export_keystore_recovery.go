@@ -27,17 +27,6 @@ var (
 	removeBackupKey = removeBackupKeyReal
 )
 
-// effectiveRemote mirrors session.EffectiveRemote: a local backup has no remote.
-func effectiveRemote(r store.Repository) string {
-	if r.RemoteName != "" {
-		return r.RemoteName
-	}
-	if r.Type == "local" || r.Type == "" {
-		return ""
-	}
-	return r.Type
-}
-
 // backupRepositories lists the backups in the app database.
 func backupRepositories() ([]store.Repository, error) {
 	driveMu.Lock()
@@ -143,7 +132,7 @@ func commitRecoveryKey(v *vault.Vault, normalized, newKey []byte) error {
 	for _, r := range repos {
 		if old, ok := s.RecoverySlot(r.ID); ok {
 			removals = append(removals, keystore.PendingRemoval{
-				BackupID: r.ID, KeyID: old, Remote: effectiveRemote(r), Path: r.Path,
+				BackupID: r.ID, KeyID: old, Remote: r.RemoteName, Path: r.Path,
 			})
 		}
 	}
@@ -155,12 +144,12 @@ func commitRecoveryKey(v *vault.Vault, normalized, newKey []byte) error {
 			rollbackAdded(s, added)
 			return errRecoverySlot
 		}
-		id, err := addBackupKey(backupPw, effectiveRemote(r), r.Path, pw)
+		id, err := addBackupKey(backupPw, r.RemoteName, r.Path, pw)
 		if err != nil {
 			rollbackAdded(s, added)
 			return errRecoverySlot
 		}
-		added = append(added, keystore.PendingRemoval{BackupID: r.ID, KeyID: id, Remote: effectiveRemote(r), Path: r.Path})
+		added = append(added, keystore.PendingRemoval{BackupID: r.ID, KeyID: id, Remote: r.RemoteName, Path: r.Path})
 		slots[r.ID] = id
 	}
 	rot := keystore.Rotation{Password: pw, Slots: slots, Removals: removals}

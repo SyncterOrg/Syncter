@@ -18,6 +18,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -104,14 +105,11 @@ func (r *Runner) engine() Engine {
 
 // registerRow registers a connection row's storage, with its cloud sign-in
 // renewed when it is about to expire.
-func (r *Runner) registerRow(ctx context.Context, name string, cfg map[string]string) error {
+func (r *Runner) registerRow(name string, cfg map[string]string) error {
 	if r.RegisterRemote != nil {
 		return r.RegisterRemote(name, cfg)
 	}
-	_, err := session.RegisterRow(ctx, r.Store, r.Vault, name, cfg, false, func(raw string) error {
-		return r.Store.UpdateConnectionRcloneConfig(name, raw)
-	})
-	return err
+	return session.RegisterRow(r.Vault, name, cfg, false)
 }
 
 // workDir is the bisync working directory root.
@@ -149,11 +147,12 @@ func (r *Runner) startBackground(ctx context.Context, pair store.SyncPair, run s
 	r.bg.Add(1)
 	go func() {
 		defer r.bg.Done()
+		defer crash.Guard("folder sync")
+		if done != nil {
+			defer done()
+		}
 		if _, _, err := r.poll(ctx, pair, run, nil); err != nil {
 			session.Warnf("folder sync %s: %v", pair.Name, err)
-		}
-		if done != nil {
-			done()
 		}
 	}()
 }
@@ -168,7 +167,8 @@ func (r *Runner) WaitBackground() {
 // the pair and the still-running run as soon as the run reaches the
 // empty-side wait, and run returns with steppedAside true instead of waiting
 // inline.
-func (r *Runner) run(ctx context.Context, pairID string, opts Options, stepAside func(store.SyncPair, store.SyncRun)) (store.SyncRun, bool, error) {
+func (r *Runner) run(ctx context.Context, pairID string, opts Options, stepAside func(store.SyncPair, store.SyncRun)) (_ store.SyncRun, steppedAside bool, err error) {
+	defer crash.Catch("folder sync", &err)
 	pair, err := r.Store.SyncPair(pairID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -272,7 +272,17 @@ func (r *Runner) run(ctx context.Context, pairID string, opts Options, stepAside
 //
 // A cancelled run is followed until the engine has stopped, at most stopWait:
 // until then its pair stays taken, so that no new run overlaps the old one.
-func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRun, stepAside func(store.SyncPair, store.SyncRun)) (store.SyncRun, bool, error) {
+func (r *Runner) poll(ctx context.Context, pair store.SyncPair, run store.SyncRun, stepAside func(store.SyncPair, store.SyncRun)) (ended store.SyncRun, steppedAside bool, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			// The pair must not stay taken by a run nobody follows any more.
+			crash.Log("folder sync", p)
+			_ = r.engine().Cancel(run.ID)
+			run.Status, run.ErrorMessage = "failed", crash.Code+": "+crash.Message
+			ended, _ = r.finish(pair, run, nil)
+			steppedAside, err = false, crash.Err
+		}
+	}()
 	pollInterval := r.PollInterval
 	if pollInterval <= 0 {
 		pollInterval = 500 * time.Millisecond

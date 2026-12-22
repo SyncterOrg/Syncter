@@ -116,7 +116,7 @@ The vault opens with this device's key.`,
 		queue := &scheduler.Queue{
 			Store: st,
 			BackupJob: scheduler.ProgressBackupJob(st, 0, nil,
-				scheduler.EngineBackupJob(st, v)),
+				scheduler.EngineBackupJob(v)),
 			AcquireSlot: func(ctx context.Context, job store.SyncJob) (func(), error) {
 				return acquireDaemonSlot(ctx, slot, "scheduled", job.ID)
 			},
@@ -136,7 +136,7 @@ The vault opens with this device's key.`,
 		defer runner.WaitBackground()
 		maint := &maintenance.Runner{
 			Store: st,
-			Ops:   maintenance.EngineOps(st, v),
+			Ops:   maintenance.EngineOps(v),
 			Allowed: func(policy json.RawMessage) bool {
 				_, blocked := constraints.FromPolicy(policy).Blocked()
 				return !blocked
@@ -167,7 +167,7 @@ The vault opens with this device's key.`,
 				w.Ignore(
 					appdirs.DataDir(),
 					appdirs.CacheDir(),
-					filepath.Join(os.TempDir(), "syncter-restic"),
+					engine.TempDir(),
 					// The macOS app's container holds its own caches.
 					filepath.Join(home, "Library/Containers", appdirs.AppID),
 				)

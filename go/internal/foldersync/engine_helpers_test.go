@@ -108,8 +108,8 @@ func filesBelow(t *testing.T, root string) []string {
 func folderPair(src, conn, dst string, cols map[string]any) map[string]any {
 	enc := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	out := map[string]any{
-		"sources_json":          enc([]map[string]string{{"kind": "local", "localPath": src, "path": src}}),
-		"destinations_json":     enc([]map[string]string{{"kind": "remote", "connectionId": conn, "path": dst}}),
+		"sources_json":          enc([]map[string]string{{"kind": "local", "localPath": src}}),
+		"destinations_json":     enc([]map[string]string{{"kind": "remote", "remoteName": conn, "path": dst}}),
 		"encryption_mode":       "required",
 		"mode":                  "mirror",
 		"include_source_folder": 0,

@@ -225,12 +225,12 @@ func TestPairAddEditExcludeRules(t *testing.T) {
 		!strings.Contains(err.Error(), "follow") {
 		t.Fatalf("bad pair follow flag error = %v", err)
 	}
-	// The legacy rclone filter flag keeps working beside the rules.
+	// The rclone filter rules work beside the pair's own rules.
 	if out, err := runCLI(t, "pair", "edit", "nightly", "--filter", "- .git/**"); err != nil {
 		t.Fatalf("pair edit filter: %v (out %q)", err, out)
 	}
 	if got := string(openPair().Filters); got != `["- .git/**"]` {
-		t.Errorf("filters = %s, want legacy filter kept", got)
+		t.Errorf("filters = %s, want the rclone filter kept", got)
 	}
 }
 
@@ -337,11 +337,11 @@ func TestPairRunCLIPrintsSkippedWarningsAndExitsThree(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o644) })
 
-	sources, err := json.Marshal([]map[string]string{{"kind": "local", "path": srcDir}})
+	sources, err := json.Marshal([]map[string]string{{"kind": "local", "localPath": srcDir}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	destinations, err := json.Marshal([]map[string]string{{"kind": "local", "path": dstDir}})
+	destinations, err := json.Marshal([]map[string]string{{"kind": "local", "localPath": dstDir}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@ import (
 func TestSideBaseNameIsLastFolder(t *testing.T) {
 	cases := map[string]PairEndpoint{
 		"Photos":   {Kind: "local", LocalPath: "/home/u/Photos"},
-		"Old":      {Kind: "local", Path: "/mnt/x/Old/"},
+		"Old":      {Kind: "local", LocalPath: "/mnt/x/Old/"},
 		"":         {Kind: "remote", Path: ""},
 		"2026":     {Kind: "remote", Path: "/Backups/2026/"},
 		"Root dir": {Kind: "remote", Path: "Root dir"},
@@ -39,10 +39,10 @@ func TestConnectionRootUsesConnectionName(t *testing.T) {
 
 func TestPairSideFindsEachIndex(t *testing.T) {
 	p := store.SyncPair{
-		Sources:      []byte(`[{"kind":"local","localPath":"/a"},{"kind":"remote","connectionId":"c1","path":"/x"}]`),
+		Sources:      []byte(`[{"kind":"local","localPath":"/a"},{"kind":"remote","remoteName":"c1","path":"/x"}]`),
 		Destinations: []byte(`[{"kind":"local","localPath":"/b"}]`),
 	}
-	if ep, ok := PairSide(p, "a1"); !ok || ep.ConnectionID != "c1" {
+	if ep, ok := PairSide(p, "a1"); !ok || ep.RemoteName != "c1" {
 		t.Fatalf("a1 = %+v %v", ep, ok)
 	}
 	if ep, ok := PairSide(p, "b0"); !ok || ep.LocalPath != "/b" {

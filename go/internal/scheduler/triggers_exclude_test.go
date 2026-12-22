@@ -42,7 +42,6 @@ func backupJobsForChange(t *testing.T, root string, rules ignore.Rules,
 		writeTriggerFile(t, filepath.Join(root, filepath.FromSlash(rel)), content)
 	}
 	policy, _ := json.Marshal(map[string]any{
-		"mode":            "backup",
 		"trigger":         "onFileChange",
 		"syncSources":     []string{root},
 		"debounceSeconds": 5,
@@ -151,8 +150,8 @@ func pairRunsForChange(t *testing.T, root string, rules ignore.Rules,
 	if err := st.SaveSyncPair(store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
-		Sources:         json.RawMessage(`[{"kind":"local","path":"` + filepath.ToSlash(root) + `","localPath":"` + filepath.ToSlash(root) + `"}]`),
-		Destinations:    json.RawMessage(`[{"kind":"local","path":"` + filepath.ToSlash(root) + `-dst"}]`),
+		Sources:         json.RawMessage(`[{"kind":"local","localPath":"` + filepath.ToSlash(root) + `"}]`),
+		Destinations:    json.RawMessage(`[{"kind":"local","localPath":"` + filepath.ToSlash(root) + `-dst"}]`),
 		ExcludeJSON:     rulesRaw,
 		DebounceSeconds: 5,
 		UpdatedAt:       time.Now().UnixMilli(),
@@ -214,7 +213,6 @@ func TestIgnoreFileChangeTriggersAndReloadsRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy, _ := json.Marshal(map[string]any{
-		"mode":            "backup",
 		"trigger":         "onFileChange",
 		"syncSources":     []string{root},
 		"debounceSeconds": 5,

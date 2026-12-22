@@ -15,7 +15,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
-const duePolicy = `{"mode":"backup","trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"]}`
+const duePolicy = `{"trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"]}`
 
 func newQueueStore(t *testing.T) (*store.Store, string) {
 	t.Helper()
@@ -223,7 +223,7 @@ func TestEvaluateSkipsBlockedPolicy(t *testing.T) {
 	st, _ := newQueueStore(t)
 	addRepository(t, st, "repo-1")
 	setPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"],"chargingOnly":true}`)
+		`{"trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"],"chargingOnly":true}`)
 
 	runs := 0
 	q := &Queue{
@@ -268,17 +268,15 @@ func TestEvaluateSkipsBlockedPolicy(t *testing.T) {
 func TestEvaluateSkipsPoliciesThatAreNotDueBackups(t *testing.T) {
 	st, _ := newQueueStore(t)
 	for _, id := range []string{
-		"repo-manual", "repo-oneway", "repo-blank",
+		"repo-manual", "repo-blank",
 		"repo-badjson", "repo-badshape",
 	} {
 		addRepository(t, st, id)
 	}
 	setPolicy(t, st, "repo-manual",
-		`{"mode":"backup","trigger":"manual","cronExpression":"@hourly","syncSources":["/data"]}`)
-	setPolicy(t, st, "repo-oneway",
-		`{"mode":"oneWay","trigger":"scheduled","cronExpression":"@hourly","syncSources":["/data"]}`)
+		`{"trigger":"manual","cronExpression":"@hourly","syncSources":["/data"]}`)
 	setPolicy(t, st, "repo-blank",
-		`{"mode":"backup","trigger":"scheduled","cronExpression":"@hourly","syncSources":["  "]}`)
+		`{"trigger":"scheduled","cronExpression":"@hourly","syncSources":["  "]}`)
 	setPolicy(t, st, "repo-badjson", `{not json`)
 	setPolicy(t, st, "repo-badshape",
 		`{"trigger":"scheduled","syncSources":"nope"}`)

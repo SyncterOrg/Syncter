@@ -207,7 +207,6 @@ class _FakeHost implements DesktopShellHost {
 SchedulerState _scheduler({SchedulerActive? active, bool locked = false}) {
   return SchedulerState(
     running: true,
-    mode: 'desktop',
     lease: 'held',
     vault: locked
         ? const SchedulerVaultState(unlocked: false, reason: 'vault_locked')

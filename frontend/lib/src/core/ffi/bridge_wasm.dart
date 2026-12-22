@@ -610,12 +610,4 @@ class FFIBridge {
   static Future<Map<String, dynamic>> getRepoStats(String backupId) {
     return _invoke('getRepoStats', {'backupId': backupId});
   }
-
-  static Future<Map<String, dynamic>> updateOptimizationSettings({
-    required int browseCacheMemoryCapMB,
-  }) {
-    return _invoke('updateOptimizationSettings', {
-      'browseCacheMemoryCapMB': browseCacheMemoryCapMB,
-    });
-  }
 }

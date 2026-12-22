@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
@@ -269,6 +270,7 @@ func indexNewerSnapshot(r locations.Resolved) {
 		return
 	}
 	go func() {
+		defer crash.Guard("name index")
 		ctx := repoTarget{Remote: r.Repo.Remote, Path: r.Repo.Path}.context(context.Background())
 		repo, err := initRepo(ctx, pwd)
 		if err != nil {

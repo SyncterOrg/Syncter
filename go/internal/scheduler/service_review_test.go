@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/instance"
 	"github.com/SyncterOrg/Syncter/go/internal/maintenance"
@@ -123,7 +125,7 @@ func TestLeaseRetryDoesNotEvaluateWhileHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +206,7 @@ func TestMaintenanceHoldsBackupSlotAgainstManualBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"onFileChange","syncSources":["/data"],"retention":{"autoCheck":true,"autoCleanup":false}}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"onFileChange","syncSources":["/data"],"retention":{"autoCheck":true,"autoCleanup":false}}`)
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -235,37 +237,68 @@ func TestMaintenanceHoldsBackupSlotAgainstManualBackup(t *testing.T) {
 	_, _ = svc.Stop("shutdown")
 }
 
-func TestRunQueuedReleasesSlotOnPanic(t *testing.T) {
+// A panic in one backup is a failed try of that job: it does not stay active,
+// the slot is free and the next backup runs. Nothing shows the panic's value.
+func TestPanicInABackupFailsThatJobOnly(t *testing.T) {
 	st, _ := newQueueStore(t)
-	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", duePolicy)
 	slot := &Slot{}
+	ran := map[string]int{}
+	for _, id := range []string{"repo-1", "repo-2"} {
+		addRepository(t, st, id)
+		setPolicy(t, st, id, duePolicy)
+	}
 	q := &Queue{
 		Store: st,
 		AcquireSlot: func(ctx context.Context, job store.SyncJob) (func(), error) {
 			_, release, err := slot.Acquire(ctx, "scheduled", job.ID, 0, false)
 			return release, err
 		},
-		Backup: func(context.Context, store.Repository, []string) (BackupResult, error) {
-			panic("backup exploded")
+		Backup: func(_ context.Context, repo store.Repository, _ []string) (BackupResult, error) {
+			ran[repo.ID]++
+			if repo.ID == "repo-1" {
+				panic("cannot read top-secret-value")
+			}
+			return BackupResult{SnapshotID: "abc"}, nil
 		},
 	}
-	func() {
-		defer func() {
-			if recovered := recover(); recovered == nil {
-				t.Fatal("backup panic was swallowed")
-			}
-		}()
-		_ = q.Evaluate(context.Background())
-	}()
+	if err := q.Evaluate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if ran["repo-1"] != 1 || ran["repo-2"] != 1 {
+		t.Fatalf("backups run = %v, want one each", ran)
+	}
+	for id, want := range map[string]string{"repo-1": "queued", "repo-2": "done"} {
+		job, _, err := st.LastSyncJob(id)
+		if err != nil || job.Status != want {
+			t.Fatalf("job of %s = %q (%v), want %q", id, job.Status, err, want)
+		}
+		if id == "repo-1" && (job.RetryCount != 1 || !strings.Contains(job.ErrorMessage, crash.Code) || strings.Contains(job.ErrorMessage, "top-secret-value")) {
+			t.Fatalf("job = %+v", job)
+		}
+	}
 	if owner := slot.Owner(); owner != nil {
-		t.Fatalf("slot still owned after panic: %+v", owner)
+		t.Fatalf("slot still owned: %+v", owner)
 	}
-	if _, release, err := slot.Acquire(context.Background(), "manual", "manual-1", 0, false); err != nil {
-		t.Fatalf("slot not reusable after panic: %v", err)
-	} else {
-		release()
+}
+
+// The scheduler goes on after a round that ended in a panic.
+func TestPanicInARoundDoesNotStopTheScheduler(t *testing.T) {
+	svc, _, _, _ := newServiceForTest(t, nil, true)
+	var rounds atomic.Int32
+	svc.opts.Now = func() time.Time {
+		if rounds.Add(1) == 1 {
+			panic("first round")
+		}
+		return time.Now()
 	}
+	if _, err := svc.Start(StartRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Second, "the first round", func() bool { return rounds.Load() >= 1 })
+	svc.Wake()
+	waitFor(t, 2*time.Second, "a second round", func() bool { return rounds.Load() >= 2 })
+
+	RunFolderRound(func() { panic("folder syncs") }, make(chan struct{}, 1), time.Hour, func() {})
 }
 
 func TestPauseAllMarksActiveBackupPaused(t *testing.T) {
@@ -288,7 +321,7 @@ func TestPauseAllMarksActiveBackupPaused(t *testing.T) {
 		return BackupResult{}, ctx.Err()
 	}, true)
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	id, err := st.InsertSyncJob("repo-1", "backup", "manual")
 	if err != nil {
 		t.Fatal(err)
@@ -480,7 +513,7 @@ func TestStopCancelsRunningRunOnce(t *testing.T) {
 		return BackupResult{}, ctx.Err()
 	}, true)
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	if _, err := st.InsertSyncJob("repo-1", "backup", "manual"); err != nil {
 		t.Fatal(err)
 	}

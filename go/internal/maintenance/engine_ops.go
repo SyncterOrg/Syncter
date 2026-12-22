@@ -48,13 +48,12 @@ func cancelOwnerOnCancel(ctx context.Context, kind, owner string) func() {
 // parked target connection, never replacing the UI connection. Callers must
 // not run repository steps concurrently.
 type engineOps struct {
-	st *store.Store
-	v  *vault.Vault
+	v *vault.Vault
 }
 
-// EngineOps returns the real Ops for a store/vault pair.
-func EngineOps(st *store.Store, v *vault.Vault) Ops {
-	return engineOps{st: st, v: v}
+// EngineOps returns the real Ops, with the keys of v.
+func EngineOps(v *vault.Vault) Ops {
+	return engineOps{v: v}
 }
 
 // maintenanceOwner scopes engine cancels to this repository's scheduled
@@ -67,7 +66,7 @@ func (o engineOps) Check(ctx context.Context, repo store.Repository) (bool, stri
 	owner := maintenanceOwner(repo)
 	stop := cancelOwnerOnCancel(ctx, opcancel.Check, owner)
 	defer stop()
-	r, err := session.Target(ctx, o.st, o.v, repo)
+	r, err := session.Target(o.v, repo)
 	if err != nil {
 		return false, "", err
 	}
@@ -93,7 +92,7 @@ func (o engineOps) Forget(ctx context.Context, repo store.Repository, ret Retent
 	owner := maintenanceOwner(repo)
 	stop := cancelOwnerOnCancel(ctx, opcancel.Forget, owner)
 	defer stop()
-	r, err := session.Target(ctx, o.st, o.v, repo)
+	r, err := session.Target(o.v, repo)
 	if err != nil {
 		return 0, err
 	}
@@ -128,7 +127,7 @@ func (o engineOps) Prune(ctx context.Context, repo store.Repository) error {
 	owner := maintenanceOwner(repo)
 	stop := cancelOwnerOnCancel(ctx, opcancel.Prune, owner)
 	defer stop()
-	r, err := session.Target(ctx, o.st, o.v, repo)
+	r, err := session.Target(o.v, repo)
 	if err != nil {
 		return err
 	}

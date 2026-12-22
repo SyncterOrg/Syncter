@@ -292,9 +292,8 @@ func TestCopyDoesNotMergeIntoARepository(t *testing.T) {
 		t.Fatalf("copy with a repository inside: %s", j.ErrorCode)
 	}
 	for _, d := range []string{"backup", "docs/backup"} {
-		body, err := locations.ReadFile(context.Background(), s.resolve(d+"/config"), 0)
-		if err != nil || string(body) != "stored "+d+"/config" {
-			t.Fatalf("the repository's config is now %q (%v)", body, err)
+		if body := s.body(d + "/config"); body != "stored "+d+"/config" {
+			t.Fatalf("the repository's config is now %q", body)
 		}
 	}
 }

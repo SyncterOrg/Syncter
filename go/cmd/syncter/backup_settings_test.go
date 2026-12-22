@@ -182,7 +182,7 @@ func TestAnUnreadablePatternIsRefusedBeforeItIsSaved(t *testing.T) {
 	}
 }
 
-// A rule that an older version saved must not turn a good backup into a failure.
+// A saved rule that cannot be read must not turn a good backup into a failure.
 func TestASavedSnapshotIsASuccessWhateverItsWarnings(t *testing.T) {
 	_, src := newLocalRepo(t, 0)
 	if err := os.WriteFile(filepath.Join(src, "f.txt"), []byte("hello"), 0o600); err != nil {

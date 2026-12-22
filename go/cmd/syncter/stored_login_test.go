@@ -41,7 +41,7 @@ func TestCLIUsesTheStoredLoginOfARow(t *testing.T) {
 	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
 	token, err := engine.StoreLogin(nil, remote, map[string]string{
 		"type": "webdav", "url": srv.URL, "vendor": "other", "user": "u", "pass": password,
-	}, "", false, false)
+	}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

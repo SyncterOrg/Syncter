@@ -61,40 +61,22 @@ func accessToken(t *testing.T, cfg map[string]string) string {
 	return s
 }
 
-func TestFreshConfigRefreshesAndPersists(t *testing.T) {
+func TestFreshConfigRefreshesAnExpiringToken(t *testing.T) {
 	calls := 0
 	t.Setenv("SYNCTER_SERVER_URL", refreshServer(t, &calls).URL)
 	st := newStore(t)
 
-	var saved string
-	cfg, err := FreshConfig(context.Background(), st, driveConfig(time.Now().Add(time.Minute)), false,
-		func(raw string) error { saved = raw; return nil })
-	if err != nil {
-		t.Fatalf("FreshConfig: %v", err)
-	}
+	cfg := FreshConfig(context.Background(), st, driveConfig(time.Now().Add(time.Minute)))
 	if calls != 1 || accessToken(t, cfg) != "new-access" {
 		t.Fatalf("calls=%d access=%q, want 1 refresh to new-access", calls, accessToken(t, cfg))
 	}
-	var persisted map[string]string
-	if err := json.Unmarshal([]byte(saved), &persisted); err != nil || accessToken(t, persisted) != "new-access" {
-		t.Fatalf("persisted config = %q (%v), want the refreshed token", saved, err)
+	cfg = FreshConfig(context.Background(), st, driveConfig(time.Now().Add(time.Hour)))
+	if calls != 1 || accessToken(t, cfg) != "old-access" {
+		t.Fatalf("calls=%d access=%q, want a valid token left alone", calls, accessToken(t, cfg))
 	}
 }
 
-func TestFreshConfigLeavesValidTokenAlone(t *testing.T) {
-	calls := 0
-	t.Setenv("SYNCTER_SERVER_URL", refreshServer(t, &calls).URL)
-	cfg, err := FreshConfig(context.Background(), newStore(t), driveConfig(time.Now().Add(time.Hour)), false, nil)
-	if err != nil || calls != 0 || accessToken(t, cfg) != "old-access" {
-		t.Fatalf("err=%v calls=%d access=%q, want no refresh", err, calls, accessToken(t, cfg))
-	}
-	// force refreshes even a valid token.
-	if cfg, err = FreshConfig(context.Background(), newStore(t), cfg, true, nil); err != nil || calls != 1 {
-		t.Fatalf("forced: err=%v calls=%d", err, calls)
-	}
-}
-
-func TestFreshConfigFailureIsOnlyAWarningUnlessForced(t *testing.T) {
+func TestFreshConfigFailureIsOnlyAWarning(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
 	}))
@@ -104,13 +86,9 @@ func TestFreshConfigFailureIsOnlyAWarningUnlessForced(t *testing.T) {
 	Warnf = func(string, ...any) { warned = true }
 	t.Cleanup(func() { Warnf = func(string, ...any) {} })
 
-	in := driveConfig(time.Now().Add(-time.Hour))
-	cfg, err := FreshConfig(context.Background(), newStore(t), in, false, nil)
-	if err != nil || !warned || accessToken(t, cfg) != "old-access" {
-		t.Fatalf("err=%v warned=%v, want old config and a warning", err, warned)
-	}
-	if _, err := FreshConfig(context.Background(), newStore(t), in, true, nil); err == nil {
-		t.Fatal("forced refresh failure returned nil error")
+	cfg := FreshConfig(context.Background(), newStore(t), driveConfig(time.Now().Add(-time.Hour)))
+	if !warned || accessToken(t, cfg) != "old-access" {
+		t.Fatalf("warned=%v, want old config and a warning", warned)
 	}
 }
 

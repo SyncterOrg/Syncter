@@ -63,11 +63,11 @@ func TestSigINTAfterFolderSyncKeepsSyncterCancel(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(srcDir, "keep.txt"), []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sources, err := json.Marshal([]map[string]string{{"kind": "local", "path": srcDir}})
+	sources, err := json.Marshal([]map[string]string{{"kind": "local", "localPath": srcDir}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	destinations, err := json.Marshal([]map[string]string{{"kind": "local", "path": dstDir}})
+	destinations, err := json.Marshal([]map[string]string{{"kind": "local", "localPath": dstDir}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestPrefsCommands(t *testing.T) {
 		t.Fatal("prefs get after unset succeeded, want an error")
 	}
 
-	// A running app no longer blocks writes: it reloads what the CLI wrote.
+	// A running app does not block writes: it reloads what the CLI wrote.
 	dir := os.Getenv("SYNCTER_DATA_DIR")
 	release, err := instance.Acquire(dir)
 	if err != nil {
@@ -732,8 +732,8 @@ func TestPairConflictsAndResolve(t *testing.T) {
 		ID: "pair-1", RepositoryID: "repo-1", Name: "conflicts-pair",
 		Mode: "copy", Status: "idle", EncryptionMode: "none",
 		ConflictSuffix: ".syncter-conflict",
-		Sources:        json.RawMessage(`[{"kind":"local","path":"/data/src"}]`),
-		Destinations:   json.RawMessage(`[{"kind":"local","path":"/data/dst"}]`),
+		Sources:        json.RawMessage(`[{"kind":"local","localPath":"/data/src"}]`),
+		Destinations:   json.RawMessage(`[{"kind":"local","localPath":"/data/dst"}]`),
 	}); err != nil {
 		st.Close()
 		t.Fatalf("SaveSyncPair: %v", err)
@@ -741,8 +741,8 @@ func TestPairConflictsAndResolve(t *testing.T) {
 	if err := st.SaveSyncPair(store.SyncPair{
 		ID: "pair-empty", RepositoryID: "repo-1", Name: "no-conflicts",
 		Mode: "copy", Status: "idle", EncryptionMode: "none",
-		Sources:      json.RawMessage(`[{"kind":"local","path":"/data/src"}]`),
-		Destinations: json.RawMessage(`[{"kind":"local","path":"/data/dst"}]`),
+		Sources:      json.RawMessage(`[{"kind":"local","localPath":"/data/src"}]`),
+		Destinations: json.RawMessage(`[{"kind":"local","localPath":"/data/dst"}]`),
 	}); err != nil {
 		st.Close()
 		t.Fatalf("SaveSyncPair (empty): %v", err)

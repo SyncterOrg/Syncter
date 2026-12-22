@@ -259,7 +259,7 @@ func TestKeptFolderPairIsAMirrorOnATimer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Mode != "mirror" || p.ScheduleType != "interval" || p.IntervalMinutes != 60 || !p.TrashEnabled ||
-		len(src) != 1 || src[0].ConnectionID != "" || src[0].RemoteName != "syncter-pin-pair" || src[0].Path != "docs" {
+		len(src) != 1 || src[0].RemoteName != "syncter-pin-pair" || src[0].Path != "docs" {
 		t.Fatalf("pair = %+v, sources %+v", p, src)
 	}
 }

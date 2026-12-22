@@ -38,14 +38,14 @@ func TestSnapshotSummaryDataIncludesVersionTotals(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"time": "2026-12-14T09:41:00Z", "paths": ["/x"]}`), &withoutSummary); err != nil {
 		t.Fatalf("unmarshal snapshot: %v", err)
 	}
-	legacy := SnapshotSummary("snap-2", &withoutSummary)
-	if _, ok := legacy["files"]; ok {
-		t.Fatalf("legacy snapshot should omit files, got %v", legacy["files"])
+	bare := SnapshotSummary("snap-2", &withoutSummary)
+	if _, ok := bare["files"]; ok {
+		t.Fatalf("a snapshot without a summary should omit files, got %v", bare["files"])
 	}
-	if _, ok := legacy["size"]; ok {
-		t.Fatalf("legacy snapshot should omit size, got %v", legacy["size"])
+	if _, ok := bare["size"]; ok {
+		t.Fatalf("a snapshot without a summary should omit size, got %v", bare["size"])
 	}
-	if got, ok := legacy["excludes"].([]string); !ok || len(got) != 0 {
-		t.Fatalf("legacy excludes = %v, want empty list", legacy["excludes"])
+	if got, ok := bare["excludes"].([]string); !ok || len(got) != 0 {
+		t.Fatalf("excludes = %v, want empty list", bare["excludes"])
 	}
 }
