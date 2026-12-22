@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
 import 'package:syncter/src/core/vault/engine_vault.dart';
 
-const _accountPassword = 'account-password-for-test-only';
 const _recoveryKey = 'ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-7889';
 
 /// Records every engine export the app calls, with its input, and answers
@@ -95,7 +94,7 @@ void main() {
     expect(storage.values['syncter_vault_key'], sent);
   });
 
-  test('desktop opens a passwordless vault with the device key only', () async {
+  test('desktop opens the vault with the device key only', () async {
     await vault(deviceKey: true).open();
 
     expect(engine.calls.single.$1, 'VaultOpenWithDeviceKey');
@@ -200,20 +199,6 @@ void main() {
     expect(storage.values, {'syncter_vault_key': 'new-key'});
   });
 
-  test('an old password vault converts once with the password', () async {
-    engine.handlers['VaultConvertPasswordVault'] = const {
-      'success': true,
-      'data': {'recoveryKey': _recoveryKey},
-    };
-
-    final key = await vault(deviceKey: true)
-        .convertPasswordVault(_accountPassword);
-
-    expect(key, _recoveryKey);
-    expect(engine.calls.single.$1, 'VaultConvertPasswordVault');
-    expect(engine.lastInput, {'accountPassword': _accountPassword});
-  });
-
   test('renewing returns the new recovery key', () async {
     engine.handlers['VaultRenewRecoveryKey'] = const {
       'success': true,
@@ -276,27 +261,5 @@ void main() {
       expect(engine.lastInput, isEmpty);
       expect(storage.values, isEmpty);
     });
-  });
-
-  test('only the conversion ever sends the account password', () async {
-    engine.handlers['VaultCreateLocal'] = const {
-      'success': true,
-      'data': {'recoveryKey': _recoveryKey},
-    };
-    engine.handlers['VaultConvertPasswordVault'] = const {
-      'success': true,
-      'data': {'recoveryKey': _recoveryKey},
-    };
-    final client = vault(deviceKey: false);
-
-    await client.createVault();
-    await client.reopenWithRecoveryKey(_recoveryKey);
-    await client.convertPasswordVault(_accountPassword);
-
-    final carrying = [
-      for (final (export, input) in engine.calls)
-        if (input.values.contains(_accountPassword)) export,
-    ];
-    expect(carrying, ['VaultConvertPasswordVault']);
   });
 }

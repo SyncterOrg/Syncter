@@ -61,8 +61,8 @@ class EngineVault {
     return _recoveryKeyOf(result, 'VaultCreateLocal');
   }
 
-  /// Opens a password-free vault: with the device key on desktop, with the
-  /// stored key on phones.
+  /// Opens the vault: with the device key on desktop, with the stored key on
+  /// phones.
   Future<void> open() async {
     if (usesDeviceKey) {
       final result = await _call('VaultOpenWithDeviceKey', const {});
@@ -100,17 +100,6 @@ class EngineVault {
     await _sealWithNewKey('VaultReopenWithRecoveryKey', 'newVaultKeyB64', {
       'recoveryKey': recoveryKey,
     });
-  }
-
-  /// Converts a vault that still opens with an account password, once. Returns
-  /// the new recovery key, shown once.
-  Future<String> convertPasswordVault(String password) async {
-    final result = await _sealWithNewKey(
-      'VaultConvertPasswordVault',
-      'newVaultKeyB64',
-      {'accountPassword': password},
-    );
-    return _recoveryKeyOf(result, 'VaultConvertPasswordVault');
   }
 
   /// Replaces the recovery key. Returns the new key, shown once.
@@ -230,7 +219,6 @@ class EngineVault {
 class EngineVaultStatus {
   const EngineVaultStatus({
     required this.exists,
-    required this.kind,
     required this.open,
     required this.deviceKeyPresent,
     this.recoveryKeyUnconfirmed,
@@ -240,7 +228,6 @@ class EngineVaultStatus {
   factory EngineVaultStatus.fromJson(Map<String, dynamic> json) {
     return EngineVaultStatus(
       exists: json['exists'] == true,
-      kind: (json['kind'] as String?) ?? '',
       open: json['open'] == true,
       deviceKeyPresent: json['deviceKeyPresent'] == true,
       recoveryKeyUnconfirmed: json['recoveryKeyUnconfirmed'] as bool?,
@@ -249,13 +236,8 @@ class EngineVaultStatus {
   }
 
   final bool exists;
-
-  /// `passwordless`, `password`, `unreadable`, or '' when no vault exists.
-  final String kind;
   final bool open;
   final bool deviceKeyPresent;
   final bool? recoveryKeyUnconfirmed;
   final int? pendingRemovals;
-
-  bool get isPasswordVault => kind == 'password';
 }

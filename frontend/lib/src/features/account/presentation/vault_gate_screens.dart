@@ -17,8 +17,8 @@ abstract final class VaultLockedKeys {
   static const confirmUseAccount = ValueKey('vault.locked.use-account-confirm');
 }
 
-/// The vault exists but this device cannot open it. An old password vault
-/// asks for its password once. A passwordless vault asks for its recovery key.
+/// The vault exists but this device cannot open it, so it asks for the recovery
+/// key. A vault of a newer Syncter asks for an update instead: no key helps.
 ///
 /// A vault made for an account has a recovery key nobody was shown, so the
 /// person can also start again here and sign in; the old vault is kept.
@@ -39,10 +39,6 @@ class _VaultLockedScreenState extends ConsumerState<VaultLockedScreen> {
     _secret.dispose();
     super.dispose();
   }
-
-  bool get _isPasswordVault =>
-      ref.read(vaultGateControllerProvider.notifier).status?.isPasswordVault ??
-      false;
 
   /// Opens the vault once more: the device's key store may answer now.
   Future<void> _tryAgain() async {
@@ -111,11 +107,7 @@ class _VaultLockedScreenState extends ConsumerState<VaultLockedScreen> {
     });
     final notifier = ref.read(vaultGateControllerProvider.notifier);
     try {
-      if (_isPasswordVault) {
-        await notifier.convertPasswordVault(value);
-      } else {
-        await notifier.reopenWithRecoveryKey(value);
-      }
+      await notifier.reopenWithRecoveryKey(value);
     } on FfiException catch (error) {
       debugPrint('[VaultLockedScreen] open failed: ${error.code}');
       if (!mounted) return;
@@ -137,13 +129,30 @@ class _VaultLockedScreenState extends ConsumerState<VaultLockedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final passwordVault = _isPasswordVault;
-    final keyLost = ref.read(vaultGateControllerProvider.notifier).keyLost;
+    final gate = ref.read(vaultGateControllerProvider.notifier);
+    final keyLost = gate.keyLost;
+    final tryAgain = ToneButton(
+      key: VaultLockedKeys.tryAgain,
+      label: 'Try again',
+      kind: ToneButtonKind.secondary,
+      expand: true,
+      onPressed: _busy ? null : _tryAgain,
+    );
+    if (gate.newerVersion) {
+      return ToneGateScaffold(
+        title: 'Update Syncter',
+        subtitle:
+            'A newer version of Syncter was used on this device. '
+            'Update Syncter to open it. Your data has not been changed.',
+        wordmark: true,
+        art: ToneIllustrationSubject.done,
+        headerArt: ToneIllustrationSubject.done,
+        child: tryAgain,
+      );
+    }
     return ToneGateScaffold(
-      title: passwordVault ? 'Update your vault' : 'Open your vault',
-      subtitle: passwordVault
-          ? 'Enter your Syncter password once. Syncter then makes a recovery key.'
-          : keyLost
+      title: 'Open your vault',
+      subtitle: keyLost
           ? "This device doesn't have the key to your vault. Enter your recovery key."
           : "Syncter couldn't open your vault. Try again, or enter your recovery key.",
       wordmark: true,
@@ -153,10 +162,9 @@ class _VaultLockedScreenState extends ConsumerState<VaultLockedScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ToneField(
-            label: passwordVault ? 'Syncter password' : 'Recovery key',
+            label: 'Recovery key',
             controller: _secret,
             autofocus: true,
-            obscureText: passwordVault,
             onFieldSubmitted: (_) => _submit(),
           ),
           if (_error != null) ...[
@@ -165,20 +173,11 @@ class _VaultLockedScreenState extends ConsumerState<VaultLockedScreen> {
           ],
           const SizedBox(height: 24),
           ToneButton(
-            label: passwordVault ? 'Update vault' : 'Open vault',
+            label: 'Open vault',
             expand: true,
             onPressed: _busy ? null : _submit,
           ),
-          if (!passwordVault && !keyLost) ...[
-            const SizedBox(height: 12),
-            ToneButton(
-              key: VaultLockedKeys.tryAgain,
-              label: 'Try again',
-              kind: ToneButtonKind.secondary,
-              expand: true,
-              onPressed: _busy ? null : _tryAgain,
-            ),
-          ],
+          if (!keyLost) ...[const SizedBox(height: 12), tryAgain],
           const SizedBox(height: 20),
           ToneGateLink(
             key: VaultLockedKeys.useAccount,

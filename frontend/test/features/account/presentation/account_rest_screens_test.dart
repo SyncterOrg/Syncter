@@ -52,7 +52,6 @@ class _Engine {
         'success': true,
         'data': {
           'exists': true,
-          'kind': 'passwordless',
           'open': true,
           'deviceKeyPresent': true,
         },

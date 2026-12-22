@@ -21,7 +21,7 @@ const teamDeviceSignInCommand =
 /// Starts the daemon once the device is signed in.
 const teamDeviceDaemonCommand = 'syncter daemon --headless';
 
-/// Runs the team key hand-out on a server that stays on (decision 343).
+/// Runs the team key hand-out on a server that stays on.
 class TeamDeviceScreen extends StatelessWidget {
   const TeamDeviceScreen({super.key, required this.workspaceName});
 

@@ -14,27 +14,25 @@ import 'package:syncter/src/features/account/presentation/vault_gate_screens.dar
 
 const _firstKey = 'ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456-7889';
 const _renewedKey = 'QWER-TYUI-OPAS-DFGH-JKLZ-XCVB-NM23-4567';
-const _accountPassword = 'account-password-for-test-only';
 
 /// A fake engine that keeps vault state the way the real one does, and
 /// records every export and input the app sends.
 class _FakeVaultEngine {
   _FakeVaultEngine({
     required this.exists,
-    required this.kind,
     required this.open,
     this.acceptedRecoveryKey,
-    this.acceptedPassword,
   });
 
   bool exists;
-  String kind;
   bool open;
   final String? acceptedRecoveryKey;
-  final String? acceptedPassword;
 
   /// What opening with the device key throws, while the key store is not ready.
   Object? openThrows;
+
+  /// The code of a vault that stays closed.
+  String openCode = 'DEVICE_KEY_MISSING';
   String nextRecoveryKey = _firstKey;
   final List<(String, Map<String, dynamic>)> calls = [];
 
@@ -56,15 +54,9 @@ class _FakeVaultEngine {
     calls.add((export, Map<String, dynamic>.of(input)));
     switch (export) {
       case 'VaultStatus':
-        return _ok({
-          'exists': exists,
-          'kind': exists ? kind : '',
-          'open': open,
-          'deviceKeyPresent': false,
-        });
+        return _ok({'exists': exists, 'open': open, 'deviceKeyPresent': false});
       case 'VaultCreateLocal':
         exists = true;
-        kind = 'passwordless';
         open = true;
         return _ok({'recoveryKey': _firstKey});
       case 'VaultConfirmRecoveryKeySaved':
@@ -74,20 +66,13 @@ class _FakeVaultEngine {
         return _ok();
       case 'VaultOpenWithDeviceKey':
         if (openThrows case final error?) throw error;
-        return open ? _ok() : _fail('DEVICE_KEY_MISSING');
+        return open ? _ok() : _fail(openCode);
       case 'VaultReopenWithRecoveryKey':
         if (input['recoveryKey'] == acceptedRecoveryKey) {
           open = true;
           return _ok();
         }
         return _fail('recovery_key_wrong');
-      case 'VaultConvertPasswordVault':
-        if (input['accountPassword'] != acceptedPassword) {
-          return _fail('password_wrong');
-        }
-        kind = 'passwordless';
-        open = true;
-        return _ok({'recoveryKey': _firstKey});
       case 'AccountStatus':
         return _ok({'vaultOpen': open, 'signedIn': false});
       case 'VaultRenewRecoveryKey':
@@ -201,7 +186,7 @@ void main() {
     testWidgets('makes the vault silently and shows the recovery key first', (
       tester,
     ) async {
-      final engine = _FakeVaultEngine(exists: false, kind: '', open: false);
+      final engine = _FakeVaultEngine(exists: false, open: false);
       final container = _container(engine);
       addTearDown(container.dispose);
 
@@ -218,7 +203,7 @@ void main() {
     testWidgets('Continue does nothing until the saved box is ticked', (
       tester,
     ) async {
-      final engine = _FakeVaultEngine(exists: false, kind: '', open: false);
+      final engine = _FakeVaultEngine(exists: false, open: false);
       final container = _container(engine);
       addTearDown(container.dispose);
       await _pumpGate(tester, container);
@@ -247,7 +232,6 @@ void main() {
     ) async {
       final engine = _FakeVaultEngine(
         exists: true,
-        kind: 'passwordless',
         open: false,
         acceptedRecoveryKey: _firstKey,
       );
@@ -277,49 +261,10 @@ void main() {
       );
       expect(reopen.$2, {'recoveryKey': _firstKey});
     });
-
-    testWidgets('an old password vault converts once and shows its key', (
-      tester,
-    ) async {
-      final engine = _FakeVaultEngine(
-        exists: true,
-        kind: 'password',
-        open: false,
-        acceptedPassword: _accountPassword,
-      );
-      final container = _container(engine);
-      addTearDown(container.dispose);
-      final logs = <String>[];
-      final previousPrint = debugPrint;
-      debugPrint = (message, {int? wrapWidth}) => logs.add(message ?? '');
-      addTearDown(() => debugPrint = previousPrint);
-      await _pumpGate(tester, container);
-
-      expect(find.text('Update your vault'), findsOneWidget);
-      await _typeSecret(tester, _accountPassword);
-      await _tapButton(tester, 'Update vault');
-      await tester.pumpAndSettle();
-
-      expect(engine.called('VaultConvertPasswordVault'), isTrue);
-      expect(find.text('Save your recovery key'), findsOneWidget);
-      expect(find.text(formatRecoveryKey(_firstKey)), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('recovery-key-saved')));
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('recovery-key-continue')));
-      await tester.pumpAndSettle();
-      expect(find.text('app content'), findsOneWidget);
-
-      for (final line in logs) {
-        expect(line, isNot(contains(_accountPassword)));
-        expect(line, isNot(contains(_firstKey)));
-      }
-    });
   });
 
   group('a vault that does not open', () {
-    _FakeVaultEngine locked() =>
-        _FakeVaultEngine(exists: true, kind: 'passwordless', open: false);
+    _FakeVaultEngine locked() => _FakeVaultEngine(exists: true, open: false);
 
     testWidgets('a key store that is not ready can be tried again', (
       tester,
@@ -358,6 +303,31 @@ void main() {
       expect(find.byKey(VaultLockedKeys.useAccount), findsOneWidget);
     });
 
+    testWidgets('a vault of a newer Syncter asks for an update, not a key', (
+      tester,
+    ) async {
+      final engine = locked()..openCode = 'vault_newer_version';
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpGate(tester, container);
+
+      expect(find.text('Update Syncter'), findsOneWidget);
+      expect(
+        find.text(
+          'A newer version of Syncter was used on this device. Update Syncter '
+          'to open it. Your data has not been changed.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(EditableText), findsNothing);
+      expect(find.byKey(VaultLockedKeys.useAccount), findsNothing);
+
+      engine.open = true;
+      await tester.tap(find.byKey(VaultLockedKeys.tryAgain));
+      await tester.pumpAndSettle();
+      expect(find.text('app content'), findsOneWidget);
+    });
+
     testWidgets('starting again keeps the old vault and leads to first run', (
       tester,
     ) async {
@@ -394,11 +364,7 @@ void main() {
   testWidgets('Settings renews the recovery key and shows the new one', (
     tester,
   ) async {
-    final engine = _FakeVaultEngine(
-      exists: true,
-      kind: 'passwordless',
-      open: true,
-    );
+    final engine = _FakeVaultEngine(exists: true, open: true);
     final container = _container(engine);
     addTearDown(container.dispose);
     tester.view.devicePixelRatio = 1;

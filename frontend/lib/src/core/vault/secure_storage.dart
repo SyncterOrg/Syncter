@@ -14,10 +14,9 @@ bool get privateFileSecureStorage => !kIsWeb && Platform.isLinux;
 /// On Linux Syncter never touches the system keyring — no read, write,
 /// delete or probe, at start or later — so the private file answers every
 /// call. Everywhere else the platform keyring answers, with the caller's own
-/// [keyring] options (the background key needs them) or the plugin defaults,
-/// so other platforms and the web behave exactly as before: same options,
-/// same exceptions. [keyring], [file] and [restrictToOwner] are seams for
-/// tests; nothing else changes the result.
+/// [keyring] options (the background key needs them) or the plugin defaults.
+/// [keyring], [file] and [restrictToOwner] are seams for tests; nothing else
+/// changes the result.
 FlutterSecureStorage createSecureStorage({
   FlutterSecureStorage? keyring,
   Future<File> Function()? file,

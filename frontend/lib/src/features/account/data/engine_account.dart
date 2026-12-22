@@ -1040,9 +1040,7 @@ class EngineAccount {
         .whereType<Map<String, dynamic>>()
         .map(RestoreApprover.fromJson)
         .toList(growable: false);
-    // An engine without the field: a listed approver means approval is on.
-    final required = data['required'] as bool? ?? approvers.isNotEmpty;
-    return (required: required, approvers: approvers);
+    return (required: data['required'] == true, approvers: approvers);
   }
 
   Future<WorkspaceRestoreRequest> restoreRequestCreate({
@@ -1262,7 +1260,7 @@ class AccountMember {
     return AccountMember(
       userId: json['userId'] as String? ?? '',
       email: json['email'] as String? ?? '',
-      role: json['roleName'] as String? ?? json['role'] as String? ?? '',
+      role: json['roleName'] as String? ?? '',
       status: json['status'] as String? ?? '',
       roleKey: json['role'] as String? ?? '',
     );
