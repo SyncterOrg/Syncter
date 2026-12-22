@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:syncter/src/app.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/features/app_lock/application/app_lock_controller.dart';
+import 'package:syncter/src/features/app_lock/data/app_lock_store.dart';
 
 void main() {
   testWidgets('Syncter app renders setup or dashboard', (tester) async {
@@ -22,7 +24,14 @@ void main() {
     addTearDown(database.close);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appDatabaseProvider.overrideWithValue(database)],
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          // The Linux store reads a real file, and that never ends in fake
+          // time.
+          appLockStoreProvider.overrideWithValue(
+            SecureAppLockStore(storage: const FlutterSecureStorage()),
+          ),
+        ],
         child: const MyApp(),
       ),
     );
