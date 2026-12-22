@@ -60,7 +60,9 @@ func queueFailure(err error) string {
 	return encodeResponse(false, nil, err.Error(), "STORE_ERROR")
 }
 
-// TransfersStart starts the queue on a device with no scheduler (phones).
+// TransfersStart starts the queue on a device with no scheduler (phones). The
+// app also calls it when the vault has opened and the picked folders are open
+// again: jobs that waited for them go on at once.
 func TransfersStart() string {
 	if err := transferManager().Start(); err != nil {
 		return queueFailure(err)
@@ -150,8 +152,10 @@ func TransfersAddDownload(inputJSON string) string {
 
 // jobWithClashDetail is the job as the app reads it, with the clash's
 // replace_loses_old: whether Replace at the target loses the old file,
-// skipped_links: how many links the job left out, and skipped_own_folders:
-// how many of Syncter's own folders an upload left out.
+// skipped_links: how many links the job left out, skipped_own_folders: how
+// many of Syncter's own folders an upload left out, skipped_items: how many
+// items could not be read or copied, and waiting: whether a queued job waits
+// for the vault, the account or a folder to open.
 func jobWithClashDetail(j store.TransferJob) map[string]any {
 	raw, _ := json.Marshal(j)
 	var out map[string]any
@@ -161,6 +165,12 @@ func jobWithClashDetail(j store.TransferJob) map[string]any {
 	}
 	if n := transfers.SkippedOwnFolders(j); n > 0 {
 		out["skipped_own_folders"] = n
+	}
+	if n := transfers.SkippedItems(j); n > 0 {
+		out["skipped_items"] = n
+	}
+	if j.State == transfers.StateQueued && transferManager().Waiting(j.ID) {
+		out["waiting"] = true
 	}
 	if j.Clash == nil {
 		return out
@@ -182,17 +192,19 @@ func jobWithClashDetail(j store.TransferJob) map[string]any {
 	return out
 }
 
-// TransfersAnswer answers the clash that stopped a job.
+// TransfersAnswer answers the clash that stopped a job. target, when given, is
+// the clash's target that the person saw; a job that is at another one refuses.
 func TransfersAnswer(inputJSON string) string {
 	var req struct {
 		ID          string `json:"id"`
 		Action      string `json:"action"`
 		ApplyToRest bool   `json:"apply_to_rest"`
+		Target      string `json:"target"`
 	}
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, "invalid JSON: "+err.Error(), "INVALID_INPUT")
 	}
-	if err := transferManager().Answer(req.ID, req.Action, req.ApplyToRest); err != nil {
+	if err := transferManager().Answer(req.ID, req.Action, req.ApplyToRest, req.Target); err != nil {
 		return queueFailure(err)
 	}
 	return encodeResponse(true, nil, "", "")

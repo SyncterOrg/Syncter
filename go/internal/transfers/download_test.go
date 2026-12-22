@@ -75,7 +75,7 @@ func TestDownloadClashKeepBoth(t *testing.T) {
 	if j.Clash == nil || j.Clash.Name != "note.txt" {
 		t.Fatalf("clash = %+v", j.Clash)
 	}
-	if err := s.m.Answer(id, "keep", false); err != nil {
+	if err := s.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	s.waitState(id, StateDone)

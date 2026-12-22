@@ -55,20 +55,11 @@ func resolveDrive(id string) (locations.Resolved, error) {
 	if !ok {
 		return locations.Resolved{}, &drive.Error{Code: "NOT_FOUND", Message: "backup not found"}
 	}
-	remote := repo.RemoteName
-	if remote == "" {
-		remote = "local"
+	r, err := savedBackup(parsed, repo)
+	if err != nil {
+		return locations.Resolved{}, &drive.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "the backup's storage is not connected"}
 	}
-	backend := "local"
-	if remote != "local" {
-		backend = rclone.RemoteType(remote)
-	}
-	return locations.Resolved{
-		ID:      parsed,
-		Backend: backend,
-		Remote:  remote,
-		Repo:    &locations.Repository{Remote: remote, Path: repo.Path},
-	}, nil
+	return r, nil
 }
 
 // driveSideKey matches a pair side key: a or b, then the side's index.

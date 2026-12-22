@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -183,7 +184,7 @@ func FilesVersions(inputJSON string) string {
 	if r.ID.Rel == "" {
 		return encodeResponse(false, nil, "pick an item inside the backup, not the backup itself", "INVALID_INPUT")
 	}
-	pwd, ok := knownRepoPassword(r.Repo.Remote, r.Repo.Path)
+	pwd, ok := backupPassword(r)
 	if !ok {
 		return encodeResponse(false, nil, "connect the repository first", "REPOSITORY_NOT_CONNECTED")
 	}
@@ -348,32 +349,29 @@ func FilesVersionsProgress() string {
 	}, "", "")
 }
 
-// stageRestore copies the backup item of a restore job into a new staging
-// folder, named for the destination, and returns that item's path. A name that
-// is taken there gets the snapshot date: "name (2026-12-22).ext".
-func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolved) (string, string, error) {
-	src, err := resolveLocation(j.Source)
+// stageRestore copies the backup item of a restore job into the staging folder
+// of s, named for the destination, and returns that item's path. A name that is
+// taken there gets the snapshot date, unless the item replaces what is there.
+func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolved, s transfers.Staging) (string, error) {
+	src, wait, err := resolveOrWait(j.Source)
 	if err != nil {
-		return "", "", err
+		return "", jobError(err, wait)
+	}
+	staged := s.Dir
+	count := &restoreCount{}
+	var noRoom error
+	fail := func(err error) (string, error) {
+		if noRoom != nil {
+			err = noRoom
+		}
+		return "", err
 	}
 	if src.ID.Kind != locations.KindSnap || src.Repo == nil {
-		return "", "", &locations.Error{Code: "INVALID_INPUT", Message: "only a backup item can be restored"}
+		return fail(&locations.Error{Code: "INVALID_INPUT", Message: "only a backup item can be restored"})
 	}
-	pwd, ok := knownRepoPassword(src.Repo.Remote, src.Repo.Path)
+	pwd, ok := backupPassword(src)
 	if !ok {
-		return "", "", &locations.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "connect the repository first"}
-	}
-	root := filepath.Join(appdirs.CacheDir(), "restore")
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return "", "", &locations.Error{Code: "IO_ERROR", Message: "the restore could not start"}
-	}
-	staged, err := os.MkdirTemp(root, "job-")
-	if err != nil {
-		return "", "", &locations.Error{Code: "IO_ERROR", Message: "the restore could not start"}
-	}
-	fail := func(err error) (string, string, error) {
-		_ = os.RemoveAll(staged)
-		return "", "", err
+		return fail(&locations.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "connect the repository first"})
 	}
 
 	rctx := repoTarget{Remote: src.Repo.Remote, Path: src.Repo.Path}.context(ctx)
@@ -389,7 +387,17 @@ func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolv
 	if err != nil {
 		return fail(&locations.Error{Code: "NOT_FOUND", Message: "load snapshot"})
 	}
-	restorer := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{Overwrite: 1})
+	restorer := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
+		Overwrite: 1,
+		Progress:  count,
+		// The size of the item is known here, and nothing is written yet.
+		Planned: func([]string) error {
+			noRoom = count.fits(staged, dst)
+			return noRoom
+		},
+	})
+	stop := count.report(s.Progress)
+	defer stop()
 	restorer.SelectFilter = resticops.SelectionFilter([]string{"/" + src.ID.Rel})
 	restorer.Error = func(_ string, err error) error { return err }
 	err = withIndexReload(rctx, repo, func() error {
@@ -404,20 +412,159 @@ func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolv
 	if _, err := os.Lstat(picked); err != nil {
 		return fail(&locations.Error{Code: "NOT_FOUND", Message: "the item is not in the backup"})
 	}
-	name := path.Base(src.ID.Rel)
-	target := name
-	if _, exists, _ := locations.Stat(ctx, inFolder(dst, name)); exists {
-		target, err = datedName(ctx, dst, name, sn.Time)
+	name, target := path.Base(src.ID.Rel), s.Name
+	if target == "" {
+		target = name
+		_, taken, err := locations.Stat(ctx, inFolder(dst, name))
 		if err != nil {
 			return fail(err)
 		}
+		if taken && !s.Replace {
+			if target, err = datedName(ctx, dst, name, sn.Time); err != nil {
+				return fail(err)
+			}
+		}
+	}
+	if target != name {
 		renamed := filepath.Join(filepath.Dir(picked), target)
 		if err := os.Rename(picked, renamed); err != nil {
 			return fail(&locations.Error{Code: "IO_ERROR", Message: "the restore could not name the item"})
 		}
 		picked = renamed
 	}
-	return picked, staged, nil
+	return picked, nil
+}
+
+// restoreCount counts a restore as it runs.
+type restoreCount struct {
+	mu                      sync.Mutex
+	left                    map[string]uint64 // bytes to come, per file that is not done
+	bytes, total, items, of int64
+	planned                 bool
+}
+
+func (c *restoreCount) AddFile(size uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.planned { // the restore began again with a fresh index
+		c.left, c.bytes, c.total, c.items, c.of, c.planned = nil, 0, 0, 0, 0, false
+	}
+	c.of++
+	c.total += int64(size)
+}
+
+func (c *restoreCount) AddProgress(name string, _ client_adapter.RestoreItemAction, written, size uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bytes += int64(written)
+	left, begun := c.left[name]
+	if !begun {
+		left = size
+	}
+	if left <= written {
+		delete(c.left, name)
+		c.items++
+		return
+	}
+	if c.left == nil {
+		c.left = map[string]uint64{}
+	}
+	c.left[name] = left - written
+}
+
+func (c *restoreCount) AddSkippedFile(string, uint64) {}
+func (c *restoreCount) ReportDeletion(string)         {}
+
+// report passes the counts to progress about once a second, until stop.
+func (c *restoreCount) report(progress func(bytesDone, bytesTotal, itemsDone, itemsTotal int64)) (stop func()) {
+	send := func() {
+		c.mu.Lock()
+		bytes, total, items, of := c.bytes, c.total, c.items, c.of
+		c.mu.Unlock()
+		progress(bytes, total, items, of)
+	}
+	tick := time.NewTicker(time.Second)
+	done, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			select {
+			case <-tick.C:
+				send()
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() {
+		tick.Stop()
+		close(done)
+		<-ended
+		send()
+	}
+}
+
+// fits reports, once the size of a restore is known, whether the disk of dir
+// has room for it.
+func (c *restoreCount) fits(dir string, dst locations.Resolved) error {
+	c.mu.Lock()
+	need := c.total
+	c.planned = true
+	c.mu.Unlock()
+	free, known := locations.FreeBytes(dir)
+	switch {
+	case !known || need <= free:
+		return nil
+	case dst.Remote == "local":
+		return &locations.Error{Code: "DISK_FULL", Message: "there is not enough space on the destination"}
+	}
+	return &locations.Error{Code: "NOT_ENOUGH_SPACE", Message: "this device has no room for the temporary copy of the restore"}
+}
+
+// restoreCheckTime limits how long a check reads the size of a large folder.
+// The restore itself finds out before it writes anything.
+const restoreCheckTime = 10 * time.Second
+
+// checkRestore reports whether the backup item src can be read now, and whether
+// there is room for it on its way to dst.
+func checkRestore(ctx context.Context, src, dst locations.Resolved) error {
+	pwd, ok := backupPassword(src)
+	if !ok {
+		return &locations.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "connect the repository first"}
+	}
+	ctx = repoTarget{Remote: src.Repo.Remote, Path: src.Repo.Path}.context(ctx)
+	repo, err := initRepo(ctx, pwd)
+	if err != nil {
+		return repoError("open for restore", err)
+	}
+	parsed, err := client_adapter.ParseID(src.ID.Snapshot)
+	if err != nil {
+		return &locations.Error{Code: "INVALID_LOCATION", Message: "invalid snapshot ID"}
+	}
+	sn, err := getOrLoadSnapshot(ctx, repo, src.ID.Snapshot, parsed)
+	if err != nil {
+		return &locations.Error{Code: "NOT_FOUND", Message: "the backup version is not there any more"}
+	}
+	tree, err := snapshotTree(ctx, repo, sn, path.Dir("/"+src.ID.Rel))
+	if err != nil && !errors.Is(err, errNotInSnapshot) {
+		return repoError("check a restore", err)
+	}
+	if tree == nil || !slices.ContainsFunc(tree.Nodes, func(n *client_adapter.Node) bool { return n.Name == path.Base(src.ID.Rel) }) {
+		return &locations.Error{Code: "NOT_FOUND", Message: "the item is not in the backup"}
+	}
+	dir := dst.Path()
+	if dst.Remote != "local" {
+		dir = appdirs.CacheDir()
+	}
+	count := &restoreCount{}
+	sized := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{DryRun: true, Progress: count})
+	sized.SelectFilter = resticops.SelectionFilter([]string{"/" + src.ID.Rel})
+	sizeCtx, cancel := context.WithTimeout(ctx, restoreCheckTime)
+	defer cancel()
+	if _, err := sized.RestoreTo(sizeCtx, filepath.Join(dir, "none")); err != nil && sizeCtx.Err() == nil {
+		return repoError("check a restore", err)
+	}
+	return count.fits(dir, dst)
 }
 
 // inFolder is the entry named name inside the folder dst. dst.At takes a path
@@ -452,47 +599,6 @@ func datedName(ctx context.Context, dst locations.Resolved, name string, when ti
 	return "", &locations.Error{Code: "NAME_EXISTS", Message: "no free name for the restored item"}
 }
 
-// jobRemotes lists the rclone remotes a sync, pin or restore job uses, for the
-// queue's slot limits.
-func jobRemotes(j store.TransferJob) ([]string, error) {
-	var ends []locations.Resolved
-	switch j.Kind {
-	case transfers.KindSync:
-		a, err := pairSideResolved(j.Source)
-		if err != nil {
-			return nil, err
-		}
-		b, err := pairSideResolved(j.Dest)
-		if err != nil {
-			return nil, err
-		}
-		ends = append(ends, a, b)
-	case transfers.KindPin:
-		a, err := resolveLocation(j.Source)
-		if err != nil {
-			return nil, err
-		}
-		ends = append(ends, a, locations.Resolved{Remote: "local"})
-	case transfers.KindRestore:
-		a, err := resolveLocation(j.Source)
-		if err != nil {
-			return nil, err
-		}
-		b, err := resolveLocation(j.Dest)
-		if err != nil {
-			return nil, err
-		}
-		ends = append(ends, a, b)
-	}
-	var out []string
-	for _, e := range ends {
-		if !hasString(out, e.Remote) {
-			out = append(out, e.Remote)
-		}
-	}
-	return out, nil
-}
-
 // pairSideResolved resolves a pair side ID, which the generic resolver cannot
 // do for a local side.
 func pairSideResolved(raw string) (locations.Resolved, error) {
@@ -512,13 +618,4 @@ func pairSideResolved(raw string) (locations.Resolved, error) {
 	}
 	r.ID.Side = id.Side
 	return r, nil
-}
-
-func hasString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

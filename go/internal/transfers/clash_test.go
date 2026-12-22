@@ -28,7 +28,7 @@ func TestFileInTheWayOfFolderClash(t *testing.T) {
 	if j.Clash == nil || j.Clash.Name != "trip" || j.Clash.TargetSize != 0 {
 		t.Fatalf("clash = %+v", j.Clash)
 	}
-	if err := f.m.Answer(id, "skip", false); err != nil {
+	if err := f.m.Answer(id, "skip", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -38,7 +38,7 @@ func TestFileInTheWayOfFolderClash(t *testing.T) {
 
 	id = f.add("copy", "local:a/trip", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "replace", false); err != nil {
+	if err := f.m.Answer(id, "replace", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -51,7 +51,7 @@ func TestFileInTheWayOfFolderClash(t *testing.T) {
 
 	id = f.add("copy", "local:a/trip", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -71,7 +71,7 @@ func TestFolderInTheWayOfFileClash(t *testing.T) {
 	if j.Clash == nil || j.Clash.Name != "tree" {
 		t.Fatalf("clash = %+v", j.Clash)
 	}
-	if err := f.m.Answer(id, "skip", false); err != nil {
+	if err := f.m.Answer(id, "skip", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -86,7 +86,7 @@ func TestFolderInTheWayOfFileClash(t *testing.T) {
 	defer restore()
 	id = f.add("copy", "local:a/tree", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "replace", false); err != nil {
+	if err := f.m.Answer(id, "replace", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -105,7 +105,7 @@ func TestKeepBothFolderCopy(t *testing.T) {
 
 	id := f.add("copy", "local:a/trip", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -122,7 +122,7 @@ func TestKeepBothFolderCopy(t *testing.T) {
 	writeFile(t, filepath.Join(f.b, "trip"), "file in the way again")
 	id = f.add("copy", "local:a/trip", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -141,7 +141,7 @@ func TestKeepBothFolderMove(t *testing.T) {
 
 	id := f.add("move", "local:a/mv", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -176,7 +176,7 @@ func TestKeepBothFolderSurvivesRestart(t *testing.T) {
 
 	id := f.add("copy", "local:a/rs", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	<-reached
@@ -210,7 +210,7 @@ func TestKeepBothNestedFolder(t *testing.T) {
 
 	id := f.add("copy", "local:a/tree", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)

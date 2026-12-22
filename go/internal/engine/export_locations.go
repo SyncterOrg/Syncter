@@ -18,6 +18,8 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
+	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
+	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
@@ -342,11 +344,78 @@ func newPlaceKey() (string, error) {
 // only the login token can list, change and transfer on it. A login saved without
 // a remote name is registered under a derived name; its ID keeps the token.
 func resolveLocation(raw string) (locations.Resolved, error) {
+	r, _, err := resolveOrWait(raw)
+	return r, err
+}
+
+// resolveOrWait is resolveLocation that also reports whether an error can pass
+// when the vault opens or the account server answers again. A backup that is
+// not connected resolves from the database when the vault holds its password.
+func resolveOrWait(raw string) (r locations.Resolved, wait bool, err error) {
 	id, err := locations.Parse(raw)
-	if err != nil || id.Kind != locations.KindConn {
-		return locations.Resolve(raw, engineSources{})
+	if err != nil || (id.Kind != locations.KindConn && id.Kind != locations.KindSnap) {
+		r, err = locations.Resolve(raw, engineSources{})
+		return r, false, err
 	}
-	remote := connectionRemote(id.Head)
+	if id.Kind == locations.KindSnap {
+		if r, err = locations.Resolve(raw, engineSources{}); err == nil {
+			return r, false, nil
+		}
+		row, ok, dbErr := driveRepository(id.Head)
+		if dbErr != nil || !ok {
+			return r, false, err
+		}
+		if _, ok := driveVaultPassword(row.ID); !ok {
+			v := currentDriveVault()
+			return r, v == nil || !v.Unlocked(), err
+		}
+		saved, connErr := savedBackup(id, row)
+		return saved, mayPass(connErr), connErr
+	}
+	remote, loginErr := connectionRemote(id.Head)
+	r, err = resolveConnection(raw, id, remote)
+	return r, err != nil && mayPass(loginErr), err
+}
+
+// mayPass reports whether a login could not be read for now only: the vault is
+// locked, the person is not signed in yet, or the account server is not reachable.
+func mayPass(err error) bool {
+	return errors.Is(err, keystore.ErrNoVault) || errors.Is(err, keystore.ErrNeedsAccount) ||
+		errors.Is(err, keystore.ErrOffline) || errors.Is(err, devicekey.ErrUnavailable)
+}
+
+// savedBackup is the address of a backup in the database. Its storage is
+// registered from its login when rclone does not hold it yet.
+func savedBackup(id locations.ID, row store.Repository) (locations.Resolved, error) {
+	remote, backend := row.RemoteName, "local"
+	if remote == "" {
+		remote = "local"
+	}
+	if remote != "local" {
+		if _, err := connectionRemote(locations.ConnectionToken(remote)); err != nil {
+			return locations.Resolved{}, err
+		}
+		backend = rclone.RemoteType(remote)
+	}
+	return locations.Resolved{ID: id, Backend: backend, Remote: remote,
+		Repo: &locations.Repository{Remote: remote, Path: row.Path}}, nil
+}
+
+// backupPassword returns the password of the backup r belongs to: the one it
+// is connected with, else the one in the open vault.
+func backupPassword(r locations.Resolved) (string, bool) {
+	if pwd, ok := knownRepoPassword(r.Repo.Remote, r.Repo.Path); ok {
+		return pwd, true
+	}
+	row, ok, err := driveRepository(r.ID.Head)
+	if err != nil || !ok {
+		return "", false
+	}
+	return driveVaultPassword(row.ID)
+}
+
+// resolveConnection resolves a connection's Location, which rclone holds as remote.
+func resolveConnection(raw string, id locations.ID, remote string) (locations.Resolved, error) {
 	if remote == "" || locations.ConnectionToken(remote) == id.Head {
 		return locations.Resolve(raw, engineSources{})
 	}
@@ -360,20 +429,18 @@ func resolveLocation(raw string) (locations.Resolved, error) {
 }
 
 // connectionRemote returns the rclone remote of the connection with token,
-// registering it from its login when rclone does not hold it yet. It returns ""
-// when no login exists.
-func connectionRemote(token string) string {
+// registering it from its login when rclone does not hold it yet.
+func connectionRemote(token string) (string, error) {
 	for _, remote := range (engineSources{}).Remotes() {
 		if locations.ConnectionToken(remote) == token {
-			return remote
+			return remote, nil
 		}
 	}
 	remote, err := connectLoginRemote(token)
 	if err != nil {
 		debuglog.Printf("[Locations] connection not registered from its login: %v", err)
-		return ""
 	}
-	return remote
+	return remote, err
 }
 
 // LocationsConnectionID returns the Location ID of a registered connection.
@@ -436,7 +503,7 @@ func LocationsListStart(inputJSON string) string {
 		if req.Recursive {
 			return encodeResponse(false, nil, "recursive listing is not offered for backups", "INVALID_INPUT")
 		}
-		pwd, ok := knownRepoPassword(r.Repo.Remote, r.Repo.Path)
+		pwd, ok := backupPassword(r)
 		if !ok {
 			return encodeResponse(false, nil, "connect the repository first", "REPOSITORY_NOT_CONNECTED")
 		}

@@ -9,11 +9,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
+	"github.com/rclone/rclone/fs/accounting"
 )
 
 // Job states, as the app reads them.
@@ -41,23 +45,40 @@ func isHookKind(kind string) bool {
 	return kind == KindSync || kind == KindPin || kind == KindRestore
 }
 
-// Hooks run the job kinds the copy code does not know. The engine sets them;
-// they must not call back into the Manager, which holds its lock while the
-// queue is pumped.
+// ErrNotReady marks a place that cannot be used yet: the vault that holds its
+// login is locked, or the system keeps its folder closed until the app opens
+// it. A job that meets it stays queued and is tried again.
+var ErrNotReady = errors.New("the place is not open yet")
+
+// readyRetry is how long a job waits before its places are tried again when
+// nothing tells the queue that they opened.
+const readyRetry = time.Minute
+
+// Hooks give the queue what the copy code does not know. The engine sets them.
+// They must not call back into the Manager.
 type Hooks struct {
-	// Remotes lists the rclone remotes a job uses, for the slot limits.
-	Remotes func(j store.TransferJob) ([]string, error)
+	// Resolve maps a Location ID to its address, and opens its connection when
+	// that is needed. An error that wraps ErrNotReady makes the job wait.
+	Resolve func(raw string) (locations.Resolved, error)
+	// Closed reports whether the system keeps the folder or file at path closed
+	// to Syncter for now.
+	Closed func(path string) bool
 	// Fits reports whether a queued pin may start now: the pin limit and the
-	// free space leave room for it.
+	// free space leave room for it. The queue holds its lock meanwhile.
 	Fits func(j store.TransferJob) bool
 	// Sync runs the sync pair of a sync job, as a dry run when dryRun is set.
 	Sync func(ctx context.Context, j store.TransferJob, dryRun bool) error
 	// Pin fills the cache copy of a pin. An interrupted pin starts again.
 	Pin func(ctx context.Context, j store.TransferJob) error
-	// Stage copies a backup item into a new staging folder and returns the
-	// path of the item there, named for dst, and the staging folder to remove
-	// when the restore is done.
-	Stage func(ctx context.Context, j store.TransferJob, dst locations.Resolved) (picked, staged string, err error)
+	// Stage copies the backup item of a restore job into the empty folder of s
+	// and returns the path of the item there, which has the name it gets in dst.
+	Stage func(ctx context.Context, j store.TransferJob, dst locations.Resolved, s Staging) (item string, err error)
+	// StageRoot is the folder on this device that holds the copies of restores
+	// to a storage.
+	StageRoot func() string
+	// CheckRestore reports whether the backup item src can be read now and has
+	// room on its way to dst.
+	CheckRestore func(ctx context.Context, src, dst locations.Resolved) error
 }
 
 // Concurrency limits: how many jobs may touch one Location at a time. A job
@@ -78,12 +99,13 @@ type Manager struct {
 	st      *store.Store
 	enabled bool // true between Start and Stop: only then do jobs run
 	active  map[string]*run
+	waiting map[string]bool // queued jobs whose places are not open yet
+	wake    *time.Timer     // tries the waiting jobs again
 	hooks   Hooks
 	wg      sync.WaitGroup
 }
 
-// SetHooks sets the functions that run sync, pin and restore jobs. Call it
-// before Start.
+// SetHooks sets what the engine gives the queue. Call it before Start.
 func (m *Manager) SetHooks(h Hooks) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -93,46 +115,55 @@ func (m *Manager) SetHooks(h Hooks) {
 // run is one job that is executing now.
 type run struct {
 	cancel     context.CancelFunc
-	remotes    []string
-	pausing    bool // set by Pause: stop after the current file
-	userCancel bool // set by Cancel: the job ends as cancelled
+	slots      []string
+	pausing    bool                  // set by Pause: stop after the current file
+	userCancel bool                  // set by Cancel: the job ends as cancelled
+	ended      chan struct{}         // closed when the job has stopped
+	stats      *accounting.StatsInfo // counts the job's bytes as they move
+	counted    int64                 // the bytes of stats that the stored job already has
 }
 
 // outcome is how one execution of a job ended. An empty state means the
 // execution was interrupted (paused by Stop or cancelled) and the caller
 // decides the state.
 type outcome struct {
-	state string
-	code  string
-	msg   string
+	state   string
+	code    string
+	msg     string
+	waiting bool // queued again until its places are open
 }
 
 // New makes a queue that opens its database with open and resolves Locations
 // with sources.
 func New(open func() (*store.Store, error), sources locations.Sources) *Manager {
-	return &Manager{open: open, sources: sources, now: time.Now, active: map[string]*run{}}
+	return &Manager{open: open, sources: sources, now: time.Now, active: map[string]*run{}, waiting: map[string]bool{}}
 }
 
 // Start opens the database, sets jobs that were running back to queued, and
-// starts the jobs that fit. Calling it again while running changes nothing.
+// starts the jobs that fit. Call it again when places may have opened, such as
+// after the vault opens: the jobs that waited for them are tried at once.
 func (m *Manager) Start() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.openLocked(); err != nil {
 		return err
 	}
-	m.enabled = true
-	jobs, err := m.st.TransferJobs()
-	if err != nil {
-		return err
-	}
-	for _, j := range jobs {
-		if j.State == StateRunning {
-			if err := m.updateLocked(j.ID, func(j *store.TransferJob) { j.State = StateQueued }); err != nil {
-				return err
+	if !m.enabled {
+		jobs, err := m.st.TransferJobs()
+		if err != nil {
+			return err
+		}
+		for _, j := range jobs {
+			if j.State == StateRunning && m.active[j.ID] == nil {
+				if err := m.updateLocked(j.ID, func(j *store.TransferJob) { j.State = StateQueued }); err != nil {
+					return err
+				}
 			}
 		}
+		m.sweepStagedLocked(jobs)
+		m.enabled = true
 	}
+	clear(m.waiting)
 	m.pumpLocked()
 	return nil
 }
@@ -142,6 +173,9 @@ func (m *Manager) Start() error {
 func (m *Manager) Stop() {
 	m.mu.Lock()
 	m.enabled = false
+	if m.wake != nil {
+		m.wake.Stop()
+	}
 	for _, r := range m.active {
 		r.cancel()
 	}
@@ -163,37 +197,54 @@ func (m *Manager) Add(ctx context.Context, kind, from, to string) (store.Transfe
 	default:
 		return store.TransferJob{}, fail("INVALID_INPUT", "the transfer kind must be copy, move, upload or download")
 	}
-	src, err := locations.Resolve(from, m.sources)
+	src, err := m.resolve(from)
 	if err != nil {
 		return store.TransferJob{}, err
 	}
-	dst, err := locations.Resolve(to, m.sources)
+	if src.ID.Kind == locations.KindSnap && kind == "copy" {
+		// A copy out of a backup reads the snapshot, as a restore does.
+		return m.AddRestore(ctx, Restore{Item: from, Dest: to})
+	}
+	dst, err := m.resolve(to)
 	if err != nil {
 		return store.TransferJob{}, err
 	}
 	if err := locations.CheckTransfer(ctx, m.sources, kind, src, dst); err != nil {
 		return store.TransferJob{}, err
 	}
-	id, err := newID()
+	jobs, err := m.queue(store.TransferJob{
+		Kind: kind, Source: src.ID.Format(), Dest: dst.ID.Format(), Mode: locations.TransferMode(src, dst),
+	})
 	if err != nil {
 		return store.TransferJob{}, err
 	}
+	return jobs[0], nil
+}
+
+// queue stores jobs as queued, all or none, and starts what fits.
+func (m *Manager) queue(jobs ...store.TransferJob) ([]store.TransferJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.openLocked(); err != nil {
-		return store.TransferJob{}, err
+		return nil, err
 	}
-	now := m.stamp()
-	j := store.TransferJob{
-		ID: id, Kind: kind, Source: src.ID.Format(), Dest: dst.ID.Format(),
-		State: StateQueued, Mode: locations.TransferMode(src, dst),
-		CreatedAt: now, UpdatedAt: now,
+	return m.queueLocked(jobs...)
+}
+
+func (m *Manager) queueLocked(jobs ...store.TransferJob) ([]store.TransferJob, error) {
+	for i := range jobs {
+		id, err := newID()
+		if err != nil {
+			return nil, err
+		}
+		now := m.stamp()
+		jobs[i].ID, jobs[i].State, jobs[i].CreatedAt, jobs[i].UpdatedAt = id, StateQueued, now, now
 	}
-	if err := m.st.SaveTransferJob(j); err != nil {
-		return store.TransferJob{}, err
+	if err := m.st.SaveTransferJobs(jobs); err != nil {
+		return nil, err
 	}
 	m.pumpLocked()
-	return j, nil
+	return jobs, nil
 }
 
 // AddPicked queues an upload of each path the person picked, into the folder
@@ -203,11 +254,11 @@ func (m *Manager) AddPicked(ctx context.Context, paths []string, dest string) ([
 	if len(paths) == 0 {
 		return nil, fail("INVALID_INPUT", "pick at least one file or folder")
 	}
-	dst, err := locations.Resolve(dest, m.sources)
+	dst, err := m.resolve(dest)
 	if err != nil {
 		return nil, err
 	}
-	srcs := make([]locations.Resolved, 0, len(paths))
+	jobs := make([]store.TransferJob, 0, len(paths))
 	for _, p := range paths {
 		src, err := locations.PickedSource(ctx, m.sources, p)
 		if err != nil {
@@ -216,33 +267,12 @@ func (m *Manager) AddPicked(ctx context.Context, paths []string, dest string) ([
 		if err := locations.CheckTransfer(ctx, m.sources, "upload", src, dst); err != nil {
 			return nil, err
 		}
-		srcs = append(srcs, src)
+		jobs = append(jobs, store.TransferJob{
+			Kind: "upload", Source: src.ID.Format(), Dest: dst.ID.Format(),
+			Mode: locations.TransferMode(src, dst), Cursor: cursor{Picked: src.Path()}.encode(),
+		})
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if err := m.openLocked(); err != nil {
-		return nil, err
-	}
-	jobs := make([]store.TransferJob, 0, len(srcs))
-	for _, src := range srcs {
-		id, err := newID()
-		if err != nil {
-			return nil, err
-		}
-		now := m.stamp()
-		cur := cursor{Picked: src.Path()}
-		j := store.TransferJob{
-			ID: id, Kind: "upload", Source: src.ID.Format(), Dest: dst.ID.Format(),
-			State: StateQueued, Mode: locations.TransferMode(src, dst),
-			Cursor: cur.encode(), CreatedAt: now, UpdatedAt: now,
-		}
-		if err := m.st.SaveTransferJob(j); err != nil {
-			return nil, err
-		}
-		jobs = append(jobs, j)
-	}
-	m.pumpLocked()
-	return jobs, nil
+	return m.queue(jobs...)
 }
 
 // AddDownload queues a download of each item to the folder the person picked
@@ -256,58 +286,53 @@ func (m *Manager) AddDownload(ctx context.Context, sources []string, folder stri
 	if err != nil {
 		return nil, err
 	}
-	srcs := make([]locations.Resolved, 0, len(sources))
+	jobs := make([]store.TransferJob, 0, len(sources))
 	for _, raw := range sources {
-		src, err := locations.Resolve(raw, m.sources)
+		src, err := m.resolve(raw)
 		if err != nil {
 			return nil, err
 		}
 		if err := locations.CheckTransfer(ctx, m.sources, "download", src, dst); err != nil {
 			return nil, err
 		}
-		srcs = append(srcs, src)
+		jobs = append(jobs, store.TransferJob{
+			Kind: "download", Source: src.ID.Format(), Dest: dst.ID.Format(),
+			Mode: locations.TransferMode(src, dst), Cursor: cursor{PickedDest: dst.Root}.encode(),
+		})
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if err := m.openLocked(); err != nil {
-		return nil, err
-	}
-	jobs := make([]store.TransferJob, 0, len(srcs))
-	for _, src := range srcs {
-		id, err := newID()
-		if err != nil {
-			return nil, err
-		}
-		now := m.stamp()
-		cur := cursor{PickedDest: dst.Root}
-		j := store.TransferJob{
-			ID: id, Kind: "download", Source: src.ID.Format(), Dest: dst.ID.Format(),
-			State: StateQueued, Mode: locations.TransferMode(src, dst),
-			Cursor: cur.encode(), CreatedAt: now, UpdatedAt: now,
-		}
-		if err := m.st.SaveTransferJob(j); err != nil {
-			return nil, err
-		}
-		jobs = append(jobs, j)
-	}
-	m.pumpLocked()
-	return jobs, nil
+	return m.queue(jobs...)
 }
 
-// List returns the queue in the order the jobs were added.
+// List returns the queue in the order the jobs were added. A running job also
+// counts the bytes of the file it copies now.
 func (m *Manager) List() ([]store.TransferJob, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.openLocked(); err != nil {
 		return nil, err
 	}
-	return m.st.TransferJobs()
+	jobs, err := m.st.TransferJobs()
+	for i := range jobs {
+		if r := m.active[jobs[i].ID]; r != nil && r.stats != nil {
+			done := jobs[i].BytesDone + r.stats.GetBytes() - r.counted
+			jobs[i].BytesDone = max(jobs[i].BytesDone, min(done, jobs[i].BytesTotal))
+		}
+	}
+	return jobs, err
+}
+
+// Waiting reports whether a queued job waits for a place that is not open yet.
+func (m *Manager) Waiting(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.waiting[id]
 }
 
 // Answer gives the answer to a clash that stopped a job. action is replace,
 // skip or keep. With applyToRest the same answer covers the other clashes of
-// this job.
-func (m *Manager) Answer(id, action string, applyToRest bool) error {
+// this job. target, when given, is the clash the person saw: a job that has
+// moved on to another one refuses the answer.
+func (m *Manager) Answer(id, action string, applyToRest bool, target string) error {
 	switch action {
 	case "replace", "skip", "keep":
 	default:
@@ -317,7 +342,14 @@ func (m *Manager) Answer(id, action string, applyToRest bool) error {
 		if j.State != StateNeedsAnswer {
 			return fail("JOB_STATE", "this job is not waiting for an answer")
 		}
-		j.Answer = action
+		at := ""
+		if j.Clash != nil {
+			at = j.Clash.Target
+		}
+		if target != "" && target != at {
+			return fail("JOB_STATE", "this job is at another item now")
+		}
+		j.Answer = answerFor(action, at)
 		if applyToRest {
 			j.Policy = action
 		}
@@ -325,6 +357,19 @@ func (m *Manager) Answer(id, action string, applyToRest bool) error {
 		j.State = StateQueued
 		return nil
 	})
+}
+
+// answerFor is an answer as it is stored: the action, then the Location it was
+// given for. The job uses it nowhere else.
+func answerFor(action, target string) string { return action + " " + target }
+
+// givenAnswer returns the answer stored in j when it is for target.
+func givenAnswer(j store.TransferJob, target string) string {
+	action, at, _ := strings.Cut(j.Answer, " ")
+	if at != "" && at != target {
+		return ""
+	}
+	return action
 }
 
 // Pause stops a job. A running job finishes its current file, then waits.
@@ -397,6 +442,7 @@ func (m *Manager) Retry(id string) error {
 			return fail("JOB_STATE", "only a failed or cancelled job can be retried")
 		}
 		j.State = StateQueued
+		j.Clash = nil
 		j.ErrorCode, j.ErrorMessage = "", ""
 		return nil
 	})
@@ -407,21 +453,41 @@ func (m *Manager) Retry(id string) error {
 // Cancel ends a job. A running job stops at once; its current file may be
 // left partly copied.
 func (m *Manager) Cancel(id string) error {
+	running, err := m.cancel(id)
+	if err == nil && running == nil {
+		m.dropStaged(id)
+	}
+	return err
+}
+
+// CancelAndWait is Cancel that returns when the job has stopped.
+func (m *Manager) CancelAndWait(id string) error {
+	running, err := m.cancel(id)
+	if err != nil {
+		return err
+	}
+	if running == nil {
+		m.dropStaged(id)
+		return nil
+	}
+	<-running.ended
+	return nil
+}
+
+// cancel marks a job as cancelled. It returns the run to wait for when the job
+// is running; that run cleans up after itself.
+func (m *Manager) cancel(id string) (*run, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.openLocked(); err != nil {
-		return err
+		return nil, err
 	}
-	return m.cancelLocked(id)
-}
-
-func (m *Manager) cancelLocked(id string) error {
 	if r := m.active[id]; r != nil {
 		r.userCancel = true
 		r.cancel()
-		return nil
+		return r, nil
 	}
-	return m.updateChecked(id, func(j *store.TransferJob) error {
+	return nil, m.updateChecked(id, func(j *store.TransferJob) error {
 		switch j.State {
 		case StateQueued, StatePaused, StateNeedsAnswer, StateFailed:
 			j.State = StateCancelled
@@ -431,10 +497,11 @@ func (m *Manager) cancelLocked(id string) error {
 	})
 }
 
-// PauseAll pauses every queued or running job.
+// PauseAll pauses every queued or running job that can be paused. Sync, pin and
+// restore jobs cannot; they go on.
 func (m *Manager) PauseAll() error {
 	return m.each(func(j store.TransferJob) error {
-		if j.State == StateQueued || j.State == StateRunning {
+		if !isHookKind(j.Kind) && (j.State == StateQueued || j.State == StateRunning) {
 			return m.pauseLocked(j.ID)
 		}
 		return nil
@@ -454,6 +521,15 @@ func (m *Manager) ResumeAll() error {
 // ClearFinished removes done, failed and cancelled jobs from the queue. It
 // reports how many were removed.
 func (m *Manager) ClearFinished() (int64, error) {
+	jobs, err := m.List()
+	if err != nil {
+		return 0, err
+	}
+	for _, j := range jobs {
+		if j.State == StateFailed {
+			m.dropStaged(j.ID)
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.openLocked(); err != nil {
@@ -462,7 +538,8 @@ func (m *Manager) ClearFinished() (int64, error) {
 	return m.st.DeleteTransferJobs(StateDone, StateFailed, StateCancelled)
 }
 
-// each runs fn for every job under the queue lock.
+// each runs fn for every job under the queue lock. A job that fails does not
+// stop the ones after it; the first error is returned.
 func (m *Manager) each(fn func(store.TransferJob) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -473,12 +550,13 @@ func (m *Manager) each(fn func(store.TransferJob) error) error {
 	if err != nil {
 		return err
 	}
+	var first error
 	for _, j := range jobs {
-		if err := fn(j); err != nil {
-			return err
+		if err := fn(j); err != nil && first == nil {
+			first = err
 		}
 	}
-	return nil
+	return first
 }
 
 // openLocked opens the database when it is not open. The queue runs only
@@ -543,45 +621,26 @@ func (m *Manager) pumpLocked() {
 	}
 	busy := map[string]int{}
 	for _, r := range m.active {
-		for _, remote := range r.remotes {
-			busy[remote]++
+		for _, slot := range r.slots {
+			busy[slot]++
 		}
 	}
 	for _, j := range jobs {
-		if j.State != StateQueued {
+		if j.State != StateQueued || m.waiting[j.ID] || m.active[j.ID] != nil {
 			continue
 		}
-		var remotes []string
-		if isHookKind(j.Kind) {
-			if j.Kind == KindPin && m.hooks.Fits != nil && !m.hooks.Fits(j) {
-				continue
-			}
-			if m.hooks.Remotes == nil {
-				m.failLocked(j, fail("IO_ERROR", "the transfer did not complete"))
-				continue
-			}
-			r, err := m.hooks.Remotes(j)
-			if err != nil {
-				m.failLocked(j, err)
-				continue
-			}
-			remotes = r
-		} else {
-			src, dst, err := m.resolveJob(j)
-			if err != nil {
-				m.failLocked(j, err)
-				continue
-			}
-			remotes = uniqueRemotes(src.Remote, dst.Remote)
-		}
-		if !fits(remotes, busy) {
+		if j.Kind == KindPin && m.hooks.Fits != nil && !m.hooks.Fits(j) {
 			continue
 		}
-		for _, remote := range remotes {
-			busy[remote]++
+		slots := m.slots(j)
+		if !fits(slots, busy) {
+			continue
+		}
+		for _, slot := range slots {
+			busy[slot]++
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		m.active[j.ID] = &run{cancel: cancel, remotes: remotes}
+		m.active[j.ID] = &run{cancel: cancel, slots: slots, ended: make(chan struct{})}
 		m.wg.Add(1)
 		j.State = StateRunning
 		j.UpdatedAt = m.stamp()
@@ -595,12 +654,47 @@ func (m *Manager) pumpLocked() {
 	}
 }
 
-// failLocked stores a job that cannot run.
-func (m *Manager) failLocked(j store.TransferJob, err error) {
-	j.State = StateFailed
-	j.ErrorCode, j.ErrorMessage = errorCode(err)
-	j.UpdatedAt = m.stamp()
-	_ = m.st.SaveTransferJob(j)
+// slots names what a job uses, for the concurrency limits: "local" for this
+// device, else the connection or backup of its Location. It reads the IDs only.
+// Opening a connection can take long, and the queue holds its lock here.
+func (m *Manager) slots(j store.TransferJob) []string {
+	var out []string
+	use := func(raw string) {
+		slot := "local" // a pin's destination is no Location: its copy is on this device
+		if id, err := locations.Parse(raw); err == nil && id.Kind != locations.KindLocal {
+			slot = string(id.Kind) + ":" + id.Head
+		}
+		if !slices.Contains(out, slot) {
+			out = append(out, slot)
+		}
+	}
+	for _, raw := range []string{j.Source, j.Dest} {
+		id, err := locations.Parse(raw)
+		if err != nil || id.Kind != locations.KindPair {
+			use(raw)
+			continue
+		}
+		a, b, _ := m.sources.Pair(id.Head)
+		if id.Side == "b" {
+			a = b
+		}
+		use(a)
+	}
+	if j.Kind == KindSync {
+		out = append(out, "pair:"+j.Source) // one run of a pair at a time
+	}
+	return out
+}
+
+// waitLocked keeps a queued job back until its places open. Start and Kick try
+// it again, and so does a timer.
+func (m *Manager) waitLocked(id string) {
+	m.waiting[id] = true
+	if m.wake == nil {
+		m.wake = time.AfterFunc(readyRetry, m.Kick)
+		return
+	}
+	m.wake.Reset(readyRetry)
 }
 
 // execute runs one job to its next stop and records how it stopped.
@@ -609,19 +703,28 @@ func (m *Manager) execute(ctx context.Context, id string) {
 	o := m.work(ctx, id)
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	r := m.active[id]
-	delete(m.active, id)
-	if r == nil {
-		r = &run{}
+	cancelled := r.userCancel
+	m.mu.Unlock()
+	if cancelled && o.state != StateDone {
+		o = outcome{state: StateCancelled}
+		m.dropStaged(id)
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer close(r.ended)
+	delete(m.active, id)
 	switch {
-	case o.state == "" && r.userCancel:
-		o.state = StateCancelled
+	case o.state == "" && r.pausing:
+		o.state = StatePaused // stopped before the current file was done; the pause still holds
 	case o.state == "":
 		o.state = StateQueued // interrupted by Stop: resume on the next Start
 	case o.state == StatePaused && !r.pausing:
 		o.state = StateQueued
+	}
+	if o.waiting {
+		m.waitLocked(id)
 	}
 	_ = m.updateLocked(id, func(j *store.TransferJob) {
 		j.State = o.state
@@ -630,26 +733,48 @@ func (m *Manager) execute(ctx context.Context, id string) {
 	m.pumpLocked()
 }
 
+// resolve maps a Location ID to its address. Never call it with the lock held:
+// it may open a connection.
+func (m *Manager) resolve(raw string) (locations.Resolved, error) {
+	if m.hooks.Resolve != nil {
+		return m.hooks.Resolve(raw)
+	}
+	return locations.Resolve(raw, m.sources)
+}
+
 // resolveJob maps a job's stored Location IDs to their addresses. An upload of
 // a picked item keeps its path in the cursor, so its source is not a place.
-func (m *Manager) resolveJob(j store.TransferJob) (src, dst locations.Resolved, err error) {
+func (m *Manager) resolveJob(ctx context.Context, j store.TransferJob) (src, dst locations.Resolved, err error) {
 	pos, err := readCursor(j.Cursor)
 	if err != nil {
 		return src, dst, err
 	}
 	if pos.Picked != "" {
-		if src, err = locations.PickedAt(pos.Picked); err != nil {
-			return src, dst, err
-		}
-	} else if src, err = locations.Resolve(j.Source, m.sources); err != nil {
+		src, err = locations.PickedAt(pos.Picked)
+	} else {
+		src, err = m.resolve(j.Source)
+	}
+	if err != nil {
 		return src, dst, err
+	}
+	if src.Remote == "local" && m.closed(src.Path()) {
+		return src, dst, ErrNotReady
 	}
 	if pos.PickedDest != "" {
-		dst, err = locations.PickedFolder(context.Background(), m.sources, pos.PickedDest)
+		if m.closed(pos.PickedDest) {
+			return src, dst, ErrNotReady
+		}
+		dst, err = locations.PickedFolder(ctx, m.sources, pos.PickedDest)
 		return src, dst, err
 	}
-	dst, err = locations.Resolve(j.Dest, m.sources)
+	if dst, err = m.resolve(j.Dest); err == nil && dst.Remote == "local" && m.closed(dst.Path()) {
+		err = ErrNotReady
+	}
 	return src, dst, err
+}
+
+func (m *Manager) closed(path string) bool {
+	return m.hooks.Closed != nil && m.hooks.Closed(path)
 }
 
 // isPausing reports whether Pause asked a running job to stop after its
@@ -666,26 +791,21 @@ func (m *Manager) stamp() string {
 	return m.now().UTC().Format(time.RFC3339Nano)
 }
 
-// fits reports whether a job touching remotes can start with the busy counts.
-func fits(remotes []string, busy map[string]int) bool {
-	for _, remote := range remotes {
+// fits reports whether a job that uses slots can start with the busy counts.
+func fits(slots []string, busy map[string]int) bool {
+	for _, slot := range slots {
 		limit := RemoteLimit
-		if remote == "local" {
+		switch {
+		case slot == "local":
 			limit = LocalLimit
+		case strings.HasPrefix(slot, "pair:"):
+			limit = 1
 		}
-		if busy[remote] >= limit {
+		if busy[slot] >= limit {
 			return false
 		}
 	}
 	return true
-}
-
-// uniqueRemotes lists the remotes of a job's two ends, once each.
-func uniqueRemotes(a, b string) []string {
-	if a == b {
-		return []string{a}
-	}
-	return []string{a, b}
 }
 
 // fail builds a Location error, which carries a code for the app.
@@ -698,6 +818,9 @@ func errorCode(err error) (string, string) {
 	var le *locations.Error
 	if errors.As(err, &le) {
 		return le.Code, le.Message
+	}
+	if resticops.IsDiskFullError(err) {
+		return "DISK_FULL", "there is not enough space on the destination"
 	}
 	return "IO_ERROR", "the transfer did not complete"
 }

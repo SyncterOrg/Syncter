@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,10 +133,9 @@ func (f *fixture) add(kind, from, to string) string {
 func holdAt(t *testing.T, pred func(n int) bool, act func(id string)) (restore func()) {
 	t.Helper()
 	old := beforeStep
-	n := 0
+	var n atomic.Int32
 	beforeStep = func(ctx context.Context, id string) {
-		n++
-		if pred(n) {
+		if pred(int(n.Add(1))) {
 			act(id)
 		}
 	}
@@ -195,7 +195,7 @@ func TestClashReplaceSkipKeepBoth(t *testing.T) {
 	if j.Clash == nil || j.Clash.Name != "doc.txt" || j.Clash.SourceSize != 3 || j.Clash.TargetSize != 3 || j.Clash.More != 0 {
 		t.Fatalf("clash = %+v", j.Clash)
 	}
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -216,7 +216,7 @@ func TestClashReplaceSkipKeepBoth(t *testing.T) {
 	writeFile(t, filepath.Join(f.a, "doc.txt"), "newer")
 	id = f.add("copy", "local:a/doc.txt", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "replace", false); err != nil {
+	if err := f.m.Answer(id, "replace", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -231,7 +231,7 @@ func TestClashReplaceSkipKeepBoth(t *testing.T) {
 	writeFile(t, filepath.Join(f.a, "doc.txt"), "skipped")
 	id = f.add("copy", "local:a/doc.txt", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "skip", false); err != nil {
+	if err := f.m.Answer(id, "skip", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -247,7 +247,7 @@ func TestKeepBothCountsUp(t *testing.T) {
 	writeFile(t, filepath.Join(f.b, "notes (2).md"), "older")
 	id := f.add("copy", "local:a/notes.md", "local:b")
 	f.waitState(id, StateNeedsAnswer)
-	if err := f.m.Answer(id, "keep", false); err != nil {
+	if err := f.m.Answer(id, "keep", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -267,7 +267,7 @@ func TestApplyToRestAnswersLaterClashes(t *testing.T) {
 	if j.Clash.More != 2 {
 		t.Fatalf("more = %d, want 2", j.Clash.More)
 	}
-	if err := f.m.Answer(id, "skip", true); err != nil {
+	if err := f.m.Answer(id, "skip", true, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.waitState(id, StateDone)
@@ -283,10 +283,10 @@ func TestAnswerNeedsWaitingJob(t *testing.T) {
 	writeFile(t, filepath.Join(f.a, "x.txt"), "x")
 	id := f.add("copy", "local:a/x.txt", "local:b")
 	f.waitState(id, StateDone)
-	if err := f.m.Answer(id, "skip", false); codeOf(err) != "JOB_STATE" {
+	if err := f.m.Answer(id, "skip", false, ""); codeOf(err) != "JOB_STATE" {
 		t.Fatalf("answer on done job = %v", err)
 	}
-	if err := f.m.Answer(id, "bogus", false); codeOf(err) != "INVALID_INPUT" {
+	if err := f.m.Answer(id, "bogus", false, ""); codeOf(err) != "INVALID_INPUT" {
 		t.Fatalf("bad answer = %v", err)
 	}
 }
@@ -345,17 +345,18 @@ func TestRetryAfterFailureCopiesFileAgain(t *testing.T) {
 	f := newFixture(t)
 	writeFile(t, filepath.Join(f.a, "r", "a"), "a")
 	writeFile(t, filepath.Join(f.a, "r", "b"), "b")
-	// Remove b before its step so the copy fails.
-	restore := holdAt(t, func(n int) bool { return n == 3 }, func(string) {
-		_ = os.Remove(filepath.Join(f.a, "r", "b"))
-	})
+	// Close the target folder before b's step so the copy fails.
+	target := filepath.Join(f.b, "r")
+	restore := holdAt(t, func(n int) bool { return n == 3 }, func(string) { _ = os.Chmod(target, 0o500) })
 	defer restore()
+	defer os.Chmod(target, 0o700)
 	id := f.add("copy", "local:a/r", "local:b")
 	j := f.waitState(id, StateFailed)
 	if j.ErrorCode == "" {
 		t.Fatal("failed job has no error code")
 	}
 	restore()
+	_ = os.Chmod(target, 0o700)
 	writeFile(t, filepath.Join(f.a, "r", "b"), "b2")
 	if err := f.m.Retry(id); err != nil {
 		t.Fatal(err)
@@ -382,7 +383,6 @@ func TestPauseAllAndResumeAllClearFinished(t *testing.T) {
 	close(gate)
 	f.waitState(id1, StatePaused)
 	f.waitState(id2, StatePaused)
-	restore()
 	if err := f.m.ResumeAll(); err != nil {
 		t.Fatal(err)
 	}

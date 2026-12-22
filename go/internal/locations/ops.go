@@ -226,6 +226,9 @@ func folderRels(ctx context.Context, src Resolved) ([]string, error) {
 func localFolderRels(root string) ([]string, error) {
 	var rels []string
 	err := filepath.WalkDir(root, func(p string, d io_fs.DirEntry, err error) error {
+		if p != root && errors.Is(err, io_fs.ErrPermission) {
+			return filepath.SkipDir // a closed folder: what is in it stays unknown
+		}
 		if err != nil {
 			return err
 		}
@@ -252,7 +255,7 @@ func removeFolderIfEmpty(ctx context.Context, r Resolved) error {
 		// rclone's local listing skips links, so an emptied folder that still
 		// holds a link would look empty to it.
 		entries, err := os.ReadDir(r.Path())
-		if errors.Is(err, io_fs.ErrNotExist) {
+		if errors.Is(err, io_fs.ErrNotExist) || errors.Is(err, io_fs.ErrPermission) {
 			return nil
 		}
 		if err != nil || len(entries) > 0 {
@@ -583,6 +586,31 @@ func ReplaceLosesOld(r Resolved) bool {
 // upload and download. Upload starts on this device, from a picked item or a
 // local place, and goes to any writable folder; download is the reverse.
 func CheckTransfer(ctx context.Context, src Sources, kind string, from, to Resolved) error {
+	if err := CheckTransferEnds(ctx, src, kind, from, to); err != nil {
+		return err
+	}
+	// The item merges with a folder of its name, so that folder must not be a
+	// backup repository either.
+	onto := to.At(JoinRel(to.ID.Rel, from.Name()))
+	info, ok, err := Stat(ctx, onto)
+	if err != nil {
+		return ioError(err)
+	}
+	if !ok || !info.IsDir || SameEntry(ctx, from, onto) {
+		return nil
+	}
+	return GuardWrite(ctx, src, ActionWrite, onto)
+}
+
+// CheckTransferEnds is CheckTransfer without the look at an item of the same
+// name in the destination. A job that goes on after a stop uses it: the item
+// that is there is its own.
+func CheckTransferEnds(ctx context.Context, src Sources, kind string, from, to Resolved) error {
+	if from.ID.Kind == KindSnap {
+		// A backup's files are in its snapshot and not on a path. The path that
+		// Resolved gives would name a file of this device.
+		return failf("INVALID_INPUT", "a backup item is copied out with Restore")
+	}
 	fromLocal, toLocal := from.Remote == "local", to.Remote == "local"
 	switch kind {
 	case "copy", "move":
@@ -593,10 +621,6 @@ func CheckTransfer(ctx context.Context, src Sources, kind string, from, to Resol
 	case "download":
 		if fromLocal || !toLocal {
 			return failf("INVALID_INPUT", "a download copies from another place to this device")
-		}
-		if from.ID.Kind == KindSnap {
-			// A backup item leaves through Restore, which has no job kind yet.
-			return failf("INVALID_INPUT", "a backup item cannot be downloaded yet")
 		}
 	default:
 		return failf("INVALID_INPUT", "unknown transfer kind %q", kind)

@@ -210,7 +210,7 @@ func dedupeNameRows(rows []store.NameRow) []store.NameRow {
 
 // backupNames reads the names of the newest snapshot of a repository.
 func backupNames(ctx context.Context, r locations.Resolved) ([]store.NameRow, error) {
-	pwd, ok := knownRepoPassword(r.Repo.Remote, r.Repo.Path)
+	pwd, ok := backupPassword(r)
 	if !ok {
 		return nil, &locations.Error{Code: "REPOSITORY_NOT_CONNECTED", Message: "connect the repository first"}
 	}

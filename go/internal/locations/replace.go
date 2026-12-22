@@ -31,6 +31,20 @@ func tempName() string {
 	return ".syncter-" + hex.EncodeToString(b[:]) + ".partial"
 }
 
+// TempIn is a hidden entry with a free name inside folder, for an item that is
+// not in place yet.
+func TempIn(folder Resolved) Resolved {
+	return folder.At(JoinRel(folder.ID.Rel, tempName()))
+}
+
+// RemoveTemp removes an entry of TempIn that did not get its place.
+func RemoveTemp(ctx context.Context, tmp Resolved) {
+	dir, base := tmp.Split()
+	if rfs, err := rclone.NewRcloneFS(ctx, tmp.Remote, dir); err == nil {
+		removeObject(rfs.OpContext(ctx), rfs.Fs, base)
+	}
+}
+
 // OwnStats gives the rclone calls made with the returned context their own
 // counters, which done releases. Without it they count in the process's shared
 // ones, where the error of any earlier operation makes rclone refuse to remove
@@ -182,8 +196,7 @@ func Replace(ctx context.Context, src Sources, from, to Resolved) error {
 	if !info.IsDir && !old.IsDir && rclone.ObjectStore(to.Backend) {
 		return ioError(moveItem(ctx, false, from, to)) // one object replaces the other in one step
 	}
-	parent := to.Parent()
-	tmp := parent.At(JoinRel(parent.ID.Rel, tempName()))
+	tmp := TempIn(to.Parent())
 	back := func(err error) error {
 		_ = moveItem(context.WithoutCancel(ctx), info.IsDir, tmp, from)
 		return ioError(err)
@@ -198,6 +211,47 @@ func Replace(ctx context.Context, src Sources, from, to Resolved) error {
 		return back(err)
 	}
 	return nil
+}
+
+// PutInPlace gives item, a finished copy on the disk that holds to, its place
+// at to. An item that is there goes to the Trash first when replace is set;
+// otherwise the answer is NAME_EXISTS and item stays where it is.
+func PutInPlace(ctx context.Context, src Sources, item string, to Resolved, replace bool) error {
+	if err := CheckName(to); err != nil {
+		return err
+	}
+	if err := Check(ActionWrite, to); err != nil {
+		return err
+	}
+	if err := GuardWrite(ctx, src, ActionWrite, to); err != nil {
+		return err
+	}
+	if _, exists, err := Stat(ctx, to); err != nil {
+		return ioError(err)
+	} else if exists {
+		if !replace {
+			return failf("NAME_EXISTS", "an item with that name already exists")
+		}
+		if err := Delete(ctx, src, to); err != nil {
+			return err
+		}
+	}
+	fi, err := os.Lstat(item)
+	if err != nil {
+		return ioError(err)
+	}
+	// A folder without the write right cannot change its parent folder.
+	if mode := fi.Mode().Perm(); fi.IsDir() && mode&0o200 == 0 {
+		if err := os.Chmod(item, mode|0o700); err != nil {
+			return ioError(err)
+		}
+		defer func() {
+			for _, p := range []string{item, to.Path()} {
+				_ = os.Chmod(p, mode)
+			}
+		}()
+	}
+	return ioError(os.Rename(item, to.Path()))
 }
 
 // SameEntry reports whether a and b are one item: the same place and path, two

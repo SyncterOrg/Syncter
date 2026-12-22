@@ -233,9 +233,28 @@ func (s *Store) TransferJobByID(id string) (TransferJob, error) {
 
 // SaveTransferJob inserts a job or replaces the stored row of the same ID.
 func (s *Store) SaveTransferJob(j TransferJob) error {
+	return s.SaveTransferJobs([]TransferJob{j})
+}
+
+// SaveTransferJobs is SaveTransferJob for several jobs: all are saved, or none.
+func (s *Store) SaveTransferJobs(jobs []TransferJob) error {
 	if err := s.ensureFiles(); err != nil {
 		return err
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, j := range jobs {
+		if err := saveTransferJob(tx, j); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func saveTransferJob(tx *sql.Tx, j TransferJob) error {
 	clash := ""
 	if j.Clash != nil {
 		b, err := json.Marshal(j.Clash)
@@ -244,7 +263,7 @@ func (s *Store) SaveTransferJob(j TransferJob) error {
 		}
 		clash = string(b)
 	}
-	_, err := s.db.Exec(`INSERT INTO files_transfer_jobs (`+transferColumns+`)
+	_, err := tx.Exec(`INSERT INTO files_transfer_jobs (`+transferColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			kind = excluded.kind, source = excluded.source, dest = excluded.dest,
