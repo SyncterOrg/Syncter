@@ -62,10 +62,27 @@ id; a token without one is refused as `Invalid token`.
   authenticator or a backup code. The devices keep their local backups and keys. Key
   bundles are never touched. The account gets the alert
   `earlier_devices_signed_out`.
-- **A failed check is not a sign-out.** `device_wipe_required` is answered only when
-  the device's row says so or the device or account is gone. A database error
-  answers 500 (`session_check_failed`, or `sign_in_failed` at sign-in), and the
-  device tries again later.
+- **A wipe needs a stored record.** `device_wipe_required` is answered only when the
+  database says that another device signed this one out, or that its account was
+  deleted. A device the server does not know gets `session_ended`: the database may
+  have been lost or restored from an older backup. The device then keeps its keys, and
+  the person signs in again. A database error answers 500 (`session_check_failed`, or
+  `sign_in_failed` at sign-in), and the device tries again later.
+- **Devices of a deleted account.** The deletion keeps one `DeletedDevice` row for each
+  device that may still have keys: a SHA-256 hash of the random device ID and the date.
+  It has no address, no name and no account ID. The clean-up removes it after 180 days.
+  A session lasts at most 30 days after its last use, but a computer that was off for
+  months still asks the server when it starts, and is then told to wipe itself.
+- **A server that lost data gets it back from the devices.** After `session_ended` a
+  device keeps its keys, and its backups go on. When the person signs in again, the
+  device merges the keys it has into the account's key bundle, and the newest change of
+  each entry wins. Backup keys of a workspace that the server no longer knows move into
+  the personal bundle. When the account itself is gone, the person creates it again with
+  the same address, on such a device or on another one. The devices take the new account
+  as their own because the server and the address are the same. A copy without unsent
+  changes that the server last confirmed more than 30 days ago is merged only when the
+  server is behind it or the account was created again: it could bring back entries that
+  were deleted meanwhile.
 - **Sessions.** Access tokens last 15 minutes and carry the device id. Refresh
   tokens work only with the device's Ed25519 signing key: the device asks for a
   challenge (`POST /api/v1/accounts/session/challenge`), signs it and sends
@@ -121,8 +138,8 @@ id; a token without one is refused as `Invalid token`.
   and only when the request comes from a loopback or private address. Without a
   proxy in front, leave it `false`.
 - **Clean-up.** At start and every hour the server removes `access_logs` entries
-  older than 90 days, shares that ended, unfinished uploads, and storage sign-ins
-  that were never finished.
+  older than 90 days, `DeletedDevice` rows older than 180 days, shares that ended,
+  unfinished uploads, and storage sign-ins that were never finished.
 
 ## Key bundle and locked copies
 
@@ -702,7 +719,8 @@ Refusals, in the order the server checks them:
 | 400 | `device_session_required` | No device ID in the request. |
 | 400 | `invalid_request` | `challenge` or `signature` missing. |
 | 401 | `challenge_invalid` | Challenge unknown, used or expired. It is consumed. |
-| 401 | `device_wipe_required` | The device is unknown or waiting to be wiped. |
+| 401 | `device_wipe_required` | Another device signed this one out, or its account is already deleted. |
+| 401 | `session_ended` | The server does not know the device, or its session is over. |
 | 401 | `signature_invalid` | Signature does not verify. The challenge is consumed. |
 | 409 | `owns_workspaces` | The account owns a workspace with another active member. The body lists `workspaces` as `{id, name}`. Hand over ownership first. |
 
@@ -718,6 +736,7 @@ from the share storage folder, sends one security mail to the address, and answe
 |----------------|--------|
 | `User` | Deleted. The email can sign up again. |
 | `Device` | Deleted, with every device of the account. |
+| `DeletedDevice` (names no account) | Created by the deletion: a hash of the device ID and the date, for each device that may still have keys. Removed after 180 days. |
 | `SessionChallenge`, `AccountAlertRead` | Deleted for the account's devices. |
 | `AccountAlert`, `AccountSignInFailure` | Deleted for the account. |
 | `KeyHandover`, `DeviceApproval`, `SignInTap`, `PasswordChangeGrant` | Deleted for the account or its devices. |

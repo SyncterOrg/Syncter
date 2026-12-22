@@ -74,6 +74,7 @@ func createTables(db *gorm.DB) error {
 		&AccountOTP{},
 		&SocialIdentity{},
 		&Device{},
+		&DeletedDevice{},
 		&SessionChallenge{},
 		&KeyBundle{},
 		&KeyCopy{},

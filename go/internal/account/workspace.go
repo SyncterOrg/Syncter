@@ -25,16 +25,15 @@ func (s *Service) ForgetWorkspace(id string) error {
 // the stored state. It also drops the cached workspace bundle. The caller
 // drops the workspace's backups list and settings in the app.
 func (s *Service) forgetWorkspaceLocked(st *state, id string) error {
-	delete(st.WorkspaceCache, id)
 	// Entries still queued for a workspace this device left have nowhere to go.
 	st.AuditQueue = slices.DeleteFunc(st.AuditQueue, func(q queuedAudit) bool { return q.WorkspaceID == id })
 	if s.bundle == nil {
 		if !slices.Contains(st.ForgottenWorkspaces, id) {
 			st.ForgottenWorkspaces = append(st.ForgottenWorkspaces, id)
 		}
-		return s.saveState(st)
-	}
-	if _, ok := s.bundle.bundle.TeamKeys[id]; ok {
+	} else if _, ok := s.bundle.bundle.TeamKeys[id]; ok {
+		// The cached bundle goes last: when the server lost the workspace, this write moves
+		// its backup keys to the personal bundle.
 		err := s.updateBundleLocked(st, func(b *Bundle) error {
 			delete(b.TeamKeys, id)
 			return nil
@@ -43,5 +42,6 @@ func (s *Service) forgetWorkspaceLocked(st *state, id string) error {
 			return err
 		}
 	}
+	delete(st.WorkspaceCache, id)
 	return s.saveState(st)
 }

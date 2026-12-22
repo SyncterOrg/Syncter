@@ -276,10 +276,14 @@ func (s *Service) syncWorkspacesLocked(st *state) (TeamSyncResult, error) {
 	var firstErr error
 	drop := func(id string) {
 		res.Removed = append(res.Removed, id)
-		res.RemovedBackupIDs = append(res.RemovedBackupIDs, s.teamBackupIDs(st, id)...)
+		backups := s.teamBackupIDs(st, id)
 		if err := s.forgetWorkspaceLocked(st, id); err != nil && firstErr == nil {
 			firstErr = err
 		}
+		// Backups of a workspace that the server lost are now in the personal bundle.
+		res.RemovedBackupIDs = append(res.RemovedBackupIDs, slices.DeleteFunc(backups, func(backup string) bool {
+			return s.bundle != nil && accessKeyOf(s.bundle.bundle, backup) != ""
+		})...)
 	}
 	for _, id := range s.knownWorkspaces(st) {
 		if present[id] {

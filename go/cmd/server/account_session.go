@@ -212,11 +212,34 @@ func endDeviceSession(tx *gorm.DB, deviceID string) error {
 	}).Error
 }
 
+// deviceRefusal is the answer for a device that may not go on. A wipe cannot be undone, so
+// it needs a stored record: the device was signed out by another one (wipePending), or its
+// account was deleted. A device that is not known here may come from a database that was
+// lost or restored from an older backup: its session has ended and its keys stay. A
+// database that did not answer is a server error and never a wipe.
+func (s *SyncServer) deviceRefusal(deviceID string, wipePending bool) (int, string, string) {
+	if !wipePending {
+		var deleted int64
+		if err := s.db.Model(&DeletedDevice{}).Where("id = ?", sessionHashToken(deviceID)).Count(&deleted).Error; err != nil {
+			return http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage
+		}
+		if deleted == 0 {
+			return http.StatusUnauthorized, "session_ended", sessionEndedMessage
+		}
+	}
+	return http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage
+}
+
+// refuseDevice writes the answer of deviceRefusal.
+func (s *SyncServer) refuseDevice(w http.ResponseWriter, deviceID string, wipePending bool) {
+	status, code, message := s.deviceRefusal(deviceID, wipePending)
+	accountWriteError(w, status, code, message)
+}
+
 // checkDeviceClaims returns a non-zero status when a device-bound token must not
 // be used. A device that is unknown, belongs to another account or has wipe
-// pending must wipe. A device revoked without wipe (signed out by its own hand)
-// or with no refresh token has an ended session. A wipe cannot be undone, so a
-// database that did not answer is a server error and never a wipe.
+// pending gets the answer of deviceRefusal. A device revoked without wipe (signed
+// out by its own hand) or with no refresh token has an ended session.
 func (s *SyncServer) checkDeviceClaims(claims *Claims) (int, string, string) {
 	var device Device
 	err := s.db.First(&device, "id = ?", claims.DeviceID).Error
@@ -224,7 +247,7 @@ func (s *SyncServer) checkDeviceClaims(claims *Claims) (int, string, string) {
 		return http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage
 	}
 	if err != nil || device.UserID != claims.UserID || device.WipePending {
-		return http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage
+		return s.deviceRefusal(claims.DeviceID, device.WipePending)
 	}
 	if device.Revoked || device.RefreshTokenHash == "" {
 		return http.StatusUnauthorized, "session_ended", sessionEndedMessage
@@ -333,7 +356,6 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Only a device or account that is really gone answers with a wipe.
 	var device Device
 	err = s.db.First(&device, "id = ?", req.DeviceID).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -341,7 +363,7 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err != nil || device.WipePending {
-		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
+		s.refuseDevice(w, req.DeviceID, device.WipePending)
 		return
 	}
 	if device.Revoked {
@@ -355,7 +377,7 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err != nil {
-		accountWriteError(w, http.StatusUnauthorized, "device_wipe_required", deviceWipeRequiredMessage)
+		s.refuseDevice(w, device.ID, false)
 		return
 	}
 

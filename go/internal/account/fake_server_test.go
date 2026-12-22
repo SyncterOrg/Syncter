@@ -170,6 +170,10 @@ func (f *fakeServer) authRoute(h authedFunc) http.HandlerFunc {
 			return
 		}
 		d := f.devices[devID]
+		if d == nil {
+			fakeError(w, http.StatusUnauthorized, "session_ended", "This session ended. Sign in again.")
+			return
+		}
 		if d.revoked || d.wipe {
 			fakeError(w, http.StatusUnauthorized, "device_wipe_required", "This device was signed out. Wipe its local data and sign in again.")
 			return
@@ -423,7 +427,11 @@ func (f *fakeServer) refresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, ok := f.devices[in.DeviceID]
-	if !ok || d.revoked || d.wipe {
+	if !ok {
+		fakeError(w, 401, "session_ended", "This session ended. Sign in again.")
+		return
+	}
+	if d.revoked || d.wipe {
 		fakeError(w, 401, "device_wipe_required", "This device was signed out. Wipe its local data and sign in again.")
 		return
 	}

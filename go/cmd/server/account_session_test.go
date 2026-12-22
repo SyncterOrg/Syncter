@@ -572,8 +572,41 @@ func TestLongDeviceNameIsRejected(t *testing.T) {
 	accountTestExpectStatus(t, recorder, http.StatusBadRequest)
 }
 
-// A wipe cannot be undone. A database that does not answer is a server error, and only
-// a device that is really gone is told to wipe.
+// A server that lost its database, or runs on an older copy of it, does not know the
+// device. That is no reason to delete its keys: the session has ended.
+func TestUnknownDeviceKeepsItsKeys(t *testing.T) {
+	for _, lost := range []any{&Device{}, &User{}} {
+		s := newAccountTestServer(t)
+		device := newSessionTestDevice(t, "Phone")
+		session := s.signUpForTest(t, "lost@example.com", device, sessionTestSignInKey(t))
+		token, deviceID := sessionString(t, session, "accessToken"), sessionDeviceID(t, session)
+		if err := s.db.Where("1 = 1").Delete(lost).Error; err != nil {
+			t.Fatal(err)
+		}
+		answers := []*httptest.ResponseRecorder{s.refreshForTest(t, deviceID, sessionString(t, session, "refreshToken"), device)}
+		if _, ok := lost.(*Device); ok {
+			answers = append(answers, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/accounts/devices", nil, token),
+				s.deleteAccountSigned(t, token, deviceID, device))
+		}
+		for _, answer := range answers {
+			if answer.Code != http.StatusUnauthorized || accountTestMap(t, answer)["code"] != "session_ended" {
+				t.Errorf("%T lost: answer = %d %s, want session_ended", lost, answer.Code, answer.Body.String())
+			}
+		}
+
+		// Without the records of deleted accounts nothing is known about the device.
+		if err := s.db.Migrator().DropTable(&DeletedDevice{}); err != nil {
+			t.Fatal(err)
+		}
+		unread := s.refreshForTest(t, deviceID, sessionString(t, session, "refreshToken"), device)
+		if unread.Code != http.StatusInternalServerError {
+			t.Errorf("%T lost and records unread: answer = %d %s, want a server error", lost, unread.Code, unread.Body.String())
+		}
+	}
+}
+
+// A wipe cannot be undone. A database that does not answer is a server error, and never
+// an order to wipe.
 func TestDatabaseErrorNeverAsksForAWipe(t *testing.T) {
 	for _, table := range []any{&Device{}, &SessionChallenge{}, &User{}} {
 		s := newAccountTestServer(t)

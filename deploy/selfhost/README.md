@@ -217,6 +217,16 @@ database, fixes ownership to `10001:10001`, and starts it again. The volume
 needs room for a second copy of the backup while it runs. Shared files that are
 not in the backup stay.
 
+After a restore from an older backup, devices that signed in since then are asked to sign
+in again. They keep their keys, and send the ones the server lacks when they sign in. A
+device that was signed out remotely after the backup was made may be in the device list
+again: sign it out once more.
+
+If there is no backup of the database, start the server with an empty one. Every device
+says that its session ended, and its keys and backups stay. Create the account again with
+the same address, then sign in on each device: the keys go back into the account.
+Workspaces, shares and passkeys have to be made again.
+
 If `DB_PATH` is not the default, pass `DB_PATH_IN_CONTAINER` to `backup.sh`.
 `restore.sh` writes the database to `/data/sync.db`. Both scripts read
 `SHARE_STORAGE_DIR` from `.env`.

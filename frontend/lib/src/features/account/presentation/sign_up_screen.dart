@@ -33,7 +33,10 @@ enum _SignUpStage { form, code, recoveryKey }
 /// Create an account: email and password, the 6-digit email code, then the
 /// account recovery key. The flow ends only after the person saves the key.
 class SignUpScreen extends ConsumerStatefulWidget {
-  const SignUpScreen({super.key, this.confirmEmail});
+  const SignUpScreen({super.key, this.email = '', this.confirmEmail});
+
+  /// Filled in for a person who creates an account again.
+  final String email;
 
   /// The address of an account that is signed in here but not confirmed. The
   /// screen then starts at the email code.
@@ -44,7 +47,9 @@ class SignUpScreen extends ConsumerStatefulWidget {
 }
 
 class _SignUpScreenState extends ConsumerState<SignUpScreen> {
-  late final _email = TextEditingController(text: widget.confirmEmail);
+  late final _email = TextEditingController(
+    text: widget.confirmEmail ?? widget.email,
+  );
   final _password = TextEditingController();
   final _code = TextEditingController();
   late final BrowserSignInController _browser;
