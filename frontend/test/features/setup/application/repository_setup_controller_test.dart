@@ -63,7 +63,7 @@ void main() {
 
   setUp(() {
     db = AppDatabase.test(NativeDatabase.memory());
-    backups = RepositoryConfigService(db, const FlutterSecureStorage());
+    backups = RepositoryConfigService(db);
     engine = FakeBackupEngine();
     folders = _Folders();
     open();

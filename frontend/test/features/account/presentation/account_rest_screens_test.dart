@@ -123,11 +123,7 @@ ProviderContainer _container(
       ),
       repositoryConfigServiceProvider.overrideWith(
         (ref) =>
-            configs ??
-            RepositoryConfigService(
-              ref.watch(appDatabaseProvider),
-              _MemorySecureStorage(),
-            ),
+            configs ?? RepositoryConfigService(ref.watch(appDatabaseProvider)),
       ),
       engineVaultProvider.overrideWith(
         (ref) => EngineVault(
@@ -652,7 +648,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final db = AppDatabase.test(NativeDatabase.memory());
-      final configs = RepositoryConfigService(db, _MemorySecureStorage());
+      final configs = RepositoryConfigService(db);
       await tester.runAsync(() async {
         await configs.addRepository(
           const RepositoryConfig(id: 'b1', name: 'One', path: '/backups/one'),

@@ -17,9 +17,9 @@ T _$identity<T>(T value) => value;
 mixin _$SnapshotSummary {
 
  String get id; DateTime get time; List<String> get paths; String get hostname; String get username; List<String> get tags;/// Files processed by the backup that created this version, from the
-/// restic snapshot summary. Null for older snapshots without a summary.
+/// restic snapshot summary. Null for a snapshot without a summary.
 @JsonKey(name: 'files') int? get fileCount;/// Bytes processed by the backup that created this version. Null for
-/// older snapshots without a summary.
+/// a snapshot without a summary.
 @JsonKey(name: 'size') int? get totalBytes;
 /// Create a copy of SnapshotSummary
 /// with the given fields replaced by the non-null parameter values.
@@ -248,10 +248,10 @@ class _SnapshotSummary implements SnapshotSummary {
 }
 
 /// Files processed by the backup that created this version, from the
-/// restic snapshot summary. Null for older snapshots without a summary.
+/// restic snapshot summary. Null for a snapshot without a summary.
 @override@JsonKey(name: 'files') final  int? fileCount;
 /// Bytes processed by the backup that created this version. Null for
-/// older snapshots without a summary.
+/// a snapshot without a summary.
 @override@JsonKey(name: 'size') final  int? totalBytes;
 
 /// Create a copy of SnapshotSummary
@@ -535,8 +535,8 @@ return $default(_that.totalSnapshots,_that.totalSizeBytes,_that.daysSinceLastBac
 /// @nodoc
 
 
-class _DashboardStats extends DashboardStats {
-  const _DashboardStats({required this.totalSnapshots, this.totalSizeBytes = 0, required this.daysSinceLastBackup, this.totalFileCount = 0, this.compressionSpaceSaving = 0.0, this.compressionRatio = 0.0, this.lastBackupTime, this.statsLoaded = false}): super._();
+class _DashboardStats implements DashboardStats {
+  const _DashboardStats({required this.totalSnapshots, this.totalSizeBytes = 0, required this.daysSinceLastBackup, this.totalFileCount = 0, this.compressionSpaceSaving = 0.0, this.compressionRatio = 0.0, this.lastBackupTime, this.statsLoaded = false});
   
 
 @override final  int totalSnapshots;

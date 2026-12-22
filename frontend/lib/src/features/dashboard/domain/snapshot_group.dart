@@ -72,8 +72,8 @@ abstract class SnapshotGroup with _$SnapshotGroup {
         .toList(growable: false);
   }
 
-  /// Groups a flat list of snapshots. Defaults to host + paths for backward
-  /// compatibility; tag grouping uses the first tag per snapshot.
+  /// Groups a flat list of snapshots by host and paths, or by [groupBy]; tag
+  /// grouping uses the first tag per snapshot.
   static List<SnapshotGroup> groupSnapshots(
     List<SnapshotSummary> snapshots, {
     SnapshotGroupBy groupBy = SnapshotGroupBy.hostPath,

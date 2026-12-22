@@ -96,7 +96,7 @@ void main() {
         ffiRepositoryProvider.overrideWithValue(engine),
         connectionServiceProvider.overrideWithValue(ConnectionService(db)),
         repositoryConfigServiceProvider.overrideWithValue(
-          RepositoryConfigService(db, const FlutterSecureStorage()),
+          RepositoryConfigService(db),
         ),
         engineCloudFoldersProvider.overrideWithValue(folders),
         oAuthServiceProvider.overrideWithValue(oauth),
@@ -236,7 +236,7 @@ void main() {
     });
 
     test('a backup reconnects and adds no second storage', () async {
-      final backups = RepositoryConfigService(db, const FlutterSecureStorage());
+      final backups = RepositoryConfigService(db);
       await backups.addRepository(backup);
       engine.settings['b1'] = {'workspaceId': 'ws-1'};
       sessions.pending = const PendingOAuthSession(
@@ -258,7 +258,7 @@ void main() {
   });
 
   test('a typed login reconnects the backup it was asked for', () async {
-    final backups = RepositoryConfigService(db, const FlutterSecureStorage());
+    final backups = RepositoryConfigService(db);
     const backup = RepositoryConfig(
       id: 'b1',
       name: 'Work',

@@ -305,15 +305,11 @@ void main() {
   });
 
   group('every store builds its storage through the factory', () {
-    // The folder-sync background dispatcher only runs under WorkManager, so
-    // its construction is guarded here instead of by running it: no store
-    // may build a FlutterSecureStorage of its own.
+    // No store may build a FlutterSecureStorage of its own.
     const callSites = [
       'lib/src/core/vault/engine_vault.dart',
       'lib/src/features/sharing/data/sharing_service.dart',
-      'lib/src/features/settings/data/backup_defaults_service.dart',
-      'lib/src/features/dashboard/data/repository_config_service.dart',
-      'lib/src/features/folder_sync/application/folder_sync_background.dart',
+      'lib/src/features/app_lock/data/app_lock_store.dart',
     ];
 
     File sourceOf(String relativePath) {

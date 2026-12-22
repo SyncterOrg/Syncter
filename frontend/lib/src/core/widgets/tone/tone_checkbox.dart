@@ -101,7 +101,7 @@ class ToneCheckboxRow extends StatelessWidget {
   final String? subtitle;
   final ValueChanged<bool> onChanged;
 
-  /// Key on the tappable row (legacy consent row seam).
+  /// Key on the tappable row.
   final Key? checkedKey;
 
   /// Key on the checkbox control itself (vault flows).

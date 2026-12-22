@@ -1,13 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/bridge_platform.dart';
-import '../../../core/vault/secure_storage.dart';
 import '../../dashboard/domain/repository_config.dart';
 
 const kBackupCompressionAuto = 'auto';
@@ -61,10 +57,7 @@ class GlobalBackupDefaults {
   factory GlobalBackupDefaults.fromJson(Map<String, dynamic> json) {
     return GlobalBackupDefaults(
       compression: normalizeBackupCompression(json['compression'] as String?),
-      browseCacheMemoryCapMB:
-          json['browseCacheMemoryCapMB'] as int? ??
-          json['fastListMemoryCapMB'] as int? ??
-          512,
+      browseCacheMemoryCapMB: json['browseCacheMemoryCapMB'] as int? ?? 512,
     );
   }
 
@@ -75,12 +68,7 @@ class GlobalBackupDefaults {
 }
 
 final backupDefaultsServiceProvider = Provider<BackupDefaultsService>((ref) {
-  return BackupDefaultsService(
-    ref.watch(appDatabaseProvider),
-    // On Linux this reads the private file, where the legacy
-    // keyring values below never lived, so the migration finds nothing.
-    createSecureStorage(),
-  );
+  return BackupDefaultsService(ref.watch(appDatabaseProvider));
 });
 
 final globalBackupDefaultsProvider = FutureProvider<GlobalBackupDefaults>((
@@ -91,14 +79,11 @@ final globalBackupDefaultsProvider = FutureProvider<GlobalBackupDefaults>((
 
 class BackupDefaultsService {
   final AppDatabase _database;
-  final FlutterSecureStorage _storage;
   static const _globalDefaultsKey = 'global_backup_defaults';
-  Future<void>? _migrationFuture;
 
-  BackupDefaultsService(this._database, this._storage);
+  BackupDefaultsService(this._database);
 
   Future<GlobalBackupDefaults> getGlobalDefaults() async {
-    await _ensureMigrated();
     final raw = await _readPreference(_globalDefaultsKey);
     if (raw == null || raw.trim().isEmpty) {
       return const GlobalBackupDefaults();
@@ -149,7 +134,6 @@ class BackupDefaultsService {
   }
 
   Future<void> _updateDefaults(GlobalBackupDefaults defaults) async {
-    await _ensureMigrated();
     await _database
         .into(_database.appPreferences)
         .insertOnConflictUpdate(
@@ -176,55 +160,6 @@ class BackupDefaultsService {
       return normalizeBackupCompression(repoCompression);
     }
     return getGlobalCompression();
-  }
-
-  Future<void> _ensureMigrated() {
-    return _migrationFuture ??= _migrateLegacyStorage();
-  }
-
-  Future<void> _migrateLegacyStorage() async {
-    final existing = await _readPreference(_globalDefaultsKey);
-    if (existing != null && existing.trim().isNotEmpty) {
-      return;
-    }
-
-    final String? raw;
-    try {
-      raw = await _storage.read(key: _globalDefaultsKey);
-    } on PlatformException {
-      // An unavailable secure store reads like "no legacy value": the
-      // defaults stay at their built-ins and the migration retries on the
-      // next start instead of failing the settings page. On Linux the store
-      // is the private file, which holds no legacy value at
-      // all, so this read simply finds nothing.
-      return;
-    } on FileSystemException {
-      // Same rule for the private file: a record that cannot
-      // be read holds no legacy value this migration may delete, so the
-      // defaults stay at their built-ins and the settings page keeps
-      // working. Nothing is written, and the next start tries again.
-      return;
-    }
-    if (raw == null || raw.trim().isEmpty) {
-      return;
-    }
-
-    await _database
-        .into(_database.appPreferences)
-        .insertOnConflictUpdate(
-          AppPreferencesCompanion.insert(key: _globalDefaultsKey, value: raw),
-        );
-    try {
-      await _storage.delete(key: _globalDefaultsKey);
-    } on PlatformException {
-      // The value now lives in the database; a copy the keyring refuses to
-      // delete is harmless, because the migration only runs while the
-      // database has no value.
-    } on FileSystemException {
-      // The same for the private file: the value now lives
-      // in the database, and the migration only runs while the database has
-      // no value, so a leftover copy is never read again.
-    }
   }
 
   Future<String?> _readPreference(String key) async {

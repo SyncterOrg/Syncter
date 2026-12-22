@@ -2188,8 +2188,8 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
       widget.isDirectBrowser && _useNewSubfolder ? _subfolderName : null;
 
   /// The chosen version's own file count and size from its restic summary.
-  /// Returns null when the snapshot has no summary (older backups), so the
-  /// sheet hides the numbers instead of showing a wrong one.
+  /// Returns null when the snapshot has no summary, so the sheet hides the
+  /// numbers instead of showing a wrong one.
   String? _filesSummary() {
     final count = widget.snapshot.fileCount;
     final parts = <String>[];

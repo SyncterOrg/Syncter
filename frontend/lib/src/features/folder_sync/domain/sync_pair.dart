@@ -196,12 +196,7 @@ class SyncPair {
       enabled: _bool(json['enabled'], true),
       includeSourceFolder: _bool(json['includeSourceFolder'], true),
       filters: _strings(json['filters']),
-      // Accept both the camelCase sync-pair JSON and the snake_case engine
-      // shape, so a pair copied from another device or a request round trip
-      // keeps its rules.
-      excludeRules: ExcludeRules.fromJson(
-        json['excludeRules'] ?? json['exclude_rules'],
-      ),
+      excludeRules: ExcludeRules.fromJson(json['excludeRules']),
       scheduleType: _string(json['scheduleType'], 'manual'),
       intervalMinutes: _int(json['intervalMinutes'], 30),
       debounceSeconds: _int(json['debounceSeconds'], 5),

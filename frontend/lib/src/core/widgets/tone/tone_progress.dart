@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
@@ -67,7 +66,6 @@ class ToneProgressBar extends StatelessWidget {
               painter: ToneProgressPainter(
                 start: 0,
                 end: animated,
-                colors: [role.start, role.end],
                 dotColor: role.accent(Theme.of(context).brightness),
                 trackColor: track,
                 barHeight: height,
@@ -138,7 +136,6 @@ class _IndeterminateBarState extends State<_IndeterminateBar>
         painter: ToneProgressPainter(
           start: 0,
           end: 0.4,
-          colors: [widget.role.start, widget.role.end],
           dotColor: widget.role.accent(Theme.of(context).brightness),
           trackColor: widget.track,
           barHeight: widget.height,
@@ -156,7 +153,6 @@ class _IndeterminateBarState extends State<_IndeterminateBar>
           painter: ToneProgressPainter(
             start: head,
             end: head + segment,
-            colors: [widget.role.start, widget.role.end],
             dotColor: widget.role.accent(Theme.of(context).brightness),
             trackColor: widget.track,
             barHeight: widget.height,
@@ -224,7 +220,6 @@ class ToneProgressPainter extends CustomPainter {
   const ToneProgressPainter({
     required this.start,
     required this.end,
-    required this.colors,
     required this.dotColor,
     required this.trackColor,
     required this.barHeight,
@@ -236,10 +231,6 @@ class ToneProgressPainter extends CustomPainter {
 
   /// Run end as a fraction of the width.
   final double end;
-
-  /// The role gradient. P1 is a single accent colour in the design, so the
-  /// painter draws [dotColor]; the field stays for API compatibility.
-  final List<Color> colors;
 
   /// Colour of the run and its dissolving head's dots: the role accent for
   /// the canvas.
@@ -342,7 +333,6 @@ class ToneProgressPainter extends CustomPainter {
         oldDelegate.end != end ||
         oldDelegate.trackColor != trackColor ||
         oldDelegate.dotColor != dotColor ||
-        oldDelegate.barHeight != barHeight ||
-        !listEquals(oldDelegate.colors, colors);
+        oldDelegate.barHeight != barHeight;
   }
 }

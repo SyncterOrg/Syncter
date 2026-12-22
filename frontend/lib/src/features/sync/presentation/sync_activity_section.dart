@@ -324,7 +324,7 @@ class SyncJobRow extends ConsumerWidget {
   static String _triggerLabel(String trigger) => switch (trigger) {
     'scheduled' => 'Scheduled',
     'onFileChange' || 'fileChange' => 'File change',
-    'onAppOpen' || 'appOpen' => 'App open',
+    'onAppOpen' => 'App open',
     _ => 'Manual',
   };
 

@@ -1995,7 +1995,7 @@ class _ActivityHistoryRow extends ConsumerWidget {
                   ),
                   const SizedBox(height: 1),
                   Text(
-                    // Older entries stored raw sandbox paths; show the readable
+                    // A path inside the app's own folder shows its readable
                     // place. Two lines keep a narrow screen's labels whole
                     // (320 px at 1.3x); at the design width the widest status
                     // line fits one line, so the row stays at the design's 64 px.

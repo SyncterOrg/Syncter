@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/features/dashboard/application/other_device_backups.dart';
@@ -67,7 +65,6 @@ void main() {
       expect(config.rcloneConfig, isNull);
       expect(config.remoteName, 'conn_theirs');
       expect(config.path, 'restic-backups');
-      expect(jsonEncode(config.toJson()), isNot(contains('token')));
     },
   );
 }

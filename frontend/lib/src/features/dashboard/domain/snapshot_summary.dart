@@ -14,11 +14,11 @@ abstract class SnapshotSummary with _$SnapshotSummary {
     @Default([]) List<String> tags,
 
     /// Files processed by the backup that created this version, from the
-    /// restic snapshot summary. Null for older snapshots without a summary.
+    /// restic snapshot summary. Null for a snapshot without a summary.
     @JsonKey(name: 'files') int? fileCount,
 
     /// Bytes processed by the backup that created this version. Null for
-    /// older snapshots without a summary.
+    /// a snapshot without a summary.
     @JsonKey(name: 'size') int? totalBytes,
   }) = _SnapshotSummary;
 
@@ -50,9 +50,4 @@ abstract class DashboardStats with _$DashboardStats {
     /// Whether real stats have been loaded from the repository.
     @Default(false) bool statsLoaded,
   }) = _DashboardStats;
-
-  // Legacy helper: GB value derived from totalSizeBytes.
-  // ignore: unused_element
-  const DashboardStats._();
-  double get totalSizeGB => totalSizeBytes / (1024 * 1024 * 1024);
 }

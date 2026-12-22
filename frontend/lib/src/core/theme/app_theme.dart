@@ -14,13 +14,11 @@ class AppTypographyProfile {
   final String displayFontFamily;
   final String bodyFontFamily;
   final String codeFontFamily;
-  final bool brandingUppercaseTracking;
 
   const AppTypographyProfile({
     required this.displayFontFamily,
     required this.bodyFontFamily,
     required this.codeFontFamily,
-    this.brandingUppercaseTracking = false,
   });
 
   TextTheme buildTextTheme(Brightness brightness) {
@@ -30,15 +28,6 @@ class AppTypographyProfile {
 
     // DESIGN.md body weight is 400 for body copy in both themes.
     final bodyWeight = FontWeight.w400;
-
-    // The branding profile is a legacy opt-in variant. The default preset
-    // (syncterMono) always takes the 700-weight, negative-tracking branch.
-    final displayWeight = brandingUppercaseTracking
-        ? FontWeight.w500
-        : FontWeight.w700;
-
-    double displayTracking(double tight) =>
-        brandingUppercaseTracking ? tight.abs() * 2.4 : tight;
 
     TextStyle style(
       TextStyle? base, {
@@ -67,8 +56,8 @@ class AppTypographyProfile {
         base,
         fontFamily: displayFontFamily,
         fontSize: fontSize,
-        fontWeight: displayWeight,
-        letterSpacing: displayTracking(tracking),
+        fontWeight: FontWeight.w700,
+        letterSpacing: tracking,
         height: lineHeight / fontSize,
       );
     }
@@ -561,58 +550,6 @@ class MonoTokens extends ThemeExtension<MonoTokens> {
 }
 
 @immutable
-class AppBrandColors {
-  const AppBrandColors._();
-
-  // Monochrome equivalents — all brand colors are now grayscale / white.
-  // These stubs exist for backward compat; consumers should migrate to
-  // MonoTokens / colorScheme. Values will be removed in a future cleanup.
-
-  static const Color googleDrive = Color(0xFFFFFFFF);
-  static const Color googleDriveAlt = Color(0xFFFFFFFF);
-  static const Color googleDriveYellow = Color(0xFFFFFFFF);
-
-  static const Color oneDrive = Color(0xFFFFFFFF);
-  static const Color oneDriveAlt = Color(0xFFFFFFFF);
-
-  static const Color dropbox = Color(0xFFE0E0E0);
-  static const Color dropboxAlt = Color(0xFFE0E0E0);
-
-  static const Color cloudflareR2 = Color(0xFFFFFFFF);
-  static const Color cloudflareR2Alt = Color(0xFFFFFFFF);
-
-  static const Color backblazeB2 = Color(0xFFE0E0E0);
-  static const Color backblazeB2Alt = Color(0xFFE0E0E0);
-
-  static const Color s3Compatible = Color(0xFFFFFFFF);
-  static const Color s3CompatibleAlt = Color(0xFFFFFFFF);
-
-  static const Color sftp = Color(0xFFE0E0E0);
-  static const Color sftpAlt = Color(0xFFE0E0E0);
-
-  static const Color smb = Color(0xFFFFFFFF);
-  static const Color smbAlt = Color(0xFFFFFFFF);
-
-  static const Color webdav = Color(0xFFE0E0E0);
-  static const Color webdavAlt = Color(0xFFE0E0E0);
-
-  // Creation / positive action — white.
-  static const Color createAction = Color(0xFFFFFFFF);
-
-  // macOS traffic light chrome — now monochrome.
-  static const Color trafficRedDark = Color(0xFFFFFFFF);
-  static const Color trafficRedLight = Color(0xFFFFFFFF);
-  static const Color trafficOrangeDark = Color(0xFFB0B0B0);
-  static const Color trafficOrangeLight = Color(0xFFB0B0B0);
-  static const Color trafficGreenDark = Color(0xFFFFFFFF);
-  static const Color trafficGreenLight = Color(0xFFFFFFFF);
-
-  // Brand mark tint — white on black canvas, black on white.
-  static const Color brandMarkDark = Color(0xFFFFFFFF);
-  static const Color brandMarkLight = Color(0xFF000000);
-}
-
-@immutable
 class AppThemePreset {
   final AppThemePresetId id;
   final String label;
@@ -648,16 +585,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final double mutedMedium;
   final double mutedLow;
 
-  /// Legacy multiplier for call sites that still write
-  /// `outlineVariant.withValues(alpha: tokens.borderOpacity)`.
-  ///
-  /// Edges are now opaque pre-blended hairlines, so this is `1.0` and the
-  /// expression above renders the correct 8% / 32% edge. New code should use
-  /// `colorScheme.outlineVariant` directly.
-  final double borderOpacity;
-
-  /// Legacy counterpart to [borderOpacity]; likewise `1.0`.
-  final double strongBorderOpacity;
   final double iconContainerRadius;
   final double iconContainerOpacity;
   final Color success;
@@ -682,8 +609,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.mutedHigh,
     required this.mutedMedium,
     required this.mutedLow,
-    required this.borderOpacity,
-    required this.strongBorderOpacity,
     required this.iconContainerRadius,
     required this.iconContainerOpacity,
     required this.success,
@@ -732,8 +657,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     double? mutedHigh,
     double? mutedMedium,
     double? mutedLow,
-    double? borderOpacity,
-    double? strongBorderOpacity,
     double? iconContainerRadius,
     double? iconContainerOpacity,
     Color? success,
@@ -758,8 +681,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       mutedHigh: mutedHigh ?? this.mutedHigh,
       mutedMedium: mutedMedium ?? this.mutedMedium,
       mutedLow: mutedLow ?? this.mutedLow,
-      borderOpacity: borderOpacity ?? this.borderOpacity,
-      strongBorderOpacity: strongBorderOpacity ?? this.strongBorderOpacity,
       iconContainerRadius: iconContainerRadius ?? this.iconContainerRadius,
       iconContainerOpacity: iconContainerOpacity ?? this.iconContainerOpacity,
       success: success ?? this.success,
@@ -795,11 +716,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       mutedHigh: lerpDouble(mutedHigh, other.mutedHigh, t) ?? mutedHigh,
       mutedMedium: lerpDouble(mutedMedium, other.mutedMedium, t) ?? mutedMedium,
       mutedLow: lerpDouble(mutedLow, other.mutedLow, t) ?? mutedLow,
-      borderOpacity:
-          lerpDouble(borderOpacity, other.borderOpacity, t) ?? borderOpacity,
-      strongBorderOpacity:
-          lerpDouble(strongBorderOpacity, other.strongBorderOpacity, t) ??
-          strongBorderOpacity,
       iconContainerRadius:
           lerpDouble(iconContainerRadius, other.iconContainerRadius, t) ??
           iconContainerRadius,
@@ -1230,8 +1146,6 @@ class AppThemeBuilder {
       mutedHigh: isDark ? 0.78 : 0.88,
       mutedMedium: isDark ? 0.52 : 0.62,
       mutedLow: isDark ? 0.48 : 0.58,
-      borderOpacity: 1.0,
-      strongBorderOpacity: 1.0,
       iconContainerRadius: preset.icons.containerRadius,
       iconContainerOpacity: preset.icons.containerOpacity,
       // Status tones — monochrome neutral grays + muted red danger.
@@ -1324,8 +1238,6 @@ extension AppThemeContextX on BuildContext {
         mutedHigh: 0.78,
         mutedMedium: 0.52,
         mutedLow: 0.48,
-        borderOpacity: 1.0,
-        strongBorderOpacity: 1.0,
         iconContainerRadius: 10,
         iconContainerOpacity: 0.10,
         success: Color(0xFF9A9A9A),

@@ -67,7 +67,7 @@ class SettingsSyncJob extends _$SettingsSyncJob {
       try {
         await ref.read(sharingServiceProvider).publishIdentity();
       } catch (_) {
-        // Sharing is optional until the server is upgraded.
+        // Sharing is optional: the settings themselves were synced.
       }
 
       ref.invalidate(totalSyncConflictCountProvider);

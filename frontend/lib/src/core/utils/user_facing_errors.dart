@@ -32,10 +32,10 @@ class UiErrorCopy {
   /// Small status label above the title, such as "Backup stopped".
   final String? label;
 
-  /// Design headline, when the copy has one. Legacy fallback copy has none.
+  /// Design headline, when the copy has one. Fallback copy has none.
   final String? title;
 
-  /// Body line (or the single legacy sentence when [title] is null).
+  /// Body line (or the single sentence when [title] is null).
   final String message;
 
   final String? actionLabel;
@@ -110,7 +110,7 @@ UiErrorCopy uiErrorCopy(
   }
   return UiErrorCopy(
     code: code,
-    message: _legacyMessage(error, fallback),
+    message: _messageFromText(error, fallback),
     details: details,
   );
 }
@@ -203,16 +203,6 @@ UiErrorCopy localNetworkDeniedCopy() => const UiErrorCopy(
   tone: UiErrorTone.warning,
 );
 
-UiErrorCopy lockedFileCopy(String? name) => UiErrorCopy(
-  code: 'LOCKED_FILE',
-  title: 'A file is open in another app',
-  message:
-      'Close ${name == null || name.trim().isEmpty ? 'the file' : name} and '
-      'try again.',
-  actionLabel: 'Try again',
-  tone: UiErrorTone.warning,
-);
-
 UiErrorCopy backupStoppedFileAccessNotificationCopy() => const UiErrorCopy(
   label: 'Backup stopped',
   title: 'Backup stopped',
@@ -294,13 +284,6 @@ UiErrorCopy windowsProtectedFolderCopy() => const UiErrorCopy(
   message:
       'Allow Syncter in Windows Security under “Controlled folder access”, or '
       'choose another folder.',
-  actionLabel: 'Choose',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy pathTooLongCopy() => const UiErrorCopy(
-  title: 'This path is too long',
-  message: 'Choose a folder with a shorter path.',
   actionLabel: 'Choose',
   tone: UiErrorTone.warning,
 );
@@ -464,22 +447,6 @@ UiErrorCopy popupBlockedCopy() => const UiErrorCopy(
   message: 'Allow pop-ups for this site, then try again.',
   actionLabel: 'Retry',
   tone: UiErrorTone.warning,
-);
-
-UiErrorCopy downloadBlockedCopy() => const UiErrorCopy(
-  title: 'The download was blocked',
-  message: 'Allow downloads for this site, then try again.',
-  actionLabel: 'Retry',
-  tone: UiErrorTone.warning,
-);
-
-UiErrorCopy browserStorageBlockedCopy() => const UiErrorCopy(
-  title: "Syncter can't save in this browser",
-  message:
-      'The browser blocks storage or is full. Leave private mode or free some '
-      'space.',
-  actionLabel: 'Retry',
-  tone: UiErrorTone.error,
 );
 
 UiErrorCopy passkeysUnsupportedCopy() => const UiErrorCopy(
@@ -662,14 +629,6 @@ UiErrorCopy? _copyForCode(
       return _withDetails(folderUnwritableCopy(subject), code, details);
     case 'LOCAL_NETWORK_DENIED':
       return _withDetails(localNetworkDeniedCopy(), code, details);
-    case 'DOWNLOAD_BLOCKED':
-      return _withDetails(downloadBlockedCopy(), code, details);
-    case 'STORAGE_UNAVAILABLE':
-      return _withDetails(browserStorageBlockedCopy(), code, details);
-    case 'LOCKED_FILE':
-      return _withDetails(lockedFileCopy(subject), code, details);
-    case 'PATH_TOO_LONG':
-      return _withDetails(pathTooLongCopy(), code, details);
     case 'REPOSITORY_CHANGED':
       return UiErrorCopy(
         code: code,
@@ -859,7 +818,7 @@ bool _storageRefusedSignIn(String lowerCaseText) =>
     lowerCaseText.contains('logon failure') ||
     lowerCaseText.contains('authentication failed');
 
-String _legacyMessage(Object error, String fallback) {
+String _messageFromText(Object error, String fallback) {
   final text = error.toString().toLowerCase();
   if (text.contains('timeout') || text.contains('timed out')) {
     return 'That took too long and timed out. Check your connection and try again.';

@@ -96,9 +96,8 @@ class BackupSettingsWriter {
     }
   }
 
-  /// Writes the settings of every saved backup. Runs at each start, so the
-  /// key store gets the path and storage of backups made before it had them;
-  /// the engine skips a write that changes nothing.
+  /// Writes the settings of every saved backup. Runs at each start, so a write
+  /// that failed is made up for; the engine skips one that changes nothing.
   Future<void> writeAllSaved() async {
     try {
       final repositories = await _configs.getRepositories();

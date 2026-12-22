@@ -349,11 +349,7 @@ class _SyncJobQueue {
         // "App open" backs up once per launch, not on every evaluation.
         final isAppOpen = policy.trigger == SyncTrigger.onAppOpen;
         if (isAppOpen && _appOpenDone.contains(entry.$1)) continue;
-        // Only backups run for a backup location; folder sync pairs cover
-        // one-way and two-way sync.
-        if (policy.mode != SyncMode.backup || policy.syncSources.isEmpty) {
-          continue;
-        }
+        if (policy.syncSources.isEmpty) continue;
         // A removed location's schedule would queue a failing job every
         // interval, forever.
         if (!locations.contains(entry.$1)) continue;
@@ -391,7 +387,6 @@ class _SyncJobQueue {
         _blockedReasons.remove(entry.$1);
         await enqueueJob(
           repositoryId: entry.$1,
-          mode: policy.mode,
           triggerType: policy.trigger.name,
         );
         if (isAppOpen) _appOpenDone.add(entry.$1);
@@ -418,9 +413,7 @@ class _SyncJobQueue {
 
   Future<String> enqueueJob({
     required String repositoryId,
-    required SyncMode mode,
     required String triggerType,
-    String? pairId,
   }) async {
     final id = const Uuid().v4();
     await _database
@@ -429,20 +422,10 @@ class _SyncJobQueue {
           db.SyncJobsCompanion.insert(
             id: id,
             repositoryId: repositoryId,
-            syncMode: drift.Value(mode.name),
+            syncMode: drift.Value(SyncMode.backup.name),
             triggerType: drift.Value(triggerType),
             status: const drift.Value('queued'),
             createdAt: DateTime.now().millisecondsSinceEpoch,
-            skippedJson: drift.Value(
-              pairId == null
-                  ? null
-                  : encodeSyncJobSkippedJson(
-                      count: 0,
-                      skipped: const [],
-                      emptySources: const [],
-                      pairId: pairId,
-                    ),
-            ),
           ),
         );
     return id;
@@ -453,9 +436,8 @@ class _SyncJobQueue {
     if (_disposed || _activeJobs >= _maxConcurrentJobs) return false;
     final job = await _getNextQueuedJob();
     if (job == null) return false;
-    // Claim the job atomically before running it. Previously a running job
-    // stayed 'queued', so the next timer tick or a manual trigger picked the
-    // same job again and ran a second, concurrent sync of the same pair.
+    // Claim the job atomically before running it, so the next timer tick or a
+    // manual trigger never runs the same backup a second time.
     if (!await _claimJob(job.id)) return false;
     // While this job runs, cleanups of other storages show as waiting.
     unawaited(_maintenance?.evaluateMaintenance(listOnly: true));
@@ -506,24 +488,18 @@ class _SyncJobQueue {
       final policy = await _syncPolicyService.getPolicy(job.repositoryId);
 
       final BackupQueueJob backupJob;
-      switch (job.syncMode) {
-        case SyncMode.backup:
-          final runBackup = _runBackup;
-          final waitForBackup = _waitForBackup;
-          if (repo == null || runBackup == null) {
-            throw const _LocationGone();
-          }
-          if (resumed != null && waitForBackup != null) {
-            backupJob = await waitForBackup(resumed, cancelled.future);
-            break;
-          }
-          if (policy.syncSources.isEmpty) {
-            throw StateError('Choose folders to back up first.');
-          }
-          backupJob = await runBackup(repo, policy, cancelled.future);
-        case SyncMode.oneWay:
-        case SyncMode.twoWay:
-          throw const _ModeRetired();
+      final runBackup = _runBackup;
+      final waitForBackup = _waitForBackup;
+      if (repo == null || runBackup == null) {
+        throw const _LocationGone();
+      }
+      if (resumed != null && waitForBackup != null) {
+        backupJob = await waitForBackup(resumed, cancelled.future);
+      } else {
+        if (policy.syncSources.isEmpty) {
+          throw StateError('Choose folders to back up first.');
+        }
+        backupJob = await runBackup(repo, policy, cancelled.future);
       }
       await _writeOutcome(() => _markJobDone(job.id, backupJob));
     } on BackupPausedException catch (paused) {
@@ -556,15 +532,14 @@ class _SyncJobQueue {
           ? '${e.code ?? 'FFI_ERROR'}${e.exitCode == null ? '' : ' (exit ${e.exitCode})'}'
           : e.runtimeType.toString();
       debugPrint('[SyncJobQueue] job ${job.id} failed: $logDetail');
-      // Retrying cannot bring a removed location back, and a retired sync
-      // mode would fail the same way forever. Unreadable or empty sources are
-      // retried only at the schedule's next normal time.
+      // Retrying cannot bring a removed location back. Unreadable or empty
+      // sources are retried only at the schedule's next normal time.
       final permanentSource = _isPermanentSourceFailure(e);
       await _writeOutcome(
         () => _markJobFailed(
           job.id,
           e.toString(),
-          retry: e is! _LocationGone && e is! _ModeRetired && !permanentSource,
+          retry: e is! _LocationGone && !permanentSource,
           transient: !permanentSource && isRetryableError(e),
         ),
       );
@@ -721,8 +696,6 @@ class _SyncJobQueue {
 
   /// Resumes a paused, failed or dead job. Cancelled jobs never return.
   Future<bool> resumeJob(String id) async {
-    final existing = await _getJob(id);
-    final pairId = existing?.pairId;
     final updated =
         await (_database.update(_database.syncJobs)..where(
               (t) =>
@@ -734,16 +707,7 @@ class _SyncJobQueue {
                 retryCount: const drift.Value(0),
                 errorMessage: const drift.Value(null),
                 finishedAt: const drift.Value(null),
-                skippedJson: drift.Value(
-                  pairId == null
-                      ? null
-                      : encodeSyncJobSkippedJson(
-                          count: 0,
-                          skipped: const [],
-                          emptySources: const [],
-                          pairId: pairId,
-                        ),
-                ),
+                skippedJson: const drift.Value(null),
               ),
             );
     if (updated == 1) await _processNextJob();
@@ -867,10 +831,8 @@ class _SyncJobQueue {
 
   Future<void> _markJobDone(String id, BackupQueueJob backup) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final pairId = (await _getJob(id))?.pairId;
     String? skippedJson;
-    if (pairId != null ||
-        backup.skippedCount > 0 ||
+    if (backup.skippedCount > 0 ||
         backup.skipped.isNotEmpty ||
         backup.emptySources.isNotEmpty ||
         backup.ignoreProblems.isNotEmpty) {
@@ -880,7 +842,6 @@ class _SyncJobQueue {
         emptySources: backup.emptySources,
         ignoreProblems: backup.ignoreProblems,
         ignoreProblemsCount: backup.ignoreProblemsCount,
-        pairId: pairId,
       );
     }
     // Done may replace paused: the work completed and must not run again.
@@ -928,7 +889,6 @@ class _SyncJobQueue {
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final job = await _getJob(id);
-    final pairId = job?.pairId;
     final retryCount = (job?.retryCount ?? 0) + 1;
     final isDead =
         !retry ||
@@ -950,16 +910,7 @@ class _SyncJobQueue {
                 finishedAt: drift.Value(now),
                 errorMessage: drift.Value(errorMessage),
                 retryCount: drift.Value(retryCount),
-                skippedJson: drift.Value(
-                  pairId == null
-                      ? null
-                      : encodeSyncJobSkippedJson(
-                          count: 0,
-                          skipped: const [],
-                          emptySources: const [],
-                          pairId: pairId,
-                        ),
-                ),
+                skippedJson: const drift.Value(null),
               ),
             );
     if (updated == 0) return;
@@ -977,8 +928,7 @@ class _SyncJobQueue {
     return SyncJob(
       id: row.id,
       repositoryId: row.repositoryId,
-      pairId: report.pairId,
-      syncMode: _parseMode(row.syncMode),
+      syncMode: SyncMode.backup,
       triggerType: row.triggerType,
       status: _parseStatus(row.status),
       progress: row.progress,
@@ -1000,17 +950,6 @@ class _SyncJobQueue {
       emptySources: report.emptySources,
       ignoreProblems: report.ignoreProblems,
     );
-  }
-
-  static SyncMode _parseMode(String? v) {
-    switch (v) {
-      case 'oneWay':
-        return SyncMode.oneWay;
-      case 'twoWay':
-        return SyncMode.twoWay;
-      default:
-        return SyncMode.backup;
-    }
   }
 
   static SyncJobStatus _parseStatus(String? v) {
@@ -1040,12 +979,4 @@ class _LocationGone implements Exception {
 
   @override
   String toString() => 'This backup location is no longer available.';
-}
-
-class _ModeRetired implements Exception {
-  const _ModeRetired();
-
-  @override
-  String toString() =>
-      'One-way and two-way sync of a backup location is no longer supported. Use folder sync instead.';
 }

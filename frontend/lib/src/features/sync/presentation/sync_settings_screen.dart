@@ -17,7 +17,7 @@ import '../../../core/widgets/tone/tone_pushed_header.dart';
 /// A quiet, read-only view of the jobs this device has run.
 ///
 /// The rules themselves live in [SyncPolicyScreen]; this screen answers "what
-/// happened?" without the legacy AppBar and dead background-sync switch.
+/// happened?".
 class SyncSettingsScreen extends ConsumerStatefulWidget {
   const SyncSettingsScreen({super.key});
 

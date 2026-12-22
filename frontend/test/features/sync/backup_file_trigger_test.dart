@@ -33,12 +33,10 @@ class _FakeWatcher implements FolderSyncWatcher {
 }
 
 SyncPolicy _policy({
-  SyncMode mode = SyncMode.backup,
   SyncTrigger trigger = SyncTrigger.onFileChange,
   int debounceSeconds = 60,
   List<String> sources = const ['/docs', '/pics'],
 }) => SyncPolicy(
-  mode: mode,
   trigger: trigger,
   debounceSeconds: debounceSeconds,
   syncSources: sources,
@@ -101,11 +99,10 @@ void main() {
     expect(created.single.path, '/docs');
   });
 
-  test('scheduled, manual and oneWay policies start no watchers', () async {
+  test('scheduled and manual policies start no watchers', () async {
     await trigger.reconcile([
       ('repo-1', _policy(trigger: SyncTrigger.scheduled)),
       ('repo-2', _policy(trigger: SyncTrigger.manual)),
-      ('repo-3', _policy(mode: SyncMode.oneWay)),
     ]);
 
     expect(created, isEmpty);

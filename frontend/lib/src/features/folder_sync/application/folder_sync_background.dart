@@ -6,7 +6,6 @@ import '../../../core/database/app_database.dart';
 import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/vault/engine_vault.dart';
-import '../../../core/vault/secure_storage.dart';
 import '../../account/data/engine_account.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../connections/data/connection_service.dart';
@@ -20,7 +19,6 @@ import 'folder_sync_stop_watcher.dart';
 
 const folderSyncMetadataTask = 'syncter.folderSyncMetadata';
 const _folderSyncNextTask = 'syncter.folderSyncNext';
-const _legacyFolderSyncPeriodicTask = 'syncter-folder-sync-metadata';
 
 /// Runs due folder syncs on a phone while the app is closed.
 ///
@@ -46,12 +44,6 @@ void folderSyncBackgroundDispatcher() {
       final syncClient = SyncClientService(database: db);
       final pairs = SyncPairService(db);
       final connections = ConnectionService(db);
-      final repositories = RepositoryConfigService(
-        db,
-        // The factory hands this isolate the private file on
-        // Linux, so a background run never touches the system keyring.
-        createSecureStorage(),
-      );
       await FolderSyncMetadataSyncService(
         EngineAccount(
           serverUrl: syncClient.getServerUrl,
@@ -59,7 +51,7 @@ void folderSyncBackgroundDispatcher() {
         ),
         pairs,
         connections,
-        repositories,
+        RepositoryConfigService(db),
       ).sync();
       final runner = FolderSyncRunner(pairs: pairs, connections: connections);
       // A background run stopped by folder access notifies,
@@ -130,9 +122,6 @@ Future<void> initializeFolderSyncBackground() async {
     return;
   }
   await Workmanager().initialize(folderSyncBackgroundDispatcher);
-  // Older builds registered an OS-scheduled 15-minute periodic task. Remove it
-  // so it cannot keep firing alongside the self-rescheduling one-off chain.
-  await Workmanager().cancelByUniqueName(_legacyFolderSyncPeriodicTask);
   if (kDebugMode) {
     await Workmanager().registerOneOffTask(
       'syncter-folder-sync-debug-${DateTime.now().millisecondsSinceEpoch}',

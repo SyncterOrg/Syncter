@@ -131,8 +131,6 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
       // Only what this page shows is changed: the folders and the other
       // settings of the backup stay as they were loaded.
       final policy = _policy.copyWith(
-        // A backup location only ever runs backups.
-        mode: SyncMode.backup,
         trigger: _trigger,
         cronExpression: _trigger == SyncTrigger.scheduled
             ? _frequency.cron
