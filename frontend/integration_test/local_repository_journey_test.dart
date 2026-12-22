@@ -65,13 +65,16 @@ void main() {
       await _waitFor(tester, find.byType(ThreeTabShell));
     }
 
-    // Before the first backup, Files points back to the Backup tab.
+    // Files lists the backup as a place. Before the first backup there is
+    // nothing to open in it.
     await _openTab(tester, 'Files');
-    await _waitFor(tester, find.text('No files yet'));
-    expect(find.text('GO TO BACKUP'), findsOneWidget);
+    final place = find.text('verify-repo').hitTestable();
+    await _waitFor(tester, place);
+    await tester.tap(place);
+    await _waitFor(tester, find.text('No versions found.'));
 
     await _openTab(tester, 'Settings');
-    expect(find.text('PASSWORD & RECOVERY').hitTestable(), findsOneWidget);
+    expect(find.text('Recovery key').hitTestable(), findsOneWidget);
 
     await _openTab(tester, 'Backup');
     // The status card, the list row and the selected-backup pane all name the
@@ -107,7 +110,7 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await _openTab(tester, 'Files');
-    expect(find.text('No files yet').hitTestable(), findsOneWidget);
+    expect(place, findsOneWidget);
 
     // The Backup detail page survived the tab switch. One system back press
     // returns to the Backup home. (Back on a tab root exits the app on
