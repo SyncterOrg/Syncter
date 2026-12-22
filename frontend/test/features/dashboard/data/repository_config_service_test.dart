@@ -146,6 +146,77 @@ void main() {
     expect(await pack.readAsString(), 'stored versions');
   });
 
+  test('two changes made at the same time are both kept', () async {
+    await service.addRepository(
+      const RepositoryConfig(id: 'one', name: 'One', path: '/tmp/one'),
+    );
+    await service.addRepository(
+      const RepositoryConfig(id: 'two', name: 'Two', path: '/tmp/two'),
+    );
+    const rules = ExcludeRules(entries: [ExcludeEntry.pattern('*.tmp')]);
+
+    await Future.wait([
+      service.updateRepository('one', (row) => row.copyWith(name: 'Renamed')),
+      service.saveExcludeRules('one', rules),
+      service.updateRepository(
+        'two',
+        (row) => row.copyWith(defaultCompression: 'max'),
+      ),
+      service.addRepository(
+        const RepositoryConfig(id: 'three', name: 'Three', path: '/tmp/three'),
+      ),
+    ]);
+
+    final rows = {
+      for (final row in await service.getRepositories()) row.id: row,
+    };
+    expect(rows.keys, unorderedEquals(['one', 'two', 'three']));
+    expect(rows['one']!.name, 'Renamed');
+    expect(rows['one']!.excludeRules, rules);
+    expect(rows['two']!.defaultCompression, 'max');
+  });
+
+  test('a change to a backup that is gone is refused', () async {
+    await expectLater(
+      service.updateRepository('gone', (row) => row.copyWith(name: 'x')),
+      throwsStateError,
+    );
+    expect(await database.select(database.repositories).get(), isEmpty);
+  });
+
+  test('a backup is found by its location', () async {
+    await service.addRepository(
+      const RepositoryConfig(id: 'nas', name: 'NAS', path: '/tmp/nas'),
+    );
+
+    final found = await service.repositoryAtLocation(
+      const RepositoryConfig(
+        id: 'new',
+        name: 'new',
+        path: ' /tmp/nas ',
+        remoteName: 'local',
+      ),
+    );
+
+    expect(found?.id, 'nas');
+  });
+
+  test('a new backup at a listed location replaces that row only', () async {
+    for (final id in ['a', 'b']) {
+      await service.addRepository(
+        RepositoryConfig(id: id, name: id, path: '/tmp/$id'),
+      );
+    }
+
+    await service.addRepository(
+      const RepositoryConfig(id: 'c', name: 'c', path: '/tmp/a'),
+    );
+
+    final rows = await service.getRepositories();
+    expect(rows.map((row) => row.id), unorderedEquals(['b', 'c']));
+    expect(await service.getSelectedRepositoryId(), 'c');
+  });
+
   test('exclude rules are stored in exclude_json and loaded back', () async {
     const repository = RepositoryConfig(
       id: 'repo-rules',

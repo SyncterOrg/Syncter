@@ -62,34 +62,91 @@ class RepositoryConfigService {
         : repository.copyWith(name: readable);
   }
 
+  /// Saves [repo] as one row and selects it. One location holds one backup:
+  /// a row with another id at the same place is replaced.
   Future<void> addRepository(RepositoryConfig repo) async {
-    final current = await getRepositories();
-    final updated = _upsertRepository(current, repo);
-    await _save(updated);
-    await _ensureSelectedRepositoryId(updated, preferredId: repo.id);
+    await _ensureMigrated();
+    final next = _repairRepository(repo);
+    if (next.id.trim().isEmpty) {
+      throw ArgumentError.value(repo.id, 'repo.id', 'must not be empty');
+    }
+    await _database.transaction(() async {
+      final replaced = await _rowAtLocation(next);
+      if (replaced != null && replaced.id != next.id) {
+        await _deleteRow(replaced.id);
+      }
+      await _database
+          .into(_database.repositories)
+          .insertOnConflictUpdate(_mapRepositoryToCompanion(next));
+    });
+    await _ensureSelectedRepositoryId(
+      await getRepositories(),
+      preferredId: next.id,
+    );
   }
+
+  /// Applies [change] to backup [id] as it is stored now, and saves that row
+  /// only: a change made elsewhere in the meantime is kept. Returns the row as
+  /// saved.
+  Future<RepositoryConfig> updateRepository(
+    String id,
+    RepositoryConfig Function(RepositoryConfig current) change,
+  ) async {
+    await _ensureMigrated();
+    return _database.transaction(() async {
+      final row = await (_database.select(
+        _database.repositories,
+      )..where((table) => table.id.equals(id))).getSingleOrNull();
+      if (row == null) throw StateError('Repository not found: $id');
+      final updated = change(_withReadableName(_mapRepositoryRow(row)));
+      await (_database.update(_database.repositories)
+            ..where((table) => table.id.equals(id)))
+          .write(_mapRepositoryToCompanion(updated.copyWith(id: id)));
+      return updated;
+    });
+  }
+
+  /// The backup this app already lists at the place [location] names.
+  Future<RepositoryConfig?> repositoryAtLocation(
+    RepositoryConfig location,
+  ) async {
+    await _ensureMigrated();
+    return _rowAtLocation(_repairRepository(location));
+  }
+
+  Future<RepositoryConfig?> _rowAtLocation(RepositoryConfig location) async {
+    final key = _repositoryLocationKey(location);
+    for (final row in await _database.select(_database.repositories).get()) {
+      final repository = _mapRepositoryRow(row);
+      if (_repositoryLocationKey(repository) == key) return repository;
+    }
+    return null;
+  }
+
+  Future<int> _deleteRow(String id) => (_database.delete(
+    _database.repositories,
+  )..where((table) => table.id.equals(id))).go();
 
   /// Takes the backup off the app's list. Its files stay where they are, on a
   /// local disk too, so it can be connected again.
   Future<void> removeRepository(String id) async {
-    final current = await getRepositories();
-    if (!current.any((r) => r.id == id)) {
+    await _ensureMigrated();
+    if (await _deleteRow(id) == 0) {
       throw Exception('Repository not found: $id');
     }
-    final updated = current.where((r) => r.id != id).toList();
-    await _save(updated);
-    await _ensureSelectedRepositoryId(updated);
+    await _ensureSelectedRepositoryId(await getRepositories());
   }
 
   /// Drops the rows for [ids] from the app's list without touching any files:
   /// used after account deletion has already deleted those backups.
   Future<void> forgetRepositories(Set<String> ids) async {
     if (ids.isEmpty) return;
-    final current = await getRepositories();
-    final updated = current.where((r) => !ids.contains(r.id)).toList();
-    if (updated.length == current.length) return;
-    await _save(updated);
-    await _ensureSelectedRepositoryId(updated);
+    await _ensureMigrated();
+    final removed = await (_database.delete(
+      _database.repositories,
+    )..where((table) => table.id.isIn(ids))).go();
+    if (removed == 0) return;
+    await _ensureSelectedRepositoryId(await getRepositories());
   }
 
   Future<RepositoryConfig?> getRepository(String id) async {
@@ -132,27 +189,6 @@ class RepositoryConfigService {
       throw Exception('Repository not found: $trimmed');
     }
     await _writePreference(_selectedRepositoryKey, trimmed);
-  }
-
-  Future<void> _save(List<RepositoryConfig> repos) async {
-    final companions = [
-      for (final repo in repos) _mapRepositoryToCompanion(repo),
-    ];
-
-    await _database.transaction(() async {
-      await _database.delete(_database.repositories).go();
-      if (companions.isEmpty) {
-        return;
-      }
-
-      await _database.batch((batch) {
-        batch.insertAll(
-          _database.repositories,
-          companions,
-          mode: drift.InsertMode.insertOrReplace,
-        );
-      });
-    });
   }
 
   /// Returns true if at least one repository is configured
@@ -201,34 +237,6 @@ class RepositoryConfigService {
       path: remotePath,
       name: repo.name.trim().isEmpty ? '$remoteName:$remotePath' : repo.name,
     );
-  }
-
-  List<RepositoryConfig> _upsertRepository(
-    List<RepositoryConfig> current,
-    RepositoryConfig next,
-  ) {
-    final nextLocationKey = _repositoryLocationKey(next);
-    final updated = <RepositoryConfig>[];
-    var replaced = false;
-
-    for (final repo in current) {
-      final sameId = repo.id == next.id;
-      final sameLocation = _repositoryLocationKey(repo) == nextLocationKey;
-      if (sameId || sameLocation) {
-        if (!replaced) {
-          updated.add(next);
-          replaced = true;
-        }
-        continue;
-      }
-      updated.add(repo);
-    }
-
-    if (!replaced) {
-      updated.add(next);
-    }
-
-    return _normalizeRepositories(updated);
   }
 
   String _repositoryLocationKey(RepositoryConfig repo) {
@@ -326,7 +334,12 @@ class RepositoryConfigService {
         if (normalized != null && normalized.isNotEmpty) {
           // Let vault/DB failures propagate: deleting the only copy of these
           // keys after a failed write would lose access to the backups.
-          await _save(normalized);
+          final rows = [
+            for (final repo in normalized) _mapRepositoryToCompanion(repo),
+          ];
+          await _database.batch(
+            (batch) => batch.insertAll(_database.repositories, rows),
+          );
         }
         await _storage.delete(key: _key);
         await _storage.delete(key: _legacyKey);
@@ -402,13 +415,9 @@ class RepositoryConfigService {
     if (id.isEmpty) {
       throw ArgumentError.value(repositoryId, 'repositoryId');
     }
-    final repositories = await getRepositories();
-    final index = repositories.indexWhere((repo) => repo.id == id);
-    if (index < 0) {
-      throw StateError('Repository not found: $id');
-    }
-    final updated = [...repositories];
-    updated[index] = updated[index].copyWith(excludeRules: rules);
-    await _save(updated);
+    await updateRepository(
+      id,
+      (current) => current.copyWith(excludeRules: rules),
+    );
   }
 }
