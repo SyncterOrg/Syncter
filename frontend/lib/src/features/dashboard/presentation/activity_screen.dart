@@ -700,7 +700,7 @@ class ActivityScreen extends ConsumerWidget {
         message: 'History cleared',
         icon: 'history',
         duration: const Duration(seconds: 5),
-        onCommit: () => unawaited(cuts.persist(repo.id, now)),
+        onCommit: () => cuts.persist(repo.id, now),
         onUndo: () => cuts.restoreCutoff(repo.id, previous),
       );
     }

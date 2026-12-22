@@ -125,6 +125,88 @@ void main() {
     await expectLater(closed, completes);
   });
 
+  for (final state in [
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.detached,
+  ]) {
+    testWidgets('an app that goes ${state.name} runs the waiting action', (
+      tester,
+    ) async {
+      final context = await _pumpHost(tester);
+      var commits = 0;
+      var undos = 0;
+      unawaited(
+        showUndoToast(
+          context,
+          message: 'Signed out',
+          onCommit: () => commits++,
+          onUndo: () => undos++,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      expect(commits, 0);
+      tester.binding.handleAppLifecycleStateChanged(state);
+      expect(commits, 1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 240));
+      expect(find.text('Signed out'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      expect(commits, 1);
+      expect(undos, 0);
+    });
+  }
+
+  testWidgets('an action resolved before its first frame leaves no toast', (
+    tester,
+  ) async {
+    final context = await _pumpHost(tester);
+    var commits = 0;
+    unawaited(
+      showUndoToast(context, message: 'one', onCommit: () => commits++),
+    );
+    await commitWaitingToasts();
+    expect(commits, 1);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('one'), findsNothing);
+  });
+
+  testWidgets('quitting waits for the actions it starts', (tester) async {
+    final context = await _pumpHost(tester);
+    final work = Completer<void>();
+    unawaited(
+      showUndoToast(context, message: 'one', onCommit: () => work.future),
+    );
+    await tester.pump();
+    var done = false;
+    unawaited(commitWaitingToasts().then((_) => done = true));
+    await tester.pump(const Duration(seconds: 1));
+    expect(done, isFalse);
+    work.complete();
+    await tester.pump();
+    expect(done, isTrue);
+
+    // A server that never answers does not hold the app open.
+    unawaited(
+      showUndoToast(
+        context,
+        message: 'two',
+        onCommit: () => Completer<void>().future,
+      ),
+    );
+    await tester.pump();
+    done = false;
+    unawaited(commitWaitingToasts().then((_) => done = true));
+    await tester.pump(const Duration(seconds: 6));
+    expect(done, isTrue);
+  });
+
   testWidgets('a newer toast replaces the older one and commits it', (
     tester,
   ) async {

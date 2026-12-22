@@ -171,19 +171,15 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         if (!mounted) return;
         setState(() => _restoreVersions(removed));
       },
-      onCommit: () {
-        unawaited(
-          _commitForget(
-            ids,
-            removed,
-            facade,
-            container,
-            store,
-            repository,
-            repository.id,
-          ),
-        );
-      },
+      onCommit: () => _commitForget(
+        ids,
+        removed,
+        facade,
+        container,
+        store,
+        repository,
+        repository.id,
+      ),
     );
   }
 
@@ -403,20 +399,16 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         if (!mounted) return;
         setState(() => _restoreVersions(removedVersions));
       },
-      onCommit: () {
-        unawaited(
-          _applyPolicyWithFfi(
-            policy: policy,
-            dryRun: false,
-            ffi: ffi,
-            container: container,
-            store: store,
-            repository: repository,
-            backupId: repository.id,
-            optimisticRemoved: removedVersions,
-          ),
-        );
-      },
+      onCommit: () => _applyPolicyWithFfi(
+        policy: policy,
+        dryRun: false,
+        ffi: ffi,
+        container: container,
+        store: store,
+        repository: repository,
+        backupId: repository.id,
+        optimisticRemoved: removedVersions,
+      ),
     );
   }
 

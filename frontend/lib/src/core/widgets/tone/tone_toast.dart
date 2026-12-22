@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
@@ -315,10 +316,10 @@ void showToneToast(
 /// Shows the undo toast: the caller has already applied the change, and
 /// the toast offers [duration] (5 s by default) to take it back.
 ///
-/// * [onCommit] runs when the toast expires, is replaced by a newer toast, or
-///   leaves the tree for any other reason. A confirmed action is
-///   never silently dropped, so if the widget tree goes away before expiry
-///   the commit still happens.
+/// * [onCommit] runs when the toast expires, is replaced by a newer toast,
+///   leaves the tree for any other reason, or when the app goes to the
+///   background or quits. A confirmed action is never silently dropped.
+///   Return the action's future, so quitting can wait for it.
 /// * [onUndo] runs instead of the commit when the user taps Undo; the toast
 ///   then closes without committing.
 ///
@@ -338,7 +339,7 @@ Future<void> showUndoToast(
   BuildContext context, {
   required String message,
   String? sub,
-  required VoidCallback onCommit,
+  required FutureOr<void> Function() onCommit,
   VoidCallback? onUndo,
   Duration duration = const Duration(seconds: 5),
   ToneRole role = ToneRole.rose,
@@ -362,6 +363,16 @@ Future<void> showUndoToast(
   return job.closed.future;
 }
 
+/// Runs every action that still waits behind an undo toast and completes when
+/// they are done, or after [timeout]. For quitting: the process ends next.
+Future<void> commitWaitingToasts({
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final overlay = _ToneToastOverlay.instance..commitWaiting();
+  await Future.wait(overlay.running.toList())
+      .timeout(timeout, onTimeout: () => const []);
+}
+
 /// One toast's state, shared between the overlay and its view.
 class _ToneToastJob {
   _ToneToastJob({
@@ -381,7 +392,7 @@ class _ToneToastJob {
   final String icon;
   final Duration duration;
   final String? actionLabel;
-  final VoidCallback? onCommit;
+  final FutureOr<void> Function()? onCommit;
   final VoidCallback? onUndo;
 
   /// True once the outcome is decided (committed or undone), so a later
@@ -392,7 +403,7 @@ class _ToneToastJob {
 }
 
 /// Owns the single overlay entry that holds every toast.
-class _ToneToastOverlay {
+class _ToneToastOverlay with WidgetsBindingObserver {
   _ToneToastOverlay._();
 
   static final _ToneToastOverlay instance = _ToneToastOverlay._();
@@ -400,6 +411,10 @@ class _ToneToastOverlay {
   /// Oldest first; only the newest toast is kept.
   final List<_ToneToastJob> jobs = <_ToneToastJob>[];
 
+  /// Commits that have started and not finished yet.
+  final Set<Future<void>> running = {};
+
+  bool _observing = false;
   OverlayEntry? _entry;
 
   /// A toast that has left [jobs] and is fading out over 160 ms before the
@@ -458,6 +473,10 @@ class _ToneToastOverlay {
     _ToneToastJob job, {
     required ValueListenable<_ToastPlacement>? placement,
   }) {
+    if (!_observing) {
+      _observing = true;
+      WidgetsBinding.instance.addObserver(this);
+    }
     _prune();
     if (_entry == null) {
       final overlay = Overlay.of(context, rootOverlay: true);
@@ -483,12 +502,47 @@ class _ToneToastOverlay {
     job.resolved = true;
     try {
       if (commit) {
-        job.onCommit?.call();
+        final work = job.onCommit?.call();
+        if (work is Future<void>) _track(work);
       } else {
         job.onUndo?.call();
       }
     } finally {
       if (!job.closed.isCompleted) job.closed.complete();
+    }
+  }
+
+  void _track(Future<void> work) {
+    late final Future<void> tracked;
+    tracked = () async {
+      try {
+        await work;
+      } on Object catch (error) {
+        // Callers report their own failures; this one did not.
+        debugPrint('[ToneToast] commit failed: ${error.runtimeType}');
+      }
+    }().whenComplete(() => running.remove(tracked));
+    running.add(tracked);
+  }
+
+  /// The countdown stands still while the app draws no frames, and a process
+  /// that ends disposes nothing. So the waiting actions run now.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        commitWaiting();
+      case AppLifecycleState.resumed:
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  void commitWaiting() {
+    for (final job in [...jobs]) {
+      if (job.onCommit != null) _finish(job, commit: true);
     }
   }
 
@@ -639,6 +693,14 @@ class _ToneToastViewState extends State<_ToneToastView>
   @override
   void initState() {
     super.initState();
+    if (widget.leaving) {
+      // Resolved before its first frame: there is nothing to fade out.
+      final job = widget.job;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _ToneToastOverlay.instance._exitDone(job),
+      );
+      return;
+    }
     _controller.addStatusListener(_onStatus);
     _controller.forward();
     _enter.forward();
@@ -666,9 +728,9 @@ class _ToneToastViewState extends State<_ToneToastView>
 
   @override
   void dispose() {
-    // The tree went away (route popped, app closed, toast pushed out by a
-    // newer one) before the window elapsed: a confirmed user action must not
-    // be dropped, so commit it now unless Undo or expiry already decided.
+    // The tree went away (route popped, toast pushed out by a newer one)
+    // before the window elapsed: a confirmed user action must not be dropped,
+    // so commit it now unless Undo or expiry already decided.
     _ToneToastOverlay.instance._commitOnDispose(widget.job);
     _controller.dispose();
     _enter.dispose();
