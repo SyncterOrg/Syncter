@@ -7,6 +7,8 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/scheduler.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/ffi/selected_repository_session.dart';
+import '../../../core/platform/app_runtime.dart';
+import '../../../core/platform/repository_capabilities.dart';
 import '../../backup/application/backup_queue_controller.dart';
 import '../../dashboard/data/activity_ledger_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -104,6 +106,7 @@ class MaintenanceRunner {
   final bool Function() _backupSlotBusy;
   final bool Function(String owner)? _acquireSlot;
   final void Function(String owner)? _releaseSlot;
+  final AppRuntimeProfile _runtime;
 
   /// The step currently running, or null when idle.
   final ValueNotifier<MaintenanceJob?> currentJob =
@@ -135,6 +138,7 @@ class MaintenanceRunner {
     bool Function()? backupSlotBusy,
     bool Function(String owner)? acquireSlot,
     void Function(String owner)? releaseSlot,
+    AppRuntimeProfile? runtime,
   }) : _database = database,
        _syncPolicyService = syncPolicyService,
        _repositoryConfigService = repositoryConfigService,
@@ -144,7 +148,8 @@ class MaintenanceRunner {
        _backupBusy = backupBusy ?? ((_) => false),
        _backupSlotBusy = backupSlotBusy ?? (() => false),
        _acquireSlot = acquireSlot,
-       _releaseSlot = releaseSlot;
+       _releaseSlot = releaseSlot,
+       _runtime = runtime ?? AppRuntime.profile;
 
   /// The × on a cleanup row: drops only the cleanup of [config]. A cleanup
   /// step that is running stops; a running health check
@@ -257,8 +262,15 @@ class MaintenanceRunner {
             await _isDue(cleanupLastRunKey(repositoryId), retention);
         if (!checkDue && !cleanupDue) continue;
         final config = await _getRepository(repositoryId);
-        // A removed location keeps no maintenance.
-        if (config == null) continue;
+        // A removed location keeps no maintenance, and a browser cannot open
+        // one in a local folder.
+        if (config == null ||
+            !RepositoryCapabilities.describeForProfile(
+              config,
+              _runtime,
+            ).isAvailable) {
+          continue;
+        }
         // The backup rules (battery, charging, Wi-Fi) hold a step back. It shows
         // no row and starts when the rules allow.
         final blocked = await _conditions.blockedReason(

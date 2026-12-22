@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/appearance_settings.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
-import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/settings/data/backup_defaults_service.dart';
 import 'package:syncter/src/features/settings/data/sync_preferences_service.dart';
 import 'package:syncter/src/features/sync/data/synced_settings_sync_service.dart';
@@ -53,15 +52,10 @@ class _NoStorage implements FlutterSecureStorage {
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }
 
-class _NoSync implements SyncClientService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
-}
-
 /// Stores the global backup defaults in memory.
 class _MemoryDefaults extends BackupDefaultsService {
   _MemoryDefaults(AppDatabase database)
-    : super(database, _NoStorage(), _NoSync());
+    : super(database, _NoStorage());
 
   GlobalBackupDefaults? saved;
 

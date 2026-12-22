@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../features/auth/data/sync_client_service.dart';
 import '../ignore/exclude_rules.dart';
 import '../ignore/ignore_problem.dart';
 import '../platform/app_runtime.dart';
@@ -653,22 +652,6 @@ class DirectoryEntriesResult {
   const DirectoryEntriesResult({required this.entries, this.treeId});
 }
 
-enum RepositoryTransportKind { bridge, embeddedLocal }
-
-/// Embedded web local repositories execute against the server-host filesystem,
-/// so they bypass the normal bridge transport and use the embedded-local path.
-RepositoryTransportKind repositoryTransportKindFor({
-  required AppVariant variant,
-  required String remote,
-}) {
-  final normalizedRemote = remote.trim().toLowerCase();
-  final isLocalRemote = normalizedRemote.isEmpty || normalizedRemote == 'local';
-  if (variant == AppVariant.webEmbedded && isLocalRemote) {
-    return RepositoryTransportKind.embeddedLocal;
-  }
-  return RepositoryTransportKind.bridge;
-}
-
 class SnapshotCopyRequest {
   const SnapshotCopyRequest({
     required this.sourceRemote,
@@ -725,16 +708,13 @@ class RepositoryKeyInfo {
 }
 
 class FFIRepository {
-  FFIRepository(this._syncClientService)
-    : _loginRegistry = _RemoteLoginRegistry();
+  FFIRepository() : _loginRegistry = _RemoteLoginRegistry();
 
   FFIRepository._view(FFIRepository root, _RepositoryTransport transport)
-    : _syncClientService = root._syncClientService,
-      _loginRegistry = root._loginRegistry {
+    : _loginRegistry = root._loginRegistry {
     _setConnectedTransport(transport);
   }
 
-  final SyncClientService _syncClientService;
   final _RemoteLoginRegistry _loginRegistry;
   _RepositoryTransport? _transport;
   String? _connectedRemote;
@@ -774,25 +754,12 @@ class FFIRepository {
   }
 
   _RepositoryTransport _createTransport(String remote, String path) {
-    switch (repositoryTransportKindFor(
-      variant: AppRuntime.variant,
+    return _BridgeRepositoryTransport(
       remote: remote,
-    )) {
-      case RepositoryTransportKind.bridge:
-        return _BridgeRepositoryTransport(
-          remote: remote,
-          path: path,
-          loginRegistry: _loginRegistry,
-          isConnectedTo: isConnectedTo,
-        );
-      case RepositoryTransportKind.embeddedLocal:
-        return _EmbeddedLocalRepositoryTransport(
-          _syncClientService,
-          remote: remote,
-          path: path,
-          isConnectedTo: isConnectedTo,
-        );
-    }
+      path: path,
+      loginRegistry: _loginRegistry,
+      isConnectedTo: isConnectedTo,
+    );
   }
 
   Future<void> connect(String remote, String path) async {
@@ -1559,5 +1526,5 @@ class FFIRepository {
 
 @Riverpod(keepAlive: true)
 FFIRepository ffiRepository(Ref ref) {
-  return FFIRepository(ref.watch(syncClientServiceProvider));
+  return FFIRepository();
 }

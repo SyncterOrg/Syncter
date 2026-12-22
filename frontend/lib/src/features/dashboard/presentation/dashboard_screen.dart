@@ -12,6 +12,7 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/ignore/pending_ignore_ask.dart';
 import '../../../core/platform/folder_display.dart';
+import '../../../core/platform/app_runtime.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -1823,7 +1824,10 @@ class _RepositoryRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final availability = RepositoryCapabilities.describe(repository);
+    final availability = RepositoryCapabilities.describeForProfile(
+      repository,
+      ref.watch(appRuntimeProfileProvider),
+    );
     final isAvailable = availability.isAvailable;
     final isRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
     final statsAsync = isRouteCurrent && isAvailable
@@ -1913,7 +1917,7 @@ class _RepositoryRow extends ConsumerWidget {
 
     final String subtitle;
     if (!isAvailable) {
-      subtitle = '$kind · Offline';
+      subtitle = 'Opens only in the desktop app or the CLI';
     } else if (icloud.running &&
         (activeJob == null || activeJob.repository.id == repository.id)) {
       subtitle = '$kind · Getting files from iCloud';

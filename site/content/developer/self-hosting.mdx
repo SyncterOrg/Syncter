@@ -209,7 +209,6 @@ relying-party domain when you build native apps. Web passkeys need only
 
 ## Embedded web build
 
-The web build served by the server cannot open backups on the server's own disk yet.
-The app sends a backup ID to the server's local-repository routes, which still read a
-backup password, so those backups don't open there. Backups on remote storage open as
-usual.
+The web app that your server delivers opens backups on remote storage. It cannot open
+files or backups on the server's own disk; use the desktop app or the CLI on that
+machine. Such a backup stays in the web app's list and says so.

@@ -102,7 +102,7 @@ const STORAGE_BODY =
   'Syncter is local-first. Backup execution stays on your device. The sync service handles sign-in and mirrors the settings and backup details you choose to sync — it does not run backups or store your backed-up files.';
 const OPEN_BODY = 'A documented backup format, a native engine, and no opaque storage layer.';
 const PLATFORMS_BODY =
-  'Full filesystem backup and recovery on native desktop and mobile. Standalone web supports remote backups, browser-upload backup and browser-safe recovery. Embedded web works with backups local to the server host.';
+  'Full filesystem backup and recovery on native desktop and mobile. Web supports remote backups, browser-upload backup and browser-safe recovery.';
 const P_PLATFORMS_BODY =
   'Native desktop and mobile support full filesystem backup. Web supports remote backups and browser-safe recovery.';
 const P_STORAGE_BODY =

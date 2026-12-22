@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'browser_restore_directory.dart';
 
@@ -101,8 +102,8 @@ final class AppRuntime {
           isNative: false,
           isStandaloneWeb: false,
           isEmbeddedWeb: true,
-          supportsLocalRepositoryCreation: true,
-          supportsMachineLocalRepositories: true,
+          supportsLocalRepositoryCreation: false,
+          supportsMachineLocalRepositories: false,
           supportsNativeFolderSelection: false,
           supportsBrowserFolderRestore: false,
           supportsNativeZipExport: false,
@@ -129,3 +130,9 @@ final class AppRuntime {
 
   static String get variantLabel => profile.variantLabel;
 }
+
+/// The runtime capabilities the app uses. Defaults to the build's real
+/// profile; tests override it to exercise the web variants.
+final appRuntimeProfileProvider = Provider<AppRuntimeProfile>(
+  (ref) => AppRuntime.profile,
+);

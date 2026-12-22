@@ -11,6 +11,7 @@ import '../../../core/ignore/exclude_rules.dart' show slashFormPath;
 import '../../../core/platform/browser_upload_picker.dart';
 import '../../../core/platform/browser_upload_registry.dart';
 import '../../../core/platform/folder_display.dart';
+import '../../../core/platform/app_runtime.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
@@ -38,7 +39,6 @@ import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
-import '../../dashboard/presentation/app_runtime_profile_provider.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
 import '../../settings/data/backup_defaults_service.dart';
@@ -215,7 +215,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               title: 'No backups available',
               body:
                   'Create or connect a backup before starting. '
-                  'Local backups in the standalone web build must be opened in the native app.',
+                  'Backups in a folder on a computer open only in the desktop app or the CLI.',
               maxArtWidth: 180,
             ),
             const SizedBox(height: 16),

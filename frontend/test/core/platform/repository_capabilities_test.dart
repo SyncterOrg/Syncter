@@ -73,7 +73,7 @@ void main() {
       );
     });
 
-    test('embedded web keeps machine-local repositories available but direct browser restore unavailable', () {
+    test('the web app of a server offers no local folder, only storages', () {
       final runtime = AppRuntime.profileForVariant(AppVariant.webEmbedded);
 
       final localCreation =
@@ -89,10 +89,29 @@ void main() {
         runtime,
       );
 
-      expect(localCreation.isAvailable, isTrue);
-      expect(localCreation.supportsFolderPicker, isFalse);
-      expect(localOps.availability.isAvailable, isTrue);
-      expect(localOps.restore.isAvailable, isTrue);
+      expect(localCreation.isAvailable, isFalse);
+      expect(localCreation.supportedBackendsSummary, isNot(contains('Local')));
+      expect(localOps.availability.isAvailable, isFalse);
+      expect(
+        localOps.availability.reason,
+        'This backup opens only in the desktop app or the CLI.',
+      );
+      for (final action in [
+        localOps.backup,
+        localOps.restore,
+        localOps.prune,
+        localOps.manageSnapshots,
+        localOps.multiExtract,
+      ]) {
+        expect(action.isAvailable, isFalse);
+      }
+      final remoteOps = RepositoryCapabilities.operationsForProfile(
+        remoteRepository,
+        runtime,
+      );
+      expect(remoteOps.backup.isAvailable, isTrue);
+      expect(remoteOps.restore.isAvailable, isTrue);
+      expect(remoteRestoreUi.usesBrowserDownloadMode, isTrue);
       expect(remoteRestoreUi.supportsDirectBrowserRestore, isFalse);
     });
   });

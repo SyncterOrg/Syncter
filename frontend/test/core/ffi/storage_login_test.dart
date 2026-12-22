@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/storage_login.dart';
-import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 
 const _secret = 'SECRET-VALUE-do-not-store';
 const _token = 'login-token-abc';
@@ -29,7 +28,7 @@ void main() {
   setUp(() {
     engine = _Engine();
     FFIBridge.debugSyncCallOverride = engine.call;
-    repository = FFIRepository(_NoSync());
+    repository = FFIRepository();
     engine.replies['KeyStoreRegisterLogin'] = {
       'success': true,
       'data': {'token': _token},
@@ -125,5 +124,3 @@ void main() {
     expect(engine.calls.single.$2, {'backupId': 'backup-1', 'forgetKey': true});
   });
 }
-
-class _NoSync extends Fake implements SyncClientService {}

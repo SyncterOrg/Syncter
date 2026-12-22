@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
-import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/backup/data/backup_settings_writer.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
 
@@ -17,7 +16,7 @@ void main() {
       calls.add((function, jsonDecode(inputJson) as Map<String, dynamic>));
       return const {'success': true, 'data': {}};
     };
-    repository = FFIRepository(_NoSync());
+    repository = FFIRepository();
   });
 
   tearDown(() {
@@ -72,5 +71,3 @@ void main() {
     expect(settings['storageType'], 'local');
   });
 }
-
-class _NoSync extends Fake implements SyncClientService {}

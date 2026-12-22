@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../features/auth/data/sync_client_service.dart';
 import '../ffi/bridge_platform.dart';
 import '../ffi/repository.dart';
-import '../platform/app_runtime.dart';
 
 part 'ignore_detection_service.g.dart';
 
@@ -128,8 +126,8 @@ class IgnoreDetectionQuery {
       Object.hash(Object.hashAll(folders), Object.hashAll(files));
 }
 
-/// Runs the E1 detection call on this platform: native FFI, embedded server
-/// operation or the wasm uploaded-file list.
+/// Runs the E1 detection call on this platform: native FFI or the wasm
+/// uploaded-file list.
 abstract class IgnoreDetectionService {
   Future<IgnoreDetectionResult> detectPaths(
     List<String> paths, {
@@ -140,15 +138,6 @@ abstract class IgnoreDetectionService {
 }
 
 class AppIgnoreDetectionService implements IgnoreDetectionService {
-  AppIgnoreDetectionService({
-    required AppVariant variant,
-    required SyncClientService syncClient,
-  }) : _variant = variant,
-       _syncClient = syncClient;
-
-  final AppVariant _variant;
-  final SyncClientService _syncClient;
-
   @override
   Future<IgnoreDetectionResult> detectPaths(
     List<String> paths, {
@@ -159,18 +148,13 @@ class AppIgnoreDetectionService implements IgnoreDetectionService {
         .where((path) => path.isNotEmpty)
         .toList(growable: false);
     if (folders.isEmpty) return const IgnoreDetectionResult.empty();
-    // The standalone web build has no local paths; browser uploads use
-    // [detectUploadedFiles] instead.
-    if (_variant == AppVariant.webStandalone) {
-      return const IgnoreDetectionResult.empty();
-    }
-    final request = {'paths': folders, 'recursive': recursive};
-    final response = _variant == AppVariant.webEmbedded
-        ? await _syncClient.invokeEmbeddedLocalRepositoryOperation(
-            'detectIgnoreFiles',
-            payload: request,
-          )
-        : await FFIBridge.detectIgnoreFiles(request);
+    // A browser has no local paths; browser uploads use [detectUploadedFiles]
+    // instead.
+    if (kIsWeb) return const IgnoreDetectionResult.empty();
+    final response = await FFIBridge.detectIgnoreFiles({
+      'paths': folders,
+      'recursive': recursive,
+    });
     return _result(response);
   }
 
@@ -203,10 +187,7 @@ class AppIgnoreDetectionService implements IgnoreDetectionService {
 
 @riverpod
 IgnoreDetectionService ignoreDetectionService(Ref ref) {
-  return AppIgnoreDetectionService(
-    variant: AppRuntime.variant,
-    syncClient: ref.watch(syncClientServiceProvider),
-  );
+  return AppIgnoreDetectionService();
 }
 
 /// What the detection controller currently knows.

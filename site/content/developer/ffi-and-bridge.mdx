@@ -13,10 +13,10 @@ two entrypoints, wrapped by a typed Flutter bridge.
   loads it on desktop and mobile.
 - **Browser Wasm:** `go/cmd/wasm/` builds `syncter_ffi.wasm` plus Go's
   `wasm_exec.js`. The browser bootstrap is `frontend/web/syncter_wasm.js`.
-- **Embedded local transport:** when the Flutter web app is served by the Go
-  sync server (`APP_VARIANT=web_embedded`), repository operations for
-  server-host local paths go through the server's embedded local repository
-  endpoints instead of the browser Wasm transport.
+
+The web app that the Go sync server delivers (`APP_VARIANT=web_embedded`) uses
+the same Wasm engine. The server has no route to files or backups on its own
+disk.
 
 Both entrypoints decode requests and encode responses around
 `go/internal/resticops`, so repository behaviour is shared. Operations take
@@ -28,22 +28,21 @@ the same repository locks as the restic CLI.
 
 - the typed bridge to native Go and Go/Wasm
 - `repository.dart` — the stable repository API for callers
-- `repository_transport.dart` — transport implementations for bridge-backed
-  repositories and the embedded-web machine-local transport, including
+- `repository_transport.dart` — the transport to the bridge, including
   bridge-side remote config refresh and restore
 - `selected_repository_session.dart` — selection, effective remote, and
   connect behaviour shared by UI and background flows
 
 `AppRuntime` classifies the build as native, `web_standalone`, or
 `web_embedded`. `RepositoryCapabilities` centralizes repository availability
-and backup/restore UI policy. `FFIRepository` delegates runtime-specific
-execution to the bridge and embedded-local transports.
+and backup/restore UI policy. `FFIRepository` runs repository operations
+through the bridge.
 
 ## Runtime capabilities
 
 | | Native | Standalone web | Embedded web |
 |---|---|---|---|
-| Local filesystem backup/recovery | yes | no | server-host local repositories through the embedded transport; direct filesystem restore needs the native app |
+| Local filesystem backup/recovery | yes | no | no |
 | Remote repositories | yes | yes | yes |
 | Browser-upload backup | n/a | yes (remote repositories) | yes (remote repositories) |
 | Browser-safe recovery/downloads | n/a | yes | yes |

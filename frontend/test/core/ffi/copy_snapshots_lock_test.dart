@@ -3,12 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
-import 'package:syncter/src/features/auth/data/sync_client_service.dart';
-
-class _NoSync implements SyncClientService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 void main() {
   tearDown(() => FFIBridge.debugSyncCallOverride = null);
@@ -20,8 +14,8 @@ void main() {
       calls.add('$name ${request['path'] ?? ''}'.trim());
       return {'success': true, 'data': <String, dynamic>{}};
     };
-    final first = FFIRepository(_NoSync());
-    final second = FFIRepository(_NoSync());
+    final first = FFIRepository();
+    final second = FFIRepository();
     await first.connect('', '/backups/first');
     await second.connect('', '/backups/second');
     calls.clear();
@@ -60,7 +54,7 @@ void main() {
           if (input.contains('second')) back ??= goBack();
           return {'success': true, 'data': <String, dynamic>{}};
         };
-        shared = FFIRepository(_NoSync());
+        shared = FFIRepository();
         await shared.connect('', '/backups/first');
 
         final second = await shared.connectedHandle('', '/backups/second');

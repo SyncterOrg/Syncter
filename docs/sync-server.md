@@ -34,10 +34,7 @@ From [`main.go`](../go/cmd/server/main.go):
 - `/api/v1/oauth/*`
 - `/api/v1/health`
 
-Additional handlers are registered for:
-
-- embedded local repository access
-- embedded web asset hosting
+An additional handler serves the embedded web assets.
 
 ## Accounts, devices and sessions
 
@@ -650,7 +647,7 @@ When the embedded web build is bundled into the server, the app is served from:
 
 - [`go/cmd/server/embedded_web/`](../go/cmd/server/embedded_web)
 
-This allows the browser client to operate against machine-local repositories on the server host where that mode is supported.
+The browser client opens backups on remote storage with its own Wasm engine. The server has no route to files or backups on its own disk.
 
 ## Production deployment (api.syncter.com)
 

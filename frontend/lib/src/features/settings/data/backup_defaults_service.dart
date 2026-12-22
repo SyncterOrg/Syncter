@@ -7,9 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/bridge_platform.dart';
-import '../../../core/platform/app_runtime.dart';
 import '../../../core/vault/secure_storage.dart';
-import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 
 const kBackupCompressionAuto = 'auto';
@@ -82,7 +80,6 @@ final backupDefaultsServiceProvider = Provider<BackupDefaultsService>((ref) {
     // On Linux this reads the private file, where the legacy
     // keyring values below never lived, so the migration finds nothing.
     createSecureStorage(),
-    ref.watch(syncClientServiceProvider),
   );
 });
 
@@ -95,11 +92,10 @@ final globalBackupDefaultsProvider = FutureProvider<GlobalBackupDefaults>((
 class BackupDefaultsService {
   final AppDatabase _database;
   final FlutterSecureStorage _storage;
-  final SyncClientService _syncClientService;
   static const _globalDefaultsKey = 'global_backup_defaults';
   Future<void>? _migrationFuture;
 
-  BackupDefaultsService(this._database, this._storage, this._syncClientService);
+  BackupDefaultsService(this._database, this._storage);
 
   Future<GlobalBackupDefaults> getGlobalDefaults() async {
     await _ensureMigrated();
@@ -242,11 +238,5 @@ class BackupDefaultsService {
     await FFIBridge.updateOptimizationSettings(
       browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
     );
-
-    if (AppRuntime.isEmbeddedWeb) {
-      await _syncClientService.updateEmbeddedLocalOptimizationSettings(
-        browseCacheMemoryCapMB: defaults.browseCacheMemoryCapMB,
-      );
-    }
   }
 }

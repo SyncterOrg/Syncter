@@ -10,6 +10,7 @@ import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/transfer_journal.dart';
 import '../../../core/platform/browser_restore_directory.dart';
 import '../../../core/platform/folder_display.dart';
+import '../../../core/platform/app_runtime.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
@@ -46,7 +47,6 @@ import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import '../../dashboard/presentation/activity_screen.dart';
-import '../../dashboard/presentation/app_runtime_profile_provider.dart';
 import '../../dashboard/presentation/tone_pushed_action_header.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../application/restore_controller.dart';
@@ -405,7 +405,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
               title: 'No backups available',
               body:
                   'Create or connect a backup before recovering files. '
-                  'Local backups in the standalone web build must be opened in the native app.',
+                  'Backups in a folder on a computer open only in the desktop app or the CLI.',
               maxArtWidth: 180,
             ),
             const SizedBox(height: 16),

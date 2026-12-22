@@ -15,7 +15,6 @@ import 'package:syncter/src/features/dashboard/application/repository_browser_co
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
-import 'package:syncter/src/features/dashboard/presentation/app_runtime_profile_provider.dart';
 import 'package:syncter/src/features/permissions/application/folder_permissions_controller.dart';
 import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
 import 'package:syncter/src/features/permissions/domain/folder_access.dart';
