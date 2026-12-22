@@ -114,6 +114,14 @@ func Stat(ctx context.Context, r Resolved) (info Info, exists bool, err error) {
 		return Info{}, false, err
 	}
 	opCtx := rfs.OpContext(ctx)
+	if dir == "" && rclone.ObjectStore(r.Backend) {
+		// A folder at the top is a bucket. No object can have its name, and a
+		// storage refuses the question for one.
+		if _, err := rfs.Fs.List(opCtx, base); err != nil {
+			return Info{}, false, unlessAbsent(err)
+		}
+		return Info{IsDir: true}, true, nil
+	}
 	obj, err := rfs.Fs.NewObject(opCtx, base)
 	switch {
 	case err == nil:
@@ -168,12 +176,12 @@ func NewFolder(ctx context.Context, src Sources, parent Resolved, name string) (
 
 // CreateFolder makes the folder at to. The caller has checked the capability,
 // the write-block and the name. An object store keeps no empty folders, so
-// there the folder is its marker object.
+// there the folder is its marker object. At the top it is a bucket.
 func CreateFolder(ctx context.Context, to Resolved) error {
-	if rclone.ObjectStore(to.Backend) {
+	dir, base := to.Split()
+	if dir != "" && rclone.ObjectStore(to.Backend) {
 		return putFolderMarker(ctx, to)
 	}
-	dir, base := to.Split()
 	rfs, err := rclone.NewRcloneFS(ctx, to.Remote, dir)
 	if err != nil {
 		return err
@@ -276,7 +284,7 @@ func removeFolderIfEmpty(ctx context.Context, r Resolved) error {
 	if err != nil || len(entries) > 0 {
 		return err
 	}
-	if rclone.ObjectStore(r.Backend) {
+	if dir != "" && rclone.ObjectStore(r.Backend) {
 		return removeFolderMarker(opCtx, rfs.Fs, base)
 	}
 	return operations.Rmdir(opCtx, rfs.Fs, base)
@@ -553,6 +561,9 @@ func deleteObjects(ctx context.Context, folder Resolved) error {
 		if err := removeFolderMarker(parent.OpContext(ctx), parent.Fs, JoinRel(base, rel)); err != nil {
 			return err
 		}
+	}
+	if dir == "" {
+		return operations.Rmdir(parent.OpContext(ctx), parent.Fs, base) // a bucket has no marker
 	}
 	return removeFolderMarker(parent.OpContext(ctx), parent.Fs, base)
 }
