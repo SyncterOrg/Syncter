@@ -99,7 +99,7 @@ const RESTORE_BODY =
   'Pick a version, inspect the files, choose a destination. The overwrite rule is explicit and the dry run is one switch away.';
 const STEPS_SUB = 'Three steps, no new storage account, no proprietary format.';
 const STORAGE_BODY =
-  'Syncter is local-first. Backup execution stays on your device. The sync service handles sign-in and mirrors the settings and backup details you choose to sync — it does not run backups or store your backed-up files.';
+  'Syncter is local-first. Backup execution stays on your device. The account server handles sign-in and holds locked copies of your keys and settings — it does not run backups or store your backed-up files.';
 const OPEN_BODY = 'A documented backup format, a native engine, and no opaque storage layer.';
 const PLATFORMS_BODY =
   'Full filesystem backup and recovery on native desktop and mobile. Standalone web supports remote backups, browser-upload backup and browser-safe recovery. Embedded web works with backups local to the server host.';

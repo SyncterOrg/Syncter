@@ -17,22 +17,39 @@ native app. Those operations stay in the FFI and Wasm adapter layer.
 
 ## What the server holds
 
-- Account email, password verifier (a sign-in key, hashed on the server), devices,
-  sessions, and access logs.
+- Account email, password verifier (a sign-in key, hashed on the server), devices
+  with the city of their last sign-in, sessions, and access logs. The logs are kept
+  for 90 days. The internet address is used for limits and to look up the city; it is
+  neither stored nor logged.
 - Key copies, each wrapped with a key the server does not have: one wrapped by the
   account password, one by the recovery key, one per device, and one per passkey or
   security key (wrapped with the passkey's PRF output).
 - The account key bundle, encrypted with a key the server does not have, and the
   settings that are part of it.
-- Workspace data the members need: team key copies, the audit log entries (encrypted),
-  invites, roles, and policies.
-- Storage OAuth brokering and custom OAuth app credentials, which the server encrypts.
+- Workspace data the members need: names, team key copies, roles, policies, invites
+  with the invited email address, and restore requests (who asked, for which backup,
+  and who approved). Audit log entries are encrypted on the devices; the server adds
+  the writer, the time, and the kind of each entry.
+- Shared files, encrypted on the sharing device, with the recipient's email address,
+  the file path, and the version ID in readable form.
+- Custom OAuth app credentials, which the server encrypts with its data key.
+
+## What passes through the server
+
+Google Drive, OneDrive, and Dropbox sign-ins go through the server when a person
+connects the storage and each time the sign-in renews. The server handles the access
+and refresh tokens in readable form at that moment. It does not store or log them.
+
+The server also hands out the public keys that shared files and team keys are locked
+to. A dishonest server could name a wrong one, and what people share after that would
+open for somebody else.
 
 ## What the server never holds
 
 - Your keys in readable form, or the recovery key, or your device key.
 - The PRF output of a passkey or security key. The engine strips it before any call.
-- Backup contents, backup access keys, or storage logins in readable form.
+- Backup contents or backup access keys in readable form.
+- SFTP, S3, and other storage logins that people type, in readable form.
 
 Backup file data goes from the client to your chosen storage, not through the server.
 
@@ -132,8 +149,13 @@ code:
   (default `10 GiB`).
 - **Geo:** `GEOIP_CITY_DB`, an optional DB-IP Lite city database. Without it, device
   cities stay empty.
-- **Reserved:** `INSTANCE_NAME` and `TRUST_PROXY` are accepted by the example
-  configuration but are not read by the current server. Compose forces `TELEMETRY` off.
+- **Reverse proxy:** `TRUST_PROXY=true` makes the server read the caller's address
+  from the last entry of `X-Forwarded-For`, and only when the request comes from a
+  loopback or private address. Sign-in and mail limits count per address, so without it
+  all people behind the proxy share one limit. Set `false` when nothing is in front of
+  the server.
+- **Reserved:** `INSTANCE_NAME` is accepted by the example configuration but is not
+  read by the current server. Compose forces `TELEMETRY` off.
 - `SYNCTER_INSECURE_DEV_DEFAULTS=1` allows local development without `JWT_SECRET`;
   never use it in production.
 
@@ -154,9 +176,9 @@ Notes:
 - Set `SYNC_SERVER_PUBLIC_URL` to the external address. The server warns at start when
   it is unset.
 - Register OAuth redirect URIs against the external origin. Web uses the deployed
-  origin, usually with a trailing `/`; native apps keep their own schemes
-  (`syncter://oauth/callback` for OneDrive, `http://localhost:<port>/oauth/callback`
-  for Google and Dropbox loopback).
+  origin, usually with a trailing `/`. Native apps use `syncter://oauth/callback` for
+  OneDrive on Android, iOS, and macOS, and `http://localhost:<port>/oauth/callback` for
+  Google and Dropbox, and for OneDrive on Windows and Linux.
 - Do not expose port 8080 directly to the internet without TLS and a firewall.
 
 ## Email
@@ -183,9 +205,15 @@ server can't read its own encrypted fields without that key.
 ## Backup and restore
 
 `deploy/selfhost/backup.sh` stops the service, copies the SQLite database and the
-data key, verifies sizes and checksums, and restarts it. `restore.sh` verifies,
-stops, restores the database and key, fixes ownership, and starts it. Read both
-scripts before running them on production data.
+shared files, writes checksums, and restarts it. `restore.sh` checks them, stops the
+service, puts the database and the shared files back, fixes ownership, and starts it.
+Read both scripts before running them on production data.
+
+- The backup does not contain `.env`. Keep `DATA_ENCRYPTION_KEY` and `JWT_SECRET` in a
+  safe place of their own. Without the same `DATA_ENCRYPTION_KEY`, a restored server
+  can't read its encrypted fields.
+- Both scripts stop when `DATABASE_URL` selects PostgreSQL. Use `pg_dump` and
+  `pg_restore` there, and copy the shared files yourself.
 
 ## Health, logs, and upgrades
 

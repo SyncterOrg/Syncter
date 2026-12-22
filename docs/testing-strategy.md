@@ -82,13 +82,13 @@ re-added there if they are still wanted.
 
 ---
 
-## 4. Local fork: macOS fix
+## 4. Patched driver: macOS fix
 
-`forks/appium-flutter-integration-driver` (branch
-`syncter/fix-macos-wda-deployment-target`) repairs the bundled
-WebDriverAgentMac project: it set `MACOSX_DEPLOYMENT_TARGET = 10.15`, which
-Xcode 27 rejects, so Mac2 exited with code 65 before the session. The fork
-rewrites the target to 12.0 once per macOS session, before Mac2 starts. After
+[`forks/0001-macos-wda-deployment-target.patch`](../forks/0001-macos-wda-deployment-target.patch)
+repairs the WebDriverAgentMac project that the driver bundles: it set
+`MACOSX_DEPLOYMENT_TARGET = 10.15`, which Xcode 27 rejects, so Mac2 exited with
+code 65 before the session. The patched driver rewrites the target to 12.0 once
+per macOS session, before Mac2 starts. After
 the patch `xcodebuild` reports `** TEST BUILD SUCCEEDED **`.
 
 Remaining macOS prerequisite (one-time, admin password):
@@ -101,10 +101,15 @@ Without it WDA builds but the runner fails with “Timed out while enabling
 automation mode”. The unified runner fails fast with that instruction when it
 detects Automation Mode is disabled.
 
-Install the fork:
+The driver itself is not in this repository. Clone it, apply the patch, and
+install it:
 
 ```bash
-cd forks/appium-flutter-integration-driver
+cd forks
+git clone https://github.com/AppiumTestDistribution/appium-flutter-integration-driver
+cd appium-flutter-integration-driver
+git checkout 941401d
+git apply ../0001-macos-wda-deployment-target.patch
 npm install --legacy-peer-deps --ignore-scripts
 npx tsc
 appium driver uninstall flutter-integration

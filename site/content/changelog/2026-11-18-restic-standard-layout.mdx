@@ -2,7 +2,7 @@
 title: "Repositories use the standard restic layout"
 date: "2026-11-18"
 category: "Privacy"
-summary: "Repositories now use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with an exported key."
+summary: "Repositories now use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key."
 art: "protected"
 ---
 
@@ -14,7 +14,7 @@ The repository layer shares one set of restic operations and writes the standard
 
 ## Open by design
 
-You can point the restic CLI at a Syncter repository with an exported key and inspect snapshots:
+Add a password key in the backup's settings, then point the restic CLI at the repository and inspect snapshots:
 
 ```bash
 restic -r <repo> snapshots

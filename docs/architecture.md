@@ -15,7 +15,9 @@ Key areas:
 - `features/backup` and `features/restore`:
   native backup and restore flows
 - `features/sync`:
-  mirrored repository sync and synchronized settings conflict handling
+  the job queue, backup schedules and policies, the settings that signed-in devices share, and the conflicts screen
+- `features/account`:
+  sign-up, sign-in, passkeys, devices, and workspaces
 - `core/database`:
   Drift-backed local state
 - `core/ffi`:
@@ -75,8 +77,8 @@ backup, rewrite and copy).
 
 New repositories use restic's standard layout (`config`, `keys/`, `locks/`,
 `snapshots/`, `index/`, `data/<2 hex>/<id>`), so the restic CLI can open them
-with an exported key. Repositories created by earlier Syncter versions use a
-legacy layout (`key/`, `lock/`, `snapshot/`, flat `data/<id>`).
+with a password key added in the backup's settings. Repositories created by
+earlier Syncter versions use a legacy layout (`key/`, `lock/`, `snapshot/`, flat `data/<id>`).
 [`go/internal/backend`](../go/internal/backend) detects the layout from one
 root listing, keeps writing the legacy layout for legacy repositories so older
 app versions on other devices keep working, and reads both layouts whenever
@@ -97,11 +99,18 @@ The server entrypoint is [`go/cmd/server/main.go`](../go/cmd/server/main.go).
 
 It is responsible for:
 
-- user signup, login, and refresh
-- server-managed OAuth brokering and custom OAuth app storage
-- mirrored repository credential storage for new-device onboarding
-- synchronized document storage for settings
+- account sign-up, sign-in, sessions, and devices
+- two-step sign-in, passkeys and security keys, and social and company sign-in
+- encrypted key copies and the account key bundle, which the devices read and write
+- workspaces, invites, roles, policies, restore requests, and the audit log
+- encrypted file shares, and the public keys they are locked to
+- storage OAuth brokering and custom OAuth app storage
 - serving the embedded web build
+
+Backup access keys, storage logins, backup settings and app settings travel in
+the account key bundle. It is encrypted on the devices, and the server cannot
+open it. Google Drive, OneDrive and Dropbox sign-ins pass through the server
+when they are made and renewed; it does not store them.
 
 The server is not the execution engine for backups. Repository access still happens through the adapter layer.
 

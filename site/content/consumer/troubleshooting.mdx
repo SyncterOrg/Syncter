@@ -16,12 +16,16 @@ description: Common errors and what to check first.
 
 ## My cloud provider will not connect
 
-- Check the connection name and password, or sign in again with the provider's
-  OAuth flow.
-- Google Drive, OneDrive, and Dropbox use OAuth. If the cloud session expires,
-  choose **Reconnect** in the **Reconnect Cloud Account** prompt. Cloudflare R2
-  uses a guided flow with an **API token** and bucket selection.
+- Syncter opens the storage once before it saves it, so a wrong password or
+  address shows at once.
+- Google Drive, OneDrive, and Dropbox use a sign-in in your browser. If the cloud
+  session expires, choose **Reconnect** in the **Reconnect Cloud Account** prompt.
+- For Cloudflare R2, check the **Account endpoint**, **Access key ID**, and
+  **Secret access key**. Cloudflare shows all three when you create an R2 API token.
 - For SFTP, SMB, and WebDAV, check the host, port, user, password, and path.
+- **This server shows a new identity** means that an SFTP server was set up again, or
+  that another computer answers in its place. If you know why, choose **Reconnect**
+  and sign in again.
 - The standalone web build cannot use **This device** as a backup location.
 
 ## A backup failed
@@ -44,9 +48,11 @@ backup again: data already uploaded is reused and the next run resumes from it.
 
 ## Sync conflicts
 
-If two devices changed settings or backup details, open **Sync → Conflicts**
-and choose **Use this device** or **Use synced version**, or choose **Dismiss**
-if you do not want to apply the change yet. Use **Refresh** to reload the list.
+When a file in a folder sync changed on both sides, Syncter leaves it as it is until
+you choose. Open **Settings → When Syncter syncs → Review sync conflicts**, open the
+file's **⋯** menu, and choose **Keep local**, **Keep remote**, or **Keep both**.
+**Dismiss** takes the row off the list and changes no file. Use **Refresh** to
+reload the list.
 
 ## Folder sync will not run
 

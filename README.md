@@ -8,7 +8,7 @@ It ships as:
 - a standalone web build backed by Go/Wasm for remote repository access
 - an embedded web build served from the Go sync server
 
-The project is local-first. Backup data access happens through the Go adapter, while the sync server is used for account auth, OAuth brokering, and device-to-device mirroring of settings and repository metadata.
+The project is local-first. Backup data access happens through the Go adapter, while the sync server is used for accounts, storage sign-in brokering, and the encrypted copies of keys and settings that signed-in devices share. The server cannot open those copies.
 
 ## What Syncter currently does
 
@@ -16,8 +16,8 @@ The project is local-first. Backup data access happens through the Go adapter, w
 - Run backups and restores in native builds
 - Run browser-upload backups plus browser-safe restore and maintenance flows in standalone web for remote repositories
 - Browse snapshots, inspect file trees, diff snapshots, forget snapshots, prune repositories, and extract files
-- Support OAuth-assisted setup for Google Drive, OneDrive, Dropbox, and Cloudflare R2
-- Mirror repository definitions and selected settings across signed-in devices
+- Connect Google Drive, OneDrive, and Dropbox with a browser sign-in, and Cloudflare R2 and other S3 storage with access keys
+- Keep backups, storage logins, and settings the same on signed-in devices
 
 ## Runtime differences
 
@@ -39,11 +39,17 @@ The project is local-first. Backup data access happens through the Go adapter, w
 
 - [`frontend/`](frontend) Flutter application
 - [`go/`](go) Go FFI layer, Wasm entrypoint, and sync server
-- [`restic-fork/`](restic-fork) local restic fork workspace
+- [`restic-fork/`](restic-fork) restic fork, a Git submodule
 - [`docs/`](docs) current implementation docs
 - [`archive/docs-legacy-2026-05-01/`](archive/docs-legacy-2026-05-01) archived pre-rename documentation set
 
 ## Build entrypoints
+
+Clone with the submodule; the engine does not build without it:
+
+```bash
+git clone --recurse-submodules https://github.com/SyncterOrg/Syncter.git
+```
 
 ```bash
 ./build_variants.sh help
@@ -189,7 +195,7 @@ Copyright © 2026 SyncterOrg.
 Bundled third-party code keeps its own licence:
 
 - `restic-fork/`: BSD 2-Clause (see `restic-fork/LICENSE`)
-- `forks/appium-flutter-integration-driver/`: MIT (see its `LICENSE`)
+- `forks/`: a patch for `appium-flutter-integration-driver`, which is MIT (see [`forks/README.md`](forks/README.md))
 
 Contributions are accepted under the
 [Contributor License Agreement](CLA.md); see [CONTRIBUTING](CONTRIBUTING.md).

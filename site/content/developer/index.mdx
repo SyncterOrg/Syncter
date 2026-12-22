@@ -15,9 +15,9 @@ This set is for people building, testing, packaging, or self-hosting it.
 - [CLI reference](/docs/developer/cli) — every `syncter` command and flag from
   its `--help` output.
 - [Self-hosting the sync server](/docs/developer/self-hosting) — single-host
-  deployment, configuration, reverse proxy, SMTP, KMS, and backup/restore.
+  deployment, configuration, reverse proxy, email, and backup/restore.
 - [FFI and bridge](/docs/developer/ffi-and-bridge) — native FFI, browser Wasm,
-  the Flutter bridge, and embedded-web transport.
+  and the Flutter bridge.
 - [Testing](/docs/developer/testing) — regeneration, unit/widget tests,
   integration tests, Appium, platform E2E, and real-backend suites.
 - [Signing](/docs/developer/signing) — what this workspace can sign, and how
@@ -31,10 +31,9 @@ This set is for people building, testing, packaging, or self-hosting it.
 |---|---|
 | `frontend/` | Flutter application (desktop, mobile, web) |
 | `go/` | Go FFI layer, Wasm entrypoint, sync server, CLI, restic/rclone operations |
-| `restic-fork/` | Local restic fork workspace (separate git repository) |
+| `restic-fork/` | The restic fork, a Git submodule |
 | `docs/` | Implementation documentation and working notes |
 | `deploy/` | Deployment assets, including `deploy/selfhost/` |
-| `design/` | FigCraft design scripts and exports |
 | `tool/` | Automation and platform test runners |
 
 ## Canonical paths
@@ -48,8 +47,8 @@ This set is for people building, testing, packaging, or self-hosting it.
 Syncter's own code is licensed under the GNU Affero General Public License v3.0
 (`AGPL-3.0-only`); see `LICENSE` and [Contributing](/docs/developer/contributing).
 Contributions are accepted under the CLA in `CLA.md`, granted to SyncterOrg.
-`restic-fork/` stays BSD-2-Clause and `forks/appium-flutter-integration-driver`
-stays MIT.
+`restic-fork/` stays BSD-2-Clause, and the patch in `forks/` for
+`appium-flutter-integration-driver` stays MIT.
 
 Pricing, hosting model, release availability, storage limits, and formal
 encryption guarantees are undecided in the product record. Do not add claims
