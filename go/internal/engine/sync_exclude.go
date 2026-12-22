@@ -429,7 +429,9 @@ func prewalkLocalSyncTree(
 					result.mtimes[childRel] = info.ModTime().UnixNano()
 				}
 			}
-			if readErr == io.EOF {
+			// Linux answers "not exist" for the rest of a folder that went away
+			// while it was read.
+			if readErr == io.EOF || (rel != "" && os.IsNotExist(readErr)) {
 				break
 			}
 			if readErr != nil {
