@@ -67,7 +67,7 @@ func (f *fakeWorkspaces) RemoveMember(id, user string) (bool, error) {
 }
 func (f *fakeWorkspaces) ListRoles(id string) (account.RoleList, error) {
 	f.note("roles " + id)
-	return account.RoleList{Presets: []account.Role{{ID: "member", Name: "Member"}}}, nil
+	return account.RoleList{Presets: []account.Role{{ID: "member", Name: "Member"}}, Custom: []account.Role{{ID: "r1", Name: "Helpers"}}}, nil
 }
 func (f *fakeWorkspaces) SaveRole(id, roleID, name string, perms []string) (account.Role, error) {
 	f.note("role-save " + id + " " + roleID + " " + name + " " + strings.Join(perms, ","))

@@ -54,6 +54,27 @@ func confirmLoss(yes bool, lost, name string) error {
 	return nil
 }
 
+// matchID turns an ID or its unique start, as the lists print it, into the full
+// ID. kind names the thing in the error text.
+func matchID(kind, ref string, ids []string) (string, error) {
+	var matches []string
+	for _, id := range ids {
+		if id == ref {
+			return id, nil
+		}
+		if len(ref) >= 4 && strings.HasPrefix(id, ref) {
+			matches = append(matches, id)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("no %s matches %q", kind, ref)
+	case 1:
+		return matches[0], nil
+	}
+	return "", fmt.Errorf("%s id %q is ambiguous; give more characters", kind, ref)
+}
+
 // printData writes an engine data payload to stdout. With --json it is the
 // raw JSON; otherwise an object becomes sorted "key  value" lines and any
 // other JSON value is indented.

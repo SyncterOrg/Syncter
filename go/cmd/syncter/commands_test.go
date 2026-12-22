@@ -168,6 +168,9 @@ func newSandboxDB(t *testing.T) (dir, path string) {
 func resetNewFlags() {
 	var reset func(c *cobra.Command)
 	reset = func(c *cobra.Command) {
+		// cobra keeps the context of a command's first run.
+		var none context.Context
+		c.SetContext(none)
 		for _, set := range []*pflag.FlagSet{c.Flags(), c.PersistentFlags()} {
 			set.VisitAll(func(f *pflag.Flag) {
 				if list, ok := f.Value.(pflag.SliceValue); ok {

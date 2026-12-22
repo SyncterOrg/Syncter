@@ -53,7 +53,7 @@ func TestPasskeysRenameAndRemoveCallService(t *testing.T) {
 	if f.renamed != "cred-1=Work" {
 		t.Fatalf("rename call = %q", f.renamed)
 	}
-	if err := runPasskeysRemove(f, "cred-1", &out); err != nil {
+	if err := runPasskeysRemove(f, "cred-1", true, &out); err != nil {
 		t.Fatal(err)
 	}
 	if f.removed != "cred-1" {
@@ -65,7 +65,7 @@ func TestPasskeysRenameAndRemoveCallService(t *testing.T) {
 func TestPasskeysErrorsReturned(t *testing.T) {
 	f := &fakePasskeys{err: errors.New("passkey_not_found")}
 	var out bytes.Buffer
-	if err := runPasskeysRemove(f, "x", &out); err == nil || err.Error() != "passkey_not_found" {
+	if err := runPasskeysRemove(f, "x", true, &out); err == nil || err.Error() != "passkey_not_found" {
 		t.Fatalf("err = %v", err)
 	}
 }

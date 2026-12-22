@@ -89,6 +89,8 @@ var (
 	accountWith          string
 	accountCompany       bool
 	accountNoBrowser     bool
+	accountSignOutYes    bool
+	accountDeviceYes     bool
 )
 
 var accountCmd = &cobra.Command{
@@ -97,7 +99,8 @@ var accountCmd = &cobra.Command{
 	Long: `Sign this computer in to a Syncter account so 'syncter daemon --headless'
 can keep the account session fresh and hand out keys to the account's other
 devices. Passwords are asked for on the terminal without echo, or read from
-stdin with --password-stdin. No command prints a key.`,
+stdin with --password-stdin. A new recovery key is shown once, on stderr; no
+command prints any other key.`,
 	Args: cobra.NoArgs,
 }
 
@@ -159,10 +162,14 @@ var accountSignOutCmd = &cobra.Command{
 	Use:   "sign-out",
 	Short: "Sign this computer out of its Syncter account",
 	Long: `Sign this computer out. Its account keys are removed from this computer.
-Backup access keys and storage logins are not replaced.`,
+Backup access keys and storage logins are not replaced. Backups on this computer
+stop until it signs in again, so the command asks first; --yes skips the question.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return accountCommand(func(svc *account.Service) error {
+			if err := confirmSignOutHere(accountSignOutYes); err != nil {
+				return err
+			}
 			serverSignedOut, err := svc.SignOutThisDevice()
 			if err != nil {
 				return err
@@ -199,11 +206,14 @@ var accountDevicesSignOutCmd = &cobra.Command{
 	Use:   "sign-out <device-id>",
 	Short: "Sign another device of this account out",
 	Long: `Sign another device out. It is wiped the next time it connects. Its keys
-are removed from the account. Use sign-out for this computer instead.`,
+are removed from the account, and your backups get new access keys before the
+command ends. The device id may be the short one 'account devices list' prints.
+The command asks first; --yes skips the question. Use sign-out for this computer
+instead.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return accountCommand(func(svc *account.Service) error {
-			return runAccountDeviceSignOut(svc, args[0], os.Stdout)
+			return runAccountDeviceSignOut(svc, args[0], accountDeviceYes, os.Stdout)
 		})
 	},
 }
@@ -296,11 +306,10 @@ keys is signed out. The id is the refId of the alert, shown by 'account alerts l
 
 // accountCommand opens the vault and runs fn with the account service.
 func accountCommand(fn func(*account.Service) error) error {
-	v, err := unlockVault()
-	if err != nil {
+	if _, err := unlockVault(); err != nil {
 		return err
 	}
-	return fn(account.NewService(v))
+	return fn(engine.AccountService())
 }
 
 // runAccountSignIn signs this computer in. A password from stdin is never
@@ -801,15 +810,86 @@ func runAccountDevices(c accountClient, out io.Writer) error {
 	return nil
 }
 
-// runAccountDeviceSignOut signs another device out.
-func runAccountDeviceSignOut(c accountClient, id string, out io.Writer) error {
+// confirmSignOutHere asks before this computer loses its keys, and says how many
+// of its backups stop. Nothing is asked when it is not signed in, or when the
+// sign-out will be refused because keys are still only here.
+func confirmSignOutHere(yes bool) error {
+	if yes {
+		return nil
+	}
+	data, err := parseEnvelope(engine.AccountSignOutCheck("{}"))
+	if err != nil {
+		return err
+	}
+	var check struct {
+		SignedIn        bool `json:"signedIn"`
+		BackupsStopping int  `json:"backupsStopping"`
+		KeysNotMoved    int  `json:"keysNotMoved"`
+	}
+	if err := json.Unmarshal(data, &check); err != nil {
+		return err
+	}
+	if !check.SignedIn || check.KeysNotMoved > 0 {
+		return nil
+	}
+	return confirmLoss(false, fmt.Sprintf(
+		"signing out removes this computer's keys, and %d backup(s) here stop until you sign in again",
+		check.BackupsStopping), "")
+}
+
+// runAccountDeviceSignOut signs another device out and waits until the backups
+// have the new access keys the sign-out asks for.
+func runAccountDeviceSignOut(c accountClient, ref string, yes bool, out io.Writer) error {
+	devices, err := c.ListDevices()
+	if err != nil {
+		return err
+	}
+	ids, byID := make([]string, 0, len(devices)), map[string]account.Device{}
+	for _, d := range devices {
+		ids = append(ids, d.ID)
+		byID[d.ID] = d
+	}
+	id, err := matchID("device", ref, ids)
+	if err != nil {
+		return err
+	}
+	if byID[id].Current {
+		return errors.New("that is this computer; use: syncter account sign-out")
+	}
+	if err := confirmLoss(yes, fmt.Sprintf(
+		"%s is wiped the next time it connects, and your backups get new access keys", byID[id].Name), ""); err != nil {
+		return err
+	}
 	signedOut, err := c.SignOutDevice(id)
 	if err != nil {
 		return err
 	}
-	return writeAccountResult(out, map[string]any{"success": true, "deviceId": signedOut}, [][2]string{
+	passErr := waitForPass(c)
+	if passErr != nil && !accountPassQuiet(passErr) {
+		fmt.Fprintf(os.Stderr, "The device is signed out, but not every backup has a new access key yet: %v\n", passErr)
+	}
+	st, err := c.Status()
+	if err != nil {
+		return err
+	}
+	return writeAccountResult(out, map[string]any{
+		"success": true, "deviceId": signedOut, "accessKeysPending": st.AccessKeysPending,
+	}, [][2]string{
 		{"signed out", shortID(signedOut)},
+		{"backups waiting for new keys", strconv.Itoa(st.AccessKeysPending)},
 	})
+}
+
+// waitForPass runs one account pass to its end. The sign-out of a device starts
+// one in the background; a pass that is already running is waited for.
+func waitForPass(c accountClient) error {
+	for {
+		res, err := c.Pass()
+		if err != nil || !res.Skipped {
+			return err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // runAccountAlerts lists the alerts this computer has not caused.
@@ -976,7 +1056,7 @@ func accountPassQuiet(err error) bool {
 
 func init() {
 	accountSignInCmd.Flags().StringVar(&accountServer, "server", defaultAccountServer, "Syncter server address (https://, or http:// on this computer or a private network)")
-	accountSignInCmd.Flags().StringVar(&accountEmail, "email", "", "account email")
+	accountSignInCmd.Flags().StringVar(&accountEmail, "email", "", "account email (needed with a password or --company)")
 	accountSignInCmd.Flags().StringVar(&accountDeviceName, "device-name", "", "name for this computer in the account's device list (default: this computer's host name)")
 	accountSignInCmd.Flags().BoolVar(&accountPasswordStdin, "password-stdin", false, "read the password from stdin instead of the terminal")
 	accountSignInCmd.Flags().StringVar(&accountTwoStep, "two-step", "", "second step to use: app, email, device or backup-code (default: the first one offered)")
@@ -984,7 +1064,8 @@ func init() {
 	accountSignInCmd.Flags().StringVar(&accountWith, "with", "", "sign in through the browser with google, apple, microsoft or github")
 	accountSignInCmd.Flags().BoolVar(&accountNoBrowser, "no-browser", false, "show the sign-in address to open on any computer (with --with or --company)")
 	accountSignInCmd.Flags().BoolVar(&accountCompany, "company", false, "sign in through the browser with your company account (needs --email)")
-	_ = accountSignInCmd.MarkFlagRequired("email")
+	accountSignOutCmd.Flags().BoolVar(&accountSignOutYes, "yes", false, "sign out without asking")
+	accountDevicesSignOutCmd.Flags().BoolVar(&accountDeviceYes, "yes", false, "sign the device out without asking")
 	accountPasswordChangeCmd.Flags().BoolVar(&accountChangeStdin, "password-stdin", false, "read the current and the new password from stdin, one per line")
 	accountDevicesCmd.AddCommand(accountDevicesListCmd, accountDevicesSignOutCmd)
 	accountPasswordNotMeCmd.Flags().BoolVar(&accountNotMeStdin, "password-stdin", false, "read the new password from stdin, one line")

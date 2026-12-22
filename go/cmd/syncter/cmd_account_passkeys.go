@@ -51,7 +51,22 @@ func runPasskeysRename(c passkeysClient, id, name string, out io.Writer) error {
 }
 
 // runPasskeysRemove deletes a passkey from the account.
-func runPasskeysRemove(c passkeysClient, id string, out io.Writer) error {
+func runPasskeysRemove(c passkeysClient, id string, yes bool, out io.Writer) error {
+	if !yes {
+		list, err := c.PasskeyList()
+		if err != nil {
+			return err
+		}
+		name := id
+		for _, p := range list {
+			if p.ID == id {
+				name = p.Name
+			}
+		}
+		if err := confirmLoss(false, name+" no longer signs you in or opens your keys", ""); err != nil {
+			return err
+		}
+	}
 	if err := c.PasskeyRemove(id); err != nil {
 		return err
 	}
@@ -88,18 +103,21 @@ var accountPasskeysRenameCmd = &cobra.Command{
 	},
 }
 
+var accountPasskeyYes bool
+
 var accountPasskeysRemoveCmd = &cobra.Command{
 	Use:   "remove <id>",
 	Short: "Remove a passkey or security key",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return accountCommand(func(svc *account.Service) error {
-			return runPasskeysRemove(svc, args[0], os.Stdout)
+			return runPasskeysRemove(svc, args[0], accountPasskeyYes, os.Stdout)
 		})
 	},
 }
 
 func init() {
+	accountPasskeysRemoveCmd.Flags().BoolVar(&accountPasskeyYes, "yes", false, "remove without asking")
 	accountPasskeysCmd.AddCommand(accountPasskeysListCmd, accountPasskeysRenameCmd, accountPasskeysRemoveCmd)
 	accountCmd.AddCommand(accountPasskeysCmd)
 }

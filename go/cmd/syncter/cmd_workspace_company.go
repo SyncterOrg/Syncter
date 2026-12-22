@@ -90,7 +90,10 @@ func runWorkspaceStorageList(workspaceID string, out io.Writer) error {
 }
 
 // runWorkspaceStorageRemove removes a storage login that no backup uses.
-func runWorkspaceStorageRemove(token string, out io.Writer) error {
+func runWorkspaceStorageRemove(token string, yes bool, out io.Writer) error {
+	if err := confirmLoss(yes, "the storage login "+token+" is removed for every member", ""); err != nil {
+		return err
+	}
 	if _, err := parseEnvelope(engine.KeyStoreForgetLogin(mustJSON(map[string]any{"token": token}))); err != nil {
 		return err
 	}
@@ -141,7 +144,32 @@ func writeDomain(out io.Writer, d account.WorkspaceDomain) error {
 	return writeRows(out, d, rows)
 }
 
+func runWorkspaceSSORemove(c workspaceClient, id string, yes bool, out io.Writer) error {
+	if err := confirmWorkspaceLoss(c, id, yes, false, func(name string) (string, error) {
+		return "members of " + name + " can no longer sign in with company sign-in", nil
+	}); err != nil {
+		return err
+	}
+	if err := c.WorkspaceSSODelete(id); err != nil {
+		return err
+	}
+	return writeRows(out, map[string]bool{"success": true}, []string{"Company sign-in removed."})
+}
+
+func runWorkspaceDomainRemove(c workspaceClient, id, domain string, yes bool, out io.Writer) error {
+	if err := confirmWorkspaceLoss(c, id, yes, false, func(name string) (string, error) {
+		return name + " gives up " + domain + ", and people with that email domain can no longer use its company sign-in", nil
+	}); err != nil {
+		return err
+	}
+	if err := c.WorkspaceDomainRemove(id, domain); err != nil {
+		return err
+	}
+	return writeRows(out, map[string]bool{"success": true}, []string{"Domain removed."})
+}
+
 func init() {
+	var yesFlag bool
 	storage := &cobra.Command{Use: "storage", Short: "Storage logins a workspace's backups use", Args: cobra.NoArgs}
 	storageAdd := &cobra.Command{
 		Use:   "add <id> <remote-name>",
@@ -152,6 +180,9 @@ A secret is never read from a flag. The login goes to the workspace's bundle, fo
 every member's device. Needs the role's permission to create backups.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, a []string) error {
+			if _, err := unlockVault(); err != nil {
+				return err
+			}
 			return runWorkspaceStorageAdd(a[0], a[1], os.Stdin, os.Stdout)
 		},
 	}
@@ -160,6 +191,9 @@ every member's device. Needs the role's permission to create backups.`,
 		Short: "List the storage connections a workspace's backups use",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
+			if _, err := unlockVault(); err != nil {
+				return err
+			}
 			return runWorkspaceStorageList(a[0], os.Stdout)
 		},
 	}
@@ -168,7 +202,10 @@ every member's device. Needs the role's permission to create backups.`,
 		Short: "Remove a storage login that no backup uses",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
-			return runWorkspaceStorageRemove(a[0], os.Stdout)
+			if _, err := unlockVault(); err != nil {
+				return err
+			}
+			return runWorkspaceStorageRemove(a[0], yesFlag, os.Stdout)
 		},
 	}
 	storage.AddCommand(storageAdd, storageList, storageRemove)
@@ -226,10 +263,7 @@ keep the stored secret when it did not change.`,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			return workspaceRun(func(c workspaceClient) error {
-				if err := c.WorkspaceSSODelete(a[0]); err != nil {
-					return err
-				}
-				return writeRows(os.Stdout, map[string]bool{"success": true}, []string{"Company sign-in removed."})
+				return runWorkspaceSSORemove(c, a[0], yesFlag, os.Stdout)
 			})
 		},
 	}
@@ -270,10 +304,7 @@ keep the stored secret when it did not change.`,
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			return workspaceRun(func(c workspaceClient) error {
-				if err := c.WorkspaceDomainRemove(a[0], a[1]); err != nil {
-					return err
-				}
-				return writeRows(os.Stdout, map[string]bool{"success": true}, []string{"Domain removed."})
+				return runWorkspaceDomainRemove(c, a[0], a[1], yesFlag, os.Stdout)
 			})
 		},
 	}
@@ -297,5 +328,8 @@ keep the stored secret when it did not change.`,
 	}
 	domain.AddCommand(domainAdd, domainVerify, domainRemove, domainList)
 
+	for _, asks := range []*cobra.Command{storageRemove, ssoRemove, domainRemove} {
+		asks.Flags().BoolVar(&yesFlag, "yes", false, "do it without asking")
+	}
 	workspaceCmd.AddCommand(storage, sso, domain)
 }

@@ -133,7 +133,7 @@ func (f *fakeApprovals) ApprovalRespond(id, number string, notMe bool) (string, 
 // TestApprovalsAnswerNeedsNumberOrNotMe checks that an answer needs exactly one of
 // a number or --not-me.
 func TestApprovalsAnswerNeedsNumberOrNotMe(t *testing.T) {
-	f := &fakeApprovals{}
+	f := &fakeApprovals{list: []account.Approval{{ID: "req-1-full-id"}, {ID: "req-2-full-id"}}}
 	var out bytes.Buffer
 	if err := runApprovalsAnswer(f, "req-1", "", false, &out); err == nil {
 		t.Fatal("no number and no --not-me accepted")
@@ -147,7 +147,8 @@ func TestApprovalsAnswerNeedsNumberOrNotMe(t *testing.T) {
 	if err := runApprovalsAnswer(f, "req-2", "", true, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.answers) != 2 || f.answers[0][1] != "42" || f.answers[1][2] != "not_me" {
+	// The list prints short IDs, so the short ID has to work.
+	if len(f.answers) != 2 || f.answers[0][0] != "req-1-full-id" || f.answers[0][1] != "42" || f.answers[1][2] != "not_me" {
 		t.Fatalf("answers = %v", f.answers)
 	}
 }
