@@ -127,6 +127,25 @@ void main() {
     expect(await database.select(database.repositories).get(), isEmpty);
   });
 
+  test('removing a local backup keeps its files', () async {
+    final folder = await Directory('${tempDir.path}/NAS backup/data')
+        .create(recursive: true);
+    final pack = File('${folder.path}/pack');
+    await pack.writeAsString('stored versions');
+    await service.addRepository(
+      RepositoryConfig(
+        id: 'repo-local',
+        name: 'NAS backup',
+        path: folder.parent.path,
+      ),
+    );
+
+    await service.removeRepository('repo-local');
+
+    expect(await service.getRepositories(), isEmpty);
+    expect(await pack.readAsString(), 'stored versions');
+  });
+
   test('exclude rules are stored in exclude_json and loaded back', () async {
     const repository = RepositoryConfig(
       id: 'repo-rules',

@@ -11,7 +11,6 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/ignore/exclude_rules.dart';
 import '../../../core/platform/folder_display.dart';
-import '../../../core/platform/local_repository_cleanup.dart';
 import '../../../core/vault/secure_storage.dart';
 import '../domain/repository_config.dart';
 
@@ -70,15 +69,12 @@ class RepositoryConfigService {
     await _ensureSelectedRepositoryId(updated, preferredId: repo.id);
   }
 
+  /// Takes the backup off the app's list. Its files stay where they are, on a
+  /// local disk too, so it can be connected again.
   Future<void> removeRepository(String id) async {
     final current = await getRepositories();
-    final repo = current.firstWhere(
-      (r) => r.id == id,
-      orElse: () => throw Exception('Repository not found: $id'),
-    );
-    // Delete on-disk directory for local repos
-    if (repo.type == 'local') {
-      await deleteLocalRepositoryPath(repo.path);
+    if (!current.any((r) => r.id == id)) {
+      throw Exception('Repository not found: $id');
     }
     final updated = current.where((r) => r.id != id).toList();
     await _save(updated);

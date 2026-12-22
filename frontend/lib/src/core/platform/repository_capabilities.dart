@@ -5,34 +5,20 @@ class RepositoryAvailability {
   final bool isAvailable;
   final String kindLabel;
   final String? reason;
-  final bool deletesStoredData;
 
   const RepositoryAvailability._({
     required this.isAvailable,
     required this.kindLabel,
     this.reason,
-    this.deletesStoredData = false,
   });
 
-  const RepositoryAvailability.available({
-    required String kindLabel,
-    bool deletesStoredData = false,
-  }) : this._(
-         isAvailable: true,
-         kindLabel: kindLabel,
-         deletesStoredData: deletesStoredData,
-       );
+  const RepositoryAvailability.available({required String kindLabel})
+    : this._(isAvailable: true, kindLabel: kindLabel);
 
   const RepositoryAvailability.unavailable({
     required String kindLabel,
     required String reason,
-    bool deletesStoredData = false,
-  }) : this._(
-         isAvailable: false,
-         kindLabel: kindLabel,
-         reason: reason,
-         deletesStoredData: deletesStoredData,
-       );
+  }) : this._(isAvailable: false, kindLabel: kindLabel, reason: reason);
 }
 
 class LocalRepositoryCreationSupport {
@@ -314,7 +300,6 @@ final class RepositoryCapabilities {
     if (runtime.isNative) {
       return const RepositoryAvailability.available(
         kindLabel: 'Local repository',
-        deletesStoredData: true,
       );
     }
 
