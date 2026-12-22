@@ -146,6 +146,12 @@ Native builds keep the Drift database in the file `syncter.sqlite`; web builds k
 
 Backup locations, connections, schedules, folder sync pairs and jobs are rows. The row of a connection or a backup holds the token of its storage login and the fields that are shown; the login itself, the backup keys and the folder sync keys are in the engine's key store.
 
+### The phone's own backup
+
+iCloud and Android back up one folder of the app, `phone_copy`. The rest of the data folder is left out: `AppDelegate.swift` excludes it on iOS, and `res/xml/data_extraction_rules.xml` and `backup_rules.xml` include only `phone_copy` on Android. The app asks the engine for a new copy (`PhoneCopyWrite`) each time it goes to the background.
+
+The copy is a database with the rows another phone can use: settings, backups, connections and folder sync pairs. The pairs are switched off and have no last run. Lists of file names, history, transfers and pins are not in it. Without an account it also has the vault file, once the recovery key was saved. `SyncterConfigure` puts the copy in place when the app starts without a database.
+
 ## Restic fork workspace
 
 [`restic-fork/`](../restic-fork) is a separate git repository checked out on `expose-internals`.

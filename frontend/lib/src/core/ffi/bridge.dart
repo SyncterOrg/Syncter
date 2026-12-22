@@ -1096,8 +1096,10 @@ class FFIBridge {
     required String cacheRoot,
     required String tempRoot,
     required String? deviceName,
+    String? phoneCopyDir,
   }) => {
     'data_dir': dataRoot,
+    'phone_copy_dir': ?phoneCopyDir,
     'cache_dir': p.join(cacheRoot, 'restic'),
     'temp_dir': p.join(tempRoot, 'restic'),
     // Left out when unknown: the engine then keeps the name it has.
@@ -1111,8 +1113,9 @@ class FFIBridge {
   /// downloaded on every repository open) and diagnostic logging, which is
   /// only enabled in debug builds because it writes repository locations to
   /// the system log. A phone has no host name of its own, so its versions
-  /// carry the name it shows to people. Call once per process before
-  /// connecting.
+  /// carry the name it shows to people. Its own backup includes a small copy
+  /// of the app's state, which a new phone starts from. Call once per process,
+  /// before the database opens.
   static Future<void> configure() async {
     try {
       final dataRoot = await getApplicationSupportDirectory();
@@ -1126,6 +1129,7 @@ class FFIBridge {
             cacheRoot: cacheRoot.path,
             tempRoot: tempRoot.path,
             deviceName: await currentDeviceName(),
+            phoneCopyDir: await _phoneCopyDir(dataRoot),
           ),
         ),
       );
@@ -1151,6 +1155,15 @@ class FFIBridge {
         _ffiLogError('SyncterHoldAppLock', e, st);
       }
     }
+  }
+
+  /// The one folder of the app that iCloud and Android back up. On an iPhone it
+  /// is beside the data folder, which AppDelegate leaves out as a whole; on
+  /// Android res/xml/data_extraction_rules.xml names it.
+  static Future<String?> _phoneCopyDir(Directory dataRoot) async {
+    if (Platform.isAndroid) return p.join(dataRoot.path, 'phone_copy');
+    if (!Platform.isIOS) return null;
+    return p.join((await getLibraryDirectory()).path, 'phone_copy');
   }
 
   static bool _schedulerLockHeld = false;

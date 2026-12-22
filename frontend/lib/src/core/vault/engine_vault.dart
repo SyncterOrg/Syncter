@@ -152,6 +152,17 @@ class EngineVault {
     return (data['pendingRemovals'] as num?)?.toInt() ?? 0;
   }
 
+  /// Brings the copy up to date that the phone's own backup includes. A computer
+  /// has none. A failure leaves the last copy, and the next pause tries again.
+  Future<void> writePhoneCopy() async {
+    if (kIsWeb || usesDeviceKey) return;
+    try {
+      _check(await _call('PhoneCopyWrite', const {}), 'PhoneCopyWrite');
+    } on Object catch (error) {
+      debugPrint('[EngineVault] phone copy not written: ${error.runtimeType}');
+    }
+  }
+
   /// Runs [export], which seals the vault with a new key. On a phone the new key
   /// is stored first, beside the one in use: a refused call (a wrong recovery
   /// key, a vault that exists) must not cost the phone the key that still opens

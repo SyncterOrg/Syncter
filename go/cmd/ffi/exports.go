@@ -12,6 +12,12 @@ func SyncterConfigure(inputJSON *C.char) (out *C.char) {
 	return C.CString(engine.SyncterConfigure(C.GoString(inputJSON)))
 }
 
+//export PhoneCopyWrite
+func PhoneCopyWrite(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
+	return C.CString(engine.PhoneCopyWrite(C.GoString(inputJSON)))
+}
+
 //export RcloneGetExtractProgress
 func RcloneGetExtractProgress() (out *C.char) {
 	defer guard(&out)

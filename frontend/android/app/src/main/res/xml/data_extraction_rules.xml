@@ -1,20 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nothing of the app goes into Android's cloud backup or to a new phone. Its
-     key files open only with this phone's Keystore, and the lists of file names
-     belong to this device. A new phone signs in or uses the recovery key. -->
+<!-- Android 12 and later. Only the small copy the engine writes for the phone's
+     own backup goes along (go/internal/engine/phone_copy.go). The rest belongs to
+     this phone: its keys open only with this phone's Keystore, and its lists name
+     files of encrypted backups. Google gets the copy only when the phone's screen
+     lock encrypts it. -->
 <data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="root" path="." />
-        <exclude domain="file" path="." />
-        <exclude domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="external" path="." />
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="file" path="phone_copy/" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="root" path="." />
-        <exclude domain="file" path="." />
-        <exclude domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="external" path="." />
+        <include domain="file" path="phone_copy/" />
     </device-transfer>
 </data-extraction-rules>

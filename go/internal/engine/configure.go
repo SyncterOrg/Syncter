@@ -17,11 +17,13 @@ import (
 // SyncterConfigure applies process-wide settings. Call it once at startup,
 // before connecting a repository:
 //
-//	{"data_dir": "/…/org.syncter.app", "cache_dir": "/…/caches/restic", "temp_dir": "/…/tmp", "device_name": "Pixel 8", "debug_logging": false}
+//	{"data_dir": "/…/org.syncter.app", "phone_copy_dir": "/…/phone_copy", "cache_dir": "/…/caches/restic", "temp_dir": "/…/tmp", "device_name": "Pixel 8", "debug_logging": false}
 //
 // data_dir is the app's own data folder: the vault, the database and the state
 // of folder syncs are there. Without it the engine takes the desktop default,
-// which an app on a phone may not write. cache_dir enables restic's local cache
+// which an app on a phone may not write. phone_copy_dir is the folder the
+// phone's own backup includes (see phone_copy.go); a computer has none.
+// cache_dir enables restic's local cache
 // for remote repositories (index, snapshots and tree packs are then not
 // downloaded on every open); an empty string disables it. Temporary files go
 // into a folder of our own below temp_dir. device_name is what a phone calls
@@ -31,6 +33,7 @@ import (
 func SyncterConfigure(inputJSON string) string {
 	var req struct {
 		DataDir      string  `json:"data_dir"`
+		PhoneCopyDir string  `json:"phone_copy_dir"`
 		CacheDir     *string `json:"cache_dir"`
 		TempDir      *string `json:"temp_dir"`
 		DeviceName   *string `json:"device_name"`
@@ -48,6 +51,14 @@ func SyncterConfigure(inputJSON string) string {
 	if req.DataDir != "" {
 		if err := os.Setenv("SYNCTER_DATA_DIR", req.DataDir); err != nil {
 			return encodeResponse(false, nil, fmt.Sprintf("set data directory: %v", err), "INVALID_INPUT")
+		}
+	}
+	if req.PhoneCopyDir != "" {
+		phoneCopyMu.Lock()
+		phoneCopyDir = req.PhoneCopyDir
+		phoneCopyMu.Unlock()
+		if err := restorePhoneCopy(); err != nil {
+			debuglog.Printf("phone copy not used: %v", err) // the phone starts as a new one
 		}
 	}
 	if req.CacheDir != nil {

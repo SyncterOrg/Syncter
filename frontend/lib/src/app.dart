@@ -830,6 +830,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       if (kIsWeb) ref.read(folderSyncSchedulerProvider).stop();
+      unawaited(ref.read(engineVaultProvider).writePhoneCopy());
       return;
     }
     if (state == AppLifecycleState.resumed) {

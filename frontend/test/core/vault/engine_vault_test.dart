@@ -224,6 +224,25 @@ void main() {
     );
   });
 
+  group("the copy for a phone's own backup", () {
+    test('a phone asks the engine, and a failure stops nothing', () async {
+      await vault(deviceKey: false).writePhoneCopy();
+      expect(engine.calls.single.$1, 'PhoneCopyWrite');
+
+      engine.handlers['PhoneCopyWrite'] = const {
+        'success': false,
+        'code': 'PHONE_COPY_FAILED',
+        'error': 'no',
+      };
+      await vault(deviceKey: false).writePhoneCopy();
+    });
+
+    test('a computer has none', () async {
+      await vault(deviceKey: true).writePhoneCopy();
+      expect(engine.calls, isEmpty);
+    });
+  });
+
   group('putting a vault aside', () {
     test('a phone keeps the old keys under a dated name', () async {
       storage.values['syncter_vault_key'] = 'old-key';

@@ -36,6 +36,7 @@ func TestDispatchTableMatchesFFIExports(t *testing.T) {
 	}
 	delete(exports, "FreeCString")
 	delete(exports, "SyncterHoldAppLock")
+	delete(exports, "PhoneCopyWrite") // a phone's own backup; a computer has none
 
 	for name := range methods {
 		if !exports[name] {
