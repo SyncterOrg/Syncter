@@ -15,7 +15,6 @@ class SyncPair {
     this.mode = SyncMode.copy,
     this.enabled = true,
     this.includeSourceFolder = true,
-    this.destinationPrefix = '',
     this.filters = const [],
     this.excludeRules = const ExcludeRules.empty(),
     this.scheduleType = 'onChange',
@@ -29,7 +28,6 @@ class SyncPair {
     this.trashPath = '_syncter-trash',
     this.trashRetentionDays = 30,
     this.encryptionMode = 'required',
-    this.cryptKeyId,
     this.networkConstraint = 'any',
     this.batteryAware = true,
     this.chargingOnly = false,
@@ -50,7 +48,6 @@ class SyncPair {
   final SyncMode mode;
   final bool enabled;
   final bool includeSourceFolder;
-  final String destinationPrefix;
   final List<String> filters;
   final ExcludeRules excludeRules;
   final String scheduleType;
@@ -64,7 +61,6 @@ class SyncPair {
   final String trashPath;
   final int trashRetentionDays;
   final String encryptionMode;
-  final String? cryptKeyId;
   final String networkConstraint;
   final bool batteryAware;
   final bool chargingOnly;
@@ -100,7 +96,6 @@ class SyncPair {
     SyncMode? mode,
     bool? enabled,
     bool? includeSourceFolder,
-    String? destinationPrefix,
     List<String>? filters,
     ExcludeRules? excludeRules,
     String? scheduleType,
@@ -114,7 +109,6 @@ class SyncPair {
     String? trashPath,
     int? trashRetentionDays,
     String? encryptionMode,
-    Object? cryptKeyId = _unset,
     String? networkConstraint,
     bool? batteryAware,
     bool? chargingOnly,
@@ -133,7 +127,6 @@ class SyncPair {
       mode: mode ?? this.mode,
       enabled: enabled ?? this.enabled,
       includeSourceFolder: includeSourceFolder ?? this.includeSourceFolder,
-      destinationPrefix: destinationPrefix ?? this.destinationPrefix,
       filters: filters ?? this.filters,
       excludeRules: excludeRules ?? this.excludeRules,
       scheduleType: scheduleType ?? this.scheduleType,
@@ -147,9 +140,6 @@ class SyncPair {
       trashPath: trashPath ?? this.trashPath,
       trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
       encryptionMode: encryptionMode ?? this.encryptionMode,
-      cryptKeyId: identical(cryptKeyId, _unset)
-          ? this.cryptKeyId
-          : cryptKeyId as String?,
       networkConstraint: networkConstraint ?? this.networkConstraint,
       batteryAware: batteryAware ?? this.batteryAware,
       chargingOnly: chargingOnly ?? this.chargingOnly,
@@ -172,7 +162,6 @@ class SyncPair {
     'mode': mode.wireValue,
     'enabled': enabled,
     'includeSourceFolder': includeSourceFolder,
-    'destinationPrefix': destinationPrefix,
     'filters': filters,
     'excludeRules': excludeRules.toJson(),
     'scheduleType': scheduleType,
@@ -186,7 +175,6 @@ class SyncPair {
     'trashPath': trashPath,
     'trashRetentionDays': trashRetentionDays,
     'encryptionMode': encryptionMode,
-    'cryptKeyId': cryptKeyId,
     'networkConstraint': networkConstraint,
     'batteryAware': batteryAware,
     'chargingOnly': chargingOnly,
@@ -207,7 +195,6 @@ class SyncPair {
       mode: SyncMode.fromWire(json['mode']),
       enabled: _bool(json['enabled'], true),
       includeSourceFolder: _bool(json['includeSourceFolder'], true),
-      destinationPrefix: _string(json['destinationPrefix']),
       filters: _strings(json['filters']),
       // Accept both the camelCase sync-pair JSON and the snake_case engine
       // shape, so a pair copied from another device or a request round trip
@@ -226,7 +213,6 @@ class SyncPair {
       trashPath: _string(json['trashPath'], '_syncter-trash'),
       trashRetentionDays: _int(json['trashRetentionDays'], 30),
       encryptionMode: _string(json['encryptionMode'], 'required'),
-      cryptKeyId: _nullableString(json['cryptKeyId']),
       networkConstraint: _string(json['networkConstraint'], 'any'),
       batteryAware: _bool(json['batteryAware'], true),
       chargingOnly: _bool(json['chargingOnly'], false),
@@ -254,7 +240,6 @@ class SyncPair {
             other.mode == mode &&
             other.enabled == enabled &&
             other.includeSourceFolder == includeSourceFolder &&
-            other.destinationPrefix == destinationPrefix &&
             _listEquals(other.filters, filters) &&
             other.excludeRules == excludeRules &&
             other.scheduleType == scheduleType &&
@@ -268,7 +253,6 @@ class SyncPair {
             other.trashPath == trashPath &&
             other.trashRetentionDays == trashRetentionDays &&
             other.encryptionMode == encryptionMode &&
-            other.cryptKeyId == cryptKeyId &&
             other.networkConstraint == networkConstraint &&
             other.batteryAware == batteryAware &&
             other.chargingOnly == chargingOnly &&
@@ -289,7 +273,6 @@ class SyncPair {
     mode,
     enabled,
     includeSourceFolder,
-    destinationPrefix,
     Object.hashAll(filters),
     excludeRules,
     scheduleType,
@@ -303,7 +286,6 @@ class SyncPair {
     trashPath,
     trashRetentionDays,
     encryptionMode,
-    cryptKeyId,
     networkConstraint,
     batteryAware,
     chargingOnly,

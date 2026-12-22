@@ -402,7 +402,6 @@ class SyncPairService {
       mode: SyncMode.fromWire(row.mode),
       enabled: row.enabled,
       includeSourceFolder: row.includeSourceFolder,
-      destinationPrefix: row.destinationPrefix,
       filters: _decodeFilters(row.filtersJson),
       excludeRules: ExcludeRules.fromJsonString(row.excludeJson),
       scheduleType: row.scheduleType,
@@ -416,7 +415,6 @@ class SyncPairService {
       trashPath: row.trashPath,
       trashRetentionDays: row.trashRetentionDays,
       encryptionMode: row.encryptionMode,
-      cryptKeyId: row.cryptKeyId,
       networkConstraint: row.networkConstraint,
       batteryAware: row.batteryAware,
       chargingOnly: row.chargingOnly,
@@ -439,10 +437,8 @@ class SyncPairService {
       startedAt: _dateTimeFromMs(row.startedAt),
       finishedAt: _nullableDateTimeFromMs(row.finishedAt),
       heartbeatAt: _nullableDateTimeFromMs(row.heartbeatAt),
-      attempt: row.attempt,
       statsJson: _normalizedJsonObject(row.statsJson),
       errorMessage: row.errorMessage,
-      logPath: row.logPath,
     );
   }
 
@@ -453,7 +449,6 @@ class SyncPairService {
       runId: row.runId,
       path: row.path,
       localMetaJson: _normalizedJsonObject(row.localMetaJson),
-      remoteMetaJson: _normalizedJsonObject(row.remoteMetaJson),
       resolution: row.resolution,
       resolvedAt: _nullableDateTimeFromMs(row.resolvedAt),
     );
@@ -479,7 +474,6 @@ class SyncPairService {
       mode: drift.Value(pair.mode.wireValue),
       enabled: drift.Value(pair.enabled),
       includeSourceFolder: drift.Value(pair.includeSourceFolder),
-      destinationPrefix: drift.Value(pair.destinationPrefix),
       filtersJson: drift.Value(_encodeJson(pair.filters, '[]')),
       excludeJson: drift.Value(pair.excludeRules.toJsonString()),
       scheduleType: drift.Value(pair.scheduleType),
@@ -493,7 +487,6 @@ class SyncPairService {
       trashPath: drift.Value(pair.trashPath),
       trashRetentionDays: drift.Value(pair.trashRetentionDays),
       encryptionMode: drift.Value(pair.encryptionMode),
-      cryptKeyId: drift.Value(pair.cryptKeyId),
       networkConstraint: drift.Value(pair.networkConstraint),
       batteryAware: drift.Value(pair.batteryAware),
       chargingOnly: drift.Value(pair.chargingOnly),
@@ -516,10 +509,8 @@ class SyncPairService {
       startedAt: run.startedAt.millisecondsSinceEpoch,
       finishedAt: drift.Value(run.finishedAt?.millisecondsSinceEpoch),
       heartbeatAt: drift.Value(run.heartbeatAt?.millisecondsSinceEpoch),
-      attempt: drift.Value(run.attempt),
       statsJson: drift.Value(_normalizedJsonObject(run.statsJson)),
       errorMessage: drift.Value(run.errorMessage),
-      logPath: drift.Value(run.logPath),
     );
   }
 
@@ -530,9 +521,6 @@ class SyncPairService {
       runId: conflict.runId,
       path: conflict.path,
       localMetaJson: drift.Value(_normalizedJsonObject(conflict.localMetaJson)),
-      remoteMetaJson: drift.Value(
-        _normalizedJsonObject(conflict.remoteMetaJson),
-      ),
       resolution: drift.Value(conflict.resolution),
       resolvedAt: drift.Value(conflict.resolvedAt?.millisecondsSinceEpoch),
     );

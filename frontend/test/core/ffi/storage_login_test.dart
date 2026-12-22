@@ -98,25 +98,6 @@ void main() {
     expect(storageLoginTokenOf('not json'), isNull);
   });
 
-  test('purged rows keep the display fields and the token only', () {
-    final purged = purgedStoredLoginConfig(
-      jsonEncode({
-        'type': 'sftp',
-        'host': 'files.example.test',
-        'pass': _secret,
-        'key_pem': _secret,
-        'loginToken': _token,
-      }),
-    );
-
-    expect(purged, isNot(contains(_secret)));
-    expect(jsonDecode(purged), {
-      'type': 'sftp',
-      'host': 'files.example.test',
-      'loginToken': _token,
-    });
-  });
-
   test('a backup delete without forgetKey keeps its access key', () async {
     await repository.deleteBackupSettings('backup-1', forgetKey: false);
 

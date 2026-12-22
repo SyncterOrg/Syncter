@@ -857,53 +857,8 @@ class $SyncSessionsTable extends SyncSessions
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _tokenMeta = const VerificationMeta('token');
   @override
-  late final GeneratedColumn<String> token = GeneratedColumn<String>(
-    'token',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
-  @override
-  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
-    'user_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _emailMeta = const VerificationMeta('email');
-  @override
-  late final GeneratedColumn<String> email = GeneratedColumn<String>(
-    'email',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _expiresAtMeta = const VerificationMeta(
-    'expiresAt',
-  );
-  @override
-  late final GeneratedColumn<int> expiresAt = GeneratedColumn<int>(
-    'expires_at',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  @override
-  List<GeneratedColumn> get $columns => [
-    id,
-    serverUrl,
-    token,
-    userId,
-    email,
-    expiresAt,
-  ];
+  List<GeneratedColumn> get $columns => [id, serverUrl];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -927,30 +882,6 @@ class $SyncSessionsTable extends SyncSessions
     } else if (isInserting) {
       context.missing(_serverUrlMeta);
     }
-    if (data.containsKey('token')) {
-      context.handle(
-        _tokenMeta,
-        token.isAcceptableOrUnknown(data['token']!, _tokenMeta),
-      );
-    }
-    if (data.containsKey('user_id')) {
-      context.handle(
-        _userIdMeta,
-        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
-      );
-    }
-    if (data.containsKey('email')) {
-      context.handle(
-        _emailMeta,
-        email.isAcceptableOrUnknown(data['email']!, _emailMeta),
-      );
-    }
-    if (data.containsKey('expires_at')) {
-      context.handle(
-        _expiresAtMeta,
-        expiresAt.isAcceptableOrUnknown(data['expires_at']!, _expiresAtMeta),
-      );
-    }
     return context;
   }
 
@@ -968,22 +899,6 @@ class $SyncSessionsTable extends SyncSessions
         DriftSqlType.string,
         data['${effectivePrefix}server_url'],
       )!,
-      token: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}token'],
-      ),
-      userId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}user_id'],
-      ),
-      email: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}email'],
-      ),
-      expiresAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}expires_at'],
-      ),
     );
   }
 
@@ -996,55 +911,17 @@ class $SyncSessionsTable extends SyncSessions
 class SyncSession extends DataClass implements Insertable<SyncSession> {
   final int id;
   final String serverUrl;
-  final String? token;
-  final String? userId;
-  final String? email;
-  final int? expiresAt;
-  const SyncSession({
-    required this.id,
-    required this.serverUrl,
-    this.token,
-    this.userId,
-    this.email,
-    this.expiresAt,
-  });
+  const SyncSession({required this.id, required this.serverUrl});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     map['server_url'] = Variable<String>(serverUrl);
-    if (!nullToAbsent || token != null) {
-      map['token'] = Variable<String>(token);
-    }
-    if (!nullToAbsent || userId != null) {
-      map['user_id'] = Variable<String>(userId);
-    }
-    if (!nullToAbsent || email != null) {
-      map['email'] = Variable<String>(email);
-    }
-    if (!nullToAbsent || expiresAt != null) {
-      map['expires_at'] = Variable<int>(expiresAt);
-    }
     return map;
   }
 
   SyncSessionsCompanion toCompanion(bool nullToAbsent) {
-    return SyncSessionsCompanion(
-      id: Value(id),
-      serverUrl: Value(serverUrl),
-      token: token == null && nullToAbsent
-          ? const Value.absent()
-          : Value(token),
-      userId: userId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(userId),
-      email: email == null && nullToAbsent
-          ? const Value.absent()
-          : Value(email),
-      expiresAt: expiresAt == null && nullToAbsent
-          ? const Value.absent()
-          : Value(expiresAt),
-    );
+    return SyncSessionsCompanion(id: Value(id), serverUrl: Value(serverUrl));
   }
 
   factory SyncSession.fromJson(
@@ -1055,10 +932,6 @@ class SyncSession extends DataClass implements Insertable<SyncSession> {
     return SyncSession(
       id: serializer.fromJson<int>(json['id']),
       serverUrl: serializer.fromJson<String>(json['serverUrl']),
-      token: serializer.fromJson<String?>(json['token']),
-      userId: serializer.fromJson<String?>(json['userId']),
-      email: serializer.fromJson<String?>(json['email']),
-      expiresAt: serializer.fromJson<int?>(json['expiresAt']),
     );
   }
   @override
@@ -1067,36 +940,15 @@ class SyncSession extends DataClass implements Insertable<SyncSession> {
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
       'serverUrl': serializer.toJson<String>(serverUrl),
-      'token': serializer.toJson<String?>(token),
-      'userId': serializer.toJson<String?>(userId),
-      'email': serializer.toJson<String?>(email),
-      'expiresAt': serializer.toJson<int?>(expiresAt),
     };
   }
 
-  SyncSession copyWith({
-    int? id,
-    String? serverUrl,
-    Value<String?> token = const Value.absent(),
-    Value<String?> userId = const Value.absent(),
-    Value<String?> email = const Value.absent(),
-    Value<int?> expiresAt = const Value.absent(),
-  }) => SyncSession(
-    id: id ?? this.id,
-    serverUrl: serverUrl ?? this.serverUrl,
-    token: token.present ? token.value : this.token,
-    userId: userId.present ? userId.value : this.userId,
-    email: email.present ? email.value : this.email,
-    expiresAt: expiresAt.present ? expiresAt.value : this.expiresAt,
-  );
+  SyncSession copyWith({int? id, String? serverUrl}) =>
+      SyncSession(id: id ?? this.id, serverUrl: serverUrl ?? this.serverUrl);
   SyncSession copyWithCompanion(SyncSessionsCompanion data) {
     return SyncSession(
       id: data.id.present ? data.id.value : this.id,
       serverUrl: data.serverUrl.present ? data.serverUrl.value : this.serverUrl,
-      token: data.token.present ? data.token.value : this.token,
-      userId: data.userId.present ? data.userId.value : this.userId,
-      email: data.email.present ? data.email.value : this.email,
-      expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
     );
   }
 
@@ -1104,86 +956,46 @@ class SyncSession extends DataClass implements Insertable<SyncSession> {
   String toString() {
     return (StringBuffer('SyncSession(')
           ..write('id: $id, ')
-          ..write('serverUrl: $serverUrl, ')
-          ..write('token: $token, ')
-          ..write('userId: $userId, ')
-          ..write('email: $email, ')
-          ..write('expiresAt: $expiresAt')
+          ..write('serverUrl: $serverUrl')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, serverUrl, token, userId, email, expiresAt);
+  int get hashCode => Object.hash(id, serverUrl);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SyncSession &&
           other.id == this.id &&
-          other.serverUrl == this.serverUrl &&
-          other.token == this.token &&
-          other.userId == this.userId &&
-          other.email == this.email &&
-          other.expiresAt == this.expiresAt);
+          other.serverUrl == this.serverUrl);
 }
 
 class SyncSessionsCompanion extends UpdateCompanion<SyncSession> {
   final Value<int> id;
   final Value<String> serverUrl;
-  final Value<String?> token;
-  final Value<String?> userId;
-  final Value<String?> email;
-  final Value<int?> expiresAt;
   const SyncSessionsCompanion({
     this.id = const Value.absent(),
     this.serverUrl = const Value.absent(),
-    this.token = const Value.absent(),
-    this.userId = const Value.absent(),
-    this.email = const Value.absent(),
-    this.expiresAt = const Value.absent(),
   });
   SyncSessionsCompanion.insert({
     this.id = const Value.absent(),
     required String serverUrl,
-    this.token = const Value.absent(),
-    this.userId = const Value.absent(),
-    this.email = const Value.absent(),
-    this.expiresAt = const Value.absent(),
   }) : serverUrl = Value(serverUrl);
   static Insertable<SyncSession> custom({
     Expression<int>? id,
     Expression<String>? serverUrl,
-    Expression<String>? token,
-    Expression<String>? userId,
-    Expression<String>? email,
-    Expression<int>? expiresAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (serverUrl != null) 'server_url': serverUrl,
-      if (token != null) 'token': token,
-      if (userId != null) 'user_id': userId,
-      if (email != null) 'email': email,
-      if (expiresAt != null) 'expires_at': expiresAt,
     });
   }
 
-  SyncSessionsCompanion copyWith({
-    Value<int>? id,
-    Value<String>? serverUrl,
-    Value<String?>? token,
-    Value<String?>? userId,
-    Value<String?>? email,
-    Value<int?>? expiresAt,
-  }) {
+  SyncSessionsCompanion copyWith({Value<int>? id, Value<String>? serverUrl}) {
     return SyncSessionsCompanion(
       id: id ?? this.id,
       serverUrl: serverUrl ?? this.serverUrl,
-      token: token ?? this.token,
-      userId: userId ?? this.userId,
-      email: email ?? this.email,
-      expiresAt: expiresAt ?? this.expiresAt,
     );
   }
 
@@ -1196,18 +1008,6 @@ class SyncSessionsCompanion extends UpdateCompanion<SyncSession> {
     if (serverUrl.present) {
       map['server_url'] = Variable<String>(serverUrl.value);
     }
-    if (token.present) {
-      map['token'] = Variable<String>(token.value);
-    }
-    if (userId.present) {
-      map['user_id'] = Variable<String>(userId.value);
-    }
-    if (email.present) {
-      map['email'] = Variable<String>(email.value);
-    }
-    if (expiresAt.present) {
-      map['expires_at'] = Variable<int>(expiresAt.value);
-    }
     return map;
   }
 
@@ -1215,11 +1015,7 @@ class SyncSessionsCompanion extends UpdateCompanion<SyncSession> {
   String toString() {
     return (StringBuffer('SyncSessionsCompanion(')
           ..write('id: $id, ')
-          ..write('serverUrl: $serverUrl, ')
-          ..write('token: $token, ')
-          ..write('userId: $userId, ')
-          ..write('email: $email, ')
-          ..write('expiresAt: $expiresAt')
+          ..write('serverUrl: $serverUrl')
           ..write(')'))
         .toString();
   }
@@ -4053,17 +3849,6 @@ class $ConnectionsTable extends Connections
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _refreshTokenMeta = const VerificationMeta(
-    'refreshToken',
-  );
-  @override
-  late final GeneratedColumn<String> refreshToken = GeneratedColumn<String>(
-    'refresh_token',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _tokenExpiresAtMeta = const VerificationMeta(
     'tokenExpiresAt',
   );
@@ -4103,7 +3888,6 @@ class $ConnectionsTable extends Connections
     provider,
     displayName,
     rcloneConfig,
-    refreshToken,
     tokenExpiresAt,
     createdAt,
     updatedAt,
@@ -4155,15 +3939,6 @@ class $ConnectionsTable extends Connections
     } else if (isInserting) {
       context.missing(_rcloneConfigMeta);
     }
-    if (data.containsKey('refresh_token')) {
-      context.handle(
-        _refreshTokenMeta,
-        refreshToken.isAcceptableOrUnknown(
-          data['refresh_token']!,
-          _refreshTokenMeta,
-        ),
-      );
-    }
     if (data.containsKey('token_expires_at')) {
       context.handle(
         _tokenExpiresAtMeta,
@@ -4214,10 +3989,6 @@ class $ConnectionsTable extends Connections
         DriftSqlType.string,
         data['${effectivePrefix}rclone_config'],
       )!,
-      refreshToken: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}refresh_token'],
-      ),
       tokenExpiresAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}token_expires_at'],
@@ -4244,7 +4015,6 @@ class Connection extends DataClass implements Insertable<Connection> {
   final String provider;
   final String displayName;
   final String rcloneConfig;
-  final String? refreshToken;
   final int? tokenExpiresAt;
   final int createdAt;
   final int updatedAt;
@@ -4253,7 +4023,6 @@ class Connection extends DataClass implements Insertable<Connection> {
     required this.provider,
     required this.displayName,
     required this.rcloneConfig,
-    this.refreshToken,
     this.tokenExpiresAt,
     required this.createdAt,
     required this.updatedAt,
@@ -4265,9 +4034,6 @@ class Connection extends DataClass implements Insertable<Connection> {
     map['provider'] = Variable<String>(provider);
     map['display_name'] = Variable<String>(displayName);
     map['rclone_config'] = Variable<String>(rcloneConfig);
-    if (!nullToAbsent || refreshToken != null) {
-      map['refresh_token'] = Variable<String>(refreshToken);
-    }
     if (!nullToAbsent || tokenExpiresAt != null) {
       map['token_expires_at'] = Variable<int>(tokenExpiresAt);
     }
@@ -4282,9 +4048,6 @@ class Connection extends DataClass implements Insertable<Connection> {
       provider: Value(provider),
       displayName: Value(displayName),
       rcloneConfig: Value(rcloneConfig),
-      refreshToken: refreshToken == null && nullToAbsent
-          ? const Value.absent()
-          : Value(refreshToken),
       tokenExpiresAt: tokenExpiresAt == null && nullToAbsent
           ? const Value.absent()
           : Value(tokenExpiresAt),
@@ -4303,7 +4066,6 @@ class Connection extends DataClass implements Insertable<Connection> {
       provider: serializer.fromJson<String>(json['provider']),
       displayName: serializer.fromJson<String>(json['displayName']),
       rcloneConfig: serializer.fromJson<String>(json['rcloneConfig']),
-      refreshToken: serializer.fromJson<String?>(json['refreshToken']),
       tokenExpiresAt: serializer.fromJson<int?>(json['tokenExpiresAt']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
@@ -4317,7 +4079,6 @@ class Connection extends DataClass implements Insertable<Connection> {
       'provider': serializer.toJson<String>(provider),
       'displayName': serializer.toJson<String>(displayName),
       'rcloneConfig': serializer.toJson<String>(rcloneConfig),
-      'refreshToken': serializer.toJson<String?>(refreshToken),
       'tokenExpiresAt': serializer.toJson<int?>(tokenExpiresAt),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
@@ -4329,7 +4090,6 @@ class Connection extends DataClass implements Insertable<Connection> {
     String? provider,
     String? displayName,
     String? rcloneConfig,
-    Value<String?> refreshToken = const Value.absent(),
     Value<int?> tokenExpiresAt = const Value.absent(),
     int? createdAt,
     int? updatedAt,
@@ -4338,7 +4098,6 @@ class Connection extends DataClass implements Insertable<Connection> {
     provider: provider ?? this.provider,
     displayName: displayName ?? this.displayName,
     rcloneConfig: rcloneConfig ?? this.rcloneConfig,
-    refreshToken: refreshToken.present ? refreshToken.value : this.refreshToken,
     tokenExpiresAt: tokenExpiresAt.present
         ? tokenExpiresAt.value
         : this.tokenExpiresAt,
@@ -4355,9 +4114,6 @@ class Connection extends DataClass implements Insertable<Connection> {
       rcloneConfig: data.rcloneConfig.present
           ? data.rcloneConfig.value
           : this.rcloneConfig,
-      refreshToken: data.refreshToken.present
-          ? data.refreshToken.value
-          : this.refreshToken,
       tokenExpiresAt: data.tokenExpiresAt.present
           ? data.tokenExpiresAt.value
           : this.tokenExpiresAt,
@@ -4373,7 +4129,6 @@ class Connection extends DataClass implements Insertable<Connection> {
           ..write('provider: $provider, ')
           ..write('displayName: $displayName, ')
           ..write('rcloneConfig: $rcloneConfig, ')
-          ..write('refreshToken: $refreshToken, ')
           ..write('tokenExpiresAt: $tokenExpiresAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -4387,7 +4142,6 @@ class Connection extends DataClass implements Insertable<Connection> {
     provider,
     displayName,
     rcloneConfig,
-    refreshToken,
     tokenExpiresAt,
     createdAt,
     updatedAt,
@@ -4400,7 +4154,6 @@ class Connection extends DataClass implements Insertable<Connection> {
           other.provider == this.provider &&
           other.displayName == this.displayName &&
           other.rcloneConfig == this.rcloneConfig &&
-          other.refreshToken == this.refreshToken &&
           other.tokenExpiresAt == this.tokenExpiresAt &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -4411,7 +4164,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
   final Value<String> provider;
   final Value<String> displayName;
   final Value<String> rcloneConfig;
-  final Value<String?> refreshToken;
   final Value<int?> tokenExpiresAt;
   final Value<int> createdAt;
   final Value<int> updatedAt;
@@ -4421,7 +4173,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
     this.provider = const Value.absent(),
     this.displayName = const Value.absent(),
     this.rcloneConfig = const Value.absent(),
-    this.refreshToken = const Value.absent(),
     this.tokenExpiresAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -4432,7 +4183,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
     required String provider,
     required String displayName,
     required String rcloneConfig,
-    this.refreshToken = const Value.absent(),
     this.tokenExpiresAt = const Value.absent(),
     required int createdAt,
     required int updatedAt,
@@ -4448,7 +4198,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
     Expression<String>? provider,
     Expression<String>? displayName,
     Expression<String>? rcloneConfig,
-    Expression<String>? refreshToken,
     Expression<int>? tokenExpiresAt,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
@@ -4459,7 +4208,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
       if (provider != null) 'provider': provider,
       if (displayName != null) 'display_name': displayName,
       if (rcloneConfig != null) 'rclone_config': rcloneConfig,
-      if (refreshToken != null) 'refresh_token': refreshToken,
       if (tokenExpiresAt != null) 'token_expires_at': tokenExpiresAt,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -4472,7 +4220,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
     Value<String>? provider,
     Value<String>? displayName,
     Value<String>? rcloneConfig,
-    Value<String?>? refreshToken,
     Value<int?>? tokenExpiresAt,
     Value<int>? createdAt,
     Value<int>? updatedAt,
@@ -4483,7 +4230,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
       provider: provider ?? this.provider,
       displayName: displayName ?? this.displayName,
       rcloneConfig: rcloneConfig ?? this.rcloneConfig,
-      refreshToken: refreshToken ?? this.refreshToken,
       tokenExpiresAt: tokenExpiresAt ?? this.tokenExpiresAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -4505,9 +4251,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
     }
     if (rcloneConfig.present) {
       map['rclone_config'] = Variable<String>(rcloneConfig.value);
-    }
-    if (refreshToken.present) {
-      map['refresh_token'] = Variable<String>(refreshToken.value);
     }
     if (tokenExpiresAt.present) {
       map['token_expires_at'] = Variable<int>(tokenExpiresAt.value);
@@ -4531,7 +4274,6 @@ class ConnectionsCompanion extends UpdateCompanion<Connection> {
           ..write('provider: $provider, ')
           ..write('displayName: $displayName, ')
           ..write('rcloneConfig: $rcloneConfig, ')
-          ..write('refreshToken: $refreshToken, ')
           ..write('tokenExpiresAt: $tokenExpiresAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -4639,19 +4381,6 @@ class $SyncPairsTable extends SyncPairs
     ),
     defaultValue: const Constant(true),
   );
-  static const VerificationMeta _destinationPrefixMeta = const VerificationMeta(
-    'destinationPrefix',
-  );
-  @override
-  late final GeneratedColumn<String> destinationPrefix =
-      GeneratedColumn<String>(
-        'destination_prefix',
-        aliasedName,
-        false,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-        defaultValue: const Constant(''),
-      );
   static const VerificationMeta _filtersJsonMeta = const VerificationMeta(
     'filtersJson',
   );
@@ -4798,17 +4527,6 @@ class $SyncPairsTable extends SyncPairs
     requiredDuringInsert: false,
     defaultValue: const Constant('required'),
   );
-  static const VerificationMeta _cryptKeyIdMeta = const VerificationMeta(
-    'cryptKeyId',
-  );
-  @override
-  late final GeneratedColumn<String> cryptKeyId = GeneratedColumn<String>(
-    'crypt_key_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _networkConstraintMeta = const VerificationMeta(
     'networkConstraint',
   );
@@ -4932,7 +4650,6 @@ class $SyncPairsTable extends SyncPairs
     mode,
     enabled,
     includeSourceFolder,
-    destinationPrefix,
     filtersJson,
     scheduleType,
     intervalMinutes,
@@ -4945,7 +4662,6 @@ class $SyncPairsTable extends SyncPairs
     trashPath,
     trashRetentionDays,
     encryptionMode,
-    cryptKeyId,
     networkConstraint,
     batteryAware,
     chargingOnly,
@@ -5028,15 +4744,6 @@ class $SyncPairsTable extends SyncPairs
         includeSourceFolder.isAcceptableOrUnknown(
           data['include_source_folder']!,
           _includeSourceFolderMeta,
-        ),
-      );
-    }
-    if (data.containsKey('destination_prefix')) {
-      context.handle(
-        _destinationPrefixMeta,
-        destinationPrefix.isAcceptableOrUnknown(
-          data['destination_prefix']!,
-          _destinationPrefixMeta,
         ),
       );
     }
@@ -5142,15 +4849,6 @@ class $SyncPairsTable extends SyncPairs
         encryptionMode.isAcceptableOrUnknown(
           data['encryption_mode']!,
           _encryptionModeMeta,
-        ),
-      );
-    }
-    if (data.containsKey('crypt_key_id')) {
-      context.handle(
-        _cryptKeyIdMeta,
-        cryptKeyId.isAcceptableOrUnknown(
-          data['crypt_key_id']!,
-          _cryptKeyIdMeta,
         ),
       );
     }
@@ -5268,10 +4966,6 @@ class $SyncPairsTable extends SyncPairs
         DriftSqlType.bool,
         data['${effectivePrefix}include_source_folder'],
       )!,
-      destinationPrefix: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}destination_prefix'],
-      )!,
       filtersJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}filters_json'],
@@ -5320,10 +5014,6 @@ class $SyncPairsTable extends SyncPairs
         DriftSqlType.string,
         data['${effectivePrefix}encryption_mode'],
       )!,
-      cryptKeyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}crypt_key_id'],
-      ),
       networkConstraint: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}network_constraint'],
@@ -5378,7 +5068,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
   final String mode;
   final bool enabled;
   final bool includeSourceFolder;
-  final String destinationPrefix;
   final String filtersJson;
   final String scheduleType;
   final int intervalMinutes;
@@ -5391,7 +5080,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
   final String trashPath;
   final int trashRetentionDays;
   final String encryptionMode;
-  final String? cryptKeyId;
   final String networkConstraint;
   final bool batteryAware;
   final bool chargingOnly;
@@ -5410,7 +5098,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     required this.mode,
     required this.enabled,
     required this.includeSourceFolder,
-    required this.destinationPrefix,
     required this.filtersJson,
     required this.scheduleType,
     required this.intervalMinutes,
@@ -5423,7 +5110,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     required this.trashPath,
     required this.trashRetentionDays,
     required this.encryptionMode,
-    this.cryptKeyId,
     required this.networkConstraint,
     required this.batteryAware,
     required this.chargingOnly,
@@ -5445,7 +5131,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     map['mode'] = Variable<String>(mode);
     map['enabled'] = Variable<bool>(enabled);
     map['include_source_folder'] = Variable<bool>(includeSourceFolder);
-    map['destination_prefix'] = Variable<String>(destinationPrefix);
     map['filters_json'] = Variable<String>(filtersJson);
     map['schedule_type'] = Variable<String>(scheduleType);
     map['interval_minutes'] = Variable<int>(intervalMinutes);
@@ -5458,9 +5143,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     map['trash_path'] = Variable<String>(trashPath);
     map['trash_retention_days'] = Variable<int>(trashRetentionDays);
     map['encryption_mode'] = Variable<String>(encryptionMode);
-    if (!nullToAbsent || cryptKeyId != null) {
-      map['crypt_key_id'] = Variable<String>(cryptKeyId);
-    }
     map['network_constraint'] = Variable<String>(networkConstraint);
     map['battery_aware'] = Variable<bool>(batteryAware);
     map['charging_only'] = Variable<bool>(chargingOnly);
@@ -5485,7 +5167,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       mode: Value(mode),
       enabled: Value(enabled),
       includeSourceFolder: Value(includeSourceFolder),
-      destinationPrefix: Value(destinationPrefix),
       filtersJson: Value(filtersJson),
       scheduleType: Value(scheduleType),
       intervalMinutes: Value(intervalMinutes),
@@ -5498,9 +5179,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       trashPath: Value(trashPath),
       trashRetentionDays: Value(trashRetentionDays),
       encryptionMode: Value(encryptionMode),
-      cryptKeyId: cryptKeyId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(cryptKeyId),
       networkConstraint: Value(networkConstraint),
       batteryAware: Value(batteryAware),
       chargingOnly: Value(chargingOnly),
@@ -5531,7 +5209,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       includeSourceFolder: serializer.fromJson<bool>(
         json['includeSourceFolder'],
       ),
-      destinationPrefix: serializer.fromJson<String>(json['destinationPrefix']),
       filtersJson: serializer.fromJson<String>(json['filtersJson']),
       scheduleType: serializer.fromJson<String>(json['scheduleType']),
       intervalMinutes: serializer.fromJson<int>(json['intervalMinutes']),
@@ -5544,7 +5221,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       trashPath: serializer.fromJson<String>(json['trashPath']),
       trashRetentionDays: serializer.fromJson<int>(json['trashRetentionDays']),
       encryptionMode: serializer.fromJson<String>(json['encryptionMode']),
-      cryptKeyId: serializer.fromJson<String?>(json['cryptKeyId']),
       networkConstraint: serializer.fromJson<String>(json['networkConstraint']),
       batteryAware: serializer.fromJson<bool>(json['batteryAware']),
       chargingOnly: serializer.fromJson<bool>(json['chargingOnly']),
@@ -5568,7 +5244,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       'mode': serializer.toJson<String>(mode),
       'enabled': serializer.toJson<bool>(enabled),
       'includeSourceFolder': serializer.toJson<bool>(includeSourceFolder),
-      'destinationPrefix': serializer.toJson<String>(destinationPrefix),
       'filtersJson': serializer.toJson<String>(filtersJson),
       'scheduleType': serializer.toJson<String>(scheduleType),
       'intervalMinutes': serializer.toJson<int>(intervalMinutes),
@@ -5581,7 +5256,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       'trashPath': serializer.toJson<String>(trashPath),
       'trashRetentionDays': serializer.toJson<int>(trashRetentionDays),
       'encryptionMode': serializer.toJson<String>(encryptionMode),
-      'cryptKeyId': serializer.toJson<String?>(cryptKeyId),
       'networkConstraint': serializer.toJson<String>(networkConstraint),
       'batteryAware': serializer.toJson<bool>(batteryAware),
       'chargingOnly': serializer.toJson<bool>(chargingOnly),
@@ -5603,7 +5277,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     String? mode,
     bool? enabled,
     bool? includeSourceFolder,
-    String? destinationPrefix,
     String? filtersJson,
     String? scheduleType,
     int? intervalMinutes,
@@ -5616,7 +5289,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     String? trashPath,
     int? trashRetentionDays,
     String? encryptionMode,
-    Value<String?> cryptKeyId = const Value.absent(),
     String? networkConstraint,
     bool? batteryAware,
     bool? chargingOnly,
@@ -5635,7 +5307,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     mode: mode ?? this.mode,
     enabled: enabled ?? this.enabled,
     includeSourceFolder: includeSourceFolder ?? this.includeSourceFolder,
-    destinationPrefix: destinationPrefix ?? this.destinationPrefix,
     filtersJson: filtersJson ?? this.filtersJson,
     scheduleType: scheduleType ?? this.scheduleType,
     intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -5648,7 +5319,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     trashPath: trashPath ?? this.trashPath,
     trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
     encryptionMode: encryptionMode ?? this.encryptionMode,
-    cryptKeyId: cryptKeyId.present ? cryptKeyId.value : this.cryptKeyId,
     networkConstraint: networkConstraint ?? this.networkConstraint,
     batteryAware: batteryAware ?? this.batteryAware,
     chargingOnly: chargingOnly ?? this.chargingOnly,
@@ -5677,9 +5347,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       includeSourceFolder: data.includeSourceFolder.present
           ? data.includeSourceFolder.value
           : this.includeSourceFolder,
-      destinationPrefix: data.destinationPrefix.present
-          ? data.destinationPrefix.value
-          : this.destinationPrefix,
       filtersJson: data.filtersJson.present
           ? data.filtersJson.value
           : this.filtersJson,
@@ -5714,9 +5381,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
       encryptionMode: data.encryptionMode.present
           ? data.encryptionMode.value
           : this.encryptionMode,
-      cryptKeyId: data.cryptKeyId.present
-          ? data.cryptKeyId.value
-          : this.cryptKeyId,
       networkConstraint: data.networkConstraint.present
           ? data.networkConstraint.value
           : this.networkConstraint,
@@ -5750,7 +5414,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
           ..write('mode: $mode, ')
           ..write('enabled: $enabled, ')
           ..write('includeSourceFolder: $includeSourceFolder, ')
-          ..write('destinationPrefix: $destinationPrefix, ')
           ..write('filtersJson: $filtersJson, ')
           ..write('scheduleType: $scheduleType, ')
           ..write('intervalMinutes: $intervalMinutes, ')
@@ -5763,7 +5426,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
           ..write('trashPath: $trashPath, ')
           ..write('trashRetentionDays: $trashRetentionDays, ')
           ..write('encryptionMode: $encryptionMode, ')
-          ..write('cryptKeyId: $cryptKeyId, ')
           ..write('networkConstraint: $networkConstraint, ')
           ..write('batteryAware: $batteryAware, ')
           ..write('chargingOnly: $chargingOnly, ')
@@ -5787,7 +5449,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     mode,
     enabled,
     includeSourceFolder,
-    destinationPrefix,
     filtersJson,
     scheduleType,
     intervalMinutes,
@@ -5800,7 +5461,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
     trashPath,
     trashRetentionDays,
     encryptionMode,
-    cryptKeyId,
     networkConstraint,
     batteryAware,
     chargingOnly,
@@ -5823,7 +5483,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
           other.mode == this.mode &&
           other.enabled == this.enabled &&
           other.includeSourceFolder == this.includeSourceFolder &&
-          other.destinationPrefix == this.destinationPrefix &&
           other.filtersJson == this.filtersJson &&
           other.scheduleType == this.scheduleType &&
           other.intervalMinutes == this.intervalMinutes &&
@@ -5836,7 +5495,6 @@ class SyncPairRecord extends DataClass implements Insertable<SyncPairRecord> {
           other.trashPath == this.trashPath &&
           other.trashRetentionDays == this.trashRetentionDays &&
           other.encryptionMode == this.encryptionMode &&
-          other.cryptKeyId == this.cryptKeyId &&
           other.networkConstraint == this.networkConstraint &&
           other.batteryAware == this.batteryAware &&
           other.chargingOnly == this.chargingOnly &&
@@ -5857,7 +5515,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
   final Value<String> mode;
   final Value<bool> enabled;
   final Value<bool> includeSourceFolder;
-  final Value<String> destinationPrefix;
   final Value<String> filtersJson;
   final Value<String> scheduleType;
   final Value<int> intervalMinutes;
@@ -5870,7 +5527,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
   final Value<String> trashPath;
   final Value<int> trashRetentionDays;
   final Value<String> encryptionMode;
-  final Value<String?> cryptKeyId;
   final Value<String> networkConstraint;
   final Value<bool> batteryAware;
   final Value<bool> chargingOnly;
@@ -5890,7 +5546,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     this.mode = const Value.absent(),
     this.enabled = const Value.absent(),
     this.includeSourceFolder = const Value.absent(),
-    this.destinationPrefix = const Value.absent(),
     this.filtersJson = const Value.absent(),
     this.scheduleType = const Value.absent(),
     this.intervalMinutes = const Value.absent(),
@@ -5903,7 +5558,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     this.trashPath = const Value.absent(),
     this.trashRetentionDays = const Value.absent(),
     this.encryptionMode = const Value.absent(),
-    this.cryptKeyId = const Value.absent(),
     this.networkConstraint = const Value.absent(),
     this.batteryAware = const Value.absent(),
     this.chargingOnly = const Value.absent(),
@@ -5924,7 +5578,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     this.mode = const Value.absent(),
     this.enabled = const Value.absent(),
     this.includeSourceFolder = const Value.absent(),
-    this.destinationPrefix = const Value.absent(),
     this.filtersJson = const Value.absent(),
     this.scheduleType = const Value.absent(),
     this.intervalMinutes = const Value.absent(),
@@ -5937,7 +5590,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     this.trashPath = const Value.absent(),
     this.trashRetentionDays = const Value.absent(),
     this.encryptionMode = const Value.absent(),
-    this.cryptKeyId = const Value.absent(),
     this.networkConstraint = const Value.absent(),
     this.batteryAware = const Value.absent(),
     this.chargingOnly = const Value.absent(),
@@ -5962,7 +5614,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     Expression<String>? mode,
     Expression<bool>? enabled,
     Expression<bool>? includeSourceFolder,
-    Expression<String>? destinationPrefix,
     Expression<String>? filtersJson,
     Expression<String>? scheduleType,
     Expression<int>? intervalMinutes,
@@ -5975,7 +5626,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     Expression<String>? trashPath,
     Expression<int>? trashRetentionDays,
     Expression<String>? encryptionMode,
-    Expression<String>? cryptKeyId,
     Expression<String>? networkConstraint,
     Expression<bool>? batteryAware,
     Expression<bool>? chargingOnly,
@@ -5997,7 +5647,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
       if (enabled != null) 'enabled': enabled,
       if (includeSourceFolder != null)
         'include_source_folder': includeSourceFolder,
-      if (destinationPrefix != null) 'destination_prefix': destinationPrefix,
       if (filtersJson != null) 'filters_json': filtersJson,
       if (scheduleType != null) 'schedule_type': scheduleType,
       if (intervalMinutes != null) 'interval_minutes': intervalMinutes,
@@ -6011,7 +5660,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
       if (trashRetentionDays != null)
         'trash_retention_days': trashRetentionDays,
       if (encryptionMode != null) 'encryption_mode': encryptionMode,
-      if (cryptKeyId != null) 'crypt_key_id': cryptKeyId,
       if (networkConstraint != null) 'network_constraint': networkConstraint,
       if (batteryAware != null) 'battery_aware': batteryAware,
       if (chargingOnly != null) 'charging_only': chargingOnly,
@@ -6034,7 +5682,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     Value<String>? mode,
     Value<bool>? enabled,
     Value<bool>? includeSourceFolder,
-    Value<String>? destinationPrefix,
     Value<String>? filtersJson,
     Value<String>? scheduleType,
     Value<int>? intervalMinutes,
@@ -6047,7 +5694,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     Value<String>? trashPath,
     Value<int>? trashRetentionDays,
     Value<String>? encryptionMode,
-    Value<String?>? cryptKeyId,
     Value<String>? networkConstraint,
     Value<bool>? batteryAware,
     Value<bool>? chargingOnly,
@@ -6068,7 +5714,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
       mode: mode ?? this.mode,
       enabled: enabled ?? this.enabled,
       includeSourceFolder: includeSourceFolder ?? this.includeSourceFolder,
-      destinationPrefix: destinationPrefix ?? this.destinationPrefix,
       filtersJson: filtersJson ?? this.filtersJson,
       scheduleType: scheduleType ?? this.scheduleType,
       intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -6081,7 +5726,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
       trashPath: trashPath ?? this.trashPath,
       trashRetentionDays: trashRetentionDays ?? this.trashRetentionDays,
       encryptionMode: encryptionMode ?? this.encryptionMode,
-      cryptKeyId: cryptKeyId ?? this.cryptKeyId,
       networkConstraint: networkConstraint ?? this.networkConstraint,
       batteryAware: batteryAware ?? this.batteryAware,
       chargingOnly: chargingOnly ?? this.chargingOnly,
@@ -6122,9 +5766,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     if (includeSourceFolder.present) {
       map['include_source_folder'] = Variable<bool>(includeSourceFolder.value);
     }
-    if (destinationPrefix.present) {
-      map['destination_prefix'] = Variable<String>(destinationPrefix.value);
-    }
     if (filtersJson.present) {
       map['filters_json'] = Variable<String>(filtersJson.value);
     }
@@ -6160,9 +5801,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
     }
     if (encryptionMode.present) {
       map['encryption_mode'] = Variable<String>(encryptionMode.value);
-    }
-    if (cryptKeyId.present) {
-      map['crypt_key_id'] = Variable<String>(cryptKeyId.value);
     }
     if (networkConstraint.present) {
       map['network_constraint'] = Variable<String>(networkConstraint.value);
@@ -6208,7 +5846,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
           ..write('mode: $mode, ')
           ..write('enabled: $enabled, ')
           ..write('includeSourceFolder: $includeSourceFolder, ')
-          ..write('destinationPrefix: $destinationPrefix, ')
           ..write('filtersJson: $filtersJson, ')
           ..write('scheduleType: $scheduleType, ')
           ..write('intervalMinutes: $intervalMinutes, ')
@@ -6221,7 +5858,6 @@ class SyncPairsCompanion extends UpdateCompanion<SyncPairRecord> {
           ..write('trashPath: $trashPath, ')
           ..write('trashRetentionDays: $trashRetentionDays, ')
           ..write('encryptionMode: $encryptionMode, ')
-          ..write('cryptKeyId: $cryptKeyId, ')
           ..write('networkConstraint: $networkConstraint, ')
           ..write('batteryAware: $batteryAware, ')
           ..write('chargingOnly: $chargingOnly, ')
@@ -6557,18 +6193,6 @@ class $SyncRunsTable extends SyncRuns
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _attemptMeta = const VerificationMeta(
-    'attempt',
-  );
-  @override
-  late final GeneratedColumn<int> attempt = GeneratedColumn<int>(
-    'attempt',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
-  );
   static const VerificationMeta _statsJsonMeta = const VerificationMeta(
     'statsJson',
   );
@@ -6592,17 +6216,6 @@ class $SyncRunsTable extends SyncRuns
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _logPathMeta = const VerificationMeta(
-    'logPath',
-  );
-  @override
-  late final GeneratedColumn<String> logPath = GeneratedColumn<String>(
-    'log_path',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -6614,10 +6227,8 @@ class $SyncRunsTable extends SyncRuns
     startedAt,
     finishedAt,
     heartbeatAt,
-    attempt,
     statsJson,
     errorMessage,
-    logPath,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -6694,12 +6305,6 @@ class $SyncRunsTable extends SyncRuns
         ),
       );
     }
-    if (data.containsKey('attempt')) {
-      context.handle(
-        _attemptMeta,
-        attempt.isAcceptableOrUnknown(data['attempt']!, _attemptMeta),
-      );
-    }
     if (data.containsKey('stats_json')) {
       context.handle(
         _statsJsonMeta,
@@ -6713,12 +6318,6 @@ class $SyncRunsTable extends SyncRuns
           data['error_message']!,
           _errorMessageMeta,
         ),
-      );
-    }
-    if (data.containsKey('log_path')) {
-      context.handle(
-        _logPathMeta,
-        logPath.isAcceptableOrUnknown(data['log_path']!, _logPathMeta),
       );
     }
     return context;
@@ -6766,10 +6365,6 @@ class $SyncRunsTable extends SyncRuns
         DriftSqlType.int,
         data['${effectivePrefix}heartbeat_at'],
       ),
-      attempt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}attempt'],
-      )!,
       statsJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}stats_json'],
@@ -6777,10 +6372,6 @@ class $SyncRunsTable extends SyncRuns
       errorMessage: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}error_message'],
-      ),
-      logPath: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}log_path'],
       ),
     );
   }
@@ -6801,10 +6392,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
   final int startedAt;
   final int? finishedAt;
   final int? heartbeatAt;
-  final int attempt;
   final String statsJson;
   final String? errorMessage;
-  final String? logPath;
   const SyncRunRecord({
     required this.id,
     required this.pairId,
@@ -6815,10 +6404,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
     required this.startedAt,
     this.finishedAt,
     this.heartbeatAt,
-    required this.attempt,
     required this.statsJson,
     this.errorMessage,
-    this.logPath,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -6836,13 +6423,9 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
     if (!nullToAbsent || heartbeatAt != null) {
       map['heartbeat_at'] = Variable<int>(heartbeatAt);
     }
-    map['attempt'] = Variable<int>(attempt);
     map['stats_json'] = Variable<String>(statsJson);
     if (!nullToAbsent || errorMessage != null) {
       map['error_message'] = Variable<String>(errorMessage);
-    }
-    if (!nullToAbsent || logPath != null) {
-      map['log_path'] = Variable<String>(logPath);
     }
     return map;
   }
@@ -6862,14 +6445,10 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
       heartbeatAt: heartbeatAt == null && nullToAbsent
           ? const Value.absent()
           : Value(heartbeatAt),
-      attempt: Value(attempt),
       statsJson: Value(statsJson),
       errorMessage: errorMessage == null && nullToAbsent
           ? const Value.absent()
           : Value(errorMessage),
-      logPath: logPath == null && nullToAbsent
-          ? const Value.absent()
-          : Value(logPath),
     );
   }
 
@@ -6888,10 +6467,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
       startedAt: serializer.fromJson<int>(json['startedAt']),
       finishedAt: serializer.fromJson<int?>(json['finishedAt']),
       heartbeatAt: serializer.fromJson<int?>(json['heartbeatAt']),
-      attempt: serializer.fromJson<int>(json['attempt']),
       statsJson: serializer.fromJson<String>(json['statsJson']),
       errorMessage: serializer.fromJson<String?>(json['errorMessage']),
-      logPath: serializer.fromJson<String?>(json['logPath']),
     );
   }
   @override
@@ -6907,10 +6484,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
       'startedAt': serializer.toJson<int>(startedAt),
       'finishedAt': serializer.toJson<int?>(finishedAt),
       'heartbeatAt': serializer.toJson<int?>(heartbeatAt),
-      'attempt': serializer.toJson<int>(attempt),
       'statsJson': serializer.toJson<String>(statsJson),
       'errorMessage': serializer.toJson<String?>(errorMessage),
-      'logPath': serializer.toJson<String?>(logPath),
     };
   }
 
@@ -6924,10 +6499,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
     int? startedAt,
     Value<int?> finishedAt = const Value.absent(),
     Value<int?> heartbeatAt = const Value.absent(),
-    int? attempt,
     String? statsJson,
     Value<String?> errorMessage = const Value.absent(),
-    Value<String?> logPath = const Value.absent(),
   }) => SyncRunRecord(
     id: id ?? this.id,
     pairId: pairId ?? this.pairId,
@@ -6938,10 +6511,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
     startedAt: startedAt ?? this.startedAt,
     finishedAt: finishedAt.present ? finishedAt.value : this.finishedAt,
     heartbeatAt: heartbeatAt.present ? heartbeatAt.value : this.heartbeatAt,
-    attempt: attempt ?? this.attempt,
     statsJson: statsJson ?? this.statsJson,
     errorMessage: errorMessage.present ? errorMessage.value : this.errorMessage,
-    logPath: logPath.present ? logPath.value : this.logPath,
   );
   SyncRunRecord copyWithCompanion(SyncRunsCompanion data) {
     return SyncRunRecord(
@@ -6960,12 +6531,10 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
       heartbeatAt: data.heartbeatAt.present
           ? data.heartbeatAt.value
           : this.heartbeatAt,
-      attempt: data.attempt.present ? data.attempt.value : this.attempt,
       statsJson: data.statsJson.present ? data.statsJson.value : this.statsJson,
       errorMessage: data.errorMessage.present
           ? data.errorMessage.value
           : this.errorMessage,
-      logPath: data.logPath.present ? data.logPath.value : this.logPath,
     );
   }
 
@@ -6981,10 +6550,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
           ..write('startedAt: $startedAt, ')
           ..write('finishedAt: $finishedAt, ')
           ..write('heartbeatAt: $heartbeatAt, ')
-          ..write('attempt: $attempt, ')
           ..write('statsJson: $statsJson, ')
-          ..write('errorMessage: $errorMessage, ')
-          ..write('logPath: $logPath')
+          ..write('errorMessage: $errorMessage')
           ..write(')'))
         .toString();
   }
@@ -7000,10 +6567,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
     startedAt,
     finishedAt,
     heartbeatAt,
-    attempt,
     statsJson,
     errorMessage,
-    logPath,
   );
   @override
   bool operator ==(Object other) =>
@@ -7018,10 +6583,8 @@ class SyncRunRecord extends DataClass implements Insertable<SyncRunRecord> {
           other.startedAt == this.startedAt &&
           other.finishedAt == this.finishedAt &&
           other.heartbeatAt == this.heartbeatAt &&
-          other.attempt == this.attempt &&
           other.statsJson == this.statsJson &&
-          other.errorMessage == this.errorMessage &&
-          other.logPath == this.logPath);
+          other.errorMessage == this.errorMessage);
 }
 
 class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
@@ -7034,10 +6597,8 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
   final Value<int> startedAt;
   final Value<int?> finishedAt;
   final Value<int?> heartbeatAt;
-  final Value<int> attempt;
   final Value<String> statsJson;
   final Value<String?> errorMessage;
-  final Value<String?> logPath;
   final Value<int> rowid;
   const SyncRunsCompanion({
     this.id = const Value.absent(),
@@ -7049,10 +6610,8 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
     this.startedAt = const Value.absent(),
     this.finishedAt = const Value.absent(),
     this.heartbeatAt = const Value.absent(),
-    this.attempt = const Value.absent(),
     this.statsJson = const Value.absent(),
     this.errorMessage = const Value.absent(),
-    this.logPath = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SyncRunsCompanion.insert({
@@ -7065,10 +6624,8 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
     required int startedAt,
     this.finishedAt = const Value.absent(),
     this.heartbeatAt = const Value.absent(),
-    this.attempt = const Value.absent(),
     this.statsJson = const Value.absent(),
     this.errorMessage = const Value.absent(),
-    this.logPath = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        pairId = Value(pairId),
@@ -7083,10 +6640,8 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
     Expression<int>? startedAt,
     Expression<int>? finishedAt,
     Expression<int>? heartbeatAt,
-    Expression<int>? attempt,
     Expression<String>? statsJson,
     Expression<String>? errorMessage,
-    Expression<String>? logPath,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -7099,10 +6654,8 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
       if (startedAt != null) 'started_at': startedAt,
       if (finishedAt != null) 'finished_at': finishedAt,
       if (heartbeatAt != null) 'heartbeat_at': heartbeatAt,
-      if (attempt != null) 'attempt': attempt,
       if (statsJson != null) 'stats_json': statsJson,
       if (errorMessage != null) 'error_message': errorMessage,
-      if (logPath != null) 'log_path': logPath,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -7117,10 +6670,8 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
     Value<int>? startedAt,
     Value<int?>? finishedAt,
     Value<int?>? heartbeatAt,
-    Value<int>? attempt,
     Value<String>? statsJson,
     Value<String?>? errorMessage,
-    Value<String?>? logPath,
     Value<int>? rowid,
   }) {
     return SyncRunsCompanion(
@@ -7133,10 +6684,8 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
       startedAt: startedAt ?? this.startedAt,
       finishedAt: finishedAt ?? this.finishedAt,
       heartbeatAt: heartbeatAt ?? this.heartbeatAt,
-      attempt: attempt ?? this.attempt,
       statsJson: statsJson ?? this.statsJson,
       errorMessage: errorMessage ?? this.errorMessage,
-      logPath: logPath ?? this.logPath,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -7171,17 +6720,11 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
     if (heartbeatAt.present) {
       map['heartbeat_at'] = Variable<int>(heartbeatAt.value);
     }
-    if (attempt.present) {
-      map['attempt'] = Variable<int>(attempt.value);
-    }
     if (statsJson.present) {
       map['stats_json'] = Variable<String>(statsJson.value);
     }
     if (errorMessage.present) {
       map['error_message'] = Variable<String>(errorMessage.value);
-    }
-    if (logPath.present) {
-      map['log_path'] = Variable<String>(logPath.value);
     }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
@@ -7201,10 +6744,8 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRunRecord> {
           ..write('startedAt: $startedAt, ')
           ..write('finishedAt: $finishedAt, ')
           ..write('heartbeatAt: $heartbeatAt, ')
-          ..write('attempt: $attempt, ')
           ..write('statsJson: $statsJson, ')
           ..write('errorMessage: $errorMessage, ')
-          ..write('logPath: $logPath, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7265,18 +6806,6 @@ class $SyncConflictsTable extends SyncConflicts
     requiredDuringInsert: false,
     defaultValue: const Constant('{}'),
   );
-  static const VerificationMeta _remoteMetaJsonMeta = const VerificationMeta(
-    'remoteMetaJson',
-  );
-  @override
-  late final GeneratedColumn<String> remoteMetaJson = GeneratedColumn<String>(
-    'remote_meta_json',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('{}'),
-  );
   static const VerificationMeta _resolutionMeta = const VerificationMeta(
     'resolution',
   );
@@ -7307,7 +6836,6 @@ class $SyncConflictsTable extends SyncConflicts
     runId,
     path,
     localMetaJson,
-    remoteMetaJson,
     resolution,
     resolvedAt,
   ];
@@ -7361,15 +6889,6 @@ class $SyncConflictsTable extends SyncConflicts
         ),
       );
     }
-    if (data.containsKey('remote_meta_json')) {
-      context.handle(
-        _remoteMetaJsonMeta,
-        remoteMetaJson.isAcceptableOrUnknown(
-          data['remote_meta_json']!,
-          _remoteMetaJsonMeta,
-        ),
-      );
-    }
     if (data.containsKey('resolution')) {
       context.handle(
         _resolutionMeta,
@@ -7411,10 +6930,6 @@ class $SyncConflictsTable extends SyncConflicts
         DriftSqlType.string,
         data['${effectivePrefix}local_meta_json'],
       )!,
-      remoteMetaJson: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}remote_meta_json'],
-      )!,
       resolution: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}resolution'],
@@ -7439,7 +6954,6 @@ class SyncConflictRecord extends DataClass
   final String runId;
   final String path;
   final String localMetaJson;
-  final String remoteMetaJson;
   final String resolution;
   final int? resolvedAt;
   const SyncConflictRecord({
@@ -7448,7 +6962,6 @@ class SyncConflictRecord extends DataClass
     required this.runId,
     required this.path,
     required this.localMetaJson,
-    required this.remoteMetaJson,
     required this.resolution,
     this.resolvedAt,
   });
@@ -7460,7 +6973,6 @@ class SyncConflictRecord extends DataClass
     map['run_id'] = Variable<String>(runId);
     map['path'] = Variable<String>(path);
     map['local_meta_json'] = Variable<String>(localMetaJson);
-    map['remote_meta_json'] = Variable<String>(remoteMetaJson);
     map['resolution'] = Variable<String>(resolution);
     if (!nullToAbsent || resolvedAt != null) {
       map['resolved_at'] = Variable<int>(resolvedAt);
@@ -7475,7 +6987,6 @@ class SyncConflictRecord extends DataClass
       runId: Value(runId),
       path: Value(path),
       localMetaJson: Value(localMetaJson),
-      remoteMetaJson: Value(remoteMetaJson),
       resolution: Value(resolution),
       resolvedAt: resolvedAt == null && nullToAbsent
           ? const Value.absent()
@@ -7494,7 +7005,6 @@ class SyncConflictRecord extends DataClass
       runId: serializer.fromJson<String>(json['runId']),
       path: serializer.fromJson<String>(json['path']),
       localMetaJson: serializer.fromJson<String>(json['localMetaJson']),
-      remoteMetaJson: serializer.fromJson<String>(json['remoteMetaJson']),
       resolution: serializer.fromJson<String>(json['resolution']),
       resolvedAt: serializer.fromJson<int?>(json['resolvedAt']),
     );
@@ -7508,7 +7018,6 @@ class SyncConflictRecord extends DataClass
       'runId': serializer.toJson<String>(runId),
       'path': serializer.toJson<String>(path),
       'localMetaJson': serializer.toJson<String>(localMetaJson),
-      'remoteMetaJson': serializer.toJson<String>(remoteMetaJson),
       'resolution': serializer.toJson<String>(resolution),
       'resolvedAt': serializer.toJson<int?>(resolvedAt),
     };
@@ -7520,7 +7029,6 @@ class SyncConflictRecord extends DataClass
     String? runId,
     String? path,
     String? localMetaJson,
-    String? remoteMetaJson,
     String? resolution,
     Value<int?> resolvedAt = const Value.absent(),
   }) => SyncConflictRecord(
@@ -7529,7 +7037,6 @@ class SyncConflictRecord extends DataClass
     runId: runId ?? this.runId,
     path: path ?? this.path,
     localMetaJson: localMetaJson ?? this.localMetaJson,
-    remoteMetaJson: remoteMetaJson ?? this.remoteMetaJson,
     resolution: resolution ?? this.resolution,
     resolvedAt: resolvedAt.present ? resolvedAt.value : this.resolvedAt,
   );
@@ -7542,9 +7049,6 @@ class SyncConflictRecord extends DataClass
       localMetaJson: data.localMetaJson.present
           ? data.localMetaJson.value
           : this.localMetaJson,
-      remoteMetaJson: data.remoteMetaJson.present
-          ? data.remoteMetaJson.value
-          : this.remoteMetaJson,
       resolution: data.resolution.present
           ? data.resolution.value
           : this.resolution,
@@ -7562,7 +7066,6 @@ class SyncConflictRecord extends DataClass
           ..write('runId: $runId, ')
           ..write('path: $path, ')
           ..write('localMetaJson: $localMetaJson, ')
-          ..write('remoteMetaJson: $remoteMetaJson, ')
           ..write('resolution: $resolution, ')
           ..write('resolvedAt: $resolvedAt')
           ..write(')'))
@@ -7576,7 +7079,6 @@ class SyncConflictRecord extends DataClass
     runId,
     path,
     localMetaJson,
-    remoteMetaJson,
     resolution,
     resolvedAt,
   );
@@ -7589,7 +7091,6 @@ class SyncConflictRecord extends DataClass
           other.runId == this.runId &&
           other.path == this.path &&
           other.localMetaJson == this.localMetaJson &&
-          other.remoteMetaJson == this.remoteMetaJson &&
           other.resolution == this.resolution &&
           other.resolvedAt == this.resolvedAt);
 }
@@ -7600,7 +7101,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
   final Value<String> runId;
   final Value<String> path;
   final Value<String> localMetaJson;
-  final Value<String> remoteMetaJson;
   final Value<String> resolution;
   final Value<int?> resolvedAt;
   final Value<int> rowid;
@@ -7610,7 +7110,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
     this.runId = const Value.absent(),
     this.path = const Value.absent(),
     this.localMetaJson = const Value.absent(),
-    this.remoteMetaJson = const Value.absent(),
     this.resolution = const Value.absent(),
     this.resolvedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -7621,7 +7120,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
     required String runId,
     required String path,
     this.localMetaJson = const Value.absent(),
-    this.remoteMetaJson = const Value.absent(),
     this.resolution = const Value.absent(),
     this.resolvedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -7635,7 +7133,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
     Expression<String>? runId,
     Expression<String>? path,
     Expression<String>? localMetaJson,
-    Expression<String>? remoteMetaJson,
     Expression<String>? resolution,
     Expression<int>? resolvedAt,
     Expression<int>? rowid,
@@ -7646,7 +7143,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
       if (runId != null) 'run_id': runId,
       if (path != null) 'path': path,
       if (localMetaJson != null) 'local_meta_json': localMetaJson,
-      if (remoteMetaJson != null) 'remote_meta_json': remoteMetaJson,
       if (resolution != null) 'resolution': resolution,
       if (resolvedAt != null) 'resolved_at': resolvedAt,
       if (rowid != null) 'rowid': rowid,
@@ -7659,7 +7155,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
     Value<String>? runId,
     Value<String>? path,
     Value<String>? localMetaJson,
-    Value<String>? remoteMetaJson,
     Value<String>? resolution,
     Value<int?>? resolvedAt,
     Value<int>? rowid,
@@ -7670,7 +7165,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
       runId: runId ?? this.runId,
       path: path ?? this.path,
       localMetaJson: localMetaJson ?? this.localMetaJson,
-      remoteMetaJson: remoteMetaJson ?? this.remoteMetaJson,
       resolution: resolution ?? this.resolution,
       resolvedAt: resolvedAt ?? this.resolvedAt,
       rowid: rowid ?? this.rowid,
@@ -7695,9 +7189,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
     if (localMetaJson.present) {
       map['local_meta_json'] = Variable<String>(localMetaJson.value);
     }
-    if (remoteMetaJson.present) {
-      map['remote_meta_json'] = Variable<String>(remoteMetaJson.value);
-    }
     if (resolution.present) {
       map['resolution'] = Variable<String>(resolution.value);
     }
@@ -7718,7 +7209,6 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRecord> {
           ..write('runId: $runId, ')
           ..write('path: $path, ')
           ..write('localMetaJson: $localMetaJson, ')
-          ..write('remoteMetaJson: $remoteMetaJson, ')
           ..write('resolution: $resolution, ')
           ..write('resolvedAt: $resolvedAt, ')
           ..write('rowid: $rowid')
@@ -8248,23 +7738,9 @@ typedef $$AppPreferencesTableProcessedTableManager =
       PrefetchHooks Function()
     >;
 typedef $$SyncSessionsTableCreateCompanionBuilder =
-    SyncSessionsCompanion Function({
-      Value<int> id,
-      required String serverUrl,
-      Value<String?> token,
-      Value<String?> userId,
-      Value<String?> email,
-      Value<int?> expiresAt,
-    });
+    SyncSessionsCompanion Function({Value<int> id, required String serverUrl});
 typedef $$SyncSessionsTableUpdateCompanionBuilder =
-    SyncSessionsCompanion Function({
-      Value<int> id,
-      Value<String> serverUrl,
-      Value<String?> token,
-      Value<String?> userId,
-      Value<String?> email,
-      Value<int?> expiresAt,
-    });
+    SyncSessionsCompanion Function({Value<int> id, Value<String> serverUrl});
 
 class $$SyncSessionsTableFilterComposer
     extends Composer<_$AppDatabase, $SyncSessionsTable> {
@@ -8282,26 +7758,6 @@ class $$SyncSessionsTableFilterComposer
 
   ColumnFilters<String> get serverUrl => $composableBuilder(
     column: $table.serverUrl,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get token => $composableBuilder(
-    column: $table.token,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get userId => $composableBuilder(
-    column: $table.userId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get email => $composableBuilder(
-    column: $table.email,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get expiresAt => $composableBuilder(
-    column: $table.expiresAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8324,26 +7780,6 @@ class $$SyncSessionsTableOrderingComposer
     column: $table.serverUrl,
     builder: (column) => ColumnOrderings(column),
   );
-
-  ColumnOrderings<String> get token => $composableBuilder(
-    column: $table.token,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get userId => $composableBuilder(
-    column: $table.userId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get email => $composableBuilder(
-    column: $table.email,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get expiresAt => $composableBuilder(
-    column: $table.expiresAt,
-    builder: (column) => ColumnOrderings(column),
-  );
 }
 
 class $$SyncSessionsTableAnnotationComposer
@@ -8360,18 +7796,6 @@ class $$SyncSessionsTableAnnotationComposer
 
   GeneratedColumn<String> get serverUrl =>
       $composableBuilder(column: $table.serverUrl, builder: (column) => column);
-
-  GeneratedColumn<String> get token =>
-      $composableBuilder(column: $table.token, builder: (column) => column);
-
-  GeneratedColumn<String> get userId =>
-      $composableBuilder(column: $table.userId, builder: (column) => column);
-
-  GeneratedColumn<String> get email =>
-      $composableBuilder(column: $table.email, builder: (column) => column);
-
-  GeneratedColumn<int> get expiresAt =>
-      $composableBuilder(column: $table.expiresAt, builder: (column) => column);
 }
 
 class $$SyncSessionsTableTableManager
@@ -8403,38 +7827,14 @@ class $$SyncSessionsTableTableManager
               $$SyncSessionsTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$SyncSessionsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<int> id = const Value.absent(),
-                Value<String> serverUrl = const Value.absent(),
-                Value<String?> token = const Value.absent(),
-                Value<String?> userId = const Value.absent(),
-                Value<String?> email = const Value.absent(),
-                Value<int?> expiresAt = const Value.absent(),
-              }) => SyncSessionsCompanion(
-                id: id,
-                serverUrl: serverUrl,
-                token: token,
-                userId: userId,
-                email: email,
-                expiresAt: expiresAt,
-              ),
-          createCompanionCallback:
-              ({
-                Value<int> id = const Value.absent(),
-                required String serverUrl,
-                Value<String?> token = const Value.absent(),
-                Value<String?> userId = const Value.absent(),
-                Value<String?> email = const Value.absent(),
-                Value<int?> expiresAt = const Value.absent(),
-              }) => SyncSessionsCompanion.insert(
-                id: id,
-                serverUrl: serverUrl,
-                token: token,
-                userId: userId,
-                email: email,
-                expiresAt: expiresAt,
-              ),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<String> serverUrl = const Value.absent(),
+          }) => SyncSessionsCompanion(id: id, serverUrl: serverUrl),
+          createCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            required String serverUrl,
+          }) => SyncSessionsCompanion.insert(id: id, serverUrl: serverUrl),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
@@ -9964,7 +9364,6 @@ typedef $$ConnectionsTableCreateCompanionBuilder =
       required String provider,
       required String displayName,
       required String rcloneConfig,
-      Value<String?> refreshToken,
       Value<int?> tokenExpiresAt,
       required int createdAt,
       required int updatedAt,
@@ -9976,7 +9375,6 @@ typedef $$ConnectionsTableUpdateCompanionBuilder =
       Value<String> provider,
       Value<String> displayName,
       Value<String> rcloneConfig,
-      Value<String?> refreshToken,
       Value<int?> tokenExpiresAt,
       Value<int> createdAt,
       Value<int> updatedAt,
@@ -10009,11 +9407,6 @@ class $$ConnectionsTableFilterComposer
 
   ColumnFilters<String> get rcloneConfig => $composableBuilder(
     column: $table.rcloneConfig,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get refreshToken => $composableBuilder(
-    column: $table.refreshToken,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10062,11 +9455,6 @@ class $$ConnectionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get refreshToken => $composableBuilder(
-    column: $table.refreshToken,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<int> get tokenExpiresAt => $composableBuilder(
     column: $table.tokenExpiresAt,
     builder: (column) => ColumnOrderings(column),
@@ -10105,11 +9493,6 @@ class $$ConnectionsTableAnnotationComposer
 
   GeneratedColumn<String> get rcloneConfig => $composableBuilder(
     column: $table.rcloneConfig,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get refreshToken => $composableBuilder(
-    column: $table.refreshToken,
     builder: (column) => column,
   );
 
@@ -10160,7 +9543,6 @@ class $$ConnectionsTableTableManager
                 Value<String> provider = const Value.absent(),
                 Value<String> displayName = const Value.absent(),
                 Value<String> rcloneConfig = const Value.absent(),
-                Value<String?> refreshToken = const Value.absent(),
                 Value<int?> tokenExpiresAt = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
@@ -10170,7 +9552,6 @@ class $$ConnectionsTableTableManager
                 provider: provider,
                 displayName: displayName,
                 rcloneConfig: rcloneConfig,
-                refreshToken: refreshToken,
                 tokenExpiresAt: tokenExpiresAt,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -10182,7 +9563,6 @@ class $$ConnectionsTableTableManager
                 required String provider,
                 required String displayName,
                 required String rcloneConfig,
-                Value<String?> refreshToken = const Value.absent(),
                 Value<int?> tokenExpiresAt = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
@@ -10192,7 +9572,6 @@ class $$ConnectionsTableTableManager
                 provider: provider,
                 displayName: displayName,
                 rcloneConfig: rcloneConfig,
-                refreshToken: refreshToken,
                 tokenExpiresAt: tokenExpiresAt,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -10241,7 +9620,6 @@ typedef $$SyncPairsTableCreateCompanionBuilder = SyncPairsCompanion Function({
   Value<String> mode,
   Value<bool> enabled,
   Value<bool> includeSourceFolder,
-  Value<String> destinationPrefix,
   Value<String> filtersJson,
   Value<String> scheduleType,
   Value<int> intervalMinutes,
@@ -10254,7 +9632,6 @@ typedef $$SyncPairsTableCreateCompanionBuilder = SyncPairsCompanion Function({
   Value<String> trashPath,
   Value<int> trashRetentionDays,
   Value<String> encryptionMode,
-  Value<String?> cryptKeyId,
   Value<String> networkConstraint,
   Value<bool> batteryAware,
   Value<bool> chargingOnly,
@@ -10275,7 +9652,6 @@ typedef $$SyncPairsTableUpdateCompanionBuilder = SyncPairsCompanion Function({
   Value<String> mode,
   Value<bool> enabled,
   Value<bool> includeSourceFolder,
-  Value<String> destinationPrefix,
   Value<String> filtersJson,
   Value<String> scheduleType,
   Value<int> intervalMinutes,
@@ -10288,7 +9664,6 @@ typedef $$SyncPairsTableUpdateCompanionBuilder = SyncPairsCompanion Function({
   Value<String> trashPath,
   Value<int> trashRetentionDays,
   Value<String> encryptionMode,
-  Value<String?> cryptKeyId,
   Value<String> networkConstraint,
   Value<bool> batteryAware,
   Value<bool> chargingOnly,
@@ -10350,11 +9725,6 @@ class $$SyncPairsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get destinationPrefix => $composableBuilder(
-    column: $table.destinationPrefix,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnFilters<String> get filtersJson => $composableBuilder(
     column: $table.filtersJson,
     builder: (column) => ColumnFilters(column),
@@ -10412,11 +9782,6 @@ class $$SyncPairsTableFilterComposer
 
   ColumnFilters<String> get encryptionMode => $composableBuilder(
     column: $table.encryptionMode,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get cryptKeyId => $composableBuilder(
-    column: $table.cryptKeyId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10515,11 +9880,6 @@ class $$SyncPairsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get destinationPrefix => $composableBuilder(
-    column: $table.destinationPrefix,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get filtersJson => $composableBuilder(
     column: $table.filtersJson,
     builder: (column) => ColumnOrderings(column),
@@ -10577,11 +9937,6 @@ class $$SyncPairsTableOrderingComposer
 
   ColumnOrderings<String> get encryptionMode => $composableBuilder(
     column: $table.encryptionMode,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get cryptKeyId => $composableBuilder(
-    column: $table.cryptKeyId,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -10672,11 +10027,6 @@ class $$SyncPairsTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get destinationPrefix => $composableBuilder(
-    column: $table.destinationPrefix,
-    builder: (column) => column,
-  );
-
   GeneratedColumn<String> get filtersJson => $composableBuilder(
     column: $table.filtersJson,
     builder: (column) => column,
@@ -10732,11 +10082,6 @@ class $$SyncPairsTableAnnotationComposer
 
   GeneratedColumn<String> get encryptionMode => $composableBuilder(
     column: $table.encryptionMode,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get cryptKeyId => $composableBuilder(
-    column: $table.cryptKeyId,
     builder: (column) => column,
   );
 
@@ -10817,7 +10162,6 @@ class $$SyncPairsTableTableManager
                 Value<String> mode = const Value.absent(),
                 Value<bool> enabled = const Value.absent(),
                 Value<bool> includeSourceFolder = const Value.absent(),
-                Value<String> destinationPrefix = const Value.absent(),
                 Value<String> filtersJson = const Value.absent(),
                 Value<String> scheduleType = const Value.absent(),
                 Value<int> intervalMinutes = const Value.absent(),
@@ -10830,7 +10174,6 @@ class $$SyncPairsTableTableManager
                 Value<String> trashPath = const Value.absent(),
                 Value<int> trashRetentionDays = const Value.absent(),
                 Value<String> encryptionMode = const Value.absent(),
-                Value<String?> cryptKeyId = const Value.absent(),
                 Value<String> networkConstraint = const Value.absent(),
                 Value<bool> batteryAware = const Value.absent(),
                 Value<bool> chargingOnly = const Value.absent(),
@@ -10850,7 +10193,6 @@ class $$SyncPairsTableTableManager
                 mode: mode,
                 enabled: enabled,
                 includeSourceFolder: includeSourceFolder,
-                destinationPrefix: destinationPrefix,
                 filtersJson: filtersJson,
                 scheduleType: scheduleType,
                 intervalMinutes: intervalMinutes,
@@ -10863,7 +10205,6 @@ class $$SyncPairsTableTableManager
                 trashPath: trashPath,
                 trashRetentionDays: trashRetentionDays,
                 encryptionMode: encryptionMode,
-                cryptKeyId: cryptKeyId,
                 networkConstraint: networkConstraint,
                 batteryAware: batteryAware,
                 chargingOnly: chargingOnly,
@@ -10885,7 +10226,6 @@ class $$SyncPairsTableTableManager
                 Value<String> mode = const Value.absent(),
                 Value<bool> enabled = const Value.absent(),
                 Value<bool> includeSourceFolder = const Value.absent(),
-                Value<String> destinationPrefix = const Value.absent(),
                 Value<String> filtersJson = const Value.absent(),
                 Value<String> scheduleType = const Value.absent(),
                 Value<int> intervalMinutes = const Value.absent(),
@@ -10898,7 +10238,6 @@ class $$SyncPairsTableTableManager
                 Value<String> trashPath = const Value.absent(),
                 Value<int> trashRetentionDays = const Value.absent(),
                 Value<String> encryptionMode = const Value.absent(),
-                Value<String?> cryptKeyId = const Value.absent(),
                 Value<String> networkConstraint = const Value.absent(),
                 Value<bool> batteryAware = const Value.absent(),
                 Value<bool> chargingOnly = const Value.absent(),
@@ -10918,7 +10257,6 @@ class $$SyncPairsTableTableManager
                 mode: mode,
                 enabled: enabled,
                 includeSourceFolder: includeSourceFolder,
-                destinationPrefix: destinationPrefix,
                 filtersJson: filtersJson,
                 scheduleType: scheduleType,
                 intervalMinutes: intervalMinutes,
@@ -10931,7 +10269,6 @@ class $$SyncPairsTableTableManager
                 trashPath: trashPath,
                 trashRetentionDays: trashRetentionDays,
                 encryptionMode: encryptionMode,
-                cryptKeyId: cryptKeyId,
                 networkConstraint: networkConstraint,
                 batteryAware: batteryAware,
                 chargingOnly: chargingOnly,
@@ -11155,10 +10492,8 @@ typedef $$SyncRunsTableCreateCompanionBuilder = SyncRunsCompanion Function({
   required int startedAt,
   Value<int?> finishedAt,
   Value<int?> heartbeatAt,
-  Value<int> attempt,
   Value<String> statsJson,
   Value<String?> errorMessage,
-  Value<String?> logPath,
   Value<int> rowid,
 });
 typedef $$SyncRunsTableUpdateCompanionBuilder = SyncRunsCompanion Function({
@@ -11171,10 +10506,8 @@ typedef $$SyncRunsTableUpdateCompanionBuilder = SyncRunsCompanion Function({
   Value<int> startedAt,
   Value<int?> finishedAt,
   Value<int?> heartbeatAt,
-  Value<int> attempt,
   Value<String> statsJson,
   Value<String?> errorMessage,
-  Value<String?> logPath,
   Value<int> rowid,
 });
 
@@ -11232,11 +10565,6 @@ class $$SyncRunsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get attempt => $composableBuilder(
-    column: $table.attempt,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnFilters<String> get statsJson => $composableBuilder(
     column: $table.statsJson,
     builder: (column) => ColumnFilters(column),
@@ -11244,11 +10572,6 @@ class $$SyncRunsTableFilterComposer
 
   ColumnFilters<String> get errorMessage => $composableBuilder(
     column: $table.errorMessage,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get logPath => $composableBuilder(
-    column: $table.logPath,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -11307,11 +10630,6 @@ class $$SyncRunsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get attempt => $composableBuilder(
-    column: $table.attempt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get statsJson => $composableBuilder(
     column: $table.statsJson,
     builder: (column) => ColumnOrderings(column),
@@ -11319,11 +10637,6 @@ class $$SyncRunsTableOrderingComposer
 
   ColumnOrderings<String> get errorMessage => $composableBuilder(
     column: $table.errorMessage,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get logPath => $composableBuilder(
-    column: $table.logPath,
     builder: (column) => ColumnOrderings(column),
   );
 }
@@ -11370,9 +10683,6 @@ class $$SyncRunsTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<int> get attempt =>
-      $composableBuilder(column: $table.attempt, builder: (column) => column);
-
   GeneratedColumn<String> get statsJson =>
       $composableBuilder(column: $table.statsJson, builder: (column) => column);
 
@@ -11380,9 +10690,6 @@ class $$SyncRunsTableAnnotationComposer
     column: $table.errorMessage,
     builder: (column) => column,
   );
-
-  GeneratedColumn<String> get logPath =>
-      $composableBuilder(column: $table.logPath, builder: (column) => column);
 }
 
 class $$SyncRunsTableTableManager
@@ -11425,10 +10732,8 @@ class $$SyncRunsTableTableManager
                 Value<int> startedAt = const Value.absent(),
                 Value<int?> finishedAt = const Value.absent(),
                 Value<int?> heartbeatAt = const Value.absent(),
-                Value<int> attempt = const Value.absent(),
                 Value<String> statsJson = const Value.absent(),
                 Value<String?> errorMessage = const Value.absent(),
-                Value<String?> logPath = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SyncRunsCompanion(
                 id: id,
@@ -11440,10 +10745,8 @@ class $$SyncRunsTableTableManager
                 startedAt: startedAt,
                 finishedAt: finishedAt,
                 heartbeatAt: heartbeatAt,
-                attempt: attempt,
                 statsJson: statsJson,
                 errorMessage: errorMessage,
-                logPath: logPath,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -11457,10 +10760,8 @@ class $$SyncRunsTableTableManager
                 required int startedAt,
                 Value<int?> finishedAt = const Value.absent(),
                 Value<int?> heartbeatAt = const Value.absent(),
-                Value<int> attempt = const Value.absent(),
                 Value<String> statsJson = const Value.absent(),
                 Value<String?> errorMessage = const Value.absent(),
-                Value<String?> logPath = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SyncRunsCompanion.insert(
                 id: id,
@@ -11472,10 +10773,8 @@ class $$SyncRunsTableTableManager
                 startedAt: startedAt,
                 finishedAt: finishedAt,
                 heartbeatAt: heartbeatAt,
-                attempt: attempt,
                 statsJson: statsJson,
                 errorMessage: errorMessage,
-                logPath: logPath,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -11519,7 +10818,6 @@ typedef $$SyncConflictsTableCreateCompanionBuilder =
       required String runId,
       required String path,
       Value<String> localMetaJson,
-      Value<String> remoteMetaJson,
       Value<String> resolution,
       Value<int?> resolvedAt,
       Value<int> rowid,
@@ -11531,7 +10829,6 @@ typedef $$SyncConflictsTableUpdateCompanionBuilder =
       Value<String> runId,
       Value<String> path,
       Value<String> localMetaJson,
-      Value<String> remoteMetaJson,
       Value<String> resolution,
       Value<int?> resolvedAt,
       Value<int> rowid,
@@ -11568,11 +10865,6 @@ class $$SyncConflictsTableFilterComposer
 
   ColumnFilters<String> get localMetaJson => $composableBuilder(
     column: $table.localMetaJson,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get remoteMetaJson => $composableBuilder(
-    column: $table.remoteMetaJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -11621,11 +10913,6 @@ class $$SyncConflictsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get remoteMetaJson => $composableBuilder(
-    column: $table.remoteMetaJson,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get resolution => $composableBuilder(
     column: $table.resolution,
     builder: (column) => ColumnOrderings(column),
@@ -11660,11 +10947,6 @@ class $$SyncConflictsTableAnnotationComposer
 
   GeneratedColumn<String> get localMetaJson => $composableBuilder(
     column: $table.localMetaJson,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get remoteMetaJson => $composableBuilder(
-    column: $table.remoteMetaJson,
     builder: (column) => column,
   );
 
@@ -11719,7 +11001,6 @@ class $$SyncConflictsTableTableManager
                 Value<String> runId = const Value.absent(),
                 Value<String> path = const Value.absent(),
                 Value<String> localMetaJson = const Value.absent(),
-                Value<String> remoteMetaJson = const Value.absent(),
                 Value<String> resolution = const Value.absent(),
                 Value<int?> resolvedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -11729,7 +11010,6 @@ class $$SyncConflictsTableTableManager
                 runId: runId,
                 path: path,
                 localMetaJson: localMetaJson,
-                remoteMetaJson: remoteMetaJson,
                 resolution: resolution,
                 resolvedAt: resolvedAt,
                 rowid: rowid,
@@ -11741,7 +11021,6 @@ class $$SyncConflictsTableTableManager
                 required String runId,
                 required String path,
                 Value<String> localMetaJson = const Value.absent(),
-                Value<String> remoteMetaJson = const Value.absent(),
                 Value<String> resolution = const Value.absent(),
                 Value<int?> resolvedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -11751,7 +11030,6 @@ class $$SyncConflictsTableTableManager
                 runId: runId,
                 path: path,
                 localMetaJson: localMetaJson,
-                remoteMetaJson: remoteMetaJson,
                 resolution: resolution,
                 resolvedAt: resolvedAt,
                 rowid: rowid,

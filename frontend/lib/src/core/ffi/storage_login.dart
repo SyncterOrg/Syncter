@@ -21,8 +21,7 @@ const storageLoginDisplayKeys = <String>{
 /// token names the login in the engine's key store; it is not a secret.
 const storageLoginTokenKey = 'loginToken';
 
-/// The login token in [stored], or null when the row holds no login (an old
-/// row whose secrets were removed, or a row that was never registered).
+/// The login token in [stored], or null when the row holds no login.
 String? storageLoginTokenOf(String? stored) {
   final decoded = _decodeMap(stored);
   final token = decoded?[storageLoginTokenKey];
@@ -52,22 +51,6 @@ String storedLoginConfigJson({
       if (storageLoginDisplayKeys.contains(entry.key)) entry.key: entry.value,
     storageLoginTokenKey: token,
   };
-  return jsonEncode(kept);
-}
-
-/// [stored] with every secret removed. Keeps the display fields and the token.
-/// Safe to run on a row that is already clean.
-String purgedStoredLoginConfig(String? stored) {
-  final decoded = _decodeMap(stored);
-  if (decoded == null) return '{}';
-  final kept = <String, Object?>{};
-  for (final entry in decoded.entries) {
-    if (entry.value == null) continue;
-    if (storageLoginDisplayKeys.contains(entry.key) ||
-        entry.key == storageLoginTokenKey) {
-      kept[entry.key] = entry.value;
-    }
-  }
   return jsonEncode(kept);
 }
 

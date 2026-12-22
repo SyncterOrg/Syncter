@@ -644,7 +644,7 @@ func TestPairListingShowsStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := st.SaveSyncConflict(store.SyncConflict{ID: "conf1", PairID: "pairstat1", RunID: "run-x",
-		Path: "clash.txt", LocalMetaJSON: "{}", RemoteMetaJSON: "{}"}); err != nil {
+		Path: "clash.txt", LocalMetaJSON: "{}"}); err != nil {
 		t.Fatalf("conflict: %v", err)
 	}
 	st.Close()

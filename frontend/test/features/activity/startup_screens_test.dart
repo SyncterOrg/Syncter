@@ -129,6 +129,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a database with an older schema says that it cannot open', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      StartupErrorView(error: const OlderDatabaseException(), onRetry: () {}),
+      size: const Size(320, 640),
+      textScale: 1.3,
+    );
+
+    expect(
+      find.text(
+        'This version of Syncter cannot open the data on this device. '
+        'Your data has not been changed.',
+      ),
+      findsOneWidget,
+    );
+    expectNoEllipsizedText(tester, context: 'older database 320/1.3x');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('startup error fits at 320 px with 1.3x text', (tester) async {
     await _pump(
       tester,
