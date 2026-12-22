@@ -119,12 +119,18 @@ func callRefusal(name string) string {
 		return "Use: syncter account sign-in --with <provider>"
 	case "TransfersList":
 		return ""
+	case "TransfersAddRestore":
+		return "Use: syncter files restore <backup-item> <folder-location>"
+	case "TransfersAddSync":
+		return "Use: syncter pair run <pair>"
+	case "TransfersAdd", "TransfersAddUpload", "TransfersAddDownload":
+		return "Use: syncter files copy, move, upload or download"
 	case "WebDAVStart", "DriveStart", "DriveMount", "DriveStop",
 		"AccountPasskeyRegisterBegin", "AccountPasskeyUnlockBegin", "AccountSignInPasskeyBegin":
 		return "Use the Syncter app."
 	}
 	if strings.HasPrefix(name, "Transfers") {
-		return "The transfer list runs in the Syncter app; change it there."
+		return "Use: syncter files transfers"
 	}
 	return ""
 }
