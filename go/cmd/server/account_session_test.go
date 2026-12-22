@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v4"
+	"gorm.io/gorm"
 )
 
 // sessionTestDevice holds the client side of one device: its Ed25519 signing key
@@ -375,6 +376,58 @@ func TestSessionRefreshLifecycle(t *testing.T) {
 	accountTestExpectStatus(t, last, http.StatusUnauthorized)
 	if accountTestMap(t, last)["code"] != "session_ended" {
 		t.Fatalf("refresh after session ended: %s", last.Body.String())
+	}
+}
+
+// Two programs of one device renew with the same token, and the second one reads the
+// device before the first one has written its new token. Both go on.
+func TestTwoRenewalsAtTheSameTimeBothGoOn(t *testing.T) {
+	s := newAccountTestServer(t)
+	device := newSessionTestDevice(t, "Laptop")
+	session := s.signUpForTest(t, "same-time@example.com", device, sessionTestSignInKey(t))
+	deviceID, token := sessionDeviceID(t, session), sessionString(t, session, "refreshToken")
+	var faster *httptest.ResponseRecorder
+	raced := false
+	if err := s.db.Callback().Update().Before("gorm:begin_transaction").Register("test:race", func(tx *gorm.DB) {
+		if raced || tx.Statement.Table != "devices" {
+			return
+		}
+		raced = true
+		faster = s.refreshForTest(t, deviceID, token, device)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	slower := s.refreshForTest(t, deviceID, token, device)
+	accountTestExpectStatus(t, faster, http.StatusOK)
+	accountTestExpectStatus(t, slower, http.StatusOK)
+	next := s.refreshForTest(t, deviceID, accountTestMap(t, faster)["refreshToken"].(string), device)
+	accountTestExpectStatus(t, next, http.StatusOK)
+}
+
+// A replaced token works for one minute, counted from its replacement. Using it does not
+// prolong that, and it never works for another device.
+func TestReplacedRefreshTokenWorksForOneMinute(t *testing.T) {
+	s := newAccountTestServer(t)
+	phone, laptop := newSessionTestDevice(t, "Phone"), newSessionTestDevice(t, "Laptop")
+	key := sessionTestSignInKey(t)
+	session := s.signUpForTest(t, "minute@example.com", phone, key)
+	s.confirmEmailForTest(t, sessionString(t, session, "accessToken"))
+	phoneID, old := sessionDeviceID(t, session), sessionString(t, session, "refreshToken")
+	other := s.loginForTest(t, "minute@example.com", laptop, key)
+	accountTestExpectStatus(t, s.refreshForTest(t, phoneID, old, phone), http.StatusOK)
+
+	stolen := s.refreshForTest(t, sessionDeviceID(t, other), old, laptop)
+	if code := accountTestMap(t, stolen)["code"]; code != "refresh_token_invalid" {
+		t.Fatalf("token of another device: %s", stolen.Body.String())
+	}
+	accountTestExpectStatus(t, s.refreshForTest(t, sessionDeviceID(t, other), sessionString(t, other, "refreshToken"), laptop), http.StatusOK)
+
+	s.ageReplacedRefreshTokens(t, phoneID, 55*time.Second)
+	accountTestExpectStatus(t, s.refreshForTest(t, phoneID, old, phone), http.StatusOK)
+	s.ageReplacedRefreshTokens(t, phoneID, 10*time.Second)
+	late := s.refreshForTest(t, phoneID, old, phone)
+	if code := accountTestMap(t, late)["code"]; late.Code != http.StatusUnauthorized || code != "session_ended" {
+		t.Fatalf("replaced token after 65 seconds: %d %s", late.Code, late.Body.String())
 	}
 }
 

@@ -45,8 +45,8 @@ func newDevice(t *testing.T) device {
 
 // lossyProxy sits between a device and the server. For the next few refresh
 // calls it lets the server rotate the token and then replaces the reply with a
-// 502, as a dropped connection would. The engine must retry inside the 30 s
-// reuse window.
+// 502, as a dropped connection would. The engine must retry inside the
+// minute in which the server still takes the replaced token.
 type lossyProxy struct {
 	srv     *httptest.Server
 	mu      sync.Mutex
@@ -294,7 +294,7 @@ func TestAccountEngineAgainstRealServer(t *testing.T) {
 	bDevice := status(t, b).DeviceID
 
 	// The reply to a refresh is lost after the server rotates the token. The
-	// engine retries with the old token inside the 30 s window and succeeds.
+	// engine retries with the old token inside that window and succeeds.
 	proxy.loseRefreshReplies(1)
 	exp, err := b.svc.RefreshSession()
 	must(t, err)

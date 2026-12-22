@@ -91,11 +91,14 @@ id; a token without one is refused as `Invalid token`.
   instances can share one database. Each challenge works once, and each refresh
   token is replaced on use. A refresh token stays valid for 30 days after its
   last use. Only hashes of refresh tokens and challenges are stored.
-- **Retries and reuse.** A token that was just replaced still works for 30
-  seconds, so a retry after a lost response gets a fresh pair. Using a replaced
-  token after that ends the device's session: its refresh tokens are cleared,
-  its access token fails with `session_ended`, and the device must sign in
-  again. Nothing is wiped and no alert is sent.
+- **Retries and reuse.** A token that was just replaced still works for one minute, for
+  the same device only. A retry after a lost response gets a fresh pair, and so does a
+  second program on the device that renews at the same moment. The minute counts from
+  the replacement, so using the token again does not prolong it, and every use needs the
+  device's signature like any other renewal. Using a replaced token after that ends the
+  device's session: its refresh tokens are cleared, its access token fails with
+  `session_ended`, and the device must sign in again. Nothing is wiped and no alert is
+  sent.
 - **Sign out this device.** `POST /api/v1/accounts/session/sign-out` ends the
   session of the device that calls it and deletes that device's copy of the key
   bundle. The device clears its own keys. It is not marked for wipe, and no keys

@@ -328,7 +328,7 @@ func TestRefreshRetriesTransientFailures(t *testing.T) {
 	mustOK(t, err)
 
 	// The reply is lost after the rotation. The retry uses the old token,
-	// which the server still accepts inside its 30 s window.
+	// which the server still accepts inside its window of one minute.
 	f.mu.Lock()
 	f.refreshLost = 1
 	f.mu.Unlock()
@@ -344,7 +344,7 @@ func TestRefreshRetriesTransientFailures(t *testing.T) {
 	}
 }
 
-func TestReplayedRefreshAfter30sEndsSession(t *testing.T) {
+func TestReplayedRefreshAfterAMinuteEndsSession(t *testing.T) {
 	f := newFakeServer(t)
 	a, _ := newTestDevice(t, f)
 	const email = "replay@example.com"
@@ -356,10 +356,10 @@ func TestReplayedRefreshAfter30sEndsSession(t *testing.T) {
 	_, err = a.RefreshSession()
 	mustOK(t, err)
 
-	// The old token is presented 31 s later: the server ends the session.
+	// The old token is presented 61 s later: the server ends the session.
 	f.mu.Lock()
 	clock := f.now
-	f.now = func() time.Time { return clock().Add(31 * time.Second) }
+	f.now = func() time.Time { return clock().Add(61 * time.Second) }
 	f.mu.Unlock()
 	st, err := a.loadState()
 	mustOK(t, err)

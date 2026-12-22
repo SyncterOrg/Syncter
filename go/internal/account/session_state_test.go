@@ -139,7 +139,7 @@ func TestLostRenewalReplyThenSleepKeepsTheKeys(t *testing.T) {
 		t.Fatal("the reply was not lost")
 	}
 	f.mu.Lock()
-	f.now = func() time.Time { return time.Now().Add(time.Minute) }
+	f.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
 	f.mu.Unlock()
 	_, err := a.RefreshSession()
 	mustErr(t, err, "session_ended")
@@ -222,7 +222,7 @@ func TestTwoProcessesKeepOneSession(t *testing.T) {
 	mustOK(t, daemon.saveState(st))
 
 	f.mu.Lock()
-	f.now = func() time.Time { return time.Now().Add(time.Minute) }
+	f.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
 	f.mu.Unlock()
 	_, err = app.RefreshSession()
 	mustOK(t, err)
@@ -245,7 +245,7 @@ func TestTwoProcessesRenewAtTheSameTime(t *testing.T) {
 	// Any token used twice ends the session.
 	f.mu.Lock()
 	var clock time.Duration
-	f.now = func() time.Time { clock += time.Minute; return time.Now().Add(clock) }
+	f.now = func() time.Time { clock += 2 * time.Minute; return time.Now().Add(clock) }
 	f.mu.Unlock()
 	errs := make(chan error, 2)
 	for _, s := range []*Service{app, daemon} {

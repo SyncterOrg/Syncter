@@ -451,7 +451,7 @@ func (f *fakeServer) refresh(w http.ResponseWriter, r *http.Request) {
 			fakeError(w, 401, "refresh_token_invalid", "Sign in again.")
 			return
 		}
-		if f.now().Sub(replacedAt) > 30*time.Second {
+		if f.now().Sub(replacedAt) > time.Minute {
 			d.refresh = ""
 			d.ended = true
 			fakeError(w, 401, "session_ended", "This session ended. Sign in again.")

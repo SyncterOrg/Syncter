@@ -21,9 +21,14 @@ const (
 	sessionRefreshTTL   = 30 * 24 * time.Hour
 	sessionChallengeTTL = 60 * time.Second
 
-	// sessionRefreshRetryWindow keeps a just-replaced refresh token working, so a
-	// retry after a lost response gets a fresh pair. Later reuse ends the session.
-	sessionRefreshRetryWindow = 30 * time.Second
+	// sessionRefreshRetryWindow keeps a just-replaced refresh token working for the
+	// device that held it. A retry after a lost response, or a second program of the
+	// device that renews at the same time, gets a fresh pair. Using the token does not
+	// prolong the window. Later reuse ends the session.
+	sessionRefreshRetryWindow = time.Minute
+	// sessionRefreshTries bounds how often a renewal starts again after another one of
+	// the same device was faster.
+	sessionRefreshTries = 5
 	// sessionRefreshHistoryMax bounds how many replaced refresh tokens a device
 	// keeps for reuse detection. Older tokens are refused without ending the session.
 	sessionRefreshHistoryMax = 64
@@ -356,8 +361,22 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	for range sessionRefreshTries {
+		if s.refreshDeviceSession(w, r, req) {
+			return
+		}
+	}
+	accountWriteError(w, http.StatusInternalServerError, "session_refresh_failed", "Failed to refresh session")
+}
+
+// refreshDeviceSession checks the renewal against the device as it is now, gives the
+// device a new token pair and writes the answer. It returns false, with nothing written,
+// when another renewal of the device came in between. The next try then finds the token
+// among the replaced ones.
+func (s *SyncServer) refreshDeviceSession(w http.ResponseWriter, r *http.Request, req sessionRefreshRequest) (answered bool) {
+	answered = true
 	var device Device
-	err = s.db.First(&device, "id = ?", req.DeviceID).Error
+	err := s.db.First(&device, "id = ?", req.DeviceID).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		accountWriteError(w, http.StatusInternalServerError, "session_check_failed", sessionCheckFailedMessage)
 		return
@@ -442,8 +461,8 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 	}
 	refreshExpiresAt := sessionRefreshExpiry(now, signedInAt, signInLimit)
 
-	// The update is conditional on the current hash, so two refreshes that race
-	// cannot both succeed.
+	// The update is conditional on the current hash, so of two refreshes that race one
+	// starts again with what the other one wrote.
 	result := s.db.Model(&Device{}).
 		Where("id = ? AND refresh_token_hash = ?", device.ID, device.RefreshTokenHash).
 		Updates(map[string]any{
@@ -458,8 +477,7 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if result.RowsAffected != 1 {
-		accountWriteError(w, http.StatusUnauthorized, "refresh_token_invalid", "Refresh token is invalid")
-		return
+		return false
 	}
 
 	accountWriteJSON(w, http.StatusOK, sessionRefreshResponse{
@@ -468,6 +486,7 @@ func (s *SyncServer) handleSessionRefresh(w http.ResponseWriter, r *http.Request
 		RefreshToken:          nextRefresh,
 		RefreshTokenExpiresAt: refreshExpiresAt.Unix(),
 	})
+	return
 }
 
 // handleSessionSignOut ends the session of the device in hand and deletes its

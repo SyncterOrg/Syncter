@@ -210,8 +210,8 @@ const sessionLockWait = 10 * time.Second
 
 // refresh renews this device's session. Another process that uses this vault renews
 // the same one, so only one of them does it at a time, with the token the other has
-// just saved. A renewal whose reply was lost is tried again inside the server's 30 s
-// reuse window. Without a connection nothing was sent, so nothing is waited for.
+// just saved. A renewal whose reply was lost is tried again inside the minute in which
+// the server still takes the replaced token. Without a connection nothing was sent, so nothing is waited for.
 func (s *Service) refresh(st *state) error {
 	if v := s.vaultOrNil(); v != nil {
 		defer vault.LockBeside(v.Path, "session", sessionLockWait)()
