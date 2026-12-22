@@ -239,17 +239,6 @@ func (rb *RcloneBackend) ListSnapshots(ctx context.Context) ([]string, error) {
 	return ids, err
 }
 
-// GetSnapshot returns the raw (encrypted) snapshot file.
-func (rb *RcloneBackend) GetSnapshot(ctx context.Context, snapshotID string) ([]byte, error) {
-	var data []byte
-	err := rb.Load(ctx, client_adapter.Handle{Type: client_adapter.SnapshotFile, Name: snapshotID}, 0, 0, func(rd io.Reader) error {
-		var err error
-		data, err = io.ReadAll(rd)
-		return err
-	})
-	return data, err
-}
-
 func (rb *RcloneBackend) SaveBlob(ctx context.Context, typ, name string, data io.Reader) error {
 	return rb.adapter.SaveBlob(ctx, rb.basePath, typ, name, data)
 }

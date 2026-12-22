@@ -228,8 +228,3 @@ func (rfs *RcloneFS) OpContext(ctx context.Context) context.Context {
 	}
 	return fs.CopyConfig(ctx, rfs.ctx)
 }
-
-// FullPath returns the full remote path
-func (rfs *RcloneFS) FullPath() string {
-	return rfs.remote + ":" + rfs.path
-}

@@ -20,9 +20,6 @@ func TestDataDirEnvOverride(t *testing.T) {
 	if got, want := VaultPath(), filepath.Join(dir, "syncter-vault.json"); got != want {
 		t.Fatalf("VaultPath() = %q, want %q", got, want)
 	}
-	if got, want := ControlPath(), filepath.Join(dir, "control.json"); got != want {
-		t.Fatalf("ControlPath() = %q, want %q", got, want)
-	}
 }
 
 func TestDataDirDarwinSecondCandidate(t *testing.T) {

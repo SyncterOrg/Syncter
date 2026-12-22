@@ -2251,29 +2251,6 @@ func syncTrashDir(destPath, trashPath, destRemote string) (string, error) {
 	return strings.TrimSpace(destRemote) + ":" + path.Join(trashRoot, base), nil
 }
 
-// listSyncFiles respects the run's filter and stats contexts. A missing
-// destination root is treated as empty so the first mirror run can create it.
-func listSyncFiles(ctx context.Context, f fs.Fs, allowMissing bool) (map[string]int64, uint64, error) {
-	files := make(map[string]int64)
-	var totalBytes uint64
-	var mu stdsync.Mutex
-
-	err := operations.ListFn(ctx, f, func(object fs.Object) {
-		size := object.Size()
-		if size < 0 {
-			size = 0
-		}
-		mu.Lock()
-		files[object.Remote()] = size
-		totalBytes += uint64(size)
-		mu.Unlock()
-	})
-	if err != nil && !(allowMissing && errors.Is(err, fs.ErrorDirNotFound)) {
-		return nil, 0, err
-	}
-	return files, totalBytes, nil
-}
-
 func (r *rcloneSyncRunner) monitorAccounting(ctx context.Context, reporter syncReporter, stop <-chan struct{}, refusals *syncRefusalSweep) {
 	defer crash.Guard("folder sync progress") // the numbers are advisory
 
