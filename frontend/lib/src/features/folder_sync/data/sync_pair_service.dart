@@ -336,38 +336,35 @@ class SyncPairService {
         .insertOnConflictUpdate(_toConflictCompanion(conflict));
   }
 
-  /// Stores the conflicts of one run, [open], by the file they belong to.
+  /// Stores the conflicts of one run, [open]: one row per file.
   ///
   /// A dismissed conflict stays dismissed while its newest copy is the same.
-  /// Every other unresolved row of these files is closed, and with [complete]
-  /// (the run listed both sides) also the rows of files that no longer have
-  /// one. Older versions kept a row per copy; [originalOf] names their file.
+  /// With [complete] (the run listed both sides) the rows of files that no
+  /// longer have a conflict are closed.
   Future<void> replaceConflicts(
     String pairId,
-    Map<String, SyncConflict> open, {
-    required String Function(String path) originalOf,
+    Iterable<SyncConflict> open, {
     required bool complete,
   }) async {
     if (await _isDeleted(pairId)) return;
     await _database.writeTransaction(() async {
       final stored = await conflicts(pairId);
+      final openIds = {for (final conflict in open) conflict.id};
       for (final row in stored) {
-        if (row.resolution != 'unresolved') continue;
-        final original = originalOf(row.path);
-        if (open.containsKey(original)
-            ? row.id != open[original]!.id
-            : complete) {
+        if (complete &&
+            row.resolution == 'unresolved' &&
+            !openIds.contains(row.id)) {
           await resolveConflict(row.id, 'resolved');
         }
       }
-      for (final entry in open.entries) {
+      for (final conflict in open) {
         final dismissed = stored.any(
           (row) =>
+              row.id == conflict.id &&
               row.resolution == 'dismissed' &&
-              row.path == entry.value.path &&
-              originalOf(row.path) == entry.key,
+              row.path == conflict.path,
         );
-        if (!dismissed) await saveConflict(entry.value);
+        if (!dismissed) await saveConflict(conflict);
       }
     });
   }

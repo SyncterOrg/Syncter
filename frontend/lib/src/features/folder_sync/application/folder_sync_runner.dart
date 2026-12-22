@@ -635,8 +635,7 @@ class FolderSyncRunner {
     }
     await _pairs.replaceConflicts(
       pair.id,
-      newest,
-      originalOf: (path) => syncConflictOriginal(path, marker),
+      newest.values,
       complete: run.status == SyncRunStatus.success,
     );
   }

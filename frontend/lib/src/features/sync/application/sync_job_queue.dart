@@ -10,8 +10,6 @@ import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/notifications/local_notification_service.dart';
-import '../../../core/platform/app_runtime.dart';
-import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/platform_detection.dart';
 import '../../../core/utils/retry_write.dart';
 import '../../backup/application/backup_queue_controller.dart';
@@ -70,7 +68,6 @@ final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
     syncPolicyService: ref.watch(syncPolicyServiceProvider),
     repositoryConfigService: ref.watch(repositoryConfigServiceProvider),
     maintenance: ref.watch(maintenanceRunnerProvider),
-    runtime: ref.watch(appRuntimeProfileProvider),
     conditions: ref.watch(deviceConditionsProvider),
     folderWatcherFactory: ref.watch(backupFolderWatcherFactoryProvider),
     watchFiles: ref.watch(backupFileWatchersEnabledProvider),
@@ -199,7 +196,6 @@ class _SyncJobQueue {
   final Set<String> _changedRepositories = {};
   final FolderSyncWatcher Function()? _folderWatcherFactory;
   final bool _watchFiles;
-  final AppRuntimeProfile _runtime;
 
   /// Watches the folders of "File change" policies while this process holds
   /// the schedules; the Go scheduler watches them on native platforms.
@@ -225,7 +221,6 @@ class _SyncJobQueue {
     FolderSyncWatcher Function()? folderWatcherFactory,
     Future<bool> Function()? schedulerLease,
     bool? watchFiles,
-    required AppRuntimeProfile runtime,
   }) : _database = database,
        _syncPolicyService = syncPolicyService,
        _repositoryConfigService = repositoryConfigService,
@@ -237,8 +232,7 @@ class _SyncJobQueue {
        _conditions = conditions ?? DeviceConditions(),
        _folderWatcherFactory = folderWatcherFactory,
        _lease = schedulerLease ?? FFIBridge.holdSchedulerLock,
-       _watchFiles = watchFiles ?? kIsWeb,
-       _runtime = runtime;
+       _watchFiles = watchFiles ?? kIsWeb;
 
   final Future<bool> Function() _lease;
 
@@ -331,15 +325,10 @@ class _SyncJobQueue {
         await _resumePausedJobs();
       }
       final repos = await _syncPolicyService.getRepositoriesWithAutomaticSync();
-      // Lists locations even while the vault is locked. A browser cannot open a
-      // backup in a local folder, so its schedule would only fail here.
+      // Lists locations even while the vault is locked.
       final locations = {
         for (final repo in await _repositoryConfigService.getRepositories())
-          if (RepositoryCapabilities.describeForProfile(
-            repo,
-            _runtime,
-          ).isAvailable)
-            repo.id,
+          repo.id,
       };
       await _fileTrigger.reconcile([
         for (final entry in repos)

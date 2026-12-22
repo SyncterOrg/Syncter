@@ -10,7 +10,6 @@ import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
 import 'package:syncter/src/core/ignore/ignore_problem.dart';
-import 'package:syncter/src/core/platform/app_runtime.dart';
 import 'package:syncter/src/core/utils/retry_write.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
 import 'package:syncter/src/features/dashboard/data/activity_ledger_service.dart';
@@ -744,45 +743,6 @@ void main() {
     await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
     expect(await statuses(), isEmpty);
     expect(backups.requests, isEmpty);
-  });
-
-  test('the web app never starts the schedule of a local folder', () async {
-    for (final (variant, expected) in [
-      (AppVariant.webEmbedded, const <String>[]),
-      (AppVariant.webStandalone, const <String>[]),
-      (AppVariant.native, const ['done']),
-    ]) {
-      final backups = _RecordingBackupQueue();
-      final scheduled = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(database),
-          appRuntimeProfileProvider.overrideWithValue(
-            AppRuntime.profileForVariant(variant),
-          ),
-          repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
-          backupQueueControllerProvider.overrideWith(() => backups),
-          maintenanceRunnerProvider.overrideWith(
-            (ref) => _QuietMaintenance(database, conditions),
-          ),
-          deviceConditionsProvider.overrideWithValue(conditions),
-        ],
-      );
-      addTearDown(scheduled.dispose);
-      await scheduled
-          .read(syncPolicyServiceProvider)
-          .savePolicy(
-            'repo-1',
-            const SyncPolicy(
-              trigger: SyncTrigger.scheduled,
-              cronExpression: '@hourly',
-              syncSources: ['/Users/me/Documents'],
-            ),
-          );
-
-      await scheduled.read(syncJobQueueProvider).evaluateAllPolicies();
-      expect(await statuses(), expected, reason: '$variant');
-      expect(backups.requests, hasLength(expected.length), reason: '$variant');
-    }
   });
 
   test(

@@ -92,10 +92,6 @@ void main() {
       expect(localCreation.isAvailable, isFalse);
       expect(localCreation.supportedBackendsSummary, isNot(contains('Local')));
       expect(localOps.availability.isAvailable, isFalse);
-      expect(
-        localOps.availability.reason,
-        'This backup opens only in the desktop app or the CLI.',
-      );
       for (final action in [
         localOps.backup,
         localOps.restore,

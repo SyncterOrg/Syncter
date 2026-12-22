@@ -117,7 +117,7 @@ Syncter supports three runtime modes:
 
 The variant is selected with `APP_VARIANT`.
 
-In practice, the runtime decides the UI capability policy: whether a repository can be used in the current build, and whether backup or restore uses browser-specific UI affordances. A backup in a local folder stays in the list of a web build and says that it opens only in the desktop app or the CLI.
+In practice, the runtime decides the UI capability policy: whether a repository can be used in the current build, and whether backup or restore uses browser-specific UI affordances. A web build offers no backup in a local folder.
 
 ## Local data
 

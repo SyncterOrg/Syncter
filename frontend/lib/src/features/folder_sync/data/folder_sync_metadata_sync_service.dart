@@ -201,7 +201,7 @@ class FolderSyncMetadataSyncService {
             pair.id: _toShared(pair, device),
     };
     for (final pair in outgoingPairs.values) {
-      _runState.forEach(pair.remove);
+      _ownState.forEach(pair.remove);
     }
     final repositoryIds = {
       for (final pair in outgoingPairs.values) '${pair['repositoryId']}',
@@ -274,11 +274,11 @@ class FolderSyncMetadataSyncService {
     );
   }
 
-  /// How a run left the pair on one device; it says nothing about another.
-  static const _runState = ['status', 'needsResync', 'lastRunId'];
+  /// Whether the pair is on, and how a run left it, on one device; it says
+  /// nothing about another.
+  static const _ownState = ['enabled', 'status', 'needsResync', 'lastRunId'];
 
-  /// [pair] as other devices get it. Its folder and `enabled` are this
-  /// device's own: newer apps only show the folder, older ones still use both.
+  /// [pair] as other devices get it. They only show its folder.
   static Map<String, dynamic> _toShared(SyncPair pair, String device) {
     List<SyncEndpoint> shown(List<SyncEndpoint> endpoints) => [
       for (final endpoint in endpoints)

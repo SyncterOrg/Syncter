@@ -308,7 +308,7 @@ final class RepositoryCapabilities {
 
     return const RepositoryAvailability.unavailable(
       kindLabel: 'Local repository',
-      reason: 'This backup opens only in the desktop app or the CLI.',
+      reason: 'This repository is bound to a machine filesystem. The standalone web build can only use remote backends, so open it from the native app on the machine where it was created.',
     );
   }
 

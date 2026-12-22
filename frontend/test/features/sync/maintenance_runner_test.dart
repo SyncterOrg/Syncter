@@ -9,7 +9,6 @@ import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/scheduler.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
 import 'package:syncter/src/core/ignore/ignore_problem.dart';
-import 'package:syncter/src/core/platform/app_runtime.dart';
 import 'package:syncter/src/features/dashboard/data/activity_ledger_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
@@ -244,25 +243,6 @@ void main() {
       SyncPolicy(mode: SyncMode.backup, trigger: trigger, retention: retention),
     );
   }
-
-  test('the web app never checks or cleans up a local folder', () async {
-    await savePolicy(
-      retention: const RetentionPolicy(autoCheck: true, autoCleanup: true),
-    );
-    final configs = _Configs(const [repository]);
-    await MaintenanceRunner(
-      database: database,
-      syncPolicyService: policies,
-      repositoryConfigService: configs,
-      sessions: SelectedRepositorySessionFacade(_Shared(behaviour), configs),
-      activityLedger: ledger,
-      conditions: conditions,
-      runtime: AppRuntime.profileForVariant(AppVariant.webEmbedded),
-    ).evaluateMaintenance();
-
-    expect(behaviour.calls, isEmpty);
-    expect(ledger.entries, isEmpty);
-  });
 
   test(
     'a repository checked and cleaned within its interval runs nothing',

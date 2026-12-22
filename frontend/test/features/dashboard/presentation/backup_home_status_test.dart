@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:syncter/src/core/platform/app_runtime.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_button.dart';
 import 'package:syncter/src/core/widgets/tone/tone_card.dart';
@@ -107,44 +106,6 @@ void main() {
 
     expect(find.text('1 backup needs attention'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('in a browser a local folder says where it opens', (
-    tester,
-  ) async {
-    final container = ProviderContainer(
-      overrides: [
-        appRuntimeProfileProvider.overrideWithValue(
-          AppRuntime.profileForVariant(AppVariant.webEmbedded),
-        ),
-        repositoriesProvider.overrideWith((ref) async => const [repository]),
-        storedSelectedRepositoryIdProvider.overrideWith((ref) async => null),
-        repositoryStatsProvider(repository).overrideWith((ref) async => stats),
-        recentFilesProvider(repository).overrideWith((ref) async => const []),
-        activityFeedProvider(repository)
-            .overrideWith((ref) async => const <ActivityFeedItem>[]),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    await _pump(
-      tester,
-      container: container,
-      child: const DashboardScreen(embedded: true),
-      size: const Size(320, 1400),
-    );
-
-    final row = find.text('Opens only in the desktop app or the CLI');
-    expect(row, findsOneWidget);
-    await tester.ensureVisible(row);
-    await tester.tap(row);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(
-      find.text('This backup opens only in the desktop app or the CLI.'),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('a failed backup list does not read as no backups', (

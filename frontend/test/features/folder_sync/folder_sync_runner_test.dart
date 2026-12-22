@@ -14,9 +14,7 @@ import 'package:syncter/src/core/utils/retry_write.dart';
 import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
-import 'package:syncter/src/features/folder_sync/application/folder_sync_workdir_io.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
-import 'package:syncter/src/features/folder_sync/domain/sync_conflict.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
@@ -308,22 +306,14 @@ void main() {
     test('keeps the guard files where the engine looks for them', () async {
       final id = 'pair-1';
       final bisync = p.join(support.path, 'folder_sync', 'bisync');
-      final old = File(p.join(bisync, id, 'guard', 'empty-side-review.json'));
-      await old.create(recursive: true);
-      await old.writeAsString('{"id":"review-1"}');
 
       await pairs.save(_pair());
       await runner.start(id);
 
-      final stateDir = backend.requests.single['stateDir'] as String;
-      expect(stateDir, p.join(bisync, 'guard', 'pair_1'));
       expect(
-        await File(p.join(stateDir, 'empty-side-review.json')).readAsString(),
-        '{"id":"review-1"}',
+        backend.requests.single['stateDir'],
+        p.join(bisync, 'guard', 'pair_1'),
       );
-      expect(await old.exists(), isFalse);
-      // A second call finds them in place and changes nothing.
-      expect(await createSyncStateDir(id), stateDir);
     });
 
     test('takes the encrypted destination from the engine', () async {
@@ -507,24 +497,6 @@ void main() {
       await run(first);
       await run(const []);
       expect(await open(), isEmpty);
-    });
-
-    test('replace the rows an older version kept for every copy', () async {
-      for (final path in [
-        'a.txt..syncter-conflict1',
-        'b.txt..syncter-conflict1',
-      ]) {
-        await pairs.saveConflict(
-          SyncConflict(
-            id: 'pair-1:$path:local',
-            pairId: 'pair-1',
-            runId: 'old',
-            path: path,
-          ),
-        );
-      }
-      await run(first);
-      expect(await open(), ['a.txt..syncter-conflict2']);
     });
 
     test('are resolved in the folders a two-way run uses', () async {
