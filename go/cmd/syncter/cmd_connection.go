@@ -666,7 +666,7 @@ func connectionUsers(c store.Connection) ([]string, error) {
 func init() {
 	for _, c := range []*cobra.Command{connectionAddCmd, connectionEditCmd} {
 		c.Flags().StringVar(&connectionName, "name", "", "name of the connection in the lists")
-		c.Flags().StringVar(&connectionConfig, "rclone-config", "", "path to a JSON file with the login fields")
+		c.Flags().StringVar(&connectionConfig, "rclone-config", "", "path to a JSON file with the login fields; write a password as you would type it, not in rclone's hidden form")
 		c.Flags().BoolVar(&connectionNoBrowser, "no-browser", false, "print the sign-in address instead of opening a browser")
 		c.Flags().StringVar(&connectionClientID, "client-id", "", "sign in with your own app at the provider; its secret is asked for")
 		c.Flags().BoolVar(&connectionSecretIn, "client-secret-stdin", false, "read the secret of your own app from stdin")
