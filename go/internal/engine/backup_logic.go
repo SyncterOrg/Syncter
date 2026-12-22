@@ -6,8 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -74,6 +75,23 @@ func omitKnownTreeEntries(ctx context.Context, repo *client_adapter.Repository, 
 			continue
 		}
 		known[directory.TreeID] = true
+	}
+}
+
+// maxTreeEntries is how many files and folders one backup answer lists. Their
+// JSON takes about 200 bytes each, in this library and again in the app.
+const maxTreeEntries = 50_000
+
+// capTreeEntries drops the entries of further folders once limit is reached.
+// The app lists such a folder live when the person opens it.
+func capTreeEntries(treeByPath map[string]snapshotBrowserDirectoryData, limit int) {
+	listed := 0
+	for _, path := range slices.Sorted(maps.Keys(treeByPath)) {
+		directory := treeByPath[path]
+		if listed += len(directory.Entries); listed > limit {
+			directory.Entries = nil
+			treeByPath[path] = directory
+		}
 	}
 }
 
@@ -161,7 +179,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	ctx = work // later the lock's context, which also ends on lock loss
 	beginBackupProgress("starting", req.JobID)
 	snapshotTime := time.Now()
-	hostname, hostErr := os.Hostname()
+	hostname, hostErr := deviceHostname()
 	if hostErr != nil {
 		hostname = ""
 	}
@@ -249,14 +267,6 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		return backupCancelled()
 	}
 
-	connectionChanged := func() string {
-		finishBackupProgress("failed", nil)
-		return encodeResponse(false, nil, "the connected repository changed; reconnect and retry", "CONNECTION_CHANGED")
-	}
-	if !req.connectedTo() {
-		return connectionChanged()
-	}
-
 	var repo *client_adapter.Repository
 	if req.DryRun {
 		// SetRepositoryDryRun is irreversible, so never apply it to the
@@ -279,9 +289,6 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		finishBackupProgress("failed", nil)
 		return encodeResticError(err, err.Error(), "REPO_ERROR")
 	}
-	if !req.connectedTo() { // switched while the repository was opening
-		return connectionChanged()
-	}
 	if !req.DryRun {
 		unlock, lockedCtx, err := resticops.LockForBackup(ctx, repo)
 		if err != nil {
@@ -302,6 +309,14 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid backup filters: %v", err), "INVALID_FILTERS")
 	}
 	selectByName, selectByInfo := filters.SelectByName, filters.Select
+	if len(targets) > 1 {
+		// All sources excluded is an error of its own, further down.
+		for _, target := range targets {
+			if !selectByName(target) {
+				backupWarnings.Addf("nothing in %s is backed up: an exclude rule covers the whole source", target)
+			}
+		}
+	}
 	if len(preSkippedPaths) > 0 {
 		// Pre-skipped entries are never backed up; every other item keeps the
 		// selection the filters produced.
@@ -354,8 +369,12 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	backupFS := client_adapter.NewLocalFS()
 	cleanupFS := func() {}
 	if req.UseFsSnapshot {
-		vssFS, cleanup, err := client_adapter.NewLocalVSSFS()
+		vssFS, cleanup, err := client_adapter.NewLocalVSSFS(func(volume string, err error) {
+			debuglog.Printf("[RcloneBackup] shadow copy of %s: %v", volume, err)
+			backupWarnings.Addf("no Windows shadow copy of %s: files in use may be missing (%v)", volume, err)
+		})
 		if err != nil {
+			finishBackupProgress("failed", nil)
 			return encodeResponse(false, nil, err.Error(), "VSS_ERROR")
 		}
 		backupFS = vssFS
@@ -558,10 +577,15 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		// check that ran afterwards must not turn it into a failure.
 		debuglog.Printf("[DEBUG RcloneBackup] ignoring late root check after snapshot saved: %v", currentRootIssues())
 	}
+	if snapshotSaved && !req.DryRun {
+		// A drive or share that went away during the backup, while its mount
+		// folder stayed, took only a part of the files.
+		err = resticops.RequireRepository(context.WithoutCancel(ctx), repo)
+	}
 	if err != nil {
 		debuglog.Printf("[DEBUG RcloneBackup] Snapshot ERROR: %v", err)
 		finishBackupProgress("failed", nil)
-		return encodeResticError(err, fmt.Sprintf("backup failed: %v", err), "BACKUP_ERROR")
+		return encodeResticError(err, fmt.Sprintf("backup failed: %v", err), resticops.Code(err, "BACKUP_ERROR"))
 	}
 
 	backupData := map[string]interface{}{
@@ -623,6 +647,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		walkCtx := context.WithoutCancel(ctx)
 		walkSnapshotTree(walkCtx, repo, *sn.Tree, "/", treeByPath)
 		omitKnownTreeEntries(walkCtx, repo, parentSnapshot, treeByPath)
+		capTreeEntries(treeByPath, maxTreeEntries)
 		debugElapsed(walkStarted, "RcloneBackup.treeWalk", "paths=%d", len(treeByPath))
 		backupData["tree_by_path"] = treeByPath
 	}
@@ -642,7 +667,8 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	if len(warnings) > 0 {
 		percentDone := 1.0
 		finishBackupProgress("warning", &percentDone)
-		return encodeResponseWithExitCode(false, backupData, fmt.Sprintf("backup completed with warnings: %s", warnings[0]), "INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
+		// The version is saved, so this is a success, as with skipped files.
+		return encodeResponseWithExitCode(true, backupData, fmt.Sprintf("backup completed with warnings: %s", warnings[0]), "INCOMPLETE_SOURCE_DATA", client_adapter.ResticExitIncompleteSourceData)
 	}
 
 	percentDone := 1.0

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
@@ -19,15 +20,18 @@ import (
 // SyncterConfigure applies process-wide settings. Call it once at startup,
 // before connecting a repository:
 //
-//	{"cache_dir": "/…/caches/restic", "temp_dir": "/…/tmp", "debug_logging": false}
+//	{"cache_dir": "/…/caches/restic", "temp_dir": "/…/tmp", "device_name": "Pixel 8", "debug_logging": false}
 //
 // cache_dir enables restic's local cache for remote repositories (index,
 // snapshots and tree packs are then not downloaded on every open); an empty
-// string disables it. Omitted fields are left unchanged.
+// string disables it. device_name is what a phone calls itself; it goes into
+// the host name of its versions (see deviceHostname). Omitted fields are left
+// unchanged. It also removes files opened from backups more than a day ago.
 func SyncterConfigure(inputJSON string) string {
 	var req struct {
 		CacheDir     *string `json:"cache_dir"`
 		TempDir      *string `json:"temp_dir"`
+		DeviceName   *string `json:"device_name"`
 		DebugLogging *bool   `json:"debug_logging"`
 	}
 	if inputJSON == "" {
@@ -59,6 +63,12 @@ func SyncterConfigure(inputJSON string) string {
 			_ = os.Setenv("TMPDIR", dir)
 		}
 	}
+	if req.DeviceName != nil {
+		configuredLabelMu.Lock()
+		configuredLabel = strings.TrimSpace(*req.DeviceName)
+		configuredLabelMu.Unlock()
+	}
+	go removeOldDecrypted(time.Now())
 	return encodeResponse(true, map[string]interface{}{"debug_logging": debuglog.Enabled()}, "", "")
 }
 

@@ -65,16 +65,9 @@ type backupRequest struct {
 	ExcludeRules         json.RawMessage         `json:"exclude_rules"`
 	// Remote and Path name the repository this request runs on. A named
 	// target uses its own parked connection and never replaces the current
-	// app connection.
+	// app connection. Without them the current connection is used.
 	Remote string `json:"remote"`
 	Path   string `json:"path"`
-}
-
-// connectedTo reports whether the request's repository is still usable.
-// A named target runs on its own parked connection, so a UI connection switch
-// never fails it; an unnamed request uses the current connection.
-func (req backupRequest) connectedTo() bool {
-	return true
 }
 
 func newIdleBackupProgress() BackupProgress {

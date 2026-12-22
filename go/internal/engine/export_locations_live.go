@@ -15,10 +15,6 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 )
 
-// deviceHostname is the host name restic records in the snapshots this device
-// makes. Tests replace it to make a snapshot from another host.
-var deviceHostname = os.Hostname
-
 // LocationsBackupToken returns the repository token of a backup. The app builds
 // snap:<token>/<snapshot>/<rel> IDs from it. An unknown backup answers NOT_FOUND.
 func LocationsBackupToken(inputJSON string) string {
