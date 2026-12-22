@@ -40,7 +40,8 @@ type Source interface {
 	// device kept recently may answer (Keys.Cached is then true); with fresh
 	// true the server is asked. Offline, it returns the last copy kept here.
 	Read(scope string, fresh bool) (Keys, error)
-	// Change applies mutate to one bundle and saves it.
+	// Change applies mutate to one bundle and saves it. mutate must not use the
+	// Source: it is locked until Change returns.
 	Change(scope string, mutate func(*Keys) error) error
 }
 

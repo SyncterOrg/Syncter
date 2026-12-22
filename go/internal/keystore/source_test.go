@@ -19,6 +19,15 @@ type fakeSource struct {
 	order   []string
 	offline bool
 	unavail bool
+	// changing is set while Change runs. The account's bundle is locked then, so a
+	// call from inside would wait for ever; here it panics.
+	changing bool
+}
+
+func (f *fakeSource) unlocked() {
+	if f.changing {
+		panic("the source is used inside its own Change")
+	}
 }
 
 func newFakeSource(device string, workspaces ...string) *fakeSource {
@@ -31,9 +40,10 @@ func newFakeSource(device string, workspaces ...string) *fakeSource {
 	return f
 }
 
-func (f *fakeSource) Available() bool  { return !f.unavail }
-func (f *fakeSource) DeviceID() string { return f.device }
+func (f *fakeSource) Available() bool  { f.unlocked(); return !f.unavail }
+func (f *fakeSource) DeviceID() string { f.unlocked(); return f.device }
 func (f *fakeSource) Workspaces() []string {
+	f.unlocked()
 	return append([]string(nil), f.order...)
 }
 
@@ -46,6 +56,7 @@ func copyEntries(e Entries) Entries {
 }
 
 func (f *fakeSource) Read(scope string, fresh bool) (Keys, error) {
+	f.unlocked()
 	k, ok := f.scopes[scope]
 	if !ok {
 		return Keys{}, errors.New("no such bundle")
@@ -61,6 +72,9 @@ func (f *fakeSource) Read(scope string, fresh bool) (Keys, error) {
 }
 
 func (f *fakeSource) Change(scope string, mutate func(*Keys) error) error {
+	f.unlocked()
+	f.changing = true
+	defer func() { f.changing = false }()
 	if f.offline {
 		return ErrOffline
 	}

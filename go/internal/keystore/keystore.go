@@ -366,6 +366,10 @@ var errKeepStored = errors.New("keystore: nothing to change")
 // the stored entry, and errKeepStored from change, write nothing.
 func (s *Store) changeSettings(backupID, workspaceID string, change func(old BackupSettings, has bool) (BackupSettings, error)) error {
 	src := s.bundle()
+	me := ""
+	if src != nil {
+		me = src.DeviceID()
+	}
 	// next returns the entry to store over raw.
 	next := func(raw json.RawMessage, has bool) (json.RawMessage, error) {
 		var old BackupSettings
@@ -374,15 +378,15 @@ func (s *Store) changeSettings(backupID, workspaceID string, change func(old Bac
 				return nil, err
 			}
 		}
-		if src != nil && old.OwnerDeviceID != "" && old.OwnerDeviceID != src.DeviceID() {
+		if src != nil && old.OwnerDeviceID != "" && old.OwnerDeviceID != me {
 			return nil, ErrNotOwner
 		}
 		set, err := change(old, has)
 		if err != nil {
 			return nil, err
 		}
-		if src != nil && src.DeviceID() != "" {
-			set.OwnerDeviceID = src.DeviceID()
+		if me != "" {
+			set.OwnerDeviceID = me
 		}
 		out, err := json.Marshal(set)
 		if err != nil || !has {
