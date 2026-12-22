@@ -104,14 +104,11 @@ func (r *Runner) engine() Engine {
 
 // registerRow registers a connection row's storage, with its cloud sign-in
 // renewed when it is about to expire.
-func (r *Runner) registerRow(ctx context.Context, name string, cfg map[string]string) error {
+func (r *Runner) registerRow(name string, cfg map[string]string) error {
 	if r.RegisterRemote != nil {
 		return r.RegisterRemote(name, cfg)
 	}
-	_, err := session.RegisterRow(ctx, r.Store, r.Vault, name, cfg, false, func(raw string) error {
-		return r.Store.UpdateConnectionRcloneConfig(name, raw)
-	})
-	return err
+	return session.RegisterRow(r.Vault, name, cfg, false)
 }
 
 // workDir is the bisync working directory root.

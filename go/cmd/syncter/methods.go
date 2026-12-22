@@ -69,7 +69,6 @@ var methods = map[string]method{
 	"RcloneDetectIgnoreFiles":          mJSON(engine.DetectIgnoreFiles),
 	"RcloneUpdateOptimizationSettings": mJSON(engine.RcloneUpdateOptimizationSettings),
 	"RclonePublicShareLink":            mJSON(engine.RclonePublicShareLink),
-	"RcloneRegisterRemote":             mJSON(engine.RcloneRegisterRemote),
 	"SyncStart":                        mJSON(engine.SyncStart),
 	"SyncLoadReview":                   mJSON(engine.SyncLoadReview),
 	"SyncResolveConflict":              mJSON(engine.SyncResolveConflict),

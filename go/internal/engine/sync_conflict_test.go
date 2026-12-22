@@ -175,12 +175,10 @@ func TestResolveConflictOnEncryptedDestination(t *testing.T) {
 	root, left, _, _, _, newReq := newTwoWayPair(t)
 	const remote = "syncter_conflict_crypt"
 	cloud := filepath.Join(root, "cloud")
-	if out := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": map[string]string{
+	registerTestRemote(t, remote, map[string]string{
 		"type": "crypt", "remote": cloud, "password": "some password value",
 		"filename_encryption": "off", "directory_name_encryption": "false", "suffix": "none",
-	}})); !strings.Contains(out, `"success":true`) {
-		t.Fatal(out)
-	}
+	})
 	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
 	with := func(id string) *syncStartRequest {
 		req := withTrash(newReq(id))

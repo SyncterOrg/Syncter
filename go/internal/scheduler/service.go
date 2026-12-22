@@ -619,7 +619,7 @@ func (s *Service) backupJob(ctx context.Context, job store.SyncJob, repo store.R
 	}
 	backup := s.opts.Backup
 	if backup == nil {
-		backup = EngineBackupJob(s.store, v)
+		backup = EngineBackupJob(v)
 	}
 	done := make(chan struct{})
 	go s.trackBackupProgress(ctx, job.ID, done)
@@ -1275,7 +1275,7 @@ func (s *Service) buildMissingWorkersLocked() {
 		ops := s.opts.MaintenanceOps
 		v := s.vault
 		if ops == nil {
-			ops = maintenance.EngineOps(s.store, v)
+			ops = maintenance.EngineOps(v)
 		}
 		s.maint = &maintenance.Runner{
 			Store: s.store,

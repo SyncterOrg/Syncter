@@ -66,12 +66,6 @@ func RcloneListSnapshots() (out *C.char) {
 	return C.CString(engine.RcloneListSnapshots())
 }
 
-//export RcloneRegisterRemote
-func RcloneRegisterRemote(inputJSON *C.char) (out *C.char) {
-	defer guard(&out)
-	return C.CString(engine.RcloneRegisterRemote(C.GoString(inputJSON)))
-}
-
 //export SyncterCancelOperation
 func SyncterCancelOperation(kind *C.char) (out *C.char) {
 	defer guard(&out)

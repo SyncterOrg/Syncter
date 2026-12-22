@@ -200,27 +200,6 @@ func (s *Store) DeleteRepository(id string) error {
 	return nil
 }
 
-// UpdateRepositoryRcloneConfig rewrites the rclone config of the repository
-// whose remote name and path match the given values (trimmed on both sides).
-// It reports whether a row was updated.
-func (s *Store) UpdateRepositoryRcloneConfig(remoteName, path, rcloneConfig string) (bool, error) {
-	if err := s.checkWritable(); err != nil {
-		return false, err
-	}
-	res, err := s.db.Exec(
-		`UPDATE repositories SET rclone_config = ?
-		 WHERE trim(remote_name) = trim(?) AND trim(path) = trim(?)`,
-		rcloneConfig, remoteName, path)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
 // RemoveRepositorySnapshotData deletes the cached snapshot summaries of a
 // repository. Missing rows are not an error.
 func (s *Store) RemoveRepositorySnapshotData(repositoryID string) error {
@@ -237,8 +216,8 @@ func (s *Store) RemoveRepositorySnapshotData(repositoryID string) error {
 
 const connectionColumns = `id, provider, display_name, rclone_config, COALESCE(token_expires_at, 0), created_at, updated_at`
 
-// Connection is a cloud provider connection row. RcloneConfig holds OAuth
-// tokens and is never serialized. refresh_token is never read.
+// Connection is a cloud provider connection row. RcloneConfig holds the token
+// of the stored login and the fields that are no secret.
 type Connection struct {
 	ID             string `json:"id"`
 	Provider       string `json:"provider"`
@@ -290,44 +269,6 @@ func (s *Store) Connection(id string) (Connection, error) {
 		return Connection{}, err
 	}
 	return c, nil
-}
-
-// ConnectionRcloneConfig returns the rclone config (OAuth tokens) of a
-// connection. It returns ErrNotFound (wrapped) when no row matches.
-func (s *Store) ConnectionRcloneConfig(id string) (string, error) {
-	var config string
-	err := s.db.QueryRow(
-		`SELECT rclone_config FROM connections WHERE id = ?`, id).Scan(&config)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("connection %q: %w", id, ErrNotFound)
-	}
-	if err != nil {
-		return "", err
-	}
-	return config, nil
-}
-
-// UpdateConnectionRcloneConfig replaces a connection's rclone config and
-// bumps updated_at. It returns ErrNotFound (wrapped) when no row was
-// updated.
-func (s *Store) UpdateConnectionRcloneConfig(id, rcloneConfig string) error {
-	if err := s.checkWritable(); err != nil {
-		return err
-	}
-	res, err := s.db.Exec(
-		`UPDATE connections SET rclone_config = ?, updated_at = ? WHERE id = ?`,
-		rcloneConfig, time.Now().UnixMilli(), id)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return fmt.Errorf("connection %q: %w", id, ErrNotFound)
-	}
-	return nil
 }
 
 // --- preferences ---

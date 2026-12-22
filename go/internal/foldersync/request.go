@@ -201,7 +201,7 @@ func (r *Runner) connectionRemote(ctx context.Context, ep endpoint, registered m
 			Message: "The backend connection has invalid rclone config.",
 		}
 	}
-	if err := r.registerRow(ctx, connection.ID, config); err != nil {
+	if err := r.registerRow(connection.ID, config); err != nil {
 		return "", engineError("CONNECTION_REGISTER_FAILED", err)
 	}
 	return connection.ID, nil

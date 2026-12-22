@@ -294,13 +294,11 @@ func TestTwoWayEncryptedDestinationMoved(t *testing.T) {
 		if err := os.MkdirAll(base, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if out := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": map[string]string{
+		registerTestRemote(t, remote, map[string]string{
 			"type": "crypt", "remote": "local:" + base, "password": "some password value",
 			"filename_encryption": "standard", "directory_name_encryption": "true",
 			"filename_encoding": "base64", "suffix": "none",
-		}})); !strings.Contains(out, `"success":true`) {
-			t.Fatal(out)
-		}
+		})
 	}
 	fsconfig.FileSetValue("local", "type", "local")
 	t.Cleanup(func() { fsconfig.DeleteRemote("local") })
@@ -331,12 +329,10 @@ func TestTwoWayEncryptedDestinationEmptied(t *testing.T) {
 	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
 	cloud := filepath.Join(root, "cloud")
 	emptySyncDir(t, cloud)
-	if out := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": map[string]string{
+	registerTestRemote(t, remote, map[string]string{
 		"type": "crypt", "remote": cloud, "password": "some password value",
 		"filename_encryption": "off", "directory_name_encryption": "false", "suffix": "none",
-	}})); !strings.Contains(out, `"success":true`) {
-		t.Fatal(out)
-	}
+	})
 	request := func(id string) *syncStartRequest {
 		req := withTrash(newReq(id))
 		req.Destinations = []syncEndpoint{{Remote: remote}}

@@ -66,12 +66,6 @@ func TestTypedPasswordReachesTheServer(t *testing.T) {
 	// Letters and digits of these lengths also read as rclone's hidden form.
 	for _, typed := range []string{"Zk4vT9sQ2mLx8RbN1cWd7HpY", "Zk4vT9sQ2mLx8RbN1cWd7H", "short one", strings.Repeat("aB3", 11)[:32]} {
 		cfg := map[string]string{"type": "webdav", "url": url, "vendor": "other", "user": "u", "pass": typed}
-		if out := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": cfg})); !envelopeOK(out) {
-			t.Fatal(out)
-		}
-		if got := seen(remote); got != typed {
-			t.Errorf("registered: the server got %q, typed %q", got, typed)
-		}
 		token := keyTestDataString(t, KeyStoreRegisterLogin(mustJSON(map[string]any{"remoteName": remote, "config": cfg})), "token")
 		if got := seen(remote); got != typed {
 			t.Errorf("stored: the server got %q, typed %q", got, typed)
@@ -171,9 +165,9 @@ func TestSectionWithoutItsSecretIsRegisteredAgain(t *testing.T) {
 	token := keyTestDataString(t, KeyStoreRegisterLogin(mustJSON(map[string]any{"remoteName": remote, "config": map[string]string{
 		"type": "webdav", "url": url, "vendor": "other", "user": "u", "pass": "the password",
 	}})), "token")
-	if err := RegisterSavedRow(remote, map[string]string{"type": "webdav", "url": url, "user": "u"}); err != nil {
-		t.Fatal(err)
-	}
+	// The process holds the section, but not from a login, and without its secret.
+	forgetLoginRemote(remote)
+	registerTestRemote(t, remote, map[string]string{"type": "webdav", "url": url, "user": "u"})
 	if _, err := connectLoginRemote(token); err != nil {
 		t.Fatal(err)
 	}

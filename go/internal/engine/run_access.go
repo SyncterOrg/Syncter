@@ -120,14 +120,17 @@ func StoredLoginRemote(v *vault.Vault, remote, token string, renew bool) (string
 }
 
 // registerRowLogin registers the storage of a repository row from its stored
-// login. A row without a login token is left to whoever connects it.
+// login. A local repository has none.
 func registerRowLogin(v *vault.Vault, repo store.Repository) error {
+	remote := effectiveRemote(repo)
+	if remote == "" || remote == "local" {
+		return nil
+	}
 	var row struct {
 		LoginToken string `json:"loginToken"`
 	}
-	if json.Unmarshal([]byte(repo.RcloneConfig), &row) != nil || strings.TrimSpace(row.LoginToken) == "" {
-		return nil
-	}
-	_, err := StoredLoginRemote(v, effectiveRemote(repo), strings.TrimSpace(row.LoginToken), false)
+	// A row that cannot be read names no login, and that is the error.
+	_ = json.Unmarshal([]byte(repo.RcloneConfig), &row)
+	_, err := StoredLoginRemote(v, remote, strings.TrimSpace(row.LoginToken), false)
 	return err
 }

@@ -65,15 +65,26 @@ func TestDetectIgnoreFilesChecksPatterns(t *testing.T) {
 	}
 }
 
+// registerTestRemote makes config, with its passwords as typed, an rclone
+// remote that no stored login stands behind.
+func registerTestRemote(t *testing.T, remote string, config map[string]string) {
+	t.Helper()
+	hidden, err := hidePasswords(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeRemote(remote, hidden); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A new login replaces the open connection and removes what the old one had.
 func TestNewLoginRenewsTheOpenConnection(t *testing.T) {
 	b := newSharedBackup(t, "local")
 	const remote = "renewed-login"
 	register := func(config map[string]string) {
 		t.Helper()
-		if raw := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": config})); !envOK(raw) {
-			t.Fatal(raw)
-		}
+		registerTestRemote(t, remote, config)
 	}
 	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(remote) })
 	if _, err := fs.Find("alias"); err != nil {
@@ -108,12 +119,10 @@ func TestSameLoginWithAPassword(t *testing.T) {
 	const remote = "same-login"
 	t.Cleanup(func() { fsconfig.LoadedData().DeleteSection(remote) })
 	login := map[string]string{"type": "sftp", "host": "nas.example.invalid", "pass": "a password"}
-	if raw := RcloneRegisterRemote(mustJSON(map[string]any{"remoteName": remote, "config": login})); !envOK(raw) {
-		t.Fatal(raw)
-	}
+	registerTestRemote(t, remote, login)
 	same := func() bool {
 		t.Helper()
-		config, err := hidePasswords(login, false)
+		config, err := hidePasswords(login)
 		if err != nil {
 			t.Fatal(err)
 		}

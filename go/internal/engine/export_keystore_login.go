@@ -253,7 +253,7 @@ func KeyStoreLoginUpdate(inputJSON string) string {
 		for key, value := range in.Config {
 			typed[key] = value
 		}
-		if typed, err = hidePasswords(typed, false); err != nil {
+		if typed, err = hidePasswords(typed); err != nil {
 			return encodeResponse(false, nil, err.Error(), "CONFIG_ERROR")
 		}
 		in.Config = typed
@@ -359,7 +359,7 @@ func registerLogin(remote, token string, cfg map[string]string) (out map[string]
 		keystore.LoginRemoteName: "", loginSecretsHidden: "", loginHostKey: "",
 	})
 	if cfg[loginSecretsHidden] == "" {
-		if section, err = hidePasswords(section, false); err != nil {
+		if section, err = hidePasswords(section); err != nil {
 			return nil, false, &AccessError{Code: "CONFIG_ERROR", Message: err.Error()}
 		}
 	}
