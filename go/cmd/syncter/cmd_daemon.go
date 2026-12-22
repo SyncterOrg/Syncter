@@ -325,5 +325,5 @@ func init() {
 	daemonCmd.Flags().BoolVar(&daemonHeadless, "headless", false, "run without the app (servers, SSH, or no desktop app installed)")
 	daemonCmd.Flags().BoolVar(&daemonOnce, "once", false, "run due work once and exit (for cron or systemd timers)")
 	daemonCmd.Flags().DurationVar(&daemonBackupInterval, "interval", time.Minute, "how often to check for due work")
-	daemonCmd.Flags().DurationVar(&daemonSyncInterval, "sync-interval", 15*time.Minute, "how often to run due folder syncs")
+	daemonCmd.Flags().DurationVar(&daemonSyncInterval, "sync-interval", 15*time.Minute, "how often to check folder pairs that sync when files change")
 }

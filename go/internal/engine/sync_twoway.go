@@ -40,8 +40,7 @@ type syncSetup struct {
 
 func syncSetupFile(stateDir string) string { return filepath.Join(stateDir, "setup.json") }
 
-// loadSyncSetup returns nil for a pair whose state folder names no setup: one
-// that never ran, or that last ran before the setup was recorded.
+// loadSyncSetup returns nil for a pair whose state folder names no setup.
 func loadSyncSetup(stateDir string) *syncSetup {
 	if strings.TrimSpace(stateDir) == "" {
 		return nil

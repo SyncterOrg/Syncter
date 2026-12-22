@@ -453,23 +453,27 @@ func TestCrashBetweenDeletesAndListingsIsSafe(t *testing.T) {
 	})
 
 	t.Run("every listed file is already gone", func(t *testing.T) {
-		_, right, workdir, _, newReq := setup(t)
+		left, right, _, _, newReq := setup(t)
 		for _, name := range []string{"a.txt", "b.txt"} {
 			if err := os.Remove(filepath.Join(right, name)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		before := listings(t, workdir)
 		// Both sides are empty now: nothing would be deleted or copied, so
 		// the run finishes as a normal success instead of stopping with an
-		// empty review, and the listings stay untouched.
+		// empty review.
 		if err := (&rcloneSyncRunner{}).Run(context.Background(), newReq("next"), &syncReviewTestReporter{}); err != nil {
 			t.Fatalf("run with both sides empty: %v", err)
 		}
 		wantFiles(t, right)
-		if got := listings(t, workdir); got != before {
-			t.Errorf("the crash changed the listings: %v -> %v", before, got)
+		// The old listings still named both files. A file that comes back
+		// under such a name is new, not one the other side has deleted.
+		writeSyncFile(t, filepath.Join(left, "a.txt"), "alpha")
+		if err := (&rcloneSyncRunner{}).Run(context.Background(), newReq("after"), &syncReviewTestReporter{}); err != nil {
+			t.Fatalf("run after a file came back: %v", err)
 		}
+		wantFiles(t, left, "a.txt")
+		wantFiles(t, right, "a.txt")
 	})
 }
 
