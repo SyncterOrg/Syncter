@@ -99,7 +99,10 @@ than 24 hours.
 Versions carry the device's host name, and the keep rules group by it. Phones
 have none of their own (they say `localhost`), so the engine makes one from the
 `device_name` in `SyncterConfigure` and four random characters. It is kept in
-the file `device-name` beside the vault and never changes.
+the file `device-name` beside the vault and never changes. The web app uses the
+name this browser has in the account's device list and four characters made from
+the time of its first sign-in, which the server keeps when the browser signs in
+again with a new device id. Without an account it says `browser-upload`.
 
 ## 3. Sync server
 

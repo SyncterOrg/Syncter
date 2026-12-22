@@ -10,9 +10,9 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -123,22 +123,11 @@ func makeInstallationName(label string) string {
 	if _, err := rand.Read(id); err != nil {
 		return ""
 	}
-	label = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, label)
-	if runes := []rune(strings.TrimSpace(label)); len(runes) > 48 {
-		label = string(runes[:48])
+	fallback := map[string]string{"android": "Android", "ios": "iPhone"}[runtime.GOOS]
+	if fallback == "" {
+		fallback = "Device"
 	}
-	if label = strings.TrimSpace(label); label == "" {
-		label = map[string]string{"android": "Android", "ios": "iPhone"}[runtime.GOOS]
-	}
-	if label == "" {
-		label = "Device"
-	}
-	return label + "-" + hex.EncodeToString(id)
+	return resticops.DeviceHostname(label, fallback, hex.EncodeToString(id))
 }
 
 func writeNameFile(file, name string) error {
