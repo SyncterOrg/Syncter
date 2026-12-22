@@ -198,6 +198,27 @@ func TestSyncRefusesABackupOfAnotherDevice(t *testing.T) {
 	}
 }
 
+// An encrypted sync above a backup that nobody here knows does not see it and
+// leaves it whole.
+func TestEncryptedSyncLeavesAnUnknownBackupBelow(t *testing.T) {
+	const remote = "guard-below"
+	dav := newDavStorage(t, remote)
+	backup := filepath.Join(dav.root, "all", "repo")
+	writeBackup(t, backup)
+	before := dirEntries(t, backup)
+	left := t.TempDir()
+	to := syncEndpoint{Remote: wrapInPairCrypt(t, remote+":all")}
+	for _, mode := range syncModes {
+		writeSyncFiles(t, left, mode+".txt")
+		if err := runGuarded(t, mode, syncEndpoint{Path: left}, to); err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		if after := dirEntries(t, backup); !slices.Equal(before, after) {
+			t.Fatalf("%s changed the backup: %v", mode, after)
+		}
+	}
+}
+
 // The check costs two requests, and a storage that does not answer stops the
 // run before anything is written.
 func TestSyncAsksTheStorageBeforeItWrites(t *testing.T) {
