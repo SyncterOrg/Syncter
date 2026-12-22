@@ -62,12 +62,12 @@ void main() {
     });
   });
 
-  test('stop maps its result and sends reason', () {
+  test('stop maps its result and sends reason', () async {
     ffi.on(
       'SyncterSchedulerStop',
       (_) => schedulerOk({'stopped': true, 'reason': 'quit'}),
     );
-    final result = transport.stop(reason: 'quit');
+    final result = await transport.stop(reason: 'quit');
     expect(result.stopped, isTrue);
     expect(result.reason, 'quit');
     expect(decodeSchedulerInput(ffi.calls.single.input), {'reason': 'quit'});

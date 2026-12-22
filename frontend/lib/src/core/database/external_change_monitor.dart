@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/dashboard/application/repository_browser_controller.dart';
 import '../../features/settings/data/backup_defaults_service.dart';
 import '../../features/settings/data/sync_preferences_service.dart';
+import '../ffi/scheduler_state_controller.dart';
 import 'app_database.dart';
 
 /// Notices writes by another process (the syncter CLI or daemon) and makes
@@ -16,17 +17,31 @@ class ExternalChangeMonitor {
   ExternalChangeMonitor({
     required AppDatabase database,
     required void Function() onDatabaseChanged,
+    bool Function()? jobRuns,
+    DateTime Function() now = DateTime.now,
     this.interval = const Duration(seconds: 2),
   }) : _database = database,
-       _onDatabaseChanged = onDatabaseChanged;
+       _onDatabaseChanged = onDatabaseChanged,
+       _jobRuns = jobRuns,
+       _now = now;
 
   final AppDatabase _database;
   final void Function() _onDatabaseChanged;
   final Duration interval;
 
+  /// Whether the scheduler of this app runs a job. Its progress is a write by
+  /// another connection too, every second.
+  final bool Function()? _jobRuns;
+  final DateTime Function() _now;
+
+  /// How often the whole app reads again while such a job runs.
+  static const _whileJobRuns = Duration(minutes: 1);
+
   Timer? _timer;
   bool _checking = false;
   int? _lastVersion;
+  bool _unread = false;
+  DateTime? _lastRefresh;
 
   void start() {
     if (_timer != null) return;
@@ -55,8 +70,29 @@ class ExternalChangeMonitor {
         _lastVersion = version;
         return false;
       }
-      if (version == _lastVersion) return false;
+      final changed = version != _lastVersion;
       _lastVersion = version;
+      _unread = _unread || changed;
+      if (!_unread) return false;
+      final now = _now();
+      if (_jobRuns?.call() ?? false) {
+        final last = _lastRefresh ??= now;
+        if (now.difference(last) < _whileJobRuns) {
+          if (changed) {
+            _database.notifyUpdates({
+              for (final table in <TableInfo>[
+                _database.syncJobs,
+                _database.syncRuns,
+                _database.syncConflicts,
+              ])
+                TableUpdate.onTable(table),
+            });
+          }
+          return false;
+        }
+      }
+      _unread = false;
+      _lastRefresh = now;
       _database.notifyUpdates({
         for (final table in _database.allTables) TableUpdate.onTable(table),
       });
@@ -80,6 +116,7 @@ final externalChangeMonitorProvider = Provider<ExternalChangeMonitor>((ref) {
       ref.invalidate(globalBackupDefaultsProvider);
       ref.invalidate(syncPreferencesControllerProvider);
     },
+    jobRuns: () => ref.read(schedulerStateControllerProvider).hasActiveJob,
   );
   ref.onDispose(monitor.stop);
   return monitor;

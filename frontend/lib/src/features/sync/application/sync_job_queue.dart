@@ -90,10 +90,11 @@ final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
         .read(backupQueueControllerProvider.notifier)
         .waitFor(jobId, cancelWhen: cancelled),
     backups: () => ref.read(backupQueueControllerProvider).jobs,
-    schedulerRuns: (repositoryId) {
+    schedulerRuns: (repositoryId) async {
       if (kIsWeb) return false;
       try {
-        final active = ref.read(schedulerTransportProvider).state().active;
+        final active =
+            (await ref.read(schedulerTransportProvider).readState()).active;
         return active != null &&
             active.isBackup &&
             active.repositoryId == repositoryId;
@@ -158,7 +159,7 @@ class _SyncJobQueue {
   final Future<BackupQueueJob> Function(String jobId, Future<void> cancelled)?
   _waitForBackup;
   final List<BackupQueueJob> Function()? _backups;
-  final bool Function(String repositoryId)? _schedulerRuns;
+  final Future<bool> Function(String repositoryId)? _schedulerRuns;
   final DeviceConditions _conditions;
 
   /// Rows older than this were left by an earlier launch.
@@ -215,7 +216,7 @@ class _SyncJobQueue {
     Future<BackupQueueJob> Function(String jobId, Future<void> cancelled)?
     waitForBackup,
     List<BackupQueueJob> Function()? backups,
-    bool Function(String repositoryId)? schedulerRuns,
+    Future<bool> Function(String repositoryId)? schedulerRuns,
     DeviceConditions? conditions,
     FolderSyncWatcher Function()? folderWatcherFactory,
     Future<bool> Function()? schedulerLease,
@@ -634,7 +635,7 @@ class _SyncJobQueue {
       );
 
   Future<SyncJob> _runManualJob(String repositoryId) async {
-    final elsewhere = _schedulerRuns?.call(repositoryId) ?? false;
+    final elsewhere = await _schedulerRuns?.call(repositoryId) ?? false;
     final open =
         await (_database.select(_database.syncJobs)
               ..where(

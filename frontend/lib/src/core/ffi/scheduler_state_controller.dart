@@ -28,7 +28,7 @@ class SchedulerStateController extends _$SchedulerStateController {
   Timer? _timer;
   SchedulerTransport? _transport;
   SchedulerPollConfig? _config;
-  bool _polling = false;
+  Future<void>? _inFlight;
   bool _started = false;
   bool _disposed = false;
 
@@ -36,7 +36,7 @@ class SchedulerStateController extends _$SchedulerStateController {
   SchedulerState build() {
     _disposed = false;
     _started = false;
-    _polling = false;
+    _inFlight = null;
     _timer?.cancel();
     _timer = null;
 
@@ -76,6 +76,9 @@ class SchedulerStateController extends _$SchedulerStateController {
     _timer?.cancel();
     _timer = null;
     _started = true;
+    // An answer already on its way may be older than the change behind this.
+    await _inFlight;
+    if (_disposed || !_started) return;
     await _poll();
   }
 
@@ -88,11 +91,13 @@ class SchedulerStateController extends _$SchedulerStateController {
     });
   }
 
-  Future<void> _poll() async {
-    if (_disposed || !_started || _polling) return;
-    _polling = true;
+  Future<void> _poll() =>
+      _inFlight ??= _read().whenComplete(() => _inFlight = null);
+
+  Future<void> _read() async {
+    if (_disposed || !_started) return;
     try {
-      final next = _transport!.state();
+      final next = await _transport!.readState();
       if (_disposed || !_started) return;
       state = next;
     } on SchedulerException catch (error) {
@@ -103,8 +108,6 @@ class SchedulerStateController extends _$SchedulerStateController {
       if (!_disposed) {
         debugPrint('[SchedulerState] poll failed: ${error.runtimeType}');
       }
-    } finally {
-      _polling = false;
     }
     if (_disposed || !_started) return;
     final config = _config!;

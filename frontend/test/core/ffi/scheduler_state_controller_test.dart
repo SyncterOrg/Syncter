@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/ffi/scheduler_ffi.dart';
 import 'package:syncter/src/core/ffi/scheduler_state_controller.dart';
 import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 
@@ -40,7 +43,56 @@ Map<String, dynamic> _stateJson({bool active = false}) => {
   'lastError': '',
 };
 
+/// Answers only through the background call.
+class _BackgroundFfi extends FakeSchedulerFfi
+    implements BackgroundSchedulerFfi {
+  Completer<void> gate = Completer<void>();
+  final background = <String>[];
+
+  @override
+  Future<String> invokeInBackground(String export, String? inputJson) async {
+    background.add(export);
+    await gate.future;
+    return handlers[export]!(inputJson);
+  }
+}
+
 void main() {
+  test('polls away from the UI thread, and refresh reads again', () async {
+    var active = false;
+    final ffi = _BackgroundFfi()
+      ..on('SyncterSchedulerState', (_) => schedulerOk(_stateJson(active: active)));
+    final container = ProviderContainer(
+      overrides: [
+        schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
+        schedulerPollConfigProvider.overrideWithValue(
+          const SchedulerPollConfig(
+            activeInterval: Duration(hours: 1),
+            idleInterval: Duration(hours: 1),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(
+      schedulerStateControllerProvider.notifier,
+    );
+    await _until(() => ffi.background.length == 1);
+
+    // Pause, resume or cancel came while an answer was on its way.
+    final refreshed = controller.refresh();
+    final first = ffi.gate;
+    ffi.gate = Completer<void>();
+    first.complete();
+    await _until(() => ffi.background.length == 2);
+    active = true;
+    ffi.gate.complete();
+    await refreshed;
+
+    expect(container.read(schedulerStateControllerProvider).hasActiveJob, true);
+    expect(ffi.calls, isEmpty);
+  });
+
   test('polls state, maps it, and cancels its timer on dispose', () async {
     var calls = 0;
     final ffi = FakeSchedulerFfi()

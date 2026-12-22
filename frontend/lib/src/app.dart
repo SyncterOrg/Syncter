@@ -623,6 +623,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   Completer<void>? _startupTimeoutCompleter;
   bool _showSetupForOAuthResume = false;
   Timer? _periodicSyncTimer;
+  int? _periodicSyncMinutes;
   ProviderSubscription<AsyncValue<SyncPreferences>>?
   _syncPreferencesSubscription;
   ProviderSubscription<VaultGateState>? _vaultGateSubscription;
@@ -806,7 +807,10 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
           .read(syncPreferencesServiceProvider)
           .getSettings();
       _configurePeriodicSync(preferences);
-      if (kIsWeb) ref.read(folderSyncSchedulerProvider).start();
+      if (kIsWeb) {
+        ref.read(folderSyncSchedulerProvider).start();
+        ref.read(syncJobQueueProvider).startPeriodicEvaluation();
+      }
       // Backups cut short when the app last quit or crashed carry on.
       unawaited(
         ref.read(backupQueueControllerProvider.notifier).resumeInterrupted(),
@@ -845,15 +849,19 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   }
 
   void _configurePeriodicSync(SyncPreferences preferences) {
+    final minutes = preferences.periodicSyncEnabled && !_showSetupForOAuthResume
+        ? preferences.periodicIntervalMinutes
+        : null;
+    // The settings are read again after every change by the engine. Starting
+    // over each time would put the next sync off for ever.
+    if (minutes == _periodicSyncMinutes) return;
+    _periodicSyncMinutes = minutes;
     _periodicSyncTimer?.cancel();
     _periodicSyncTimer = null;
-
-    if (!preferences.periodicSyncEnabled || _showSetupForOAuthResume) {
-      return;
-    }
+    if (minutes == null) return;
 
     _periodicSyncTimer = Timer.periodic(
-      Duration(minutes: preferences.periodicIntervalMinutes),
+      Duration(minutes: minutes),
       (_) => unawaited(_runPeriodicSyncIfNeeded()),
     );
   }

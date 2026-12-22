@@ -76,15 +76,19 @@ class PendingTransferStore {
       await remove(request.id);
       return;
     }
-    final all = [...await load()]..removeWhere((e) => e.id == request.id);
-    await _save([...all, request]);
+    await _database.writeTransaction(() async {
+      final all = [...await load()]..removeWhere((e) => e.id == request.id);
+      await _save([...all, request]);
+    });
   }
 
   Future<void> remove(String id) async {
     await _deleteResumeFile(id);
-    final all = await load();
-    if (all.every((e) => e.id != id)) return;
-    await _save(all.where((e) => e.id != id).toList());
+    await _database.writeTransaction(() async {
+      final all = await load();
+      if (all.every((e) => e.id != id)) return;
+      await _save(all.where((e) => e.id != id).toList());
+    });
   }
 
   Future<void> _save(List<TransferRequest> all) async {

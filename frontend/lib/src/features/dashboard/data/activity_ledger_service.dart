@@ -166,52 +166,55 @@ class ActivityLedgerService {
     List<BackupPathIssue> skipped = const [],
     List<String> emptySources = const [],
   }) async {
-    final rows = await (_database.select(
-      _database.appPreferences,
-    )..where((table) => table.key.equals(_preferenceKey))).get();
-    final entries = <Map<String, Object?>>[];
-    if (rows.isNotEmpty) {
-      try {
-        final raw = jsonDecode(rows.first.value);
-        if (raw is List) {
-          entries.addAll(
-            raw.whereType<Map>().map(
-              (item) =>
-                  item.map((key, value) => MapEntry(key.toString(), value)),
+    // The engine writes to the same list during scheduled work.
+    await _database.writeTransaction(() async {
+      final rows = await (_database.select(
+        _database.appPreferences,
+      )..where((table) => table.key.equals(_preferenceKey))).get();
+      final entries = <Map<String, Object?>>[];
+      if (rows.isNotEmpty) {
+        try {
+          final raw = jsonDecode(rows.first.value);
+          if (raw is List) {
+            entries.addAll(
+              raw.whereType<Map>().map(
+                (item) =>
+                    item.map((key, value) => MapEntry(key.toString(), value)),
+              ),
+            );
+          }
+        } on Object {
+          // A corrupt ledger is replaced by the next event.
+        }
+      }
+      entries.insert(
+        0,
+        ActivityLedgerEntry(
+          id: '${DateTime.now().microsecondsSinceEpoch}',
+          repositoryId: repositoryId,
+          kind: kind,
+          status: status,
+          title: title,
+          detail: detail,
+          occurredAt: DateTime.now(),
+          runComplete: runComplete,
+          ignoreProblems: ignoreProblems,
+          ignoreProblemsCount: ignoreProblemsCount,
+          skippedCount: skippedCount,
+          skipped: skipped,
+          emptySources: emptySources,
+        ).toJson(),
+      );
+      final trimmed = entries.take(_maxEntries).toList(growable: false);
+      await _database
+          .into(_database.appPreferences)
+          .insertOnConflictUpdate(
+            AppPreferencesCompanion.insert(
+              key: _preferenceKey,
+              value: jsonEncode(trimmed),
             ),
           );
-        }
-      } on Object {
-        // A corrupt ledger is replaced by the next event.
-      }
-    }
-    entries.insert(
-      0,
-      ActivityLedgerEntry(
-        id: '${DateTime.now().microsecondsSinceEpoch}',
-        repositoryId: repositoryId,
-        kind: kind,
-        status: status,
-        title: title,
-        detail: detail,
-        occurredAt: DateTime.now(),
-        runComplete: runComplete,
-        ignoreProblems: ignoreProblems,
-        ignoreProblemsCount: ignoreProblemsCount,
-        skippedCount: skippedCount,
-        skipped: skipped,
-        emptySources: emptySources,
-      ).toJson(),
-    );
-    final trimmed = entries.take(_maxEntries).toList(growable: false);
-    await _database
-        .into(_database.appPreferences)
-        .insertOnConflictUpdate(
-          AppPreferencesCompanion.insert(
-            key: _preferenceKey,
-            value: jsonEncode(trimmed),
-          ),
-        );
+    });
   }
 }
 

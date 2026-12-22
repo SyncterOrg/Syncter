@@ -340,7 +340,7 @@ class SyncPairService {
     required bool complete,
   }) async {
     if (await _isDeleted(pairId)) return;
-    await _database.transaction(() async {
+    await _database.writeTransaction(() async {
       final stored = await conflicts(pairId);
       for (final row in stored) {
         if (row.resolution != 'unresolved') continue;

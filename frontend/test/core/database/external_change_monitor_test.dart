@@ -59,6 +59,53 @@ void main() {
     expect(changes, 1);
   });
 
+  test('progress of a scheduled job does not reload the whole app', () async {
+    var running = true;
+    var now = DateTime(2026);
+    monitor = ExternalChangeMonitor(
+      database: database,
+      onDatabaseChanged: () => changes++,
+      jobRuns: () => running,
+      now: () => now,
+    );
+    final tables = <String>{};
+    final updates = database.tableUpdates().listen(
+      (change) => tables.addAll(change.map((update) => update.table)),
+    );
+    addTearDown(updates.cancel);
+    var writes = 0;
+    Future<void> progress() => other
+        .into(other.appPreferences)
+        .insert(
+          AppPreferencesCompanion.insert(key: 'step${writes++}', value: ''),
+        );
+
+    await monitor.check();
+    for (var i = 0; i < 3; i++) {
+      await progress();
+      now = now.add(const Duration(seconds: 2));
+      await monitor.check();
+    }
+    expect(changes, 0);
+    expect(tables, {'sync_jobs', 'sync_runs', 'sync_conflicts'});
+
+    // A long job must not hide other changes until it ends.
+    await progress();
+    now = now.add(const Duration(minutes: 1));
+    await monitor.check();
+    expect(changes, 1);
+
+    // The last write may come before the app knows that the job is over.
+    await progress();
+    await monitor.check();
+    expect(changes, 1);
+    running = false;
+    await monitor.check();
+    expect(changes, 2);
+    await monitor.check();
+    expect(changes, 2);
+  });
+
   test('the monitored connection ignores its own writes', () async {
     expect(await monitor.check(), isFalse);
 

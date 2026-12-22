@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/scheduler.dart';
+import 'package:syncter/src/core/ffi/scheduler_ffi.dart';
 import 'package:syncter/src/core/ffi/scheduler_lifecycle.dart';
 import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 
@@ -12,6 +15,12 @@ const _paths = SchedulerPaths(
   cacheDir: '/cache/restic',
   tempDir: '/tmp/restic',
 );
+
+class _StuckFfi extends FakeSchedulerFfi implements BackgroundSchedulerFfi {
+  @override
+  Future<String> invokeInBackground(String export, String? inputJson) =>
+      Completer<String>().future;
+}
 
 void main() {
   late FakeSchedulerFfi ffi;
@@ -92,6 +101,23 @@ void main() {
       },
     ).initialize();
     expect(order, ['ready', 'start']);
+  });
+
+  testWidgets('quitting does not wait for ever for running work', (
+    tester,
+  ) async {
+    final service = SchedulerLifecycle(
+      transport: SchedulerTransport(_StuckFfi()),
+      resolvePaths: () async => _paths,
+      isNative: true,
+      isDesktop: true,
+    );
+    var stopped = false;
+    unawaited(service.stop().then((_) => stopped = true));
+    await tester.pump(const Duration(seconds: 9));
+    expect(stopped, isFalse);
+    await tester.pump(const Duration(seconds: 2));
+    expect(stopped, isTrue);
   });
 
   test('stop(quit) reaches the service only once', () async {

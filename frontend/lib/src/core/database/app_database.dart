@@ -268,6 +268,15 @@ class AppDatabase extends _$AppDatabase {
   @visibleForTesting
   AppDatabase.test(super.e);
 
+  /// A transaction for "read, change, write back". It takes the write lock
+  /// before the read, so a write by the engine or the CLI waits instead of
+  /// being overwritten, and this one waits for theirs.
+  Future<T> writeTransaction<T>(Future<T> Function() action) =>
+      transaction(() async {
+        await customStatement('DELETE FROM app_preferences WHERE 0');
+        return action();
+      });
+
   @override
   int get schemaVersion => 14;
 
