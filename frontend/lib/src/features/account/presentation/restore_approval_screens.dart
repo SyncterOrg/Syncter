@@ -61,6 +61,19 @@ Future<bool> requireRestoreApproval(
   return used == true;
 }
 
+/// Copy for a restore that stopped because its approval could not be checked.
+String approvalErrorText(Object error) {
+  // Written for the person who restores; the shared text for this code is for
+  // the admin who picks approvers.
+  if (error is FfiException && error.code == 'approver_missing') {
+    return error.message;
+  }
+  return accountErrorText(
+    error,
+    fallback: "Couldn't check approval. Try again.",
+  );
+}
+
 /// Copy for a failed use of an approval. An approval that expired before
 /// use gets its own text; other failures use the shared account text.
 String _useErrorText(Object error) {

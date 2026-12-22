@@ -15,6 +15,8 @@ import 'package:syncter/src/core/ffi/transfer_journal.dart';
 import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/platform/app_runtime.dart';
 import 'package:syncter/src/core/widgets/app_icons.dart';
+import 'package:syncter/src/features/account/data/engine_account.dart';
+import 'package:syncter/src/features/account/presentation/restore_approval_screens.dart';
 import 'package:syncter/src/features/activity/application/inline_jobs.dart';
 import 'package:syncter/src/features/activity/application/pending_transfer_store.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
@@ -121,9 +123,14 @@ class _Configs implements RepositoryConfigService {
 class _FakeRepo implements FFIRepository {
   final calls = <String>[];
 
-  // No backup belongs to a workspace, so restores need no approval.
+  /// A backup of a workspace needs an approval; a personal one never does.
+  String workspaceId = '';
+  Map<String, dynamic> restoreResult = const {'success': true};
+
   @override
-  Future<List<Map<String, dynamic>>> listBackupSettings() async => const [];
+  Future<List<Map<String, dynamic>>> listBackupSettings() async => [
+    {'id': _repository.id, 'workspaceId': workspaceId},
+  ];
   Completer<Map<String, dynamic>>? gate;
   bool block = false;
   Object? error;
@@ -143,7 +150,7 @@ class _FakeRepo implements FFIRepository {
       return Future<Map<String, dynamic>>.error(currentError);
     }
     if (!block) {
-      return Future.value(const {'success': true});
+      return Future.value(restoreResult);
     }
     gate = Completer<Map<String, dynamic>>();
     return gate!.future;
@@ -309,6 +316,8 @@ void main() {
   late Map<String, FolderAccessStatus> folderStatuses;
   late _FakeFolderPermissions folderPermissions;
   late List<SnapshotSummary> theirSnapshots;
+  late int approvalChecks;
+  FfiException? approvalError;
   final stats = const DashboardStats(
     totalSnapshots: 2,
     totalSizeBytes: 4402341478,
@@ -327,6 +336,8 @@ void main() {
     configs = _Configs();
     repo = _FakeRepo();
     theirSnapshots = _snapshots;
+    approvalChecks = 0;
+    approvalError = null;
     folderStatuses = <String, FolderAccessStatus>{};
     folderPermissions = _FakeFolderPermissions(database, folderStatuses);
     container = ProviderContainer(
@@ -338,6 +349,27 @@ void main() {
           _Facade(repo),
         ),
         ffiRepositoryProvider.overrideWithValue(repo),
+        engineAccountProvider.overrideWith(
+          (ref) => EngineAccount(
+            serverUrl: () async => 'https://server.test',
+            platform: 'macos',
+            call: (export, input) async {
+              if (export == 'AccountRestoreApprovers') {
+                approvalChecks++;
+                if (approvalError case final error?) throw error;
+              }
+              return {
+                'success': true,
+                'data': {
+                  'required': true,
+                  'approvers': [
+                    {'userId': 'u-1', 'email': 'approver@example.test'},
+                  ],
+                },
+              };
+            },
+          ),
+        ),
         repositoriesProvider.overrideWith(
           (ref) async => const [_repository, _otherRepository],
         ),
@@ -750,6 +782,120 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Recovery failed'), findsNothing);
+  });
+
+  testWidgets('a restore with missing files names them and is not completed', (
+    tester,
+  ) async {
+    repo.restoreResult = const {
+      'success': true,
+      'status': 'incomplete',
+      'failed_count': 3,
+      'failed_files': [
+        {'path': '/Users/maa/Pictures/a.jpg', 'reason': 'permission denied'},
+        {'path': '/Users/maa/Pictures/b.jpg', 'reason': 'damaged data'},
+      ],
+    };
+    await startRestore(tester);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('3 files could not be restored'), findsWidgets);
+    expect(find.textContaining('The other files are in'), findsWidgets);
+    expect(find.text('a.jpg'), findsOneWidget);
+    expect(find.text('b.jpg'), findsOneWidget);
+    expect(find.text('/Users/maa/Pictures'), findsNWidgets(2));
+    expect(find.text('And 1 more'), findsOneWidget);
+    expect(find.text('Recovery completed'), findsNothing);
+    expect(find.textContaining('Files recovered to'), findsNothing);
+    final history = await container
+        .read(activityLedgerServiceProvider)
+        .recent(_repository.id);
+    expect(history.single.title, '3 files could not be restored');
+    expect(history.single.status, 'warning');
+    await tester.pump(const Duration(seconds: 7));
+
+    tester.view.physicalSize = const Size(320, 700);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  group('a team backup', () {
+    Future<void> openReview(WidgetTester tester) async {
+      repo.workspaceId = 'ws-1';
+      await pump(tester);
+      await addDestination(tester);
+      await tester.ensureVisible(find.text('REVIEW RECOVERY'));
+      await tester.tap(find.text('REVIEW RECOVERY'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('asks for approval only after the review', (tester) async {
+      await openReview(tester);
+      expect(find.text('Recover this backup?'), findsOneWidget);
+      await tester.tap(find.text('NOT NOW'));
+      await tester.pumpAndSettle();
+      expect(approvalChecks, 0);
+
+      await tester.tap(find.text('REVIEW RECOVERY'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('RECOVER'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RestoreApprovalScreen), findsOneWidget);
+      expect(repo.calls, isEmpty);
+    });
+
+    testWidgets('a running restore is said before the approval', (
+      tester,
+    ) async {
+      await openReview(tester);
+      repo.block = true;
+      final other = container
+          .read(restoreControllerProvider.notifier)
+          .performRestore('snapshot-old', '/other', repository: _repository);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('RECOVER'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(approvalChecks, 0);
+      expect(repo.calls, hasLength(1));
+      repo.gate!.complete(const {'success': true});
+      await other;
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('Try again after a failed check repeats the same action', (
+      tester,
+    ) async {
+      repo.workspaceId = 'ws-1';
+      approvalError = const FfiException(
+        'Nobody can approve restores in this workspace right now.',
+        code: 'approver_missing',
+      );
+      await pump(tester);
+      await addDestination(tester);
+      final export = find.text('Export this version instead');
+      await tester.ensureVisible(export);
+      // Two quick taps open one review.
+      await tester.tap(export);
+      await tester.tap(export);
+      await tester.pumpAndSettle();
+      expect(find.text('Export this version?'), findsOneWidget);
+      await tester.tap(find.text('EXPORT ANYWAY'));
+      await tester.pumpAndSettle();
+      expect(find.text('Export this version?'), findsNothing);
+      expect(find.text("Couldn't check approval"), findsOneWidget);
+      expect(
+        find.text('Nobody can approve restores in this workspace right now.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('TRY AGAIN'));
+      await tester.pumpAndSettle();
+      expect(find.text('Export this version?'), findsOneWidget);
+      expect(find.text('Recover this backup?'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });
 
   testWidgets('dry run shows the dry run completed message', (tester) async {

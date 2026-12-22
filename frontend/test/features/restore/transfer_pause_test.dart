@@ -568,6 +568,25 @@ void main() {
     },
   );
 
+  test('a paused restore keeps the access to its browser folder', () async {
+    final controller = container.read(restoreControllerProvider.notifier);
+    container
+        .read(restorePausedProvider.notifier)
+        .set(
+          const TransferRequest(
+            id: 'browser-restore',
+            kind: TransferKinds.restoreToDirectory,
+            snapshotId: 'snap-1',
+            directoryHandleToken: 'handle-1',
+          ),
+        );
+    expect(controller.needsFolder('handle-1'), isTrue);
+    expect(controller.needsFolder('handle-2'), isFalse);
+
+    await controller.cancel();
+    expect(controller.needsFolder('handle-1'), isFalse);
+  });
+
   test('a browser-folder restore is never written to disk', () async {
     final store = container.read(pendingTransferStoreProvider);
     const browserRequest = TransferRequest(

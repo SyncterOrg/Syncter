@@ -44,7 +44,6 @@ import '../../../core/widgets/tone/tone_tap_target.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
-import '../../account/presentation/account_messages.dart';
 import '../../account/presentation/restore_approval_screens.dart';
 import '../../dashboard/application/snapshot_version_controller.dart';
 import '../../activity/application/inline_jobs.dart';
@@ -1176,10 +1175,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       if (mounted) {
         showToneToast(
           context,
-          message: accountErrorText(
-            error,
-            fallback: "Couldn't check approval. Try again.",
-          ),
+          message: approvalErrorText(error),
           type: ToneToastType.error,
         );
       }
