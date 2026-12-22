@@ -10,11 +10,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('org.syncter/storage_access');
   final calls = <MethodCall>[];
-  Map<String, Object?> status = {
-    'state': 'denied',
-    'granted': false,
-    'allFiles': true,
-  };
+  Map<String, Object?> status = {'state': 'denied', 'allFiles': true};
 
   StorageAccessService service() =>
       StorageAccessService(channel: channel, platform: TargetPlatform.android);
@@ -28,7 +24,7 @@ void main() {
 
   setUp(() {
     calls.clear();
-    status = {'state': 'denied', 'granted': false, 'allFiles': true};
+    status = {'state': 'denied', 'allFiles': true};
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           calls.add(call);
@@ -71,7 +67,7 @@ void main() {
     await notifier.requestAccess();
     expect(c.read(storageAccessControllerProvider).value?.isDenied, isTrue);
 
-    status = {'state': 'granted', 'granted': true, 'allFiles': true};
+    status = {'state': 'granted', 'allFiles': true};
     await notifier.refreshStatus();
     expect(
       c.read(storageAccessControllerProvider).value?.state,
@@ -80,11 +76,7 @@ void main() {
   });
 
   test('refused for good keeps permanentlyDenied state', () async {
-    status = {
-      'state': 'permanentlyDenied',
-      'granted': false,
-      'allFiles': false,
-    };
+    status = {'state': 'permanentlyDenied', 'allFiles': false};
     final c = container();
     expect(
       (await c.read(storageAccessControllerProvider.future))
@@ -107,14 +99,14 @@ void main() {
   });
 
   test('resume refreshes and notices access taken away later', () async {
-    status = {'state': 'granted', 'granted': true, 'allFiles': true};
+    status = {'state': 'granted', 'allFiles': true};
     final c = container();
     expect(
       (await c.read(storageAccessControllerProvider.future)).isAllowed,
       isTrue,
     );
 
-    status = {'state': 'denied', 'granted': false, 'allFiles': true};
+    status = {'state': 'denied', 'allFiles': true};
     final countBefore = calls.length;
     final binding = TestWidgetsFlutterBinding.instance;
     binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -144,7 +136,7 @@ void main() {
   });
 
   test('dispose removes the resume listener', () async {
-    status = {'state': 'granted', 'granted': true, 'allFiles': true};
+    status = {'state': 'granted', 'allFiles': true};
     final c = ProviderContainer(
       overrides: [storageAccessServiceProvider.overrideWithValue(service())],
     );

@@ -131,13 +131,10 @@ class StorageAccessService {
     final apiLevel = apiRaw is num
         ? apiRaw.toInt()
         : int.tryParse('${apiRaw ?? ''}');
-    final stateRaw = (raw['state'] ?? '').toString();
-    final granted = raw['granted'] == true;
-    final state = switch (stateRaw) {
+    final state = switch (raw['state']) {
       'granted' => StorageAccessState.granted,
       'permanentlyDenied' => StorageAccessState.permanentlyDenied,
-      'denied' => StorageAccessState.denied,
-      _ => granted ? StorageAccessState.granted : StorageAccessState.denied,
+      _ => StorageAccessState.denied,
     };
     return StorageAccessStatus(
       state: state,

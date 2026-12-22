@@ -77,7 +77,6 @@ class MainActivity : FlutterFragmentActivity() {
         }
         return mapOf(
             "state" to state,
-            "granted" to granted,
             "allFiles" to allFiles,
             "apiLevel" to Build.VERSION.SDK_INT,
         )

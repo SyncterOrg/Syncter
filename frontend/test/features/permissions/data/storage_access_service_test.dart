@@ -15,7 +15,7 @@ void main() {
 
   setUp(() {
     calls.clear();
-    nextStatus = {'state': 'denied', 'granted': false, 'allFiles': true};
+    nextStatus = {'state': 'denied', 'allFiles': true};
     protectedName = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -75,50 +75,24 @@ void main() {
     test('parses granted, denied and permanently denied', () async {
       final service = androidService();
 
-      nextStatus = {
-        'state': 'granted',
-        'granted': true,
-        'allFiles': true,
-        'apiLevel': 34,
-      };
+      nextStatus = {'state': 'granted', 'allFiles': true, 'apiLevel': 34};
       var status = await service.status();
       expect(status.state, StorageAccessState.granted);
       expect(status.isAllowed, isTrue);
       expect(status.usesAllFilesSettings, isTrue);
       expect(status.apiLevel, 34);
 
-      nextStatus = {
-        'state': 'denied',
-        'granted': false,
-        'allFiles': false,
-        'apiLevel': 28,
-      };
+      nextStatus = {'state': 'denied', 'allFiles': false, 'apiLevel': 28};
       status = await service.status();
       expect(status.state, StorageAccessState.denied);
       expect(status.isDenied, isTrue);
       expect(status.isNeedsAccess, isTrue);
       expect(status.usesAllFilesSettings, isFalse);
 
-      nextStatus = {
-        'state': 'permanentlyDenied',
-        'granted': false,
-        'allFiles': false,
-      };
+      nextStatus = {'state': 'permanentlyDenied', 'allFiles': false};
       status = await service.status();
       expect(status.state, StorageAccessState.permanentlyDenied);
       expect(status.isPermanentlyDenied, isTrue);
-    });
-
-    test('legacy fallback reads granted bool when state is missing', () async {
-      nextStatus = {'granted': true};
-      final status = await androidService().status();
-      expect(status.state, StorageAccessState.granted);
-
-      nextStatus = {'granted': false};
-      expect(
-        (await androidService().status()).state,
-        StorageAccessState.denied,
-      );
     });
 
     test('channel failure reports denied', () async {
@@ -134,7 +108,7 @@ void main() {
   group('Android request and settings', () {
     test('allowed after request', () async {
       final service = androidService();
-      nextStatus = {'state': 'granted', 'granted': true, 'allFiles': true};
+      nextStatus = {'state': 'granted', 'allFiles': true};
       final status = await service.request();
       expect(status.state, StorageAccessState.granted);
       expect(calls.single.method, 'request');
@@ -144,11 +118,7 @@ void main() {
       'refused request returns denied, refused for good stays denied',
       () async {
         final service = androidService();
-        nextStatus = {
-          'state': 'permanentlyDenied',
-          'granted': false,
-          'allFiles': false,
-        };
+        nextStatus = {'state': 'permanentlyDenied', 'allFiles': false};
         final status = await service.request();
         expect(status.state, StorageAccessState.permanentlyDenied);
         expect(status.isNeedsAccess, isTrue);
