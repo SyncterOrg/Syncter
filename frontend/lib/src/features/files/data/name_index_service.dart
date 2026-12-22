@@ -33,13 +33,19 @@ class NameIndexService {
   }
 
   /// Turns the index on for a connection (`conn:<token>`) or a backup
-  /// (`snap:<repoTok>`), or off.
-  Future<void> setOn(String place, {required bool on}) async {
+  /// (`snap:<repoTok>`). The answer comes when every name is read; [cancel]
+  /// with the same [requestId] stops it.
+  Future<void> turnOn(String place, {required String requestId}) async {
     await callEngine(
       _invoke,
-      on ? 'indexOn' : 'indexOff',
-      jsonEncode({'id': place}),
+      'indexOn',
+      jsonEncode({'id': place, 'request_id': requestId}),
     );
+  }
+
+  /// Turns the index of [place] off and removes its names.
+  Future<void> turnOff(String place) async {
+    await callEngine(_invoke, 'indexOff', jsonEncode({'id': place}));
   }
 
   /// Reads [place] again into the index. Returns how many names it holds.
@@ -49,10 +55,11 @@ class NameIndexService {
       'indexRebuild',
       jsonEncode({'id': place, 'request_id': requestId}),
     );
-    return (data['indexed'] as num?)?.toInt() ?? 0;
+    return ((data['indexed'] ?? data['entries']) as num?)?.toInt() ?? 0;
   }
 
-  Future<void> cancelRebuild(String requestId) async {
+  /// Stops the read that was started with [requestId].
+  Future<void> cancel(String requestId) async {
     await callEngine(_invoke, 'indexCancel', requestId);
   }
 }

@@ -41,15 +41,15 @@ class FilesPreferences extends _$FilesPreferences {
     (saved) => saved.copyWith(folderNames: {...saved.folderNames, id: name}),
   );
 
-  Future<void> removeFolderName(String id) => _update((saved) {
-    final names = {...saved.folderNames}..remove(id);
-    return saved.copyWith(folderNames: names);
-  });
+  /// Drops what is saved about a place that was removed.
+  Future<void> forgetPlace(String id) =>
+      _update((saved) => saved.withoutPlace(id));
 
   Future<void> _update(FilesSavedState Function(FilesSavedState) change) async {
-    // state.value is newer than the build future once an update has landed.
-    final current = state.value ?? await future;
-    final next = change(current);
+    // Several changes can wait for the first load. Each one builds on the
+    // state the change before it left, not on the loaded one.
+    if (!state.hasValue) await future;
+    final next = change(state.requireValue);
     state = AsyncData(next);
     final store = ref.read(filesPreferencesStoreProvider);
     try {

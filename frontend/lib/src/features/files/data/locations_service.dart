@@ -4,11 +4,30 @@ import '../domain/location_models.dart';
 import 'engine_call.dart';
 
 class LocationsBatch {
-  const LocationsBatch({required this.items, required this.done});
+  const LocationsBatch({
+    required this.items,
+    required this.done,
+    this.offline = false,
+  });
 
   final List<FileEntry> items;
   final bool done;
+
+  /// The storage could not be reached: the listing holds only the items that
+  /// are kept on this device.
+  final bool offline;
 }
+
+/// The places of this device and its connections. [closed] are standard folders
+/// that the system keeps closed to the app until the person picks them.
+typedef LocationsRead = ({
+  List<FileLocation> locations,
+  List<({String id, String root})> closed,
+});
+
+/// A listing that has started. [cachedAt] is set when the engine answers from
+/// its memory: the time that list was read from the place.
+typedef StartedListing = ({String id, DateTime? cachedAt});
 
 /// Typed wrapper over the Locations exports. Throws [LocationsException] for
 /// every failed envelope.
@@ -17,12 +36,24 @@ class LocationsService {
 
   final LocationsInvoker _invoke;
 
-  Future<List<FileLocation>> list() async {
+  Future<List<FileLocation>> list() async => (await read()).locations;
+
+  /// [list], with the folders that are still closed to the app.
+  Future<LocationsRead> read() async {
     final data = await _call('list', '');
-    return [
-      for (final entry in data['locations'] as List? ?? const [])
-        FileLocation.fromJson(Map<String, dynamic>.from(entry as Map)),
-    ];
+    return (
+      locations: [
+        for (final entry in data['locations'] as List? ?? const [])
+          FileLocation.fromJson(Map<String, dynamic>.from(entry as Map)),
+      ],
+      closed: [
+        for (final entry in data['needs_access'] as List? ?? const [])
+          (
+            id: (entry as Map)['id'] as String,
+            root: entry['root'] as String? ?? '',
+          ),
+      ],
+    );
   }
 
   /// The Location ID of a connection, from the rclone remote name the app
@@ -61,12 +92,26 @@ class LocationsService {
   }
 
   /// Starts a listing and returns its listing ID.
-  Future<String> startListing(String locationId, {bool refresh = false}) async {
+  Future<String> startListing(
+    String locationId, {
+    bool refresh = false,
+  }) async => (await openListing(locationId, refresh: refresh)).id;
+
+  /// Like [startListing], and says whether the answer comes from memory.
+  Future<StartedListing> openListing(
+    String locationId, {
+    bool refresh = false,
+  }) async {
     final data = await _call(
       'listStart',
       jsonEncode({'id': locationId, 'recursive': false, 'refresh': refresh}),
     );
-    return data['listing_id'] as String;
+    return (
+      id: data['listing_id'] as String,
+      cachedAt: data['cached'] == true
+          ? DateTime.tryParse(data['listed_at'] as String? ?? '')
+          : null,
+    );
   }
 
   Future<LocationsBatch> next(String listingId) async {
@@ -77,6 +122,7 @@ class LocationsService {
           FileEntry.fromJson(Map<String, dynamic>.from(item as Map)),
       ],
       done: data['done'] == true,
+      offline: data['offline'] == true,
     );
   }
 
@@ -103,16 +149,6 @@ class LocationsService {
   /// Stops a [localCopy] that is still running. An unknown ID does nothing.
   Future<void> cancelLocalCopy(String requestId) async {
     await _call('localCopyCancel', requestId);
-  }
-
-  /// Web only: the bytes of a file on a connection, for a browser download.
-  /// Returns the base64 text the engine sends in `bytes`.
-  Future<String> readFile({required String id, int maxBytes = 0}) async {
-    final data = await _call(
-      'readFile',
-      jsonEncode({'id': id, 'max_bytes': maxBytes}),
-    );
-    return data['bytes'] as String? ?? '';
   }
 
   Future<Map<String, dynamic>> _call(String method, String payload) =>

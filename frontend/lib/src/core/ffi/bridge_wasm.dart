@@ -212,12 +212,6 @@ class FFIBridge {
   static Future<Map<String, dynamic>> cancelOperation(String kind) =>
       _invoke('cancelOperation', {'kind': kind});
 
-  /// Bytes of a file on a connection, up to `max_bytes` (0 means the 1 GB
-  /// cap). Stopped with [cancelOperation] and kind `local-copy`.
-  static Future<Map<String, dynamic>> locationsReadFile(
-    Map<String, dynamic> request,
-  ) => _invoke('locationsReadFile', request);
-
   /// No scheduler lock in the browser; scheduling is a desktop concern.
   static Future<bool> holdSchedulerLock() async => true;
 

@@ -33,8 +33,9 @@ List<ActivityJob> transferActivityJobs(Ref ref) {
           queued: job.state == TransferState.queued,
           paused: job.state == TransferState.paused,
           onPause:
-              job.state == TransferState.running ||
-                  job.state == TransferState.queued
+              job.kind.canPause &&
+                  (job.state == TransferState.running ||
+                      job.state == TransferState.queued)
               ? () => queue.pause(job.id)
               : null,
           onResume: job.state == TransferState.paused

@@ -765,14 +765,27 @@ void main() {
       await tester.tap(find.text('Home').first);
       await _settle(tester);
 
-      final drop = tester.widget<DropTarget>(find.byType(DropTarget));
-      drop.onDragDone!(
-        DropDoneDetails(
-          files: [DropItemFile('/Users/me/dropped.txt')],
-          localPosition: Offset.zero,
-          globalPosition: Offset.zero,
-        ),
-      );
+      void drop() {
+        final at = tester.getCenter(find.byType(DropTarget));
+        tester.widget<DropTarget>(find.byType(DropTarget)).onDragDone!(
+          DropDoneDetails(
+            files: [DropItemFile('/Users/me/dropped.txt')],
+            localPosition: at,
+            globalPosition: at,
+          ),
+        );
+      }
+
+      // A sheet over the folder: the drop is not meant for it.
+      await tester.tap(find.byTooltip('View, sort and filter'));
+      await _settle(tester);
+      drop();
+      await _settle(tester);
+      expect(engine.callsTo('transfersAddUpload'), isEmpty);
+      Navigator.of(tester.element(find.text('View & sort'))).pop();
+      await _settle(tester);
+
+      drop();
       await _settle(tester);
 
       expect(jsonDecode(engine.callsTo('transfersAddUpload').single.payload), {

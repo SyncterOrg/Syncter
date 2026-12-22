@@ -253,10 +253,17 @@ class LocationsException implements Exception {
 /// Entries collected so far for one folder. [done] is true once the
 /// engine has sent the last batch.
 class FolderListing {
-  const FolderListing({this.items = const [], this.done = false});
+  const FolderListing({
+    this.items = const [],
+    this.done = false,
+    this.offline = false,
+  });
 
   final List<FileEntry> items;
   final bool done;
+
+  /// The storage could not be reached: only kept items are in [items].
+  final bool offline;
 }
 
 /// A kept copy on this device, from `FilesPins`.
@@ -274,7 +281,7 @@ class KeptPin {
     location: json['location'] as String? ?? '',
     isFolder: json['kind'] == 'folder',
     state: json['state'] as String? ?? '',
-    bytes: (json['bytes'] as num?)?.toInt() ?? 0,
+    bytes: ((json['bytes'] ?? json['est_bytes']) as num?)?.toInt() ?? 0,
   );
 
   final String id;
@@ -286,6 +293,8 @@ class KeptPin {
   /// `pending`, `running`, `pinned` or `failed`.
   final String state;
   final int bytes;
+
+  bool get failed => state == 'failed';
 }
 
 /// Every kept item and the device's space for them. [limitBytes] is 0 when no
@@ -366,9 +375,10 @@ class SearchHit {
 class IndexedPlace {
   const IndexedPlace({required this.place, required this.indexed});
 
+  // An engine that lists only the places that are on may leave `indexed` out.
   factory IndexedPlace.fromJson(Map<String, dynamic> json) => IndexedPlace(
     place: json['place'] as String? ?? '',
-    indexed: json['indexed'] == true,
+    indexed: json['indexed'] != false,
   );
 
   final String place;

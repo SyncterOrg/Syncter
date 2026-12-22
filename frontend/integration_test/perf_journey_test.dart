@@ -344,15 +344,19 @@ void main() {
       );
       await _waitFor(tester, selected);
       final label = (selected.evaluate().first.widget as Text).data!;
+      final downloads = Directory('${temp.path}/$runId/Downloads')
+        ..createSync();
+      FilePickerPlatform.instance = _FolderPicker(downloads.path);
       await measure('files: download $label (tap to ready)', () async {
         await _tap(tester, find.text('DOWNLOAD'));
-        // The prepared download is a tone success toast now.
+        // The finished download is a tone success toast.
         await _waitFor(
           tester,
-          find.text('Prepared download for $label'),
+          find.text('$label saved to Downloads'),
           timeout: const Duration(minutes: 10),
         );
       });
+      FilePickerPlatform.instance = _FolderPicker(dataset.path);
       // The app may already have left selection after the download.
       await tester.pump(const Duration(milliseconds: 300));
       if (find.text('Cancel').hitTestable().evaluate().isNotEmpty) {

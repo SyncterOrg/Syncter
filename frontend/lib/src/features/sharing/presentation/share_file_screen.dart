@@ -1,7 +1,5 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,13 +25,15 @@ class ShareFileScreen extends ConsumerStatefulWidget {
   const ShareFileScreen({
     super.key,
     this.initialName,
-    this.initialBytes,
+    this.initialPath,
     this.snapshotId = '',
     this.filePath = '',
   });
 
   final String? initialName;
-  final Uint8List? initialBytes;
+
+  /// Where the file is on this device.
+  final String? initialPath;
   final String snapshotId;
   final String filePath;
 
@@ -47,7 +47,7 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
   bool? _signedIn;
   String _kind = 'public';
   String? _fileName;
-  Uint8List? _fileBytes;
+  ShareSource? _file;
   bool _busy = false;
   String? _result;
   String? _resultKind;
@@ -64,7 +64,10 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
   void initState() {
     super.initState();
     _fileName = widget.initialName;
-    _fileBytes = widget.initialBytes;
+    final path = widget.initialPath;
+    if (path != null) {
+      _file = (name: widget.initialName ?? '', path: path, bytes: null);
+    }
     _checkSignIn();
   }
 
@@ -98,16 +101,25 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
     final file = result.first;
     setState(() {
       _fileName = file.name;
-      _fileBytes = null;
+      _file = null;
+      _error = null;
     });
-    final bytes = await file.readAsBytes();
-    if (mounted) setState(() => _fileBytes = bytes);
+    // Only a browser has no path to read the file from later.
+    final path = kIsWeb ? null : file.path;
+    final bytes = path == null ? await file.readAsBytes() : null;
+    if (!mounted) return;
+    setState(() => _file = (name: file.name, path: path, bytes: bytes));
   }
 
   Future<void> _share() async {
-    final bytes = _fileBytes;
-    if (_fileName == null || bytes == null) {
+    final file = _file;
+    if (file == null) {
       setState(() => _error = 'Choose a file.');
+      return;
+    }
+    final recipientEmail = _kind == 'account' ? _email.text.trim() : null;
+    if (recipientEmail != null && recipientEmail.isEmpty) {
+      setState(() => _error = "Enter the other person's email address.");
       return;
     }
     setState(() {
@@ -118,36 +130,18 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
       _sharedEmail = null;
     });
     try {
-      final service = ref.read(sharingServiceProvider);
-      if (bytes.isEmpty) throw const SharingException('File is empty.');
-      final contentKey = await service.newContentKey();
-      final encrypted = await service.encryptBytes(bytes, contentKey);
-      var wrapped = '';
-      final recipientEmail = _email.text.trim();
-      if (_kind == 'account') {
-        final recipient = await service.fetchRecipientKey(recipientEmail);
-        wrapped = await service.wrapForRecipient(contentKey, recipient);
-      }
-      final id = await service.createShare(
-        kind: _kind,
-        snapshotId: '',
-        filePath: _fileName!,
-        recipientEmail: _kind == 'account' ? recipientEmail : '',
-        wrappedKey: wrapped,
-        expiresAt: DateTime.now().add(Duration(days: _days)),
-      );
-      final payload = utf8.encode(encrypted);
-      await service.uploadShare(id, payload);
-      final link =
-          '${service.sync.serverUrl}/api/v1/shares/$id/download'
-          '#key=${base64UrlEncode(contentKey)}';
+      final link = await ref
+          .read(sharingServiceProvider)
+          .shareFile(
+            file,
+            recipientEmail: recipientEmail,
+            expiresAt: DateTime.now().add(Duration(days: _days)),
+          );
       if (!mounted) return;
       setState(() {
-        _resultKind = _kind;
-        _sharedEmail = _kind == 'account' ? recipientEmail : null;
-        _result = _kind == 'public'
-            ? link
-            : 'Shared with ${_email.text.trim()}';
+        _resultKind = recipientEmail == null ? 'public' : 'account';
+        _sharedEmail = recipientEmail;
+        _result = link ?? 'Shared with $recipientEmail';
       });
     } on Object catch (error) {
       if (!mounted) return;
@@ -173,7 +167,9 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
         children: [
           TonePushedHeader(
             title: 'Share a file',
-            subtitle: "Encrypted on this device before upload.\nThe server can't read it.",
+            subtitle:
+                'Encrypted on this device before upload.\n'
+                "The server sees only the file's name.",
             onBack: () => Navigator.of(context).maybePop(),
             wideTitleSize: 32,
           ),
@@ -319,8 +315,15 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
                 ),
               ],
             )
-          else
+          else ...[
             ToneLinkBox(url: _result!),
+            const SizedBox(height: 10),
+            Text(
+              'The other person needs Syncter to open this link. '
+              'They paste it under Shares.',
+              style: context.toneBody.copyWith(fontSize: 12.5),
+            ),
+          ],
         ],
       ],
     );

@@ -60,25 +60,42 @@ class TransfersService {
   }
 
   /// Queues a restore of the backup item [id] into [dest]. [current] is the
-  /// live item that [RestoreChoice.replace] moves to the Trash first.
+  /// live item that [RestoreChoice.replace] moves to the Trash.
   Future<TransferJob> addRestore({
     required String id,
     required String dest,
     required RestoreChoice choice,
     String? current,
-  }) async {
-    final data = await callEngine(
-      _invoke,
-      'transfersAddRestore',
-      jsonEncode({
-        'id': id,
-        'dest': dest,
-        'choice': choice.wire,
-        if (current != null) 'current': current,
-      }),
-    );
-    return TransferJob.fromJson(Map<String, dynamic>.from(data['job'] as Map));
-  }
+  }) async => TransferJob.fromJson(
+    _job(await _restore(id, dest, choice, current, check: false)),
+  );
+
+  /// Throws what [addRestore] would throw, and queues nothing. The engine reads
+  /// the backup and the free space for it.
+  Future<void> checkRestore({
+    required String id,
+    required String dest,
+    required RestoreChoice choice,
+    String? current,
+  }) => _restore(id, dest, choice, current, check: true);
+
+  Future<Map<String, dynamic>> _restore(
+    String id,
+    String dest,
+    RestoreChoice choice,
+    String? current, {
+    required bool check,
+  }) => callEngine(
+    _invoke,
+    'transfersAddRestore',
+    jsonEncode({
+      'id': id,
+      'dest': dest,
+      'choice': choice.wire,
+      if (current != null) 'current': current,
+      if (check) 'check': true,
+    }),
+  );
 
   /// Queues a sync of [pair] (a sync pair ID). A dry run copies nothing. A
   /// sync already waiting or running for the pair comes back as it is.
@@ -91,7 +108,7 @@ class TransfersService {
       'transfersAddSync',
       jsonEncode({'pair': pair, 'dry_run': dryRun}),
     );
-    return TransferJob.fromJson(Map<String, dynamic>.from(data['job'] as Map));
+    return TransferJob.fromJson(_job(data));
   }
 
   Future<List<TransferJob>> list() async {
@@ -102,8 +119,11 @@ class TransfersService {
     ];
   }
 
+  /// Answers the clash at [target]. The engine refuses the answer when the job
+  /// has moved on to another clash since.
   Future<void> answer({
     required String id,
+    required String target,
     required ClashAnswer action,
     bool applyToRest = false,
   }) async {
@@ -112,6 +132,7 @@ class TransfersService {
       'transfersAnswer',
       jsonEncode({
         'id': id,
+        'target': target,
         'action': action.wire,
         'apply_to_rest': applyToRest,
       }),
@@ -145,3 +166,7 @@ class TransfersService {
     await callEngine(_invoke, method, id);
   }
 }
+
+/// The job in an answer: under `job`, or the answer itself.
+Map<String, dynamic> _job(Map<String, dynamic> data) =>
+    Map<String, dynamic>.from(data['job'] as Map? ?? data);

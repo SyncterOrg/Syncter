@@ -104,6 +104,18 @@ Map<String, List<Map<String, dynamic>>> _dirs() => {
   ],
 };
 
+/// What the engine answers on a computer or phone.
+const _nativeResult = <String, dynamic>{
+  'dest_path': '/tmp/selection-1',
+  'file_count': 1,
+  'files_written': 1,
+};
+
+/// Stands in for the save dialog, which needs a real device.
+final _saved = extractResultDelivererProvider.overrideWithValue(
+  (result) async => null,
+);
+
 class _FakeFfi implements FFIRepository {
   // No backup is in a workspace here; the copy-out approval check reads this.
   @override
@@ -121,10 +133,7 @@ class _FakeFfi implements FFIRepository {
   int selectionCalls = 0;
   List<String> lastSelectionPaths = const [];
   bool succeedSelection = false;
-  Map<String, dynamic> selectionResult = const {
-    'success': true,
-    'local_path': '',
-  };
+  Map<String, dynamic> selectionResult = _nativeResult;
   Object? selectionError;
   Completer<Map<String, dynamic>>? selectionCompleter;
   TransferRequest? journalEntry;
@@ -510,7 +519,11 @@ void main() {
     tester,
   ) async {
     final ffi = _FakeFfi()..selectionCompleter = Completer();
-    final container = await pumpBrowser(tester, ffi: ffi);
+    final container = await pumpBrowser(
+      tester,
+      ffi: ffi,
+      overrides: [_saved],
+    );
     await tester.longPress(find.text('IMG_2041.HEIC'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('DOWNLOAD'));
@@ -526,10 +539,10 @@ void main() {
         ),
       ),
     );
-    ffi.selectionCompleter!.complete(const {'success': true});
+    ffi.selectionCompleter!.complete(_nativeResult);
     await _waitFor(
       tester,
-      () => find.text('Prepared download for 1 file').evaluate().isNotEmpty,
+      () => find.text('1 file saved').evaluate().isNotEmpty,
     );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 5));
@@ -609,22 +622,14 @@ void main() {
       // The screen is on its Files tab, not the paused selection bar.
       expect(find.text('RESUME'), findsNothing);
 
-      ffi.selectionResult = const {
-        'success': true,
-        'local_path': '/tmp/restic-selection/IMG_2041.HEIC',
-        'archive_name': 'IMG_2041.HEIC',
-      };
       await container
           .read(extractProgressControllerProvider.notifier)
           .resumePending();
       await _waitFor(
         tester,
-        () => find.text('Prepared download for 1 file').evaluate().isNotEmpty,
+        () => find.text('1 file saved').evaluate().isNotEmpty,
       );
-      expect(
-        delivered.single['local_path'],
-        '/tmp/restic-selection/IMG_2041.HEIC',
-      );
+      expect(delivered.single, _nativeResult);
       expect(ffi.selectionCalls, 1);
       expect(store.entries, isEmpty);
       expect(container.read(extractPausedProvider), isNull);
@@ -638,7 +643,12 @@ void main() {
   ) async {
     final ffi = _FakeFfi()..selectionCompleter = Completer();
     final store = _MemoryStore();
-    final container = await pumpBrowser(tester, ffi: ffi, store: store);
+    final container = await pumpBrowser(
+      tester,
+      ffi: ffi,
+      store: store,
+      overrides: [_saved],
+    );
     await tester.longPress(find.text('IMG_2041.HEIC'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('DOWNLOAD'));
@@ -670,16 +680,11 @@ void main() {
 
     ffi.selectionError = null;
     ffi.succeedSelection = true;
-    ffi.selectionResult = const {
-      'success': true,
-      'local_path': '',
-      'archive_name': 'IMG_2041.HEIC',
-    };
     await tester.tap(find.text('RETRY'));
     await tester.pump();
     await _waitFor(
       tester,
-      () => find.text('Prepared download for 1 file').evaluate().isNotEmpty,
+      () => find.text('1 file saved').evaluate().isNotEmpty,
     );
     expect(ffi.selectionCalls, 3);
     expect(ffi.lastSelectionPaths, ['/Photos/IMG_2041.HEIC']);
@@ -693,7 +698,11 @@ void main() {
     'a failed download after leaving Files offers Retry with the same files',
     (tester) async {
       final ffi = _FakeFfi()..selectionCompleter = Completer();
-      final container = await pumpBrowser(tester, ffi: ffi);
+      final container = await pumpBrowser(
+        tester,
+        ffi: ffi,
+        overrides: [_saved],
+      );
       await tester.longPress(find.text('IMG_2041.HEIC'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('DOWNLOAD'));
@@ -724,18 +733,12 @@ void main() {
       );
       expect(find.text('RETRY'), findsOneWidget);
 
-      ffi
-        ..succeedSelection = true
-        ..selectionResult = const {
-          'success': true,
-          'local_path': '',
-          'archive_name': 'IMG_2041.HEIC',
-        };
+      ffi.succeedSelection = true;
       await tester.tap(find.text('RETRY'));
       await tester.pump();
       await _waitFor(
         tester,
-        () => find.text('Prepared download for 1 file').evaluate().isNotEmpty,
+        () => find.text('1 file saved').evaluate().isNotEmpty,
       );
       expect(ffi.selectionCalls, 2);
       expect(ffi.lastSelectionPaths, paths);

@@ -1,11 +1,9 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../domain/file_actions.dart';
 import '../domain/location_models.dart';
 import '../domain/transfer_job.dart';
+import '../domain/typed_path.dart';
 import 'files_providers.dart';
 import 'folder_entries.dart';
 import 'transfer_queue.dart';
@@ -71,6 +69,19 @@ class FileActionsController extends _$FileActionsController {
     _refreshFolder(parentId);
   }
 
+  /// Throws when the two places do not allow the copy or move.
+  Future<void> checkTransfer({
+    required FileEntry entry,
+    required String destFolderId,
+    required bool move,
+  }) async {
+    final source = await _locationOf(entry.id);
+    final dest = await _locationOf(destFolderId);
+    if (!canTransfer(move: move, source: source, dest: dest)) {
+      throw ActionDenied(move ? FileAction.moveTo : FileAction.copyTo);
+    }
+  }
+
   /// Copies or moves [entry] into [destFolderId]. The job runs in the
   /// background; clashes come back through the transfer queue.
   Future<TransferJob> transfer({
@@ -79,11 +90,7 @@ class FileActionsController extends _$FileActionsController {
     required bool move,
     required TransferPlaces places,
   }) async {
-    final source = await _locationOf(entry.id);
-    final dest = await _locationOf(destFolderId);
-    if (!canTransfer(move: move, source: source, dest: dest)) {
-      throw ActionDenied(move ? FileAction.moveTo : FileAction.copyTo);
-    }
+    await checkTransfer(entry: entry, destFolderId: destFolderId, move: move);
     return ref
         .read(transferQueueProvider.notifier)
         .add(
@@ -110,16 +117,7 @@ class FileActionsController extends _$FileActionsController {
   /// Folder listings are cached by the engine; a write needs a fresh read.
   /// Only a folder on screen is refreshed.
   void _refreshFolder(String folderId) {
-    if (!ref.exists(folderEntriesProvider(folderId))) return;
-    unawaited(
-      ref
-          .read(folderEntriesProvider(folderId).notifier)
-          .refresh()
-          .catchError(
-            (Object error) => debugPrint(
-              '[FileActions] refresh failed: ${error.runtimeType}',
-            ),
-          ),
-    );
+    final changed = locationKey(folderId);
+    refreshOpenListings(ref, (id) => locationKey(id) == changed);
   }
 }

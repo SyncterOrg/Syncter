@@ -48,6 +48,9 @@ class FakeDriveService implements DriveService {
   final Map<String, String> failures;
   final List<String> calls = [];
 
+  /// The drive as it is after a start that failed.
+  DriveStatus? afterFailedStart;
+
   void _record(String method) {
     calls.add(method);
     final code = failures[method];
@@ -62,6 +65,7 @@ class FakeDriveService implements DriveService {
 
   @override
   Future<DriveStatus> start() async {
+    if (failures.containsKey('start')) initial = afterFailedStart ?? initial;
     _record('start');
     initial = started;
     return started;
@@ -297,6 +301,87 @@ void main() {
         expect(find.textContaining(_secret), findsNothing);
       });
     }
+  });
+
+  group('a drive that is on but not running', () {
+    DriveStatus on({
+      bool serving = false,
+      bool portChanged = false,
+      String? lastError,
+    }) => DriveStatus(
+      enabled: true,
+      serving: serving,
+      waiting: !serving,
+      port: 52817,
+      portChanged: portChanged,
+      address: _address,
+      lastError: lastError,
+    );
+
+    testWidgets('says so, offers no open, and follows the engine', (
+      tester,
+    ) async {
+      final service = FakeDriveService(initial: on());
+      await _pumpDrive(tester, service: service, desktop: DriveDesktop.macos);
+
+      expect(find.text('On, but not running in this app yet.'), findsOneWidget);
+      expect(find.text('On. Stays up while Syncter runs.'), findsNothing);
+      expect(
+        tester.widget<ToneButton>(_button('Open in Finder')).onPressed,
+        isNull,
+      );
+
+      service.initial = on(serving: true);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.text('On. Stays up while Syncter runs.'), findsOneWidget);
+      expect(
+        tester.widget<ToneButton>(_button('Open in Finder')).onPressed,
+        isNotNull,
+      );
+
+      // A running drive is not asked again and again.
+      final reads = service.calls.length;
+      await tester.pump(const Duration(seconds: 30));
+      expect(service.calls, hasLength(reads));
+    });
+
+    testWidgets('a start that failed shows the switch as the engine saved it', (
+      tester,
+    ) async {
+      final service = FakeDriveService(failures: {'start': 'PORT_UNAVAILABLE'})
+        ..afterFailedStart = on(lastError: 'no free loopback port');
+      await _pumpDrive(tester, service: service, desktop: DriveDesktop.macos);
+
+      await tester.tap(find.text('Show Syncter as a drive'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text(driveErrorMessage('PORT_UNAVAILABLE')), findsOneWidget);
+      expect(
+        find.text("On, but it couldn't start. Turn it off and on again."),
+        findsOneWidget,
+      );
+      expect(find.textContaining('loopback port'), findsNothing);
+
+      await tester.tap(find.text('Show Syncter as a drive'));
+      await tester.pump();
+      await tester.pump();
+      expect(service.calls, contains('stop'));
+    });
+
+    testWidgets('a new address is pointed out', (tester) async {
+      final service = FakeDriveService(
+        initial: on(serving: true, portChanged: true),
+      );
+      await _pumpDrive(tester, service: service, desktop: DriveDesktop.macos);
+      expect(
+        find.text(
+          'This address is new. If the drive went missing, open it again.',
+        ),
+        findsOneWidget,
+      );
+    });
   });
 
   group('Windows size limit', () {

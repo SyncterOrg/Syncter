@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 /// Success envelope in the engine's shape.
@@ -41,7 +43,7 @@ Future<void> waitUntil(bool Function() condition, {int attempts = 500}) async {
 }
 
 /// A handler answers one engine export with an envelope.
-typedef FakeHandler = Map<String, dynamic> Function(String payload);
+typedef FakeHandler = FutureOr<Map<String, dynamic>> Function(String payload);
 
 /// One call the app made to the engine.
 class FakeCall {

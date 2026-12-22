@@ -64,6 +64,35 @@ void main() {
     expect(find.text('Enter a share link.'), findsOneWidget);
   });
 
+  testWidgets('a share that is over offers nothing to do', (tester) async {
+    final past = DateTime.now().subtract(const Duration(days: 1));
+    await pumpShares(
+      tester,
+      rows: [
+        {'id': 'a', 'kind': 'account', 'owner': false, 'ready': true},
+        {'id': 'b', 'kind': 'public', 'owner': true, 'ready': false},
+        {
+          'id': 'c',
+          'kind': 'account',
+          'owner': false,
+          'expires_at': past.toUtc().toIso8601String(),
+        },
+      ],
+    );
+    expect(find.text('account · active'), findsOneWidget);
+    expect(find.text('public · not uploaded'), findsOneWidget);
+    expect(find.text('account · expired'), findsOneWidget);
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.text('Revoke'), findsOneWidget);
+  });
+
+  testWidgets('opening Shares lets others share with this device', (
+    tester,
+  ) async {
+    final service = await pumpShares(tester, rows: const []);
+    expect(service.published, 1);
+  });
+
   testWidgets('revoking a share removes it at once and offers Undo', (
     tester,
   ) async {
@@ -295,6 +324,10 @@ class _FakeSharingService extends SharingService {
   List<Map<String, dynamic>> _rows;
   final Object? error;
   final List<String> revokedIds = [];
+  int published = 0;
+
+  @override
+  Future<void> publishIdentity() async => published++;
 
   @override
   Future<List<Map<String, dynamic>>> listShares() async {

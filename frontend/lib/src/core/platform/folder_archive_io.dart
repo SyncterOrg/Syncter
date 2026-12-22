@@ -1,46 +1,86 @@
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
-Future<Uint8List> zipExtractedFolder(
+const _shareFolderPrefix = 'syncter-share-';
+
+/// A new temporary folder for plain copies that are on their way out of the
+/// app. [deleteShareFolderOf] removes it.
+Future<Directory> newShareFolder() async {
+  await _deleteOldShareFolders();
+  return Directory.systemTemp.createTemp(_shareFolderPrefix);
+}
+
+/// Removes the folder made by [newShareFolder] that holds [path].
+Future<void> deleteShareFolderOf(String path) async {
+  final folder = Directory(p.dirname(path));
+  if (!p.basename(folder.path).startsWith(_shareFolderPrefix)) return;
+  try {
+    await folder.delete(recursive: true);
+  } on FileSystemException catch (error) {
+    debugPrint('[ShareFolder] not removed: ${error.osError?.errorCode}');
+  }
+}
+
+/// An app that was closed while sharing leaves its plain copies behind.
+Future<void> _deleteOldShareFolders() async {
+  final yesterday = DateTime.now().subtract(const Duration(days: 1));
+  try {
+    await for (final entry in Directory.systemTemp.list(followLinks: false)) {
+      if (entry is! Directory ||
+          !p.basename(entry.path).startsWith(_shareFolderPrefix) ||
+          (await entry.stat()).modified.isAfter(yesterday)) {
+        continue;
+      }
+      await entry.delete(recursive: true);
+    }
+  } on FileSystemException catch (error) {
+    debugPrint('[ShareFolder] sweep stopped: ${error.osError?.errorCode}');
+  }
+}
+
+/// Packs the folder or file at [localPath] into a ZIP named [archiveName] and
+/// returns the ZIP's path, in a folder of [newShareFolder]. Everything goes
+/// from disk to disk, so a large folder does not have to fit in memory.
+Future<String> zipExtractedFolder(
   String localPath, {
   required String archiveName,
-}) {
-  return Isolate.run(() => _zipExtractedFolder(localPath));
+}) async {
+  final folder = await newShareFolder();
+  final zipPath = p.join(folder.path, p.basename(archiveName));
+  try {
+    await Isolate.run(() => _zip(localPath, zipPath));
+    return zipPath;
+  } on Object {
+    await deleteShareFolderOf(zipPath);
+    rethrow;
+  }
 }
 
-Future<Uint8List> _zipExtractedFolder(String localPath) async {
-  final root = Directory(localPath);
-  if (!await root.exists()) {
-    final file = File(localPath);
-    if (!await file.exists()) {
-      throw FileSystemException('The folder was not extracted.', localPath);
+Future<void> _zip(String localPath, String zipPath) async {
+  final folder = Directory(p.normalize(localPath));
+  final file = File(localPath);
+  if (await folder.exists()) {
+    final hasFiles = await folder
+        .list(recursive: true, followLinks: false)
+        .any((entry) => entry is File);
+    if (!hasFiles) {
+      throw FileSystemException('The folder is empty.', localPath);
     }
-    final bytes = await file.readAsBytes();
-    final archive = Archive()
-      ..addFile(ArchiveFile(p.basename(localPath), bytes.length, bytes));
-    return _encode(archive);
+  } else if (!await file.exists()) {
+    throw FileSystemException('The folder was not extracted.', localPath);
   }
-
-  final prefix = p.basename(p.normalize(localPath));
-  final archive = Archive();
-  await for (final entity in root.list(recursive: true, followLinks: false)) {
-    if (entity is! File) continue;
-    final relative = p.relative(entity.path, from: root.path);
-    final name = p.join(prefix, relative).replaceAll('\\', '/');
-    final bytes = await entity.readAsBytes();
-    archive.addFile(ArchiveFile(name, bytes.length, bytes));
+  final encoder = ZipFileEncoder()..create(zipPath);
+  try {
+    if (await folder.exists()) {
+      await encoder.addDirectory(folder, followLinks: false);
+    } else {
+      await encoder.addFile(file);
+    }
+  } finally {
+    await encoder.close();
   }
-  if (archive.isEmpty) {
-    throw FileSystemException('The folder is empty.', localPath);
-  }
-  return _encode(archive);
-}
-
-Uint8List _encode(Archive archive) {
-  final encoded = ZipEncoder().encode(archive);
-  return Uint8List.fromList(encoded);
 }

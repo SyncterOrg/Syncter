@@ -51,7 +51,7 @@ final class FileActionsControllerProvider
 }
 
 String _$fileActionsControllerHash() =>
-    r'075afb221f559b3547f098f1fe85e431ea7beb7d';
+    r'2256ccc6c4cbf4c541d5683ba95a588c04dd2237';
 
 /// New folder, rename, delete, and copy or move. Each call reads the
 /// place's capabilities first, then runs the engine call, then refreshes the

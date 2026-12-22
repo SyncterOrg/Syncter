@@ -85,6 +85,8 @@ class PairPlaceHeader extends ConsumerWidget {
     WidgetRef ref, {
     required bool dryRun,
   }) async {
+    // Kept here: the page may be left before the engine answers.
+    final queue = ref.read(transferQueueProvider.notifier);
     try {
       await ref
           .read(transfersServiceProvider)
@@ -93,7 +95,7 @@ class PairPlaceHeader extends ConsumerWidget {
       debugPrint('[FilesSync] failed: ${error.runtimeType}');
       if (context.mounted) showFilesError(context, error);
     }
-    ref.invalidate(transferQueueProvider);
+    await queue.refresh();
   }
 
   Future<void> _cancel(
@@ -102,12 +104,11 @@ class PairPlaceHeader extends ConsumerWidget {
     String jobId,
   ) async {
     try {
-      await ref.read(transfersServiceProvider).cancel(jobId);
+      await ref.read(transferQueueProvider.notifier).cancel(jobId);
     } catch (error) {
       debugPrint('[FilesSync] cancel failed: ${error.runtimeType}');
       if (context.mounted) showFilesError(context, error);
     }
-    ref.invalidate(transferQueueProvider);
   }
 }
 

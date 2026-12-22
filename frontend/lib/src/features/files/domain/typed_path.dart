@@ -7,6 +7,30 @@ String childLocationId(String parentId, String name) {
   return '$base/${Uri.encodeComponent(name)}';
 }
 
+/// [id] in the one spelling IDs are compared in. The engine writes a place's
+/// top folder as `conn:abc`, the app opens it as `conn:abc/`, and the two
+/// sides escape some characters differently.
+String locationKey(String id) {
+  final bare = id.replaceAll(RegExp(r'/+$'), '');
+  try {
+    return Uri.decodeComponent(bare);
+  } on Object {
+    // A name that is not valid percent-encoding is compared as it is.
+    return bare;
+  }
+}
+
+/// The [locationKey] of the folder that holds item [id], or null for a place.
+String? parentLocationKey(String id) {
+  final bare = id.replaceAll(RegExp(r'/+$'), '');
+  final slash = bare.lastIndexOf('/');
+  return slash < 0 ? null : locationKey(bare.substring(0, slash));
+}
+
+/// The item's own name in a Location ID, as a person reads it.
+String locationName(String id) =>
+    locationKey(id.replaceAll(RegExp(r'/+$'), '').split('/').last);
+
 /// A local place and the absolute folder it stands for on this device.
 class LocalPlaceRoot {
   const LocalPlaceRoot({required this.place, required this.folder});

@@ -2,10 +2,13 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/ffi/locations_bridge.dart';
+import '../../../core/ffi/repository.dart' show FfiException;
+import '../../../core/ffi/selected_repository_session.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import '../data/backup_versions_service.dart';
+import '../domain/backup_versions.dart';
 import '../domain/location_models.dart';
 
 part 'backup_places.g.dart';
@@ -30,6 +33,34 @@ Future<Map<String, RepositoryConfig>> backupsByToken(Ref ref) async {
   }
   return byToken;
 }
+
+/// Reads one file of a backup version into a copy on this device and returns
+/// its path, as the version browser does. The engine keeps the copy, so the
+/// next read of the same file is immediate.
+@Riverpod(keepAlive: true)
+Future<String> Function(FileEntry entry) backupItemCopy(Ref ref) =>
+    (entry) async {
+      final parts = snapshotParts(entry.id);
+      final repository = parts == null
+          ? null
+          : (await ref.read(backupsByTokenProvider.future))[parts.token];
+      if (repository == null) {
+        throw const LocationsException('UNKNOWN_LOCATION', '');
+      }
+      try {
+        final session = await ref
+            .read(selectedRepositorySessionFacadeProvider)
+            .connectRepository(repository);
+        return await session.ffiRepository.extractFile(
+          parts!.snapshot,
+          snapshotItemPath(entry.id),
+          repository.id,
+        );
+      } on FfiException catch (error) {
+        // Files words its errors by the engine's code.
+        throw LocationsException(error.code ?? '', error.message);
+      }
+    };
 
 /// The live file a backup item came from on this device, or null. An engine
 /// error reads as "not live": the restore sheet then offers only a folder.

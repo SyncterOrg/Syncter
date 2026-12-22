@@ -10,6 +10,7 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../application/file_actions_controller.dart';
 import '../application/files_place_roots.dart';
@@ -17,7 +18,10 @@ import '../application/files_preferences.dart';
 import '../application/files_providers.dart';
 import '../application/place_sections.dart';
 import '../domain/file_actions.dart';
+import '../domain/folder_path.dart';
 import '../domain/location_models.dart';
+import '../domain/places.dart';
+import 'files_batch.dart';
 import 'files_errors.dart';
 import 'files_file_actions.dart';
 
@@ -29,16 +33,110 @@ const filesNameFieldKey = ValueKey<String>('files.name-field');
 /// [FolderAccessService].
 Future<void> addFolderOnDevice(BuildContext context, WidgetRef ref) async {
   final path = await ref.read(folderPickerProvider)();
-  if (path == null || path.trim().isEmpty) return;
+  if (path == null || path.trim().isEmpty || !context.mounted) return;
+  await _addPickedFolder(context, ref, path);
+}
+
+/// Opens a standard folder that the system keeps closed, once the person picks
+/// it. Another folder picked there is added as a place.
+Future<void> openClosedPlace(
+  BuildContext context,
+  WidgetRef ref, {
+  required PlaceItem item,
+  required ValueChanged<FolderPath> onOpenFolder,
+}) async {
+  final target = item.target;
+  if (target is! ClosedTarget) return;
+  final picked = await ref.read(closedFolderPickerProvider)(target.root);
+  if (picked == null || picked.trim().isEmpty || !context.mounted) return;
+  if (!p.equals(picked, target.root)) {
+    return _addPickedFolder(context, ref, picked);
+  }
+  unawaited(ref.read(folderAccessServiceProvider).remember(picked));
+  ref.invalidate(placeSectionsProvider);
+  ref.invalidate(localPlaceRootsProvider);
+  onOpenFolder(FolderPath([FolderRef(id: item.key, title: item.title)]));
+}
+
+Future<void> _addPickedFolder(
+  BuildContext context,
+  WidgetRef ref,
+  String path,
+) async {
   unawaited(ref.read(folderAccessServiceProvider).remember(path));
   try {
-    final location = await ref.read(locationsServiceProvider).addLocal(path);
     final prefs = ref.read(filesPreferencesProvider.notifier);
+    final location = await ref.read(locationsServiceProvider).addLocal(path);
     await prefs.setFolderName(location.id, p.basename(path));
+    if (!context.mounted) return;
     ref.invalidate(placeSectionsProvider);
     ref.invalidate(localPlaceRootsProvider);
   } catch (error) {
     debugPrint('[FilesAddFolder] failed: ${error.runtimeType}');
+    if (context.mounted) showFilesError(context, error);
+  }
+}
+
+/// Whether a row of the places list has a menu: a favourite, and a folder the
+/// person added on this device.
+bool placeHasMenu(PlaceItem item, PlaceGroup group) =>
+    item.target is FolderTarget &&
+    (group == PlaceGroup.favourites ||
+        group == PlaceGroup.thisDevice && isAddedFolder(item.key));
+
+/// The menu of a place row, for one that [placeHasMenu]. It works for a folder
+/// that is gone too. Next to [anchor], or as a sheet without one.
+Future<void> placeMenuFlow(
+  BuildContext context,
+  WidgetRef ref, {
+  required PlaceItem item,
+  required PlaceGroup group,
+  Offset? anchor,
+}) async {
+  final target = item.target;
+  if (target is! FolderTarget) return;
+  final favourite = group == PlaceGroup.favourites;
+  final label = favourite ? 'Remove from Favourites' : 'Remove from Files';
+  final bool? remove;
+  if (anchor != null) {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    remove = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(
+        anchor & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [PopupMenuItem<bool>(value: true, child: Text(label))],
+    );
+  } else {
+    remove = await showToneSheet<bool>(
+      context,
+      title: item.title,
+      builder: (sheetContext) => ToneListRow(
+        title: label,
+        leading: const ToneRowGlyph('x'),
+        trailingChevron: false,
+        onTap: () => Navigator.of(sheetContext).pop(true),
+      ),
+    );
+  }
+  if (remove != true || !context.mounted) return;
+  final prefs = ref.read(filesPreferencesProvider.notifier);
+  if (favourite) return prefs.toggleFavourite(target.path);
+  try {
+    await ref.read(locationsServiceProvider).removeLocal(item.key);
+    await prefs.forgetPlace(item.key);
+    if (!context.mounted) return;
+    ref.invalidate(placeSectionsProvider);
+    ref.invalidate(localPlaceRootsProvider);
+    showToneToast(
+      context,
+      message: 'Removed from Files. The folder itself was not changed.',
+      type: ToneToastType.success,
+    );
+  } catch (error) {
+    debugPrint('[FilesRemoveFolder] failed: ${error.runtimeType}');
     if (context.mounted) showFilesError(context, error);
   }
 }
@@ -102,7 +200,7 @@ Future<void> deleteFlow(
   required String parentId,
   required String placeTitle,
 }) async {
-  final location = await _resolve(ref, entries.first.id);
+  final location = await _resolve(context, ref, entries.first.id);
   if (location == null || !context.mounted) return;
   final confirmed = await showToneSheet<bool>(
     context,
@@ -116,14 +214,13 @@ Future<void> deleteFlow(
   );
   if (confirmed != true || !context.mounted) return;
   final controller = ref.read(fileActionsControllerProvider.notifier);
-  try {
-    for (final entry in entries) {
-      await controller.delete(entry: entry, parentId: parentId);
-    }
-  } catch (error) {
-    debugPrint('[FilesDelete] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
-  }
+  await runForEach(
+    context,
+    entries,
+    nameOf: (entry) => entry.name,
+    done: 'deleted',
+    work: (entry) => controller.delete(entry: entry, parentId: parentId),
+  );
 }
 
 /// The action an entry's menu offers. [pinned] says whether a folder is in
@@ -172,7 +269,7 @@ Future<FileAction?> _showActionMenu(
   final overlay = anchor == null
       ? null
       : Overlay.of(context).context.findRenderObject()! as RenderBox;
-  final location = await _resolve(ref, entries.first.id);
+  final location = await _resolve(context, ref, entries.first.id);
   if (location == null || !context.mounted) return null;
   final single = entries.length == 1 ? entries.first : null;
   // Rename needs one entry; open needs one folder.
@@ -245,11 +342,18 @@ int _menuOrder(FileAction action) => switch (action) {
   FileAction.delete => 10,
 };
 
-Future<FileLocation?> _resolve(WidgetRef ref, String id) async {
+/// The place's capabilities, or null after telling the person why the item
+/// cannot be used.
+Future<FileLocation?> _resolve(
+  BuildContext context,
+  WidgetRef ref,
+  String id,
+) async {
   try {
     return await ref.read(locationsServiceProvider).resolve(id);
   } catch (error) {
     debugPrint('[FilesResolve] failed: ${error.runtimeType}');
+    if (context.mounted) showFilesError(context, error);
     return null;
   }
 }

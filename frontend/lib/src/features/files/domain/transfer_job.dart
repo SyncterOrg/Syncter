@@ -1,3 +1,6 @@
+import 'entry_status.dart';
+import 'typed_path.dart';
+
 /// Kind of a transfer job, as the engine names it.
 enum TransferKind {
   copy,
@@ -7,6 +10,13 @@ enum TransferKind {
   restore,
   sync,
   pin;
+
+  /// Whether the engine can pause it. A restore, a sync and a kept copy run to
+  /// the end or are cancelled.
+  bool get canPause => switch (this) {
+    copy || move || upload || download => true,
+    restore || sync || pin => false,
+  };
 
   static TransferKind fromWire(String wire) => switch (wire) {
     'move' => TransferKind.move,
@@ -39,6 +49,9 @@ enum TransferState {
     _ => TransferState.queued,
   };
 
+  /// Finished, one way or another. The job may have changed folders.
+  bool get isEnded => !isActive;
+
   /// Still waiting for work, paused, or stopped at a clash.
   bool get isActive =>
       this == queued ||
@@ -56,6 +69,7 @@ class TransferClash {
     required this.sourceSize,
     required this.targetSize,
     this.more = 0,
+    this.replaceLosesOld,
   });
 
   factory TransferClash.fromJson(Map<String, dynamic> json) => TransferClash(
@@ -64,6 +78,7 @@ class TransferClash {
     sourceSize: (json['source_size'] as num?)?.toInt() ?? 0,
     targetSize: (json['target_size'] as num?)?.toInt() ?? 0,
     more: (json['more'] as num?)?.toInt() ?? 0,
+    replaceLosesOld: json['replace_loses_old'] as bool?,
   );
 
   final String name;
@@ -75,6 +90,10 @@ class TransferClash {
 
   /// Later files in this job that also clash.
   final int more;
+
+  /// Whether Replace deletes the old file for good. Null when the engine did
+  /// not say.
+  final bool? replaceLosesOld;
 }
 
 /// One transfer job as `TransfersList` sends it.
@@ -95,6 +114,8 @@ class TransferJob {
     this.errorMessage = '',
     this.skippedLinks = 0,
     this.skippedOwnFolders = 0,
+    this.skippedItems = 0,
+    this.waiting = false,
   });
 
   factory TransferJob.fromJson(Map<String, dynamic> json) {
@@ -117,6 +138,8 @@ class TransferJob {
       errorMessage: json['error_message'] as String? ?? '',
       skippedLinks: (json['skipped_links'] as num?)?.toInt() ?? 0,
       skippedOwnFolders: (json['skipped_own_folders'] as num?)?.toInt() ?? 0,
+      skippedItems: (json['skipped_items'] as num?)?.toInt() ?? 0,
+      waiting: json['waiting'] == true,
     );
   }
 
@@ -140,6 +163,12 @@ class TransferJob {
   /// Syncter's own folders an upload left out.
   final int skippedOwnFolders;
 
+  /// Items left out because they could not be read, or are not files.
+  final int skippedItems;
+
+  /// Whether a queued job waits for the vault, the account or a folder to open.
+  final bool waiting;
+
   /// Progress 0..1: bytes when known, otherwise files. Null when neither
   /// total is known yet.
   double? get fraction {
@@ -148,17 +177,29 @@ class TransferJob {
     return null;
   }
 
-  /// Name of the source item: its last path segment, decoded.
-  String get sourceName {
-    final rest = source.contains('/')
-        ? source.substring(source.lastIndexOf('/') + 1)
-        : source;
-    try {
-      return Uri.decodeComponent(rest);
-    } on FormatException {
-      return rest;
-    }
+  /// Whether this job may have changed what the folder [folderId] shows. A
+  /// failed or cancelled job counts too: it may have done a part.
+  bool touches(String folderId) {
+    final folder = locationKey(folderId);
+    bool inside(String? parent) =>
+        parent != null && (folder == parent || folder.startsWith('$parent/'));
+    final target = locationKey(dest);
+    return switch (kind) {
+      TransferKind.sync =>
+        isPairLocationId(folder) && pairIdOf(folder) == pairIdOf(source),
+      TransferKind.pin =>
+        folder == parentLocationKey(source) || inside(locationKey(source)),
+      _ =>
+        folder == target ||
+            inside('$target/$sourceName') ||
+            (kind == TransferKind.move &&
+                (folder == parentLocationKey(source) ||
+                    inside(locationKey(source)))),
+    };
   }
+
+  /// Name of the source item: its last path segment, decoded.
+  String get sourceName => locationName(source);
 }
 
 /// Counts for the Transfers header and the places sub-line.

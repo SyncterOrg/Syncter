@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show debugPrint, defaultTargetPlatform, kIsWeb;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -63,17 +65,49 @@ DriveDesktop driveDesktop(Ref ref) {
 
 @riverpod
 class DriveController extends _$DriveController {
+  static const _waitingCheck = Duration(seconds: 3);
+
   bool _busy = false;
+  Timer? _waitingTimer;
 
   DriveService get _service => ref.read(driveServiceProvider);
 
   @override
   Future<DriveState> build() async {
+    ref.onDispose(() => _waitingTimer?.cancel());
+    listenSelf((_, next) => _watchWaiting(next.value?.status));
     final status = await _service.status();
     final limit = ref.read(driveDesktopProvider) == DriveDesktop.windows
         ? await _service.windowsLimit()
         : null;
     return DriveState(status: status, windowsLimit: limit);
+  }
+
+  /// The engine starts the drive on its own a moment after the app starts, and
+  /// when another Syncter process ends. Nothing announces it, so a drive that
+  /// waits is asked again while it is on screen.
+  void _watchWaiting(DriveStatus? status) {
+    _waitingTimer?.cancel();
+    if (status == null || !status.waiting) return;
+    _waitingTimer = Timer(_waitingCheck, () => unawaited(_checkWaiting()));
+  }
+
+  Future<void> _checkWaiting() async {
+    final current = state.value;
+    if (_busy || current == null) return;
+    final status = await _statusNow(current.status);
+    if (!ref.mounted || _busy) return;
+    state = AsyncData((state.value ?? current).copyWith(status: status));
+  }
+
+  /// The drive as it is now, or [last] when the engine cannot say.
+  Future<DriveStatus> _statusNow(DriveStatus last) async {
+    try {
+      return await _service.status();
+    } on Object catch (e) {
+      debugPrint('[DriveController] status ${e.runtimeType}');
+      return last;
+    }
   }
 
   /// Turns the drive on or off.
@@ -143,16 +177,20 @@ class DriveController extends _$DriveController {
     state = AsyncData(current.copyWith(busy: true, clearError: true));
     try {
       final next = await action(current);
+      if (!ref.mounted) return;
       state = AsyncData(next.copyWith(busy: false));
-    } on DriveException catch (e) {
-      debugPrint('[DriveController] ${e.code}');
+    } on Object catch (e) {
+      final code = e is DriveException ? e.code : '';
+      debugPrint('[DriveController] ${code.isEmpty ? e.runtimeType : code}');
+      // A start that fails can still leave the drive turned on.
+      final status = await _statusNow(current.status);
+      if (!ref.mounted) return;
       state = AsyncData(
-        current.copyWith(busy: false, error: driveErrorMessage(e.code)),
-      );
-    } catch (e) {
-      debugPrint('[DriveController] ${e.runtimeType}');
-      state = AsyncData(
-        current.copyWith(busy: false, error: driveErrorMessage('')),
+        current.copyWith(
+          status: status,
+          busy: false,
+          error: driveErrorMessage(code),
+        ),
       );
     } finally {
       _busy = false;

@@ -9,11 +9,11 @@ import '../../dashboard/domain/snapshot_summary.dart';
 import '../application/files_clock.dart';
 
 /// Picks a version of a backup. Desktop shows a strip of ticks, one per
-/// snapshot, oldest on the left; drag or tap a tick. Phones get a compact strip
-/// with previous and next arrows.
+/// snapshot, oldest on the left; tap a tick, or drag along them and let go at
+/// the one to open. Phones get a compact strip with previous and next arrows.
 ///
 /// [snapshots] are newest first. [selected] is the index of the shown version.
-class BackupTimeStrip extends ConsumerWidget {
+class BackupTimeStrip extends ConsumerStatefulWidget {
   const BackupTimeStrip({
     super.key,
     required this.snapshots,
@@ -28,9 +28,22 @@ class BackupTimeStrip extends ConsumerWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BackupTimeStrip> createState() => _BackupTimeStripState();
+}
+
+class _BackupTimeStripState extends ConsumerState<BackupTimeStrip> {
+  /// The tick under a running drag. Its version opens when the drag ends:
+  /// opening each one on the way would replace this strip under the pointer.
+  int? _dragged;
+
+  List<SnapshotSummary> get snapshots => widget.snapshots;
+  int get selected => _dragged ?? widget.selected;
+  ValueChanged<SnapshotSummary> get onSelect => widget.onSelect;
+
+  @override
+  Widget build(BuildContext context) {
     if (snapshots.isEmpty || selected < 0) return const SizedBox.shrink();
-    return compact
+    return widget.compact
         ? _compact(context)
         : _strip(context, ref.read(filesClockProvider)());
   }
@@ -104,9 +117,17 @@ class BackupTimeStrip extends ConsumerWidget {
                   count == 1 ? width / 2 : inset + display * span / (count - 1);
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTapDown: (details) => _pick(details.localPosition.dx, width),
-                onHorizontalDragUpdate: (details) =>
-                    _pick(details.localPosition.dx, width),
+                onTapUp: (details) =>
+                    _open(_tickAt(details.localPosition.dx, width)),
+                onHorizontalDragUpdate: (details) => setState(
+                  () => _dragged = _tickAt(details.localPosition.dx, width),
+                ),
+                onHorizontalDragCancel: () => setState(() => _dragged = null),
+                onHorizontalDragEnd: (_) {
+                  final index = _dragged;
+                  setState(() => _dragged = null);
+                  if (index != null) _open(index);
+                },
                 child: SizedBox(
                   height: 44,
                   width: width,
@@ -147,18 +168,21 @@ class BackupTimeStrip extends ConsumerWidget {
     );
   }
 
+  void _open(int index) {
+    if (index != widget.selected) onSelect(snapshots[index]);
+  }
+
   /// The snapshot nearest to [dx] on the strip.
-  void _pick(double dx, double width) {
+  int _tickAt(double dx, double width) {
     final count = snapshots.length;
-    if (count < 2) return;
+    if (count < 2) return 0;
     const inset = 32.0;
     final span = width - 2 * inset;
     final display = ((dx - inset) / span * (count - 1)).round().clamp(
       0,
       count - 1,
     );
-    final index = count - 1 - display;
-    if (index != selected) onSelect(snapshots[index]);
+    return count - 1 - display;
   }
 
   String _label(

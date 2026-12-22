@@ -8,14 +8,14 @@ import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
-import '../application/file_actions_controller.dart';
 import '../application/folder_entries.dart';
 import '../application/place_sections.dart';
 import '../domain/folder_path.dart';
 import '../domain/location_models.dart';
 import '../domain/places.dart';
-import 'backup_copy_out.dart';
+import 'files_batch.dart';
 import 'files_errors.dart';
+import 'files_rows_sliver.dart';
 
 /// Asks where to copy or move [entry], then starts the job. The job runs in
 /// the background; a name clash comes back as a prompt.
@@ -26,28 +26,19 @@ Future<void> transferFlow(
   required bool move,
   required String sourcePlaceTitle,
 }) async {
-  // Copies out of a backup version ask for approval first; a move never reaches one.
-  if (!move && !await approveCopyOut(context, ref, entries: entries)) return;
-  if (!context.mounted) return;
   final destination = await pickDestinationFolder(
     context,
     title: move ? 'Move to' : 'Copy to',
   );
   if (destination == null || !context.mounted) return;
-  final controller = ref.read(fileActionsControllerProvider.notifier);
-  try {
-    for (final entry in entries) {
-      await controller.transfer(
-        entry: entry,
-        destFolderId: destination.locationId,
-        move: move,
-        places: (from: sourcePlaceTitle, to: destination.place.title),
-      );
-    }
-  } catch (error) {
-    debugPrint('[FilesTransfer] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
-  }
+  await startTransfers(
+    context,
+    ref,
+    entries: entries,
+    dest: destination,
+    move: move,
+    fromPlace: sourcePlaceTitle,
+  );
 }
 
 /// Asks for a folder to copy, move or restore into. Null when the person
@@ -176,24 +167,27 @@ class _DestinationBodyState extends ConsumerState<_DestinationBody> {
         if (folders.isEmpty) {
           return Text('No folders here.', style: context.toneCaption);
         }
-        return ListView(
-          shrinkWrap: true,
-          children: [
-            ToneGroupCard(
-              children: [
-                for (final folder in folders)
-                  ToneListRow(
-                    title: folder.name,
-                    leading: const ToneRowGlyph('folder'),
-                    onTap: () => setState(
-                      () => _at = at.child(
-                        FolderRef(id: folder.id, title: folder.name),
+        return ToneListFade(
+          child: CustomScrollView(
+            shrinkWrap: true,
+            slivers: [
+              FilesRowsSliver(
+                itemCount: folders.length,
+                itemBuilder: (context, index) => ToneListRow(
+                  title: folders[index].name,
+                  leading: const ToneRowGlyph('folder'),
+                  onTap: () => setState(
+                    () => _at = at.child(
+                      FolderRef(
+                        id: folders[index].id,
+                        title: folders[index].name,
                       ),
                     ),
                   ),
-              ],
-            ),
-          ],
+                ),
+              ),
+            ],
+          ),
         );
       },
     );

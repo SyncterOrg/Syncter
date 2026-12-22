@@ -10,6 +10,7 @@ import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
+import '../application/restore_approval_requests.dart';
 import '../application/workspace_admin_providers.dart';
 import '../data/engine_account.dart';
 import '../data/workspace_admin_models.dart';
@@ -26,7 +27,8 @@ abstract final class RestoreKeys {
 
 /// Asks for approval when the workspace's policy requires it. Personal backups
 /// and workspaces that ask no approval return true at once. Returns true when
-/// the approved grant was spent and the restore may run.
+/// the approved grant was spent and the restore may run, so call it as the
+/// last step before the work starts.
 Future<bool> requireRestoreApproval(
   BuildContext context,
   WidgetRef ref, {
@@ -59,11 +61,27 @@ Future<bool> requireRestoreApproval(
   return used == true;
 }
 
+/// Copy for a restore that stopped because its approval could not be checked.
+String approvalErrorText(Object error) {
+  // Written for the person who restores; the shared text for this code is for
+  // the admin who picks approvers.
+  if (error is FfiException && error.code == 'approver_missing') {
+    return error.message;
+  }
+  return accountErrorText(
+    error,
+    fallback: "Couldn't check approval. Try again.",
+  );
+}
+
 /// Copy for a failed use of an approval. An approval that expired before
 /// use gets its own text; other failures use the shared account text.
 String _useErrorText(Object error) {
   if (error is FfiException && error.code == 'grant_expired') {
     return 'This approval has expired. Ask for approval again.';
+  }
+  if (error is FfiException && error.code == 'grant_used') {
+    return 'This approval was already used. Ask for approval again.';
   }
   return accountErrorText(
     error,
@@ -161,11 +179,52 @@ class _RestoreApprovalScreenState extends ConsumerState<RestoreApprovalScreen> {
   String _error = '';
   bool _busy = false;
   Timer? _poll;
+  late final RestoreApprovalRequests _requests;
+
+  @override
+  void initState() {
+    super.initState();
+    _requests = ref.read(restoreApprovalRequestsProvider);
+    unawaited(_resume());
+  }
 
   @override
   void dispose() {
     _poll?.cancel();
     super.dispose();
+  }
+
+  /// Goes on with the request sent for the same work before, if there is one.
+  Future<void> _resume() async {
+    _busy = true;
+    WorkspaceRestoreRequest? request;
+    try {
+      request = await _requests.find(widget.workspaceId, widget.details);
+    } on Object catch (error) {
+      debugPrint('[RestoreApprovalScreen] resume failed: $error');
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (request != null) _show(request);
+  }
+
+  void _show(WorkspaceRestoreRequest request) {
+    setState(() {
+      _request = request;
+      _stage = request.pending
+          ? _Stage.waiting
+          : request.denied
+          ? _Stage.denied
+          : _Stage.approved;
+    });
+    _poll?.cancel();
+    if (request.pending) {
+      _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_check()));
+    }
+    // The person sees the answer now; the next try asks again.
+    if (request.denied) {
+      unawaited(_requests.forget(widget.workspaceId, widget.details));
+    }
   }
 
   Future<void> _ask() async {
@@ -181,12 +240,9 @@ class _RestoreApprovalScreenState extends ConsumerState<RestoreApprovalScreen> {
             workspaceId: widget.workspaceId,
             details: widget.details,
           );
+      await _requests.remember(widget.workspaceId, widget.details, request.id);
       if (!mounted) return;
-      setState(() {
-        _request = request;
-        _stage = _Stage.waiting;
-      });
-      _poll = Timer.periodic(widget.pollEvery, (_) => unawaited(_check()));
+      _show(request);
     } on Object catch (error) {
       debugPrint('[RestoreApprovalScreen] request failed: $error');
       if (!mounted) return;
@@ -213,11 +269,7 @@ class _RestoreApprovalScreenState extends ConsumerState<RestoreApprovalScreen> {
           );
       if (!mounted) return;
       if (now.pending) return;
-      _poll?.cancel();
-      setState(() {
-        _request = now;
-        _stage = now.denied ? _Stage.denied : _Stage.approved;
-      });
+      _show(now);
     } on Object catch (error) {
       // Keep waiting; the next check tries again.
       debugPrint('[RestoreApprovalScreen] status failed: $error');
@@ -235,13 +287,26 @@ class _RestoreApprovalScreenState extends ConsumerState<RestoreApprovalScreen> {
       await ref
           .read(engineAccountProvider)
           .restoreUse(workspaceId: widget.workspaceId, requestId: request.id);
+      if (request.lifetime == 'one_use') {
+        await _requests.forget(widget.workspaceId, widget.details);
+      }
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } on Object catch (error) {
       debugPrint('[RestoreApprovalScreen] use failed: $error');
+      // An approval that is over leaves only a new request.
+      final over =
+          error is FfiException &&
+          const {
+            'grant_expired',
+            'grant_used',
+            'request_not_found',
+          }.contains(error.code);
+      if (over) await _requests.forget(widget.workspaceId, widget.details);
       if (!mounted) return;
       setState(() {
         _error = _useErrorText(error);
+        if (over) _stage = _Stage.ask;
       });
     } finally {
       if (mounted) setState(() => _busy = false);

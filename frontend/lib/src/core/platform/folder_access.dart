@@ -23,18 +23,37 @@ class FolderAccessService {
 
   static const _prefix = 'folder_bookmark:';
 
+  /// Items that only a transfer needs, kept apart from the person's folders.
+  static const _transferPrefix = 'transfer_bookmark:';
+
   final AppDatabase _database;
   final MethodChannel _channel;
   final bool _enabled;
 
   /// Call right after the user picks [path] in a folder picker.
-  Future<void> remember(String path) async {
+  Future<void> remember(String path) => _remember(_prefix, path);
+
+  /// Keeps a file or folder of a transfer readable after a restart, until
+  /// [forgetTransfers].
+  Future<void> rememberForTransfer(String path) =>
+      _remember(_transferPrefix, path);
+
+  /// Drops what [rememberForTransfer] kept. Every kept item costs time at each
+  /// start of the app.
+  Future<void> forgetTransfers() async {
+    if (!_enabled) return;
+    await (_database.delete(
+      _database.appPreferences,
+    )..where((t) => t.key.like('$_transferPrefix%'))).go();
+  }
+
+  Future<void> _remember(String prefix, String path) async {
     if (!_enabled || path.trim().isEmpty) return;
     try {
       final bookmark = await _channel.invokeMethod<String>('create', {
         'path': path,
       });
-      if (bookmark != null) await _store(path, bookmark);
+      if (bookmark != null) await _store('$prefix$path', bookmark);
     } on PlatformException catch (error) {
       // Paths are user data; log only the failure code.
       debugPrint('[FolderAccess] bookmark not saved: ${error.code}');
@@ -45,9 +64,11 @@ class FolderAccessService {
   Future<int> restoreAll() async {
     if (!_enabled) return 0;
     final stopwatch = Stopwatch()..start();
-    final rows = await (_database.select(
-      _database.appPreferences,
-    )..where((t) => t.key.like('$_prefix%'))).get();
+    final rows =
+        await (_database.select(_database.appPreferences)..where(
+              (t) => t.key.like('$_prefix%') | t.key.like('$_transferPrefix%'),
+            ))
+            .get();
     var granted = 0;
     for (final row in rows) {
       try {
@@ -58,7 +79,7 @@ class FolderAccessService {
         if (result?['granted'] == true) granted++;
         final refreshed = result?['bookmark'];
         if (refreshed is String && refreshed.isNotEmpty) {
-          await _store(row.key.substring(_prefix.length), refreshed);
+          await _store(row.key, refreshed);
         }
       } on PlatformException catch (error) {
         debugPrint('[FolderAccess] bookmark not reopened: ${error.code}');
@@ -71,11 +92,11 @@ class FolderAccessService {
     return granted;
   }
 
-  Future<void> _store(String path, String bookmark) {
+  Future<void> _store(String key, String bookmark) {
     return _database
         .into(_database.appPreferences)
         .insertOnConflictUpdate(
-          AppPreferencesCompanion.insert(key: '$_prefix$path', value: bookmark),
+          AppPreferencesCompanion.insert(key: key, value: bookmark),
         );
   }
 }

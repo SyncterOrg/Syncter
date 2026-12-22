@@ -16,6 +16,7 @@ import '../../account/presentation/gate_ui.dart';
 import '../application/files_providers.dart';
 import '../application/kept_pins.dart';
 import '../domain/location_models.dart';
+import '../domain/typed_path.dart';
 import 'files_errors.dart';
 import 'files_format.dart';
 import 'files_widgets.dart';
@@ -54,7 +55,11 @@ class OfflineSpaceScreen extends ConsumerWidget {
   Widget _body(BuildContext context, WidgetRef ref, KeptPins data) {
     final waiting = [
       for (final pin in data.pins)
-        if (data.isBiggerThanLimit(pin)) pin,
+        if (pin.state == 'pending') pin,
+    ];
+    final failed = [
+      for (final pin in data.pins)
+        if (pin.failed) pin,
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -89,6 +94,21 @@ class OfflineSpaceScreen extends ConsumerWidget {
             style: context.toneCaption,
           ),
         ),
+        if (failed.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const ToneSectionLabel('Not downloaded'),
+          ToneGroupCard(
+            children: [
+              for (final pin in failed)
+                ToneListRow(
+                  title: locationName(pin.location),
+                  subtitle: "Couldn't download. Tap to try again.",
+                  trailingChevron: false,
+                  onTap: () => _tryAgain(context, ref, pin),
+                ),
+            ],
+          ),
+        ],
         if (waiting.isNotEmpty) ...[
           const SizedBox(height: 16),
           const ToneSectionLabel('Waiting'),
@@ -96,8 +116,10 @@ class OfflineSpaceScreen extends ConsumerWidget {
             children: [
               for (final pin in waiting)
                 ToneListRow(
-                  title: _nameOf(pin.location),
-                  subtitle: 'Bigger than the space for pinned files',
+                  title: locationName(pin.location),
+                  subtitle: data.isBiggerThanLimit(pin)
+                      ? 'Bigger than the space for pinned files'
+                      : 'Waiting to download',
                   trailingChevron: false,
                   onTap: () => _editLimit(context, ref, data.limitBytes),
                 ),
@@ -106,6 +128,21 @@ class OfflineSpaceScreen extends ConsumerWidget {
         ],
       ],
     );
+  }
+
+  /// Keeping an item again starts its download again.
+  Future<void> _tryAgain(
+    BuildContext context,
+    WidgetRef ref,
+    KeptPin pin,
+  ) async {
+    try {
+      await ref.read(pinsServiceProvider).pin(pin.location);
+    } catch (error) {
+      debugPrint('[OfflineSpace] try again failed: ${error.runtimeType}');
+      if (context.mounted) showFilesError(context, error);
+    }
+    if (context.mounted) ref.invalidate(keptPinsProvider);
   }
 
   Future<void> _editLimit(
@@ -119,11 +156,6 @@ class OfflineSpaceScreen extends ConsumerWidget {
       builder: (_) => _LimitForm(limitBytes: limitBytes),
     );
   }
-}
-
-String _nameOf(String location) {
-  final parts = location.split('/').where((part) => part.isNotEmpty);
-  return parts.isEmpty ? location : parts.last;
 }
 
 /// The limit in GB. An empty field, or 0, removes the limit.

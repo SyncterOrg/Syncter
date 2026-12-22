@@ -1,5 +1,6 @@
 import '../../dashboard/domain/snapshot_summary.dart';
 import 'folder_path.dart';
+import 'typed_path.dart';
 
 /// A backup opened in Files is a `snap:` Location: `snap:<token>/<snapshot>/<rel>`.
 const snapshotPrefix = 'snap:';
@@ -13,6 +14,13 @@ bool isSnapshotLocationId(String id) => id.startsWith(snapshotPrefix);
   final segments = id.substring(snapshotPrefix.length).split('/');
   if (segments.length < 2) return null;
   return (token: segments[0], snapshot: segments[1]);
+}
+
+/// The path of a backup item inside its version, as a person reads it, or an
+/// empty string for the version itself.
+String snapshotItemPath(String id) {
+  final rest = id.split('/').skip(2).where((part) => part.isNotEmpty);
+  return [for (final part in rest) '/${locationKey(part)}'].join();
 }
 
 /// The folder that holds the Location [id], such as `local:home/` for

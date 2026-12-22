@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/transfer_journal.dart';
+import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
@@ -18,6 +19,7 @@ import '../../dashboard/application/other_device_backups.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
+import '../domain/incomplete_restore.dart';
 
 part 'restore_controller.g.dart';
 
@@ -67,12 +69,29 @@ class RestoreController extends _$RestoreController {
   TransferRequest? _lastFailed;
   bool _lastFailedResuming = false;
   TransferRequest? _lastCompleted;
+  IncompleteRestore? _lastIncomplete;
 
   bool get hasRetryableFailure => _lastFailed != null;
 
   TransferRequest? get lastCompleted => _lastCompleted;
 
+  /// What [lastCompleted] could not write, or null when nothing is missing.
+  IncompleteRestore? get lastIncomplete => _lastIncomplete;
+
+  /// Whether a transfer runs, so another one has to wait.
+  bool get isBusy => _active != null;
+
   bool get isPaused => ref.read(restorePausedProvider) != null;
+
+  /// Whether a restore into the browser folder behind [token] runs, waits for
+  /// Resume or can be tried again.
+  bool needsFolder(String token) =>
+      ref.mounted &&
+      [
+        _active,
+        _lastFailed,
+        ref.read(restorePausedProvider),
+      ].any((entry) => entry?.directoryHandleToken == token);
 
   /// Serialises pause, cancel, resume and pending-record writes so two taps
   /// or a cancel during a pause that is still saving cannot interleave.
@@ -352,6 +371,7 @@ class RestoreController extends _$RestoreController {
     _lastFailed = null;
     _lastFailedResuming = resuming;
     _lastCompleted = null;
+    _lastIncomplete = null;
     // A new transfer takes the place of a paused one; the paused one stays
     // stored and comes back when this transfer ends.
     _setPaused(null);
@@ -431,6 +451,7 @@ class RestoreController extends _$RestoreController {
         await _showNextPaused();
       });
       _lastCompleted = completed;
+      _lastIncomplete = IncompleteRestore.from(result);
       await _reportSuccess(completed, result);
       return result;
     } on Object catch (error, stackTrace) {
@@ -601,10 +622,7 @@ class RestoreController extends _$RestoreController {
         try {
           error = localPath.isEmpty
               ? 'The browser did not receive a download URL for the archive.'
-              : await ref.read(extractResultDelivererProvider)({
-                  ...result,
-                  'archive_name': name,
-                });
+              : await downloadExtractedFile(localPath, downloadName: name);
         } on Object catch (e) {
           error = uiErrorMessage(e, fallback: 'Could not save $name.');
         }
@@ -624,6 +642,20 @@ class RestoreController extends _$RestoreController {
         );
       default:
         final destination = _restoreDestination(entry);
+        final incomplete = IncompleteRestore.from(result);
+        if (incomplete != null && !entry.dryRun) {
+          await _recordHistory(
+            entry,
+            status: 'warning',
+            title: incomplete.title,
+          );
+          await results.report(
+            message: incomplete.title,
+            sub: 'The other files are in $destination.',
+            type: ToneToastType.warning,
+          );
+          return;
+        }
         await _recordHistory(
           entry,
           status: entry.dryRun ? 'info' : 'success',

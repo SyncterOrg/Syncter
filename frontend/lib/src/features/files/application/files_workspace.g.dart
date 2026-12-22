@@ -48,7 +48,7 @@ final class FilesWorkspaceControllerProvider
 }
 
 String _$filesWorkspaceControllerHash() =>
-    r'7c909ecff4b058b1f620bb88922eaa7cdc945d0a';
+    r'cce06e93788dceace7c50e2f611a0225fbba6784';
 
 /// Desktop tabs, back and forward. Every change is saved so the next launch
 /// restores the same tabs.

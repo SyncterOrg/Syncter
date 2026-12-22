@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ffi/selected_repository_session.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/account/application/workspace_admin_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
@@ -14,6 +17,7 @@ import 'package:syncter/src/features/files/application/backup_places.dart';
 import 'package:syncter/src/features/files/application/files_clock.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/application/place_sections.dart';
+import 'package:syncter/src/features/files/application/thumbnail_queue.dart';
 import 'package:syncter/src/features/files/data/backup_versions_service.dart';
 import 'package:syncter/src/features/files/data/files_preferences_store.dart';
 import 'package:syncter/src/features/files/data/locations_service.dart';
@@ -27,6 +31,8 @@ import 'package:syncter/src/features/files/domain/transfer_job.dart';
 import 'package:syncter/src/features/files/presentation/backup_copy_out.dart';
 import 'package:syncter/src/features/files/presentation/backup_time_strip.dart';
 import 'package:syncter/src/features/files/presentation/backup_version_flows.dart';
+import 'package:syncter/src/features/files/presentation/destination_picker.dart';
+import 'package:syncter/src/features/files/presentation/files_file_actions.dart';
 import 'package:syncter/src/features/files/presentation/folder_entries_view.dart';
 import 'package:syncter/src/features/account/presentation/restore_approval_screens.dart';
 
@@ -71,6 +77,53 @@ Map<String, dynamic> _versionJson(String snapshot, String time, int size) => {
 
 Map<String, dynamic> _ok(Object data) => okEnvelope(data);
 
+const _returnFile = FileEntry(
+  id: 'snap:$_token/a1b2/Documents/return-2025.pdf',
+  name: 'return-2025.pdf',
+  path: 'Documents/return-2025.pdf',
+  isFolder: false,
+  size: 1200000,
+);
+
+/// Answers the extract call and notes what it was asked for.
+class _FakeFfi implements FFIRepository {
+  final asked = <String>[];
+  Object? failure;
+
+  @override
+  Future<String> extractFile(
+    String snapshotID,
+    String filePath,
+    String backupId,
+  ) async {
+    if (failure != null) throw failure!;
+    asked.add('$snapshotID $filePath $backupId');
+    return '/cache/copy';
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Facade implements SelectedRepositorySessionFacade {
+  _Facade(this.ffi);
+
+  final FFIRepository ffi;
+
+  @override
+  Future<ConnectedSelectedRepository> connectRepository(
+    RepositoryConfig repository, {
+    String? serializedRemoteConfig,
+  }) async => ConnectedSelectedRepository(
+    repository: repository,
+    ffiRepository: ffi,
+    effectiveRemote: '',
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// The test's "now": every date in these tests is read against it.
 final _today = DateTime(2026, 12, 22, 10);
 
@@ -87,6 +140,17 @@ final Map<String, FakeHandler> _liveHit = {
 };
 
 FakeEngine _engine({Map<String, FakeHandler> more = const {}}) => FakeEngine({
+  // The items of a version can only be read; every other place takes them.
+  'resolve': (payload) {
+    final id = jsonDecode(payload)['id'] as String;
+    return _ok(
+      locationJson(
+        id,
+        kind: id.split(':').first,
+        capabilities: id.startsWith('snap:') ? readOnlyCaps : localCaps,
+      ),
+    );
+  },
   'backupToken': (_) => _ok({'token': _token}),
   'liveItem': (_) => _ok({'exists': false}),
   'listStart': (_) => _ok({'listing_id': 'listing-1'}),
@@ -146,6 +210,12 @@ Map<String, dynamic> _accountCall(
   }
   return _ok({});
 }
+
+/// The restores that [engine] was asked to start, without the checks.
+List<FakeCall> _restoresOf(FakeEngine engine) => [
+  for (final call in engine.callsTo('transfersAddRestore'))
+    if (jsonDecode(call.payload)['check'] != true) call,
+];
 
 /// Leaves the approval screen without asking, which the app counts as denied.
 Future<void> _declineApproval(WidgetTester tester) async {
@@ -615,6 +685,43 @@ void main() {
       expect(engine.callsTo('versionsCancel').single.payload, scanRequest);
     });
 
+    testWidgets('closing the list stops a scan that still runs', (
+      tester,
+    ) async {
+      final engine = _engine();
+      await _pump(
+        tester,
+        _Host(
+          label: 'open',
+          action: (context, ref) => showFindVersions(
+            context,
+            ref,
+            entry: _returnFile,
+            repository: _repository,
+            parent: _taxes('a1b2'),
+            onOpenFolder: (_) {},
+            desktop: true,
+          ),
+        ),
+        overrides: _overrides(
+          engine,
+          versions: BackupVersionsService((method, payload) {
+            engine.calls.add(FakeCall(method, payload));
+            return method == 'versions'
+                ? Completer<Map<String, dynamic>>().future
+                : Future.value(okEnvelope());
+          }),
+        ),
+        size: const Size(1280, 800),
+      );
+      await tester.tap(find.text('open'));
+      await _settle(tester, frames: 4);
+      expect(engine.callsTo('versionsCancel'), isEmpty);
+      Navigator.of(tester.element(find.text('STOP'))).pop();
+      await _settle(tester);
+      expect(engine.callsTo('versionsCancel'), hasLength(1));
+    });
+
     testWidgets('a phone version opens its actions as a sheet (360)', (
       tester,
     ) async {
@@ -869,7 +976,81 @@ void main() {
       await _settle(tester);
       expect(find.byType(RestoreApprovalScreen), findsOneWidget);
       await _declineApproval(tester);
+      expect(_restoresOf(engine), isEmpty);
+    });
+
+    testWidgets('a restore without room for it spends no approval', (
+      tester,
+    ) async {
+      final engine = _engine(
+        more: {
+          ..._liveHit,
+          'transfersAddRestore': (_) => failEnvelope('NOT_ENOUGH_SPACE'),
+        },
+      );
+      await openRestore(
+        tester,
+        engine: engine,
+        workspaceId: 'ws-1',
+        approvalRequired: true,
+      );
+      await tester.tap(find.text('RESTORE'));
+      await _settle(tester);
+      expect(find.byType(RestoreApprovalScreen), findsNothing);
+      expect(
+        find.textContaining('This device has no room for the copy'),
+        findsOneWidget,
+      );
+      expect(_restoresOf(engine), isEmpty);
+    });
+
+    testWidgets('a refused folder spends no approval', (tester) async {
+      final engine = _engine(
+        more: {
+          ..._liveHit,
+          'resolve': (payload) => _ok(
+            locationJson(
+              jsonDecode(payload)['id'] as String,
+              capabilities: readOnlyCaps,
+            ),
+          ),
+        },
+      );
+      await openRestore(
+        tester,
+        engine: engine,
+        workspaceId: 'ws-1',
+        approvalRequired: true,
+      );
+      await tester.tap(find.text('RESTORE'));
+      await _settle(tester);
+      expect(find.byType(RestoreApprovalScreen), findsNothing);
+      expect(find.text("This place doesn't allow that."), findsOneWidget);
       expect(engine.callsTo('transfersAddRestore'), isEmpty);
+    });
+
+    testWidgets('a restore the engine refuses is shown and sent once', (
+      tester,
+    ) async {
+      final engine = _engine(
+        more: {
+          ..._liveHit,
+          'transfersAddRestore': (_) => failEnvelope('REPO_ERROR'),
+        },
+      );
+      await openRestore(tester, engine: engine);
+      await tester.tap(find.text('Replace the current file'));
+      await _settle(tester, frames: 2);
+      await tester.tap(find.text('RESTORE'));
+      await _settle(tester);
+      expect(
+        find.text(
+          "Couldn't read this backup. Check the connection and try again.",
+        ),
+        findsOneWidget,
+      );
+      await _settle(tester, frames: 40);
+      expect(engine.callsTo('transfersAddRestore'), hasLength(1));
     });
 
     testWidgets('a personal backup never asks for approval', (tester) async {
@@ -879,6 +1060,242 @@ void main() {
       await _settle(tester);
       expect(find.byType(RestoreApprovalScreen), findsNothing);
       expect(engine.callsTo('transfersAddRestore'), hasLength(1));
+    });
+  });
+
+  group('one item of a version', () {
+    /// Records what the system opener was asked to open.
+    List<String> recordOpened() {
+      final opened = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('open_file');
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        opened.add((call.arguments as Map)['file_path'] as String);
+        return jsonEncode({'type': 0, 'message': 'done'});
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      return opened;
+    }
+
+    Future<void> run(
+      WidgetTester tester,
+      Future<void> Function(BuildContext context, WidgetRef ref) action, {
+      required List<String> read,
+      Object? failure,
+      bool approvalRequired = false,
+      FakeEngine? engine,
+      List<PlaceSection> places = const [],
+    }) async {
+      await _pump(
+        tester,
+        _Host(label: 'go', action: action),
+        overrides: [
+          ..._overrides(
+            engine ?? _engine(),
+            workspaceId: 'ws-1',
+            approvalRequired: approvalRequired,
+            places: places,
+          ),
+          backupItemCopyProvider.overrideWithValue((entry) async {
+            read.add(entry.id);
+            if (failure != null) throw failure;
+            return '/cache/${entry.name}';
+          }),
+        ],
+        size: const Size(1280, 800),
+      );
+      await tester.tap(find.text('go'));
+      await _settle(tester);
+    }
+
+    testWidgets('opens as a copy, and says so', (tester) async {
+      final opened = recordOpened();
+      final read = <String>[];
+      await run(
+        tester,
+        (context, ref) =>
+            openFileFlow(context, ref, _returnFile, placeTitle: 'MacBook Pro'),
+        read: read,
+      );
+      expect(read, [_returnFile.id]);
+      expect(opened, ['/cache/return-2025.pdf']);
+      expect(find.text('This is a copy'), findsOneWidget);
+      expect(
+        find.text("Changes to it aren't saved to MacBook Pro."),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('another app gets it only after the approval', (tester) async {
+      final opened = recordOpened();
+      final read = <String>[];
+      await run(
+        tester,
+        (context, ref) =>
+            openFileFlow(context, ref, _returnFile, placeTitle: 'MacBook Pro'),
+        read: read,
+        approvalRequired: true,
+      );
+      // Read first: an approval given for a file that cannot be read is lost.
+      expect(read, hasLength(1));
+      expect(find.byType(RestoreApprovalScreen), findsOneWidget);
+      await _declineApproval(tester);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('any failure closes the Fetching sheet and is shown', (
+      tester,
+    ) async {
+      await run(
+        tester,
+        (context, ref) =>
+            openFileFlow(context, ref, _returnFile, placeTitle: 'MacBook Pro'),
+        read: [],
+        failure: StateError('no repository'),
+        approvalRequired: true,
+      );
+      expect(find.textContaining('Fetching'), findsNothing);
+      expect(find.byType(RestoreApprovalScreen), findsNothing);
+      expect(find.text("Couldn't finish that. Try again."), findsOneWidget);
+    });
+
+    testWidgets('a picture previews without an approval', (tester) async {
+      await run(
+        tester,
+        (context, ref) => previewFileFlow(
+          context,
+          ref,
+          FileEntry.fromJson(
+            entryJson('a.png', size: 9, parent: 'snap:$_token/a1b2/'),
+          ),
+          placeTitle: 'MacBook Pro',
+        ),
+        read: [],
+        approvalRequired: true,
+      );
+      expect(find.byType(RestoreApprovalScreen), findsNothing);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+    });
+
+    testWidgets('one above the limit is offered as a copy to a folder', (
+      tester,
+    ) async {
+      final read = <String>[];
+      await run(
+        tester,
+        (context, ref) => openFileFlow(
+          context,
+          ref,
+          FileEntry.fromJson(
+            entryJson(
+              'film.mov',
+              size: openLimitBytes + 1,
+              parent: 'snap:$_token/a1b2/',
+            ),
+          ),
+          placeTitle: 'MacBook Pro',
+        ),
+        read: read,
+      );
+      expect(read, isEmpty);
+      expect(
+        find.text('Copy it to a folder on this device to open it.'),
+        findsOneWidget,
+      );
+      expect(find.text('COPY TO…'), findsOneWidget);
+    });
+
+    testWidgets('Copy to… asks for approval once a folder is picked', (
+      tester,
+    ) async {
+      final engine = _engine(
+        more: {'transfersAdd': (_) => _ok(jobJson('job-1'))},
+      );
+      await run(
+        tester,
+        (context, ref) => transferFlow(
+          context,
+          ref,
+          entries: [_returnFile],
+          move: false,
+          sourcePlaceTitle: 'MacBook Pro',
+        ),
+        read: [],
+        engine: engine,
+        approvalRequired: true,
+        places: groupPlaces({
+          PlaceGroup.connections: [
+            PlaceItem(
+              key: 'conn:s3/',
+              title: 'Work S3',
+              target: FolderTarget(
+                FolderPath([FolderRef(id: 'conn:s3/', title: 'Work S3')]),
+              ),
+            ),
+          ],
+        }),
+      );
+      expect(find.byType(RestoreApprovalScreen), findsNothing);
+      await tester.tap(find.text('Work S3'));
+      await _settle(tester);
+      await tester.tap(find.text('CHOOSE THIS FOLDER'));
+      await _settle(tester);
+      expect(find.byType(RestoreApprovalScreen), findsOneWidget);
+      expect(jsonDecode(engine.callsTo('transfersAddRestore').single.payload), {
+        'id': _returnFile.id,
+        'dest': 'conn:s3/',
+        'choice': 'folder',
+        'check': true,
+      });
+      await _declineApproval(tester);
+      expect(engine.callsTo('transfersAdd'), isEmpty);
+      expect(_restoresOf(engine), isEmpty);
+    });
+
+    test('a thumbnail of a backup item is read from its backup', () async {
+      final engine = _engine();
+      final read = <String>[];
+      final queue = ThumbnailQueue(
+        LocationsService(engine.invoke),
+        backupCopy: (entry) async {
+          read.add(entry.id);
+          return '/cache/a.png';
+        },
+      );
+      final entry = FileEntry.fromJson(
+        entryJson('a.png', size: 9, parent: 'snap:$_token/a1b2/'),
+      );
+      expect(await queue.request(entry, token: 't1'), '/cache/a.png');
+      expect(read, [entry.id]);
+      expect(engine.callsTo('localCopy'), isEmpty);
+    });
+
+    test('the copy comes from the version and path in its ID', () async {
+      final ffi = _FakeFfi();
+      final container = ProviderContainer(
+        overrides: [
+          ..._overrides(_engine()),
+          selectedRepositorySessionFacadeProvider.overrideWithValue(
+            _Facade(ffi),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final copy = container.read(backupItemCopyProvider);
+      final entry = FileEntry.fromJson(
+        entryJson('50%25%20off.pdf', parent: 'snap:$_token/a1b2/My%20Docs/'),
+      );
+      expect(await copy(entry), '/cache/copy');
+      expect(ffi.asked, ['a1b2 /My Docs/50% off.pdf backup-1']);
+
+      ffi.failure = const FfiException('gone', code: 'REPO_ERROR');
+      await expectLater(
+        copy(entry),
+        throwsA(
+          isA<LocationsException>().having((e) => e.code, 'code', 'REPO_ERROR'),
+        ),
+      );
     });
   });
 

@@ -106,6 +106,65 @@ final class BackupsByTokenProvider
 
 String _$backupsByTokenHash() => r'c2753f4f46b0e41035f6b0cb85a89f0660cc5f79';
 
+/// Reads one file of a backup version into a copy on this device and returns
+/// its path, as the version browser does. The engine keeps the copy, so the
+/// next read of the same file is immediate.
+
+@ProviderFor(backupItemCopy)
+final backupItemCopyProvider = BackupItemCopyProvider._();
+
+/// Reads one file of a backup version into a copy on this device and returns
+/// its path, as the version browser does. The engine keeps the copy, so the
+/// next read of the same file is immediate.
+
+final class BackupItemCopyProvider
+    extends
+        $FunctionalProvider<
+          Future<String> Function(FileEntry entry),
+          Future<String> Function(FileEntry entry),
+          Future<String> Function(FileEntry entry)
+        >
+    with $Provider<Future<String> Function(FileEntry entry)> {
+  /// Reads one file of a backup version into a copy on this device and returns
+  /// its path, as the version browser does. The engine keeps the copy, so the
+  /// next read of the same file is immediate.
+  BackupItemCopyProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'backupItemCopyProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$backupItemCopyHash();
+
+  @$internal
+  @override
+  $ProviderElement<Future<String> Function(FileEntry entry)> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  Future<String> Function(FileEntry entry) create(Ref ref) {
+    return backupItemCopy(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Future<String> Function(FileEntry entry) value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride:
+          $SyncValueProvider<Future<String> Function(FileEntry entry)>(value),
+    );
+  }
+}
+
+String _$backupItemCopyHash() => r'e92df581b94da80fcf7a9957240eafb7f0de5eab';
+
 /// The live file a backup item came from on this device, or null. An engine
 /// error reads as "not live": the restore sheet then offers only a folder.
 

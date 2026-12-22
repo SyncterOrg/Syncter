@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -14,10 +16,44 @@ import '../../auth/data/sync_client_service.dart';
 part 'sharing_service.g.dart';
 
 class SharingException implements Exception {
-  const SharingException(this.message);
+  const SharingException(this.message) : forPeople = false;
+
+  /// [message] is written for people and shown as it is.
+  const SharingException.forPeople(this.message) : forPeople = true;
+
   final String message;
+  final bool forPeople;
   @override
   String toString() => message;
+}
+
+/// A file to share: its [path] on this device, or its [bytes] in a browser,
+/// which has no paths.
+typedef ShareSource = ({String name, String? path, Uint8List? bytes});
+
+/// A share that was opened.
+typedef OpenedShare = ({String name, Uint8List bytes});
+
+/// Where a share in the list stands.
+enum ShareState {
+  active('active'),
+  unfinished('not uploaded'),
+  expired('expired'),
+  revoked('revoked');
+
+  const ShareState(this.label);
+
+  final String label;
+}
+
+ShareState shareStateOf(Map<String, dynamic> share) {
+  if (share['revoked_at'] != null) return ShareState.revoked;
+  final expires = DateTime.tryParse('${share['expires_at']}');
+  if (expires != null && !expires.isAfter(DateTime.now())) {
+    return ShareState.expired;
+  }
+  // An older server does not say whether the content arrived.
+  return share['ready'] == false ? ShareState.unfinished : ShareState.active;
 }
 
 class SharingService {
@@ -26,8 +62,10 @@ class SharingService {
     FlutterSecureStorage? storage,
     Future<File> Function()? file,
     bool? linux,
+    int? maxFileBytes,
   }) : _storage = storage ?? createSecureStorage(file: file, linux: linux),
-       _aead = AesGcm.with256bits();
+       _aead = AesGcm.with256bits(),
+       maxFileBytes = maxFileBytes ?? _defaultMaxFileBytes;
 
   static const _privateKey = 'syncter_share_identity_private';
   static const _publicKey = 'syncter_share_identity_public';
@@ -35,6 +73,18 @@ class SharingService {
   final SyncClientService sync;
   final FlutterSecureStorage _storage;
   final AesGcm _aead;
+
+  /// The largest file this device shares or opens.
+  /// shortcut: a share is sealed and sent as one block, which needs about
+  /// three times the file's size in memory, until shares go in parts.
+  final int maxFileBytes;
+
+  static int get _defaultMaxFileBytes =>
+      kIsWeb ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android
+      ? 100 << 20
+      : 500 << 20;
 
   /// The identity's public key.
   ///
@@ -110,102 +160,172 @@ class SharingService {
     }
   }
 
-  Future<String> fetchRecipientKey(String email) async {
+  /// The sharing keys of every device the person with [email] uses, the
+  /// newest first. An older server knows only the newest one.
+  Future<List<String>> fetchRecipientKeys(String email) async {
     final response = await _request(
       'GET',
       '/api/v1/shares/key?email=${Uri.encodeQueryComponent(email)}',
     );
     if (response.statusCode != 200) _fail(response, 'Recipient has no key');
-    return (jsonDecode(response.body) as Map<String, dynamic>)['public_key']
-        as String;
+    final answer = jsonDecode(response.body) as Map<String, dynamic>;
+    final keys = (answer['public_keys'] as List?)?.cast<String>() ?? const [];
+    return keys.isEmpty ? [answer['public_key'] as String] : keys;
   }
 
   Future<List<int>> newContentKey() async =>
       List<int>.generate(32, (_) => Random.secure().nextInt(256));
 
-  Future<String> encryptBytes(List<int> bytes, List<int> key) async {
-    final box = await _aead.encrypt(bytes, secretKey: SecretKey(key));
-    return jsonEncode({
-      'nonce': base64Encode(box.nonce),
-      'cipher': base64Encode(box.cipherText),
-      'mac': base64Encode(box.mac.bytes),
-    });
-  }
+  /// Encrypts [file] and its name with [key], away from the screen's thread.
+  Future<Uint8List> sealFile(ShareSource file, List<int> key) =>
+      compute(_seal, (file, key));
 
-  Future<List<int>> decryptBytes(String encoded, List<int> key) async {
-    final map = jsonDecode(encoded) as Map<String, dynamic>;
-    final box = SecretBox(
-      base64Decode(map['cipher'] as String),
-      nonce: base64Decode(map['nonce'] as String),
-      mac: Mac(base64Decode(map['mac'] as String)),
-    );
-    return _aead.decrypt(box, secretKey: SecretKey(key));
-  }
+  /// Opens what [sealFile] made. The name is null in a share from an older
+  /// app.
+  Future<({String? name, Uint8List bytes})> openPayload(
+    Uint8List payload,
+    List<int> key,
+  ) => compute(_open, (payload, key));
 
+  /// Locks [contentKey] so that each device behind [recipientKeys] can open
+  /// it. The first one is where an older app looks for the only one.
   Future<String> wrapForRecipient(
     List<int> contentKey,
-    String recipientPublicKey,
+    List<String> recipientKeys,
   ) async {
-    final private = await _readPrivateKey();
-    final local = SimpleKeyPairData(
-      base64Decode(private),
-      publicKey: SimplePublicKey(
-        base64Decode(await ensureIdentity()),
-        type: KeyPairType.x25519,
-      ),
-      type: KeyPairType.x25519,
-    );
-    final shared = await X25519().sharedSecretKey(
-      keyPair: local,
-      remotePublicKey: SimplePublicKey(
-        base64Decode(recipientPublicKey),
-        type: KeyPairType.x25519,
-      ),
-    );
-    final derived = await Hkdf(
-      hmac: Hmac.sha256(),
-      outputLength: 32,
-    ).deriveKey(secretKey: shared, info: utf8.encode('syncter-share-v1'));
-    final box = await _aead.encrypt(contentKey, secretKey: derived);
+    final sender = await ensureIdentity();
+    final wraps = [
+      for (final recipient in recipientKeys)
+        _boxJson(
+          await _aead.encrypt(
+            contentKey,
+            secretKey: await _sharedKeyWith(recipient),
+          ),
+        ),
+    ];
     return jsonEncode({
-      'sender': await ensureIdentity(),
-      'nonce': base64Encode(box.nonce),
-      'cipher': base64Encode(box.cipherText),
-      'mac': base64Encode(box.mac.bytes),
+      'sender': sender,
+      ...wraps.first,
+      if (wraps.length > 1) 'others': wraps.sublist(1),
     });
   }
 
-  Future<List<int>> unwrapForRecipient(
-    String wrapped,
-    String senderPublicKey,
-  ) async {
-    final private = await _readPrivateKey();
-    final local = SimpleKeyPairData(
-      base64Decode(private),
-      publicKey: SimplePublicKey(
-        base64Decode(await ensureIdentity()),
-        type: KeyPairType.x25519,
-      ),
-      type: KeyPairType.x25519,
+  /// Opens a key locked by [wrapForRecipient] with this device's own key.
+  Future<List<int>> unwrapForRecipient(String wrapped) async {
+    final envelope = jsonDecode(wrapped) as Map<String, dynamic>;
+    final shared = await _sharedKeyWith(envelope['sender'] as String);
+    for (final wrap in [envelope, ...?envelope['others'] as List?]) {
+      try {
+        return await _aead.decrypt(
+          _boxFrom(wrap as Map<String, dynamic>),
+          secretKey: shared,
+        );
+      } on SecretBoxAuthenticationError {
+        // Locked for another device.
+      }
+    }
+    throw const SharingException.forPeople(
+      "This share can't be opened on this device. Ask for a new share.",
     );
+  }
+
+  Future<SecretKey> _sharedKeyWith(String publicKey) async {
+    final public = await ensureIdentity();
     final shared = await X25519().sharedSecretKey(
-      keyPair: local,
+      keyPair: SimpleKeyPairData(
+        base64Decode(await _readPrivateKey()),
+        publicKey: SimplePublicKey(
+          base64Decode(public),
+          type: KeyPairType.x25519,
+        ),
+        type: KeyPairType.x25519,
+      ),
       remotePublicKey: SimplePublicKey(
-        base64Decode(senderPublicKey),
+        base64Decode(publicKey),
         type: KeyPairType.x25519,
       ),
     );
-    final derived = await Hkdf(
+    return Hkdf(
       hmac: Hmac.sha256(),
       outputLength: 32,
     ).deriveKey(secretKey: shared, info: utf8.encode('syncter-share-v1'));
-    final map = jsonDecode(wrapped) as Map<String, dynamic>;
-    final box = SecretBox(
-      base64Decode(map['cipher'] as String),
-      nonce: base64Decode(map['nonce'] as String),
-      mac: Mac(base64Decode(map['mac'] as String)),
+  }
+
+  /// Seals and uploads [file], for the account with [recipientEmail] or for
+  /// anyone. Returns the link that opens it, or null for an account.
+  Future<String?> shareFile(
+    ShareSource file, {
+    String? recipientEmail,
+    required DateTime expiresAt,
+  }) async {
+    final size = file.bytes?.length ?? await File(file.path!).length();
+    if (size == 0) throw const SharingException('File is empty.');
+    if (size > maxFileBytes) {
+      throw SharingException.forPeople(
+        'This file is too large to share. '
+        'This device can share files up to $_limitLabel.',
+      );
+    }
+    final key = await newContentKey();
+    final wrapped = recipientEmail == null
+        ? ''
+        : await wrapForRecipient(key, await fetchRecipientKeys(recipientEmail));
+    final payload = await sealFile(file, key);
+    final id = await createShare(
+      kind: recipientEmail == null ? 'public' : 'account',
+      snapshotId: '',
+      filePath: file.name,
+      recipientEmail: recipientEmail ?? '',
+      wrappedKey: wrapped,
+      expiresAt: expiresAt,
     );
-    return _aead.decrypt(box, secretKey: derived);
+    try {
+      await uploadShare(id, payload);
+    } on Object {
+      // Without its content the share only fills the list.
+      try {
+        await revokeShare(id);
+      } on Object catch (error) {
+        debugPrint('[Sharing] revoke failed: ${error.runtimeType}');
+      }
+      rethrow;
+    }
+    if (recipientEmail != null) return null;
+    return '${sync.serverUrl}/api/v1/shares/$id/download'
+        '#key=${base64UrlEncode(key)}';
+  }
+
+  /// Opens a share made for this account, as [listShares] gives it.
+  Future<OpenedShare> openAccountShare(Map<String, dynamic> share) async {
+    final key = await unwrapForRecipient(
+      share['wrapped_key']?.toString() ?? '',
+    );
+    _checkPayloadSize((share['size'] as num?)?.toInt());
+    final opened = await openPayload(
+      await downloadShare(share['id'] as String),
+      key,
+    );
+    return (
+      name: _fileName(opened.name ?? share['file_path'] as String?),
+      bytes: opened.bytes,
+    );
+  }
+
+  String get _limitLabel => '${maxFileBytes >> 20} MB';
+
+  void _checkPayloadSize(int? size) {
+    // The content travels as base64: four bytes for every three.
+    if (size == null || size <= maxFileBytes ~/ 3 * 4 + 4096) return;
+    throw SharingException.forPeople(
+      'This file is too large to open on this device. '
+      'It can open files up to $_limitLabel.',
+    );
+  }
+
+  /// The name comes from another person, so only a plain file name counts.
+  static String _fileName(String? name) {
+    final last = (name ?? '').split(RegExp(r'[/\\]')).last.trim();
+    return last.isEmpty ? 'shared-file' : last;
   }
 
   Future<String> createShare({
@@ -266,7 +386,7 @@ class SharingService {
         .cast<Map<String, dynamic>>();
   }
 
-  Future<List<int>> downloadShare(String id) async {
+  Future<Uint8List> downloadShare(String id) async {
     final response = await _request('GET', '/api/v1/shares/$id/download');
     if (response.statusCode != 200) {
       _fail(
@@ -277,20 +397,33 @@ class SharingService {
     return response.bodyBytes;
   }
 
-  Future<({String name, List<int> bytes})> importPublicLink(String link) async {
-    final uri = Uri.parse(link);
-    final segments = uri.pathSegments;
+  /// Opens a link made by [shareFile]. The file is on the server the link
+  /// names, which need not be the one this device uses.
+  Future<OpenedShare> importPublicLink(String link) async {
+    final uri = Uri.tryParse(link);
+    final segments = uri?.pathSegments ?? const [];
     final shareIndex = segments.indexOf('shares');
-    if (shareIndex < 0 || shareIndex + 1 >= segments.length) {
+    if (uri == null ||
+        !(uri.isScheme('https') || uri.isScheme('http')) ||
+        uri.host.isEmpty ||
+        shareIndex < 0 ||
+        shareIndex + 1 >= segments.length) {
       throw const SharingException('Invalid share link');
     }
-    final id = segments[shareIndex + 1];
     final key = uri.fragment.startsWith('key=')
         ? uri.fragment.substring(4)
         : '';
     if (key.isEmpty) throw const SharingException('Share link has no key');
-    final response = await http.get(
-      Uri.parse('${sync.serverUrl}/api/v1/shares/$id/download'),
+    final response = await _send(
+      http.Request(
+        'GET',
+        Uri(
+          scheme: uri.scheme,
+          host: uri.host,
+          port: uri.port,
+          pathSegments: [...segments.take(shareIndex + 2), 'download'],
+        ),
+      ),
     );
     if (response.statusCode != 200) {
       _fail(
@@ -298,10 +431,14 @@ class SharingService {
         'Could not download share. Check your connection and try again.',
       );
     }
-    final payload = utf8.decode(response.bodyBytes);
-    final clear = await decryptBytes(payload, base64Url.decode(key));
-    final name = uri.queryParameters['name'] ?? 'shared-file';
-    return (name: name, bytes: clear);
+    final opened = await openPayload(
+      response.bodyBytes,
+      base64Url.decode(base64Url.normalize(key)),
+    );
+    return (
+      name: _fileName(opened.name ?? uri.queryParameters['name']),
+      bytes: opened.bytes,
+    );
   }
 
   Future<void> revokeShare(String id) async {
@@ -328,7 +465,28 @@ class SharingService {
       ..headers['Authorization'] = 'Bearer $token';
     if (body != null) request.body = body;
     if (bodyBytes != null) request.bodyBytes = bodyBytes;
-    return http.Client().send(request).then(http.Response.fromStream);
+    return _send(request);
+  }
+
+  Future<http.Response> _send(http.Request request) async {
+    final client = http.Client();
+    try {
+      final response = await client.send(request);
+      _checkPayloadSize(response.contentLength);
+      final body = BytesBuilder(copy: false);
+      await for (final part in response.stream) {
+        body.add(part);
+        _checkPayloadSize(body.length);
+      }
+      return http.Response.bytes(
+        body.takeBytes(),
+        response.statusCode,
+        headers: response.headers,
+        request: request,
+      );
+    } finally {
+      client.close();
+    }
   }
 
   Never _fail(http.Response response, String fallback) {
@@ -341,6 +499,72 @@ class SharingService {
     } catch (_) {}
     throw SharingException(message);
   }
+}
+
+Map<String, dynamic> _boxJson(SecretBox box) => {
+  'nonce': base64Encode(box.nonce),
+  'cipher': base64Encode(box.cipherText),
+  'mac': base64Encode(box.mac.bytes),
+};
+
+SecretBox _boxFrom(Map<String, dynamic> map) => SecretBox(
+  base64Decode(map['cipher'] as String),
+  nonce: base64Decode(map['nonce'] as String),
+  mac: Mac(base64Decode(map['mac'] as String)),
+);
+
+/// The payload is a JSON object with `nonce`, `cipher` and `mac` of the
+/// content, and since the name is sealed too, `name` with the same three.
+Future<Uint8List> _seal((ShareSource, List<int>) job) async {
+  final (file, key) = job;
+  final secret = SecretKey(key);
+  final aead = AesGcm.with256bits();
+  final content = await aead.encrypt(
+    file.bytes ?? File(file.path!).readAsBytesSync(),
+    secretKey: secret,
+  );
+  final name = await aead.encrypt(utf8.encode(file.name), secretKey: secret);
+  final head = jsonEncode({
+    'nonce': base64Encode(content.nonce),
+    'mac': base64Encode(content.mac.bytes),
+    'name': _boxJson(name),
+  });
+  final start = ascii.encode(
+    '${head.substring(0, head.length - 1)},"cipher":"',
+  );
+  final end = ascii.encode('"}');
+  final cipher = content.cipherText;
+  final out = Uint8List(
+    start.length + (cipher.length + 2) ~/ 3 * 4 + end.length,
+  )..setAll(0, start);
+  var at = start.length;
+  // In pieces: the whole text at once would double the memory it needs.
+  const piece = 3 << 16;
+  for (var i = 0; i < cipher.length; i += piece) {
+    final text = base64Encode(cipher.sublist(i, min(i + piece, cipher.length)));
+    out.setAll(at, text.codeUnits);
+    at += text.length;
+  }
+  return out..setAll(at, end);
+}
+
+Future<({String? name, Uint8List bytes})> _open(
+  (Uint8List, List<int>) job,
+) async {
+  final (payload, key) = job;
+  final secret = SecretKey(key);
+  final aead = AesGcm.with256bits();
+  final map =
+      utf8.decoder.fuse(json.decoder).convert(payload)! as Map<String, dynamic>;
+  final name = map['name'];
+  return (
+    name: name is Map<String, dynamic>
+        ? utf8.decode(await aead.decrypt(_boxFrom(name), secretKey: secret))
+        : null,
+    bytes: Uint8List.fromList(
+      await aead.decrypt(_boxFrom(map), secretKey: secret),
+    ),
+  );
 }
 
 @riverpod
@@ -357,6 +581,7 @@ String sharingErrorMessage(
       'Sharing could not be completed. Check your connection and try again.',
 }) {
   if (error is SharingException) {
+    if (error.forPeople) return error.message;
     const known = {
       'Sign in before sharing.',
       'Invalid share link',
@@ -369,6 +594,16 @@ String sharingErrorMessage(
       'File is empty.',
     };
     if (known.contains(error.message)) return error.message;
+    switch (error.message) {
+      case 'No such account' || 'Recipient account not found':
+        return 'No Syncter account uses this email address.';
+      case 'Recipient has not published a sharing key':
+        return "This person can't receive shares yet. "
+            'Ask them to open Shares in Syncter once.';
+      case 'Share storage quota exceeded' || 'Share exceeds the size limit':
+        return 'There is no room left for this file. '
+            'Revoke a share you no longer need, then try again.';
+    }
   }
   return uiErrorMessage(error, fallback: fallback);
 }

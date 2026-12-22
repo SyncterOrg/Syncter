@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/features/files/application/files_preferences.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/application/place_sections.dart';
 import 'package:syncter/src/features/files/data/files_preferences_store.dart';
@@ -22,16 +23,20 @@ import 'package:syncter/src/features/files/presentation/desktop_files_view.dart'
 import 'package:syncter/src/features/files/presentation/files_controls.dart';
 import 'package:syncter/src/features/files/presentation/files_drag.dart';
 import 'package:syncter/src/features/files/presentation/files_layouts.dart';
+import 'package:syncter/src/features/files/presentation/files_widgets.dart';
 import 'package:syncter/src/features/files/presentation/phone_files_view.dart';
 import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 
 import 'files_test_support.dart';
 
 class _RecordingStore implements FilesPreferencesStore {
+  _RecordingStore([this.stored]);
+
+  final String? stored;
   String? last;
 
   @override
-  Future<String?> read() async => null;
+  Future<String?> read() async => stored;
 
   @override
   Future<void> write(String json) async => last = json;
@@ -106,10 +111,11 @@ Future<void> _pump(
         filesPreferencesStoreProvider.overrideWithValue(
           store ?? _RecordingStore(),
         ),
-        placeSectionsProvider.overrideWith((ref) async => _places()),
         locationsServiceProvider.overrideWithValue(
           LocationsService(engine.invoke),
         ),
+        if (overrides.isEmpty)
+          placeSectionsProvider.overrideWith((ref) async => _places()),
         ...overrides,
       ],
       child: MaterialApp(
@@ -316,6 +322,16 @@ void main() {
             .withFavouriteToggled(b);
         expect(saved.favourites, [a, b]);
         expect(saved.isFavourite(a), isTrue);
+        // A place that was renamed since keeps the pin.
+        expect(
+          saved.isFavourite(
+            FolderPath([
+              for (final crumb in a.crumbs)
+                FolderRef(id: crumb.id, title: '${crumb.title} 2'),
+            ]),
+          ),
+          isTrue,
+        );
 
         saved = saved.withFavouriteToggled(a);
         expect(saved.favourites, [b]);
@@ -405,6 +421,133 @@ void main() {
       expect(store.last, isNotNull, reason: 'pin was not saved');
       expect(store.last, contains('"favourites"'));
       expect(store.last, contains('Documents'));
+    });
+
+    testWidgets('a favourite whose folder is gone can be removed', (
+      tester,
+    ) async {
+      final gone = _home.child(
+        const FolderRef(id: 'local:home/Gone', title: 'Gone'),
+      );
+      final store = _RecordingStore(
+        jsonEncode(FilesSavedState(favourites: [gone, _home]).toJson()),
+      );
+      await _pump(
+        tester,
+        const PhoneFilesView(),
+        engine: _engine(more: {'resolve': (_) => failEnvelope('NOT_FOUND')}),
+        size: const Size(390, 844),
+        store: store,
+        overrides: [
+          placeSectionsProvider.overrideWith(
+            (ref) async => groupPlaces({
+              PlaceGroup.favourites: [
+                for (final path in (await ref.watch(
+                  filesPreferencesProvider.future,
+                )).favourites)
+                  PlaceItem(
+                    key: 'favourite:${path.locationId}',
+                    title: path.current.title,
+                    target: FolderTarget(path),
+                  ),
+              ],
+            }),
+          ),
+        ],
+      );
+
+      await tester.longPress(find.text('Gone'));
+      await _settle(tester);
+      await tester.tap(find.text('Remove from Favourites'));
+      await _settle(tester);
+
+      expect(find.text('Gone'), findsNothing);
+      expect(store.last, isNot(contains('Gone')));
+      expect(store.last, contains('Home'));
+    });
+
+    testWidgets('an added folder can be taken off the places, others cannot', (
+      tester,
+    ) async {
+      var listed = const ['local:home', 'local:a1b2'];
+      final engine = _engine(
+        more: {
+          'removeLocal': (_) {
+            listed = const ['local:home'];
+            return okEnvelope();
+          },
+        },
+      );
+      final work = FolderPath([
+        const FolderRef(id: 'local:a1b2', title: 'Work'),
+      ]);
+      final store = _RecordingStore(
+        jsonEncode(
+          FilesSavedState(
+            favourites: [
+              work.child(const FolderRef(id: 'local:a1b2/x', title: 'x')),
+            ],
+            recent: [work, _home],
+            folderNames: const {'local:a1b2': 'Work'},
+          ).toJson(),
+        ),
+      );
+      await _pump(
+        tester,
+        const DesktopFilesView(),
+        engine: engine,
+        size: const Size(1280, 900),
+        store: store,
+        overrides: [
+          placeSectionsProvider.overrideWith(
+            (ref) async => groupPlaces({
+              PlaceGroup.thisDevice: [
+                for (final id in listed)
+                  PlaceItem(
+                    key: id,
+                    title: id == 'local:home' ? 'Home' : 'Work',
+                    target: FolderTarget(
+                      FolderPath([
+                        FolderRef(
+                          id: id,
+                          title: id == 'local:home' ? 'Home' : 'Work',
+                        ),
+                      ]),
+                    ),
+                  ),
+              ],
+            }),
+          ),
+        ],
+      );
+
+      Finder place(String title) => find.widgetWithText(PlaceRow, title).first;
+
+      await tester.tap(place('Home'), buttons: kSecondaryButton);
+      await _settle(tester);
+      expect(find.text('Remove from Files'), findsNothing);
+
+      await tester.tap(place('Work'), buttons: kSecondaryButton);
+      await _settle(tester);
+      await tester.tap(find.text('Remove from Files'));
+      await _settle(tester);
+
+      expect(
+        engine.callsTo('removeLocal').single.payload,
+        '{"id":"local:a1b2"}',
+      );
+      expect(find.widgetWithText(PlaceRow, 'Work'), findsNothing);
+      expect(
+        find.text('Removed from Files. The folder itself was not changed.'),
+        findsOneWidget,
+      );
+      final saved = FilesSavedState.fromJson(
+        jsonDecode(store.last!) as Map<String, dynamic>,
+      );
+      expect(saved.favourites, isEmpty);
+      expect(saved.recent, [_home]);
+      expect(saved.folderNames, isEmpty);
+      await tester.pump(const Duration(seconds: 7));
     });
 
     testWidgets('the filter field keeps only matching names', (tester) async {

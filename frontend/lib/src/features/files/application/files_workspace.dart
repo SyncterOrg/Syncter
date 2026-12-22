@@ -28,6 +28,12 @@ class FilesWorkspaceController extends _$FilesWorkspaceController {
     unawaited(ref.read(filesPreferencesProvider.notifier).recordRecent(path));
   }
 
+  /// Shows [path] in place of the open folder, without a step in Back or
+  /// Recent: another version of the same backup folder.
+  void replace(FolderPath path) => _commit(
+    state.mapActive((tab) => tab.mapFocused((pane) => pane.replace(path))),
+  );
+
   void openTab(FolderPath path) => _commit(state.openTab(path));
 
   void closeTab(int index) => _commit(state.closeTab(index));

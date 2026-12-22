@@ -42,7 +42,7 @@ final class FilesClipboardControllerProvider
 }
 
 String _$filesClipboardControllerHash() =>
-    r'287165e4b42fb20bad65d6c2e0d8b93b7df9f7bc';
+    r'0beb625494874f1268b55d80f6af4a33498dd58e';
 
 abstract class _$FilesClipboardController
     extends $Notifier<FilesClipboardState?> {

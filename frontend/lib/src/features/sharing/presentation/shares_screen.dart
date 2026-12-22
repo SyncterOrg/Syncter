@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -42,7 +41,18 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(_publishKey());
     _load();
+  }
+
+  /// Lets others share with this device too: each device has a sharing key
+  /// of its own.
+  Future<void> _publishKey() async {
+    try {
+      await ref.read(sharingServiceProvider).publishIdentity();
+    } on Object catch (error) {
+      debugPrint('[Shares] key not published: ${error.runtimeType}');
+    }
   }
 
   @override
@@ -85,8 +95,8 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     }
   }
 
-  Future<void> _save(String name, List<int> bytes) async {
-    await FilePicker.saveFile(fileName: name, bytes: Uint8List.fromList(bytes));
+  Future<void> _save(String name, Uint8List bytes) async {
+    await FilePicker.saveFile(fileName: name, bytes: bytes);
   }
 
   Future<void> _decryptAccount(Map<String, dynamic> share) async {
@@ -97,18 +107,10 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
       _actionError = null;
     });
     try {
-      final service = ref.read(sharingServiceProvider);
-      final wrapped = share['wrapped_key']?.toString() ?? '';
-      final envelope = jsonDecode(wrapped) as Map<String, dynamic>;
-      final key = await service.unwrapForRecipient(
-        wrapped,
-        envelope['sender'] as String,
-      );
-      final payload = utf8.decode(
-        await service.downloadShare(share['id'] as String),
-      );
-      final clear = await service.decryptBytes(payload, key);
-      await _save((share['file_path'] as String?) ?? 'shared-file', clear);
+      final opened = await ref
+          .read(sharingServiceProvider)
+          .openAccountShare(share);
+      await _save(opened.name, opened.bytes);
     } on Object catch (error) {
       final message = await _errorMessage(error);
       if (mounted) setState(() => _actionError = message);
@@ -291,10 +293,14 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
   Widget _buildShareRow(Map<String, dynamic> share) {
     final brightness = Theme.of(context).brightness;
     final isOwner = share['owner'] == true;
+    final state = shareStateOf(share);
+    final open = state == ShareState.active || state == ShareState.unfinished;
     final shareId = share['id'];
     final busyThisRow = _busyShareId != null && _busyShareId == shareId;
-    final Widget trailing;
-    if (busyThisRow) {
+    final Widget? trailing;
+    if (!open) {
+      trailing = null;
+    } else if (busyThisRow) {
       trailing = ToneLoader(
         size: 18,
         color: ToneRole.device.accent(brightness),
@@ -327,8 +333,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
       title: share['file_path']?.toString().isNotEmpty == true
           ? share['file_path'].toString()
           : 'Shared version',
-      subtitle:
-          '${share['kind']} · ${share['revoked_at'] == null ? 'active' : 'revoked'}',
+      subtitle: '${share['kind']} · ${state.label}',
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
       trailing: trailing,
     );

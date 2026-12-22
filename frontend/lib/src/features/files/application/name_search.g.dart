@@ -143,6 +143,68 @@ final class IndexedPlacesProvider
 
 String _$indexedPlacesHash() => r'5532111c8f2f597d2883008b1e3da2f4b7dbb922';
 
+/// The places whose names are being read now, each with the request that reads
+/// it. A large storage takes minutes, so a read goes on when its page closes.
+
+@ProviderFor(IndexBuilds)
+final indexBuildsProvider = IndexBuildsProvider._();
+
+/// The places whose names are being read now, each with the request that reads
+/// it. A large storage takes minutes, so a read goes on when its page closes.
+final class IndexBuildsProvider
+    extends $NotifierProvider<IndexBuilds, Map<String, String>> {
+  /// The places whose names are being read now, each with the request that reads
+  /// it. A large storage takes minutes, so a read goes on when its page closes.
+  IndexBuildsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'indexBuildsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$indexBuildsHash();
+
+  @$internal
+  @override
+  IndexBuilds create() => IndexBuilds();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Map<String, String> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Map<String, String>>(value),
+    );
+  }
+}
+
+String _$indexBuildsHash() => r'ce86966a62a90915240715e8bdccadc08ee0855f';
+
+/// The places whose names are being read now, each with the request that reads
+/// it. A large storage takes minutes, so a read goes on when its page closes.
+
+abstract class _$IndexBuilds extends $Notifier<Map<String, String>> {
+  Map<String, String> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<Map<String, String>, Map<String, String>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<Map<String, String>, Map<String, String>>,
+              Map<String, String>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
 /// The connections and backups that the search index settings list. Local
 /// folders are left out: the OS search covers them.
 

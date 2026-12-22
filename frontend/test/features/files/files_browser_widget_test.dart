@@ -11,6 +11,7 @@ import 'package:syncter/src/features/files/data/locations_service.dart';
 import 'package:syncter/src/features/files/domain/folder_path.dart';
 import 'package:syncter/src/features/files/domain/places.dart';
 import 'package:syncter/src/features/files/presentation/desktop_files_view.dart';
+import 'package:syncter/src/features/files/presentation/folder_entries_view.dart';
 import 'package:syncter/src/features/files/presentation/files_browser_screen.dart';
 import 'package:syncter/src/features/files/presentation/files_widgets.dart';
 import 'package:syncter/src/features/files/presentation/phone_files_view.dart';
@@ -88,6 +89,7 @@ Future<void> _pump(
   WidgetTester tester,
   Widget home, {
   required Size size,
+  LocationsService? locations,
   List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
@@ -97,7 +99,7 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         filesPreferencesStoreProvider.overrideWithValue(_EmptyStore()),
-        locationsServiceProvider.overrideWithValue(_locations()),
+        locationsServiceProvider.overrideWithValue(locations ?? _locations()),
         ...overrides,
       ],
       child: MaterialApp(
@@ -116,6 +118,44 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('a folder without its storage says that only kept items show', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      Scaffold(
+        body: FolderEntriesView(
+          path: FolderPath([FolderRef(id: 'conn:abc/', title: 'Work S3')]),
+          desktop: false,
+          onOpenFolder: (_) {},
+          onReplaceFolder: (_) {},
+        ),
+      ),
+      size: const Size(320, 700),
+      locations: LocationsService((method, payload) async {
+        if (method == 'listStart') {
+          return okEnvelope({'listing_id': 'l1', 'cached': false});
+        }
+        if (method == 'listNext') {
+          return okEnvelope({
+            'items': [entryJson('kept.pdf', parent: 'conn:abc/')],
+            'done': true,
+            'offline': true,
+          });
+        }
+        return okEnvelope();
+      }),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text("Couldn't reach this place"), findsOneWidget);
+    expect(
+      find.text('Only items kept on this device are shown.'),
+      findsOneWidget,
+    );
+    expect(find.text('kept.pdf'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('phone places list shows only the groups that exist', (
     tester,
   ) async {

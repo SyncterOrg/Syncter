@@ -71,6 +71,19 @@ class _DriveBody extends ConsumerWidget {
     _ => null,
   };
 
+  /// What the drive does now. "On" alone is only the saved setting.
+  String get _statusLine {
+    final status = state.status;
+    if (!status.enabled) {
+      return 'Off. Turn on to open Syncter places in Finder or Explorer.';
+    }
+    if (status.serving) return 'On. Stays up while Syncter runs.';
+    if ((status.lastError ?? '').isNotEmpty) {
+      return "On, but it couldn't start. Turn it off and on again.";
+    }
+    return 'On, but not running in this app yet.';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(driveControllerProvider.notifier);
@@ -93,7 +106,7 @@ class _DriveBody extends ConsumerWidget {
           children: [
             ToneListRow(
               title: 'Show Syncter as a drive',
-              subtitle: on ? 'On. Stays up while Syncter runs.' : 'Off. Turn on to open Syncter places in Finder or Explorer.',
+              subtitle: _statusLine,
               trailingChevron: false,
               minHeight: 64,
               toggled: on,
@@ -139,12 +152,19 @@ class _DriveBody extends ConsumerWidget {
             'Only this computer can reach it. Each session gets a new token.',
             style: context.toneBody,
           ),
+          if (status.portChanged) ...[
+            const SizedBox(height: 12),
+            Text(
+              'This address is new. If the drive went missing, open it again.',
+              style: context.toneBody,
+            ),
+          ],
           if (_openLabel != null) ...[
             const SizedBox(height: 12),
             ToneButton(
               label: _openLabel!,
               kind: ToneButtonKind.secondary,
-              onPressed: busy ? null : controller.open,
+              onPressed: busy || !status.serving ? null : controller.open,
             ),
           ],
           const SizedBox(height: 24),

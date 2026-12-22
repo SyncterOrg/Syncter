@@ -74,6 +74,9 @@ Search index**. The row reads **Names only, stored on this device**. Choose **Se
 all indexed places** to search every place that has an index. Local folders are not
 indexed: search them with your system's search.
 
+While Syncter reads the names, the row says **Reading names… Tap to stop.** You can
+leave the page; the read goes on.
+
 Choose **Rebuild index** if results look stale. The screen says **The search index is
 off** for places where it is turned off.
 
@@ -109,9 +112,24 @@ them. Links that the destination can't hold are skipped, and the job row says so
 If a name is already there, the clash prompt offers **Replace**, **Skip**, or
 **Keep both**. **Do this for the other N files** applies your choice to the rest.
 
+If some items can't be copied, moved, or deleted, Syncter goes on with the others and
+names the ones that are left.
+
 ## Opening files
 
 Open fetches a connection file up to 200 MB. A bigger file shows **This file is too
 large to open here.** with **Download it to this device to open it.** Thumbnails
 are fetched for visible tiles only, and a picture Syncter can't draw shows
 **Couldn't show this image.**
+
+A file from a connection or a backup opens as a copy. Syncter says **This is a copy**,
+because changes to it aren't saved to the place it came from. To edit the file, copy it
+to a folder on this device first.
+
+## When a place can't be reached
+
+If a connection is offline, its folders show only the items you keep on this device,
+under **Couldn't reach this place**.
+
+To remove a folder you added, or a favourite, long press or right-click its row and
+choose **Remove from Files** or **Remove from Favourites**. The folder itself stays.

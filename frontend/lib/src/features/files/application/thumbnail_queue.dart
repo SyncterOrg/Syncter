@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../data/locations_service.dart';
+import '../domain/backup_versions.dart';
 import '../domain/file_actions.dart';
 import '../domain/location_models.dart';
+import 'backup_places.dart';
 import 'files_providers.dart';
 
 part 'thumbnail_queue.g.dart';
@@ -14,9 +16,12 @@ part 'thumbnail_queue.g.dart';
 /// each under [thumbnailLimitBytes]. A tile that scrolls away cancels its
 /// request; a cancelled copy stops in the engine.
 class ThumbnailQueue {
-  ThumbnailQueue(this._service, {this.limit = 3});
+  ThumbnailQueue(this._service, {this.limit = 3, this.backupCopy});
 
   final LocationsService _service;
+
+  /// Reads a file of a backup version, which the engine opens another way.
+  final Future<String> Function(FileEntry entry)? backupCopy;
   final int limit;
 
   final List<_Request> _waiting = [];
@@ -63,12 +68,15 @@ class ThumbnailQueue {
 
   Future<void> _run(_Request request) async {
     try {
-      final copy = await _service.localCopy(
-        id: request.entry.id,
-        requestId: request.token,
-        maxBytes: thumbnailLimitBytes,
-      );
-      if (!request.done.isCompleted) request.done.complete(copy.path);
+      final backupCopy = this.backupCopy;
+      final path = backupCopy != null && isSnapshotLocationId(request.entry.id)
+          ? await backupCopy(request.entry)
+          : (await _service.localCopy(
+              id: request.entry.id,
+              requestId: request.token,
+              maxBytes: thumbnailLimitBytes,
+            )).path;
+      if (!request.done.isCompleted) request.done.complete(path);
     } on Object catch (error) {
       // A tile that left the grid cancels its copy; that is not a failure.
       final cancelled =
@@ -105,5 +113,7 @@ String newThumbnailToken() {
 /// The thumbnail queue shared by every folder view. Kept alive so the limit
 /// holds across folders.
 @Riverpod(keepAlive: true)
-ThumbnailQueue thumbnailQueue(Ref ref) =>
-    ThumbnailQueue(ref.watch(locationsServiceProvider));
+ThumbnailQueue thumbnailQueue(Ref ref) => ThumbnailQueue(
+  ref.watch(locationsServiceProvider),
+  backupCopy: ref.watch(backupItemCopyProvider),
+);

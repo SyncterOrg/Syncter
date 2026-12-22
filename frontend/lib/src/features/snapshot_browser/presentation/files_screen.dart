@@ -17,6 +17,7 @@ import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import '../../files/presentation/files_browser_screen.dart';
 import 'snapshot_browser_screen.dart';
+import 'version_rows.dart';
 
 /// Files tab root: places, live browsing, and the desktop tabs.
 class FilesScreen extends StatelessWidget {
@@ -38,13 +39,15 @@ class BackupFilesScreen extends ConsumerStatefulWidget {
 }
 
 class _BackupFilesScreenState extends ConsumerState<BackupFilesScreen> {
+  late RepositoryConfig _repository = widget.repository;
+
+  /// Kept from the first list on, so a backup that ends while someone browses
+  /// does not take them to another version.
   String? _selectedSnapshotId;
 
   @override
   Widget build(BuildContext context) {
-    final snapshotsAsync = ref.watch(
-      repositorySnapshotsProvider(widget.repository),
-    );
+    final snapshotsAsync = ref.watch(repositorySnapshotsProvider(_repository));
     final repositoriesAsync = ref.watch(spaceRepositoriesProvider);
 
     return snapshotsAsync.when(
@@ -55,7 +58,7 @@ class _BackupFilesScreenState extends ConsumerState<BackupFilesScreen> {
         subject: ToneIllustrationSubject.error,
         actionLabel: 'Try again',
         onAction: () =>
-            ref.invalidate(repositorySnapshotsProvider(widget.repository)),
+            ref.invalidate(repositorySnapshotsProvider(_repository)),
       ),
       data: (snapshots) {
         if (snapshots.isEmpty) {
@@ -73,6 +76,7 @@ class _BackupFilesScreenState extends ConsumerState<BackupFilesScreen> {
           (snapshot) => snapshot.id == _selectedSnapshotId,
           orElse: () => snapshots.first,
         );
+        _selectedSnapshotId = selected.id;
         final isLatest = selected.id == snapshots.first.id;
         final label = isLatest
             ? 'Latest version'
@@ -81,12 +85,12 @@ class _BackupFilesScreenState extends ConsumerState<BackupFilesScreen> {
             repositoriesAsync.value ?? const <RepositoryConfig>[];
 
         return SnapshotBrowserScreen(
-          key: ValueKey(selected.id),
+          key: ValueKey((_repository.id, selected.id)),
           snapshotID: selected.id,
           snapshotLabel: formatVersionTime(context, selected.time),
-          repository: widget.repository,
+          repository: _repository,
           consumerMode: true,
-          headerSubtitle: '${widget.repository.name} · $label',
+          headerSubtitle: '${_repository.name} · $label',
           changeVersionLabel: repositories.length > 1
               ? 'Change version or backup'
               : 'Change version',
@@ -103,7 +107,9 @@ class _BackupFilesScreenState extends ConsumerState<BackupFilesScreen> {
     List<RepositoryConfig> repositories,
   ) async {
     final chosen =
-        await showToneSheet<({String? snapshotId, String? repositoryId})>(
+        await showToneSheet<
+          ({String? snapshotId, RepositoryConfig? repository})
+        >(
           context,
           title: repositories.length > 1
               ? 'Choose a backup or version'
@@ -121,20 +127,18 @@ class _BackupFilesScreenState extends ConsumerState<BackupFilesScreen> {
                       for (final repository in repositories)
                         ToneListRow(
                           title: repository.name,
-                          subtitle: repository.id == widget.repository.id
+                          subtitle: repository.id == _repository.id
                               ? 'Current'
                               : null,
                           minHeight: 56,
-                          titleWeight: repository.id == widget.repository.id
+                          titleWeight: repository.id == _repository.id
                               ? FontWeight.w600
                               : FontWeight.w500,
-                          trailing: repository.id == widget.repository.id
+                          trailing: repository.id == _repository.id
                               ? const ToneRowCheck()
                               : null,
-                          onTap: () => Navigator.of(sheetContext).pop((
-                            snapshotId: null,
-                            repositoryId: repository.id,
-                          )),
+                          onTap: () => Navigator.of(sheetContext)
+                              .pop((snapshotId: null, repository: repository)),
                         ),
                     ],
                   ),
@@ -142,51 +146,49 @@ class _BackupFilesScreenState extends ConsumerState<BackupFilesScreen> {
                 ],
                 Text('VERSION', style: sheetContext.toneSectionLabel),
                 const SizedBox(height: 6),
-                ToneGroupCard(
-                  children: [
-                    for (var index = 0; index < snapshots.length; index++)
-                      ToneListRow(
-                        title: index == 0
-                            ? 'Latest version'
-                            : formatVersionTime(
-                                sheetContext,
-                                snapshots[index].time,
-                              ),
-                        subtitle: index == 0
-                            ? _dateLabel(snapshots[index].time)
-                            : null,
-                        minHeight: 56,
-                        titleWeight: snapshots[index].id == selectedId
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        trailing: snapshots[index].id == selectedId
-                            ? const ToneRowCheck()
-                            : null,
-                        onTap: () => Navigator.of(sheetContext).pop((
-                          snapshotId: snapshots[index].id,
-                          repositoryId: null,
-                        )),
-                      ),
-                  ],
+                VersionRows(
+                  itemCount: snapshots.length,
+                  itemBuilder: (context, index) => ToneListRow(
+                    title: index == 0
+                        ? 'Latest version'
+                        : formatVersionTime(context, snapshots[index].time),
+                    subtitle: index == 0
+                        ? _dateLabel(snapshots[index].time)
+                        : null,
+                    minHeight: 56,
+                    titleWeight: snapshots[index].id == selectedId
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                    trailing: snapshots[index].id == selectedId
+                        ? const ToneRowCheck()
+                        : null,
+                    onTap: () => Navigator.of(
+                      sheetContext,
+                    ).pop((snapshotId: snapshots[index].id, repository: null)),
+                  ),
                 ),
               ],
             );
           },
         );
     if (chosen == null || !mounted) return;
-    if (chosen.repositoryId != null) {
-      await _selectBackup(chosen.repositoryId!);
+    if (chosen.repository case final repository?) {
+      await _selectBackup(repository);
       return;
     }
     if (chosen.snapshotId == null) return;
     setState(() => _selectedSnapshotId = chosen.snapshotId);
   }
 
-  Future<void> _selectBackup(String id) async {
-    if (id == widget.repository.id) return;
+  Future<void> _selectBackup(RepositoryConfig repository) async {
+    if (repository.id == _repository.id) return;
+    setState(() {
+      _repository = repository;
+      _selectedSnapshotId = null;
+    });
     final service = ref.read(repositoryConfigServiceProvider);
-    ref.read(selectedRepositoryIdProvider.notifier).set(id);
-    await service.setSelectedRepositoryId(id);
+    ref.read(selectedRepositoryIdProvider.notifier).set(repository.id);
+    await service.setSelectedRepositoryId(repository.id);
   }
 }
 

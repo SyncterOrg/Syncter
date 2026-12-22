@@ -12,15 +12,18 @@ would give them the whole repository.
 
 1. Generate a random 32-byte **share key**.
 2. Restore or stream the selected snapshot/file through restic.
-3. Re-encrypt the exported bytes with the share key (XChaCha20-Poly1305 or
-   AES-GCM) in fixed-size chunks.
+3. Re-encrypt the exported bytes and the file's name with the share key
+   (AES-GCM). Today this is one block, so the app limits the size of a file:
+   100 MB on phones and 500 MB on computers. Fixed-size chunks would lift that.
 4. Write the encrypted export to a Syncter relay (server object storage) or a
    recipient-owned repository.
 5. Store only ciphertext and wrapped keys on the server.
 
 ### Account share
 
-- Wrap the share key with the recipient's X25519 public key.
+- Each device has its own X25519 key pair and publishes the public key.
+- Wrap the share key for every device of the recipient. The first wrap is where
+  apps that know only one key look for it.
 - Server stores `{shareId, ownerId, recipientId, wrappedKey, metadata}`.
 - Recipient unwraps with their private key and streams/decrypts.
 - Revocation deletes the wrapped key and marks the share revoked.
@@ -28,6 +31,7 @@ would give them the whole repository.
 ### Public link
 
 - Put the share key in the URL fragment (`#key=...`), never sent to the server.
+- There is no web page that decrypts a share: the link is opened in Syncter.
 - Server serves ciphertext only.
 - Revocation invalidates the share ID; existing downloads cannot be recalled.
 - Expiry is enforced server-side.
@@ -44,9 +48,8 @@ revoked_at.
 - `GET /api/v1/shares`
 - `DELETE /api/v1/shares/{id}`
 - `GET /api/v1/shares/{id}/download` with Range
-- `POST /api/v1/shares/{id}/complete` (owner uploads encrypted export)
-
-This is **not implemented**.
+- `PUT /api/v1/shares/{id}/content` (owner uploads the encrypted export)
+- `PUT` and `GET /api/v1/shares/key` (publish a device's key, read a person's keys)
 
 ## Mobile background sync
 

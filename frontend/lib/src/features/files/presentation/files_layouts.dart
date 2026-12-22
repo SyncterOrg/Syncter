@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +15,7 @@ import '../domain/folder_path.dart';
 import '../domain/file_selection.dart';
 import '../domain/file_view.dart';
 import '../domain/location_models.dart';
+import 'files_drag.dart';
 import 'files_format.dart';
 import 'files_thumbnail.dart';
 
@@ -120,6 +123,7 @@ class FilesColumnsView extends ConsumerStatefulWidget {
     required this.selection,
     required this.onSelect,
     required this.onMenu,
+    required this.dragOf,
   });
 
   final FolderPath root;
@@ -140,6 +144,10 @@ class FilesColumnsView extends ConsumerStatefulWidget {
   onSelect;
   final void Function(FileEntry entry, FolderPath parent, Rect anchor) onMenu;
 
+  /// What dragging a row of the column of [parent] carries, or null when it
+  /// does not drag.
+  final DraggedEntry? Function(FileEntry entry, FolderPath parent) dragOf;
+
   @override
   ConsumerState<FilesColumnsView> createState() => _FilesColumnsViewState();
 }
@@ -147,6 +155,11 @@ class FilesColumnsView extends ConsumerStatefulWidget {
 class _FilesColumnsViewState extends ConsumerState<FilesColumnsView> {
   /// Folders opened so far, one per column after the first.
   List<FileEntry> _opened = const [];
+
+  /// One per column, by its folder.
+  final Map<String, VisibleEntriesCache> _sorted = {};
+
+  static const _columnWidth = 240.0;
 
   /// The folder a column lists: column 0 is the root, each later column the
   /// folder opened before it.
@@ -181,9 +194,16 @@ class _FilesColumnsViewState extends ConsumerState<FilesColumnsView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _columns(context, constraints.maxWidth),
+  );
+
+  Widget _columns(BuildContext context, double width) {
     final options = widget.options;
     final columns = <Widget>[];
+    // The last column takes the rest of the width, so a drop beside its rows
+    // lands in its folder too.
+    final rest = width - _opened.length * (_columnWidth + 1) - 1;
     for (var index = 0; index <= _opened.length; index++) {
       final items = index == 0
           ? widget.items
@@ -193,33 +213,53 @@ class _FilesColumnsViewState extends ConsumerState<FilesColumnsView> {
                     ?.items ??
                 const <FileEntry>[];
       final parent = _pathAt(index);
-      final visible = visibleEntries(
-        items,
-        sort: options.sort,
-        type: options.type,
-        nameQuery: widget.nameQuery,
-      );
+      final visible = _sorted
+          .putIfAbsent(parent.locationId, VisibleEntriesCache.new)
+          .of(
+            items,
+            sort: options.sort,
+            type: options.type,
+            nameQuery: widget.nameQuery,
+          );
+      final last = index == _opened.length;
       columns.add(
         SizedBox(
-          width: 240,
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              for (final entry in visible)
-                _ColumnRow(
-                  entry: entry,
-                  parent: parent,
-                  selected: widget.selection.contains(entry.id),
-                  opened:
-                      index < _opened.length && _opened[index].id == entry.id,
-                  onTap: () => _tap(entry, index, parent, visible),
-                  onMenu: (anchor) => widget.onMenu(entry, parent, anchor),
+          width: last && rest > _columnWidth ? rest : _columnWidth,
+          child: FilesDropZone(
+            dest: parent,
+            onDrop: (drag, effect) =>
+                unawaited(dropEntry(context, ref, drag, parent, effect)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: _columnWidth,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: visible.length,
+                    itemBuilder: (context, row) {
+                      final entry = visible[row];
+                      return _ColumnRow(
+                        entry: entry,
+                        drag: widget.dragOf(entry, parent),
+                        selected: widget.selection.contains(entry.id),
+                        opened: !last && _opened[index].id == entry.id,
+                        onTap: () => _tap(entry, index, parent, visible),
+                        onMenu: (anchor) =>
+                            widget.onMenu(entry, parent, anchor),
+                      );
+                    },
+                  ),
                 ),
-            ],
+                if (last) VerticalDivider(width: 1, color: context.quietHair),
+              ],
+            ),
           ),
         ),
       );
-      columns.add(VerticalDivider(width: 1, color: context.quietHair));
+      if (!last) {
+        columns.add(VerticalDivider(width: 1, color: context.quietHair));
+      }
     }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -234,7 +274,7 @@ class _FilesColumnsViewState extends ConsumerState<FilesColumnsView> {
 class _ColumnRow extends StatelessWidget {
   const _ColumnRow({
     required this.entry,
-    required this.parent,
+    required this.drag,
     required this.selected,
     required this.opened,
     required this.onTap,
@@ -242,7 +282,7 @@ class _ColumnRow extends StatelessWidget {
   });
 
   final FileEntry entry;
-  final FolderPath parent;
+  final DraggedEntry? drag;
   final bool selected;
   final bool opened;
   final VoidCallback onTap;
@@ -275,29 +315,24 @@ class _ColumnRow extends StatelessWidget {
         ),
       ),
     );
-    // A row drags like a table row; the pane's drop zone takes it.
-    return Draggable<DraggedEntry>(
-      data: DraggedEntry(
-        entry: entry,
-        placeTitle: parent.place.title,
-        placeId: parent.place.id,
-        folderId: parent.locationId,
-      ),
-      feedback: Material(
-        color: Colors.transparent,
-        child: Text(entry.name, style: context.toneRowTitle),
-      ),
-      child: GestureDetector(
-        onSecondaryTapUp: (details) => onMenu(
-          Rect.fromLTWH(
-            details.globalPosition.dx,
-            details.globalPosition.dy,
-            0,
-            0,
-          ),
+    final target = GestureDetector(
+      onSecondaryTapUp: (details) => onMenu(
+        Rect.fromLTWH(
+          details.globalPosition.dx,
+          details.globalPosition.dy,
+          0,
+          0,
         ),
-        child: row,
       ),
+      child: row,
+    );
+    // A row drags like a table row; each column is a drop zone of its own.
+    final drag = this.drag;
+    if (drag == null) return target;
+    return Draggable<DraggedEntry>(
+      data: drag,
+      feedback: DragFeedback(drag: drag),
+      child: target,
     );
   }
 }

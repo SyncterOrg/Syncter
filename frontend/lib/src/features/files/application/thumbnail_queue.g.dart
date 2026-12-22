@@ -55,4 +55,4 @@ final class ThumbnailQueueProvider
   }
 }
 
-String _$thumbnailQueueHash() => r'0266447380c8ae4898548aaabf3a196d23fbdff7';
+String _$thumbnailQueueHash() => r'48a15a43d2253321af43a182852e2e30f227f35f';

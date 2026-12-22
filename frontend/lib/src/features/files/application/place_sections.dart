@@ -26,9 +26,10 @@ Future<List<PlaceSection>> placeSections(Ref ref) async {
       .getAllConnections();
 
   var locations = const <FileLocation>[];
+  var closed = const <({String id, String root})>[];
   // Web has no engine: connections show the fallback, backups browse as today.
   if (!kIsWeb) {
-    locations = await ref.watch(locationsServiceProvider).list();
+    (:locations, :closed) = await ref.watch(locationsServiceProvider).read();
   }
 
   final thisDevice = [
@@ -44,6 +45,13 @@ Future<List<PlaceSection>> placeSections(Ref ref) async {
             ),
           ]),
         ),
+    for (final place in closed)
+      PlaceItem(
+        key: place.id,
+        title: localPlaceTitle(_localKey(place.id)),
+        subtitle: 'Choose this folder to open it here',
+        target: ClosedTarget(place.root),
+      ),
   ];
 
   final connectionItems = <PlaceItem>[];

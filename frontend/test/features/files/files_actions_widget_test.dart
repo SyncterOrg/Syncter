@@ -199,6 +199,51 @@ void main() {
       });
     });
 
+    for (final (picked, opens) in [
+      ('/Users/me/Documents/', true),
+      ('/Users/me/Projects', false),
+    ]) {
+      testWidgets('a closed folder asks for itself and '
+          '${opens ? 'opens' : 'adds the other one that was picked'}', (
+        tester,
+      ) async {
+        final engine = _engine();
+        final asked = <String>[];
+        await _pump(
+          tester,
+          const DesktopFilesView(),
+          engine: engine,
+          size: const Size(1280, 800),
+          places: groupPlaces({
+            PlaceGroup.thisDevice: [
+              const PlaceItem(
+                key: 'local:documents',
+                title: 'Documents',
+                subtitle: 'Choose this folder to open it here',
+                target: ClosedTarget('/Users/me/Documents'),
+              ),
+            ],
+          }),
+          overrides: [
+            closedFolderPickerProvider.overrideWithValue((root) async {
+              asked.add(root);
+              return picked;
+            }),
+          ],
+        );
+        expect(find.text('Choose this folder to open it here'), findsOneWidget);
+        await tester.tap(find.text('Documents').first);
+        await _settle(tester);
+
+        expect(asked, ['/Users/me/Documents']);
+        expect(engine.callsTo('addLocal'), hasLength(opens ? 0 : 1));
+        expect([
+          for (final call in engine.callsTo('listStart'))
+            jsonDecode(call.payload)['id'],
+        ], opens ? ['local:documents'] : isEmpty);
+      });
+    }
+
     testWidgets('phone first run offers Add a folder and Add a connection', (
       tester,
     ) async {
@@ -439,9 +484,42 @@ void main() {
 
       expect(jsonDecode(engine.callsTo('transfersAnswer').single.payload), {
         'id': 'job1',
+        'target': 'conn:abc/brief.pdf',
         'action': 'keep',
         'apply_to_rest': true,
       });
+    });
+
+    testWidgets('the engine says whether Replace loses the old file', (
+      tester,
+    ) async {
+      // A download goes to a picked folder, which is no place that resolves.
+      final engine = _engine(
+        more: {
+          'resolve': (_) => failEnvelope('UNKNOWN_LOCATION'),
+          'transfersList': (_) => okEnvelope({
+            'jobs': [
+              jobJson(
+                'job1',
+                kind: 'download',
+                state: 'needs_answer',
+                source: 'conn:abc/brief.pdf',
+                dest: 'local:p0123456789ab',
+                clash: {...clashJson(), 'replace_loses_old': false},
+              ),
+            ],
+          }),
+        },
+      );
+      await _pump(
+        tester,
+        const TransferClashHost(child: Scaffold(body: SizedBox())),
+        engine: engine,
+        size: const Size(390, 844),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await _settle(tester);
+      expect(find.text('REPLACE'), findsOneWidget);
     });
   });
 
@@ -488,6 +566,32 @@ void main() {
       expect(find.text('CLEAR FINISHED'), findsOneWidget);
       expect(find.byTooltip('Retry'), findsOneWidget);
       expect(find.byTooltip('Resume'), findsOneWidget);
+    });
+
+    testWidgets('only copies offer Pause; a restore or sync can be cancelled', (
+      tester,
+    ) async {
+      final engine = _engine(
+        more: {
+          'transfersList': (_) => okEnvelope({
+            'jobs': [
+              _job('a', kind: 'restore'),
+              _job('b', kind: 'sync', state: 'queued'),
+              _job('c', kind: 'pin'),
+              _job('d'),
+            ],
+          }),
+        },
+      );
+      await _pump(
+        tester,
+        const Scaffold(body: TransfersView(desktop: true)),
+        engine: engine,
+        size: const Size(1280, 800),
+      );
+
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      expect(find.byTooltip('Cancel'), findsNWidgets(4));
     });
 
     testWidgets('Pause all reaches the engine', (tester) async {

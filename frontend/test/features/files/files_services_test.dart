@@ -177,12 +177,14 @@ void main() {
 
       await service.answer(
         id: 'job1',
+        target: 'conn:abc/brief.pdf',
         action: ClashAnswer.keep,
         applyToRest: true,
       );
 
       expect(jsonDecode(engine.callsTo('transfersAnswer').single.payload), {
         'id': 'job1',
+        'target': 'conn:abc/brief.pdf',
         'action': 'keep',
         'apply_to_rest': true,
       });

@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,7 +31,7 @@ void main() {
     WidgetTester tester, {
     required String? token,
     String? initialName,
-    Uint8List? initialBytes,
+    String? initialPath,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -57,7 +55,7 @@ void main() {
         child: MaterialApp(
           home: ShareFileScreen(
             initialName: initialName,
-            initialBytes: initialBytes,
+            initialPath: initialPath,
           ),
         ),
       ),
@@ -89,7 +87,7 @@ void main() {
       tester,
       token: 'token',
       initialName: 'IMG_2041.HEIC',
-      initialBytes: Uint8List.fromList([1, 2, 3]),
+      initialPath: '/photos/IMG_2041.HEIC',
     );
 
     expect(find.text('Share a file'), findsOneWidget);
@@ -116,5 +114,26 @@ void main() {
     await tester.tap(find.text('CREATE SHARE'));
     await tester.pump();
     expect(find.text('Choose a file.'), findsOneWidget);
+  });
+
+  testWidgets('a share for an account needs an email address first', (
+    tester,
+  ) async {
+    await pumpShare(
+      tester,
+      token: 'token',
+      initialName: 'IMG_2041.HEIC',
+      initialPath: '/photos/IMG_2041.HEIC',
+    );
+    await tester.tap(find.text('Anyone with the link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Syncter account').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CREATE SHARE'));
+    await tester.pump();
+    expect(
+      find.text("Enter the other person's email address."),
+      findsOneWidget,
+    );
   });
 }
