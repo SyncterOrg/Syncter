@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../ffi/bridge_platform.dart';
 import '../ffi/repository.dart';
+import '../platform/app_runtime.dart';
 
 part 'ignore_detection_service.g.dart';
 
@@ -126,8 +127,8 @@ class IgnoreDetectionQuery {
       Object.hash(Object.hashAll(folders), Object.hashAll(files));
 }
 
-/// Runs the E1 detection call on this platform: native FFI or the wasm
-/// uploaded-file list.
+/// Runs the E1 detection call on this platform: folder paths through native
+/// FFI, or the uploaded-file list in the browser.
 abstract class IgnoreDetectionService {
   Future<IgnoreDetectionResult> detectPaths(
     List<String> paths, {
@@ -138,6 +139,10 @@ abstract class IgnoreDetectionService {
 }
 
 class AppIgnoreDetectionService implements IgnoreDetectionService {
+  AppIgnoreDetectionService({required AppVariant variant}) : _variant = variant;
+
+  final AppVariant _variant;
+
   @override
   Future<IgnoreDetectionResult> detectPaths(
     List<String> paths, {
@@ -148,13 +153,12 @@ class AppIgnoreDetectionService implements IgnoreDetectionService {
         .where((path) => path.isNotEmpty)
         .toList(growable: false);
     if (folders.isEmpty) return const IgnoreDetectionResult.empty();
-    // A browser has no local paths; browser uploads use [detectUploadedFiles]
-    // instead.
-    if (kIsWeb) return const IgnoreDetectionResult.empty();
-    final response = await FFIBridge.detectIgnoreFiles({
-      'paths': folders,
-      'recursive': recursive,
-    });
+    // A browser has no local paths; uploads use [detectUploadedFiles] instead.
+    if (_variant != AppVariant.native) {
+      return const IgnoreDetectionResult.empty();
+    }
+    final request = {'paths': folders, 'recursive': recursive};
+    final response = await FFIBridge.detectIgnoreFiles(request);
     return _result(response);
   }
 
@@ -187,7 +191,7 @@ class AppIgnoreDetectionService implements IgnoreDetectionService {
 
 @riverpod
 IgnoreDetectionService ignoreDetectionService(Ref ref) {
-  return AppIgnoreDetectionService();
+  return AppIgnoreDetectionService(variant: AppRuntime.variant);
 }
 
 /// What the detection controller currently knows.
