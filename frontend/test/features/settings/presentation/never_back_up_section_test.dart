@@ -255,7 +255,7 @@ void main() {
         'data': {
           'folders': <Object>[],
           'invalid_patterns': [
-            for (final pattern 
+            for (final pattern
                 in (jsonDecode(input) as Map)['patterns'] as List)
               {'pattern': pattern, 'reason': 'syntax error in pattern'},
           ],

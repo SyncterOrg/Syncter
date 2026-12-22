@@ -50,16 +50,16 @@ class UiErrorCopy {
   String get fullText => title == null ? message : '$title. $message';
 }
 
+/// The code of a clean-up of a backup without any version. The engine keeps
+/// the stored data then, and the clean-up after the next backup frees it, so
+/// this is no failure.
+const pruneNoVersionsCode = 'PRUNE_NO_VERSIONS';
+
 /// Whether [error] is the user stopping an operation (engine code CANCELLED),
 /// not a failure. Go's own "context canceled" is spelled differently.
 bool isCancelledError(Object error) =>
     _errorCode(error) == 'CANCELLED' ||
     error.toString().toLowerCase().contains('cancelled');
-
-/// The code of a clean-up of a backup without any version. The engine keeps
-/// the stored data then, and the clean-up after the next backup frees it, so
-/// this is no failure.
-const pruneNoVersionsCode = 'PRUNE_NO_VERSIONS';
 
 String uiErrorMessage(
   Object error, {
@@ -633,40 +633,6 @@ UiErrorCopy? _copyForCode(
       return _withDetails(lockedFileCopy(subject), code, details);
     case 'PATH_TOO_LONG':
       return _withDetails(pathTooLongCopy(), code, details);
-    case 'UPLOAD_SESSION_EXPIRED':
-      return UiErrorCopy(
-        code: code,
-        title: 'Choose the files again',
-        message:
-            'The browser no longer has these files. Choose them again, then '
-            'start the backup.',
-        tone: UiErrorTone.error,
-        details: details,
-      );
-    case 'DISK_FULL':
-      return UiErrorCopy(
-        code: code,
-        title: 'There is not enough space on the destination',
-        message: 'Free up space and try again.',
-        tone: UiErrorTone.error,
-        details: details,
-      );
-    case 'LOGIN_OTHER_SPACE':
-      return UiErrorCopy(
-        code: code,
-        title: 'This storage belongs to another space',
-        message: 'Use storage from this workspace, or add a new one.',
-        tone: UiErrorTone.error,
-        details: details,
-      );
-    case 'NOT_SIGNED_IN':
-      return UiErrorCopy(
-        code: code,
-        title: 'Sign in to use this workspace',
-        message: 'Sign in to your account, then try again.',
-        tone: UiErrorTone.error,
-        details: details,
-      );
     case 'REPOSITORY_CHANGED':
       return UiErrorCopy(
         code: code,
@@ -708,6 +674,40 @@ UiErrorCopy? _copyForCode(
         code: code,
         title: 'No versions are left',
         message: 'The space is freed after the next backup.',
+        details: details,
+      );
+    case 'UPLOAD_SESSION_EXPIRED':
+      return UiErrorCopy(
+        code: code,
+        title: 'Choose the files again',
+        message:
+            'The browser no longer has these files. Choose them again, then '
+            'start the backup.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'DISK_FULL':
+      return UiErrorCopy(
+        code: code,
+        title: 'There is not enough space on the destination',
+        message: 'Free up space and try again.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'LOGIN_OTHER_SPACE':
+      return UiErrorCopy(
+        code: code,
+        title: 'This storage belongs to another space',
+        message: 'Use storage from this workspace, or add a new one.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'NOT_SIGNED_IN':
+      return UiErrorCopy(
+        code: code,
+        title: 'Sign in to use this workspace',
+        message: 'Sign in to your account, then try again.',
+        tone: UiErrorTone.error,
         details: details,
       );
     case 'permission_denied':
