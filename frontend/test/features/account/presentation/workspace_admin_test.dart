@@ -112,6 +112,7 @@ class _Admin {
   };
 
   static final _policies = <String, dynamic>{
+  'version': 4,
     'require2FA': false,
     'whoCanDelete': 'members',
     'retentionLockDays': 0,
@@ -263,7 +264,18 @@ class _Admin {
             'code': code,
           };
         }
-        policies = Map<String, dynamic>.of(input['policies'] as Map<String, dynamic>);
+        final sent = Map<String, dynamic>.of(input['policies'] as Map<String, dynamic>);
+        final version = (policies ?? _policies)['version'] as int?;
+        // As the server does: a save must carry the version that was read.
+        if (sent['version'] != version) {
+          return {
+            'success': false,
+            'exit_code': 1,
+            'error': 'stale',
+            'code': 'policy_changed',
+          };
+        }
+        policies = {...sent, 'version': (version ?? 0) + 1};
         return ok({'success': true, 'policies': policies});
       case 'AccountWorkspacePolicies':
         if (policies?['fail'] == true) {
@@ -500,6 +512,7 @@ void main() {
               as Map<String, dynamic>;
       expect(policies['require2FA'], isTrue);
       expect(policies['whoCanDelete'], 'members');
+      expect(policies['version'], 4);
     });
 
     testWidgets('two quick changes are both kept', (tester) async {
