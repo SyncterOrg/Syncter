@@ -7,8 +7,8 @@
 # to $DEPLOY_HOST whose user can run docker. The host keeps
 # $DEPLOY_DIR/.env (secrets); this script never prints it.
 #
-# The server changes its database at the first start of a new version, so the
-# running version is stopped and its database copied to $DEPLOY_DIR/backups first.
+# The running version is stopped and its database copied to $DEPLOY_DIR/backups
+# first, so that a bad version can be taken back with its data.
 # To go back: stop the container, put the copy back in /var/lib/syncter without
 # the -wal, -shm and -journal files that are there, and start the previous tag.
 set -euo pipefail
