@@ -17,7 +17,6 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../connections/presentation/connect_screen.dart';
 import '../application/files_preferences.dart';
 import '../application/files_providers.dart';
-import '../application/phone_open_folders.dart';
 import '../application/place_sections.dart';
 import '../application/transfer_queue.dart';
 import '../domain/folder_path.dart';
@@ -172,56 +171,8 @@ void openFolderOnPhone(BuildContext context, WidgetRef ref, FolderPath path) {
 
 /// Phone folder page: back arrow, title, "place · parent" subtitle, rows.
 /// New folder sits in the header where the place takes new items.
-class PhoneFolderScreen extends StatelessWidget {
+class PhoneFolderScreen extends ConsumerWidget {
   const PhoneFolderScreen({super.key, required this.path});
-
-  final FolderPath path;
-
-  @override
-  Widget build(BuildContext context) => _OpenFolderMark(
-    path: path,
-    child: _PhoneFolderPage(path: path),
-  );
-}
-
-/// Tells the transfer queue this folder page is open while it is mounted.
-class _OpenFolderMark extends ConsumerStatefulWidget {
-  const _OpenFolderMark({required this.path, required this.child});
-
-  final FolderPath path;
-  final Widget child;
-
-  @override
-  ConsumerState<_OpenFolderMark> createState() => _OpenFolderMarkState();
-}
-
-class _OpenFolderMarkState extends ConsumerState<_OpenFolderMark> {
-  // Cached here: ref must not be read in dispose.
-  late final PhoneOpenFolders _openFolders;
-
-  @override
-  void initState() {
-    super.initState();
-    _openFolders = ref.read(phoneOpenFoldersProvider.notifier);
-    // Riverpod rejects provider writes during build, and initState and
-    // dispose run inside it, so the write waits for the microtask queue.
-    final path = widget.path;
-    unawaited(Future.microtask(() => _openFolders.open(path)));
-  }
-
-  @override
-  void dispose() {
-    final path = widget.path;
-    unawaited(Future.microtask(() => _openFolders.close(path)));
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
-}
-
-class _PhoneFolderPage extends ConsumerWidget {
-  const _PhoneFolderPage({required this.path});
 
   final FolderPath path;
 

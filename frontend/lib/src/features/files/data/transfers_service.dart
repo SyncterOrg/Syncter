@@ -77,7 +77,7 @@ class TransfersService {
         if (current != null) 'current': current,
       }),
     );
-    return TransferJob.fromJson(Map<String, dynamic>.from(data['job'] as Map));
+    return TransferJob.fromJson(_job(data));
   }
 
   /// Queues a sync of [pair] (a sync pair ID). A dry run copies nothing. A
@@ -91,7 +91,7 @@ class TransfersService {
       'transfersAddSync',
       jsonEncode({'pair': pair, 'dry_run': dryRun}),
     );
-    return TransferJob.fromJson(Map<String, dynamic>.from(data['job'] as Map));
+    return TransferJob.fromJson(_job(data));
   }
 
   Future<List<TransferJob>> list() async {
@@ -145,3 +145,7 @@ class TransfersService {
     await callEngine(_invoke, method, id);
   }
 }
+
+/// The job in an answer: under `job`, or the answer itself.
+Map<String, dynamic> _job(Map<String, dynamic> data) =>
+    Map<String, dynamic>.from(data['job'] as Map? ?? data);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../application/file_actions_controller.dart';
 import '../domain/location_models.dart';
@@ -16,10 +17,24 @@ String filesErrorMessage(Object error) {
     'REPOSITORY_WRITE_BLOCKED' =>
       "Syncter's backups can't be changed from Files.",
     'PROTECTED_FOLDER' => "Syncter's own data can't be changed here.",
-    'PLACE_REFUSED' => "Syncter's own folders can't be added here.",
+    'PLACE_REFUSED' => "Syncter's own folders can't be used here.",
     'TRASH_FAILED' => "Couldn't move it to the Trash.",
     'NOT_FOUND' => "That item isn't there any more.",
-    _ => "Couldn't finish that. Try again.",
+    'INVALID_INPUT' => "That doesn't work for this item.",
+    'INVALID_LOCATION' ||
+    'UNKNOWN_LOCATION' => "This place isn't set up on this device any more.",
+    'REPOSITORY_NOT_CONNECTED' => "This backup isn't connected on this device.",
+    'REPO_ERROR' =>
+      "Couldn't read this backup. Check the connection and try again.",
+    'LIST_ERROR' =>
+      "Couldn't read this folder. Check the connection and try again.",
+    'IO_ERROR' =>
+      "Couldn't read or write that item. Check the disk and the connection.",
+    'STORE_ERROR' => "Couldn't save this on your device. Try again.",
+    'VAULT_LOCKED' => 'Unlock Syncter, then try again.',
+    'JOB_STATE' => 'This transfer has already moved on.',
+    _ =>
+      uiErrorCopyForCode(code)?.fullText ?? "Couldn't finish that. Try again.",
   };
 }
 

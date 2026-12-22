@@ -202,7 +202,10 @@ void main() {
           'jobs': [jobJson('j1', kind: 'upload', state: 'queued', dest: dest)],
         }),
         'transfersList': (_) => okEnvelope({
-          'jobs': [jobJson('j1', kind: 'upload', state: 'done', dest: dest)],
+          'jobs': [
+            if (engine.callsTo('transfersAddUpload').isNotEmpty)
+              jobJson('j1', kind: 'upload', state: 'done', dest: dest),
+          ],
         }),
       });
       container = ProviderContainer(
@@ -263,13 +266,191 @@ void main() {
 
     test('a finished job into another folder refreshes nothing', () async {
       arrange(dest: 'local:home/', open: _s3);
-      container.listen(folderEntriesProvider('local:home/'), (_, _) {});
+      container.listen(folderEntriesProvider('conn:s3/'), (_, _) {});
       await flush();
 
       await uploadOne();
       await flush();
 
       expect(refreshesOf('local:home/'), isEmpty);
+      expect(refreshesOf('conn:s3/'), isEmpty);
+    });
+  });
+
+  group('folders a job changed', () {
+    /// A queue whose jobs the test sets, and listings of [open].
+    ({ProviderContainer container, FakeEngine engine}) arrange(
+      List<Map<String, dynamic>> Function() jobs, {
+      required List<String> open,
+    }) {
+      final engine = FakeEngine({
+        'listStart': (payload) => okEnvelope({
+          'listing_id': 'list:${jsonDecode(payload)['id']}',
+          'listed_at': '2026-12-20T00:00:00Z',
+          'cached': false,
+        }),
+        'listNext': (_) => okEnvelope({'items': const [], 'done': true}),
+        'transfersList': (_) => okEnvelope({'jobs': jobs()}),
+      });
+      final container = ProviderContainer(
+        overrides: [
+          filesPreferencesStoreProvider.overrideWithValue(_EmptyStore()),
+          locationsServiceProvider.overrideWithValue(
+            LocationsService(engine.invoke),
+          ),
+          transfersServiceProvider.overrideWithValue(
+            TransfersService(engine.invoke),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(transferQueueProvider, (_, _) {});
+      for (final id in open) {
+        container.listen(folderEntriesProvider(id), (_, _) {});
+      }
+      return (container: container, engine: engine);
+    }
+
+    Future<List<String>> refreshedAfter(
+      Map<String, dynamic> running,
+      Map<String, dynamic> ended, {
+      required List<String> open,
+    }) async {
+      var jobs = [running];
+      final setup = arrange(() => jobs, open: open);
+      await setup.container.read(transferQueueProvider.future);
+      jobs = [ended];
+      await setup.container.read(transferQueueProvider.notifier).refresh();
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      return [
+        for (final call in setup.engine.callsTo('listStart'))
+          if (jsonDecode(call.payload)['refresh'] == true)
+            jsonDecode(call.payload)['id'] as String,
+      ];
+    }
+
+    test("a connection's top folder is read again after an upload", () async {
+      // The engine writes the place without the slash the app opens it with.
+      expect(
+        await refreshedAfter(
+          jobJson('j1', kind: 'upload', dest: 'conn:s3'),
+          jobJson('j1', kind: 'upload', state: 'done', dest: 'conn:s3'),
+          open: ['conn:s3/', 'conn:s3/docs'],
+        ),
+        ['conn:s3/'],
+      );
+    });
+
+    test(
+      'a move reads both ends again, also when it failed part way',
+      () async {
+        for (final state in ['done', 'failed', 'cancelled']) {
+          final job = jobJson(
+            'j1',
+            kind: 'move',
+            state: state,
+            source: 'conn:s3/old/a%20b.txt',
+            dest: 'local:home/new',
+          );
+          expect(
+            await refreshedAfter(
+              {...job, 'state': 'running'},
+              job,
+              open: ['conn:s3/old', 'local:home/new', 'conn:s3/other'],
+            ),
+            ['conn:s3/old', 'local:home/new'],
+            reason: state,
+          );
+        }
+      },
+    );
+
+    test('a copy leaves the folder it came from alone', () async {
+      expect(
+        await refreshedAfter(
+          jobJson('j1', source: 'conn:s3/old/a.txt', dest: 'local:home/new'),
+          jobJson(
+            'j1',
+            state: 'done',
+            source: 'conn:s3/old/a.txt',
+            dest: 'local:home/new',
+          ),
+          open: ['conn:s3/old', 'local:home/new'],
+        ),
+        ['local:home/new'],
+      );
+    });
+
+    test(
+      'a sync, a kept copy and a restore read their folders again',
+      () async {
+        final sync = jobJson(
+          's',
+          kind: 'sync',
+          state: 'done',
+          source: 'pair:p1/a',
+          dest: 'pair:p1/b',
+        );
+        expect(
+          await refreshedAfter(
+            {...sync, 'state': 'running'},
+            sync,
+            open: ['pair:p1/a', 'pair:p1/a/docs', 'pair:p2/a'],
+          ),
+          ['pair:p1/a', 'pair:p1/a/docs'],
+        );
+        final pin = jobJson(
+          'p',
+          kind: 'pin',
+          state: 'done',
+          source: 'conn:s3/docs/plan.pdf',
+          dest: 'pin:k1',
+        );
+        expect(
+          await refreshedAfter(
+            {...pin, 'state': 'running'},
+            pin,
+            open: ['conn:s3/docs', 'conn:s3/'],
+          ),
+          ['conn:s3/docs'],
+        );
+        final restore = jobJson(
+          'r',
+          kind: 'restore',
+          state: 'done',
+          source: 'snap:tok/abc/Users/me/a.txt',
+          dest: 'local:home/docs',
+        );
+        expect(
+          await refreshedAfter(
+            {...restore, 'state': 'running'},
+            restore,
+            open: ['local:home/docs', 'local:home/'],
+          ),
+          ['local:home/docs'],
+        );
+      },
+    );
+
+    test('a launch refreshes nothing for jobs of an earlier run', () async {
+      final done = jobJson('j1', state: 'done', dest: 'local:home/');
+      expect(await refreshedAfter(done, done, open: ['local:home/']), isEmpty);
+    });
+
+    test('the queue goes on after it was rebuilt', () async {
+      var jobs = [jobJson('j1', bytesDone: 1, bytesTotal: 10)];
+      final setup = arrange(() => jobs, open: const []);
+      final container = setup.container;
+      await container.read(transferQueueProvider.future);
+      container.invalidate(transferQueueProvider);
+      await container.read(transferQueueProvider.future);
+
+      jobs = [jobJson('j1', bytesDone: 9, bytesTotal: 10)];
+      await container.read(transferQueueProvider.notifier).refresh();
+
+      expect(container.read(transferQueueProvider).value!.single.bytesDone, 9);
     });
   });
 
@@ -296,7 +477,8 @@ void main() {
         }),
         'transfersList': (_) => okEnvelope({
           'jobs': [
-            jobJson('j1', kind: 'upload', state: 'done', dest: 'local:home/'),
+            if (engine.callsTo('transfersAddUpload').isNotEmpty)
+              jobJson('j1', kind: 'upload', state: 'done', dest: 'local:home/'),
           ],
         }),
       });

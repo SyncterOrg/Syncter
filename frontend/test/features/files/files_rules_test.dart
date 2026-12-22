@@ -3,6 +3,7 @@ import 'package:syncter/src/features/files/domain/file_actions.dart';
 import 'package:syncter/src/features/files/domain/location_models.dart';
 import 'package:syncter/src/features/files/domain/transfer_job.dart';
 import 'package:syncter/src/features/files/domain/transfer_labels.dart';
+import 'package:syncter/src/features/files/presentation/files_errors.dart';
 
 import 'files_test_support.dart';
 
@@ -201,6 +202,19 @@ void main() {
       );
       expect(transferStatusLine(queued, to: 'Work S3'), 'To Work S3 · Waiting');
       expect(transferStatusLine(paused), 'Paused');
+      expect(transferNotes(TransferJob.fromJson(jobJson('s'))), isEmpty);
+      expect(
+        transferNotes(
+          TransferJob.fromJson({...jobJson('s'), 'skipped_items': 1}),
+        ),
+        ['1 item was skipped'],
+      );
+      expect(
+        transferNotes(
+          TransferJob.fromJson({...jobJson('s'), 'skipped_items': 4}),
+        ),
+        ['4 items were skipped'],
+      );
       expect(transferStatusLine(failed), "Stopped · Home NAS can't be reached");
       expect(
         transferStatusLine(running, pausing: true, to: 'Work S3'),
@@ -208,5 +222,30 @@ void main() {
       );
       expect(transferTitle(running), 'Copy “brief.pdf”');
     });
+  });
+
+  test('each engine error a person can meet has its own text', () {
+    const codes = [
+      'CAPABILITY_DENIED',
+      'INVALID_INPUT',
+      'INVALID_LOCATION',
+      'IO_ERROR',
+      'JOB_STATE',
+      'LIST_ERROR',
+      'NAME_EXISTS',
+      'NOT_FOUND',
+      'PLACE_REFUSED',
+      'REPOSITORY_NOT_CONNECTED',
+      'REPO_ERROR',
+      'STORE_ERROR',
+      'UNKNOWN_LOCATION',
+      'VAULT_LOCKED',
+    ];
+    final unknown = filesErrorMessage(const LocationsException('OTHER', ''));
+    for (final code in codes) {
+      final text = filesErrorMessage(LocationsException(code, 'raw text'));
+      expect(text, isNot(unknown), reason: code);
+      expect(text, isNot(contains('raw text')), reason: code);
+    }
   });
 }

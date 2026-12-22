@@ -490,6 +490,32 @@ void main() {
       expect(find.byTooltip('Resume'), findsOneWidget);
     });
 
+    testWidgets('only copies offer Pause; a restore or sync can be cancelled', (
+      tester,
+    ) async {
+      final engine = _engine(
+        more: {
+          'transfersList': (_) => okEnvelope({
+            'jobs': [
+              _job('a', kind: 'restore'),
+              _job('b', kind: 'sync', state: 'queued'),
+              _job('c', kind: 'pin'),
+              _job('d'),
+            ],
+          }),
+        },
+      );
+      await _pump(
+        tester,
+        const Scaffold(body: TransfersView(desktop: true)),
+        engine: engine,
+        size: const Size(1280, 800),
+      );
+
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      expect(find.byTooltip('Cancel'), findsNWidgets(4));
+    });
+
     testWidgets('Pause all reaches the engine', (tester) async {
       final engine = _engine(
         more: {

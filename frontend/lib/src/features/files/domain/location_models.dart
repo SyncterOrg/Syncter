@@ -274,7 +274,7 @@ class KeptPin {
     location: json['location'] as String? ?? '',
     isFolder: json['kind'] == 'folder',
     state: json['state'] as String? ?? '',
-    bytes: (json['bytes'] as num?)?.toInt() ?? 0,
+    bytes: ((json['bytes'] ?? json['est_bytes']) as num?)?.toInt() ?? 0,
   );
 
   final String id;
@@ -286,6 +286,8 @@ class KeptPin {
   /// `pending`, `running`, `pinned` or `failed`.
   final String state;
   final int bytes;
+
+  bool get failed => state == 'failed';
 }
 
 /// Every kept item and the device's space for them. [limitBytes] is 0 when no

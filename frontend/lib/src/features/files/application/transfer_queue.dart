@@ -6,14 +6,11 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../data/transfers_service.dart';
 import '../domain/file_actions.dart';
-import '../domain/folder_path.dart';
 import '../domain/transfer_job.dart';
 import '../domain/typed_path.dart';
 import 'files_place_roots.dart';
 import 'files_providers.dart';
-import 'files_workspace.dart';
 import 'folder_entries.dart';
-import 'phone_open_folders.dart';
 
 part 'transfer_queue.g.dart';
 
@@ -28,8 +25,9 @@ class TransferQueue extends _$TransferQueue {
   static const _interval = Duration(seconds: 1);
 
   final Map<String, TransferPlaces> _places = {};
-  // Last state seen per job started in this run, to spot a job that finished.
-  final Map<String, TransferState> _lastState = {};
+  // Last state seen per job, to spot a job that ended. Null before the first
+  // read.
+  Map<String, TransferState>? _lastState;
   // Absolute folder each download in this run was sent to.
   final Map<String, String> _downloadFolders = {};
   final Set<String> _pausing = {};
@@ -42,6 +40,8 @@ class TransferQueue extends _$TransferQueue {
 
   @override
   Future<List<TransferJob>> build() async {
+    // The notifier outlives a rebuild, and onDispose runs before each one.
+    _disposed = false;
     ref.onDispose(() {
       _disposed = true;
       _timer?.cancel();
@@ -58,7 +58,9 @@ class TransferQueue extends _$TransferQueue {
       unawaited(_startQueue());
     }
     _timer = Timer.periodic(_interval, (_) => unawaited(refresh()));
-    return _service.list();
+    final jobs = await _service.list();
+    if (!_disposed) _noteEnded(jobs);
+    return jobs;
   }
 
   /// Reads the queue now. A failed read keeps the last good list.
@@ -73,9 +75,9 @@ class TransferQueue extends _$TransferQueue {
           (job) => job.id == id && job.state == TransferState.running,
         ),
       );
-      final finished = _newlyFinished(jobs);
-      if (!_disposed) state = AsyncData(jobs);
-      if (finished.isNotEmpty) unawaited(_refreshOpenFolders(finished));
+      if (_disposed) return;
+      state = AsyncData(jobs);
+      _noteEnded(jobs);
     } catch (error) {
       debugPrint('[TransferQueue] read failed: ${error.runtimeType}');
     } finally {
@@ -129,62 +131,53 @@ class TransferQueue extends _$TransferQueue {
 
   TransferPlaces? placesOf(String jobId) => _places[jobId];
 
-  /// Jobs started in this run that reached done since the last read. Jobs
-  /// from an earlier run are skipped, so a launch refreshes nothing.
-  List<TransferJob> _newlyFinished(List<TransferJob> jobs) {
-    final finished = <TransferJob>[];
-    for (final job in jobs) {
-      if (!_places.containsKey(job.id)) continue;
-      final was = _lastState[job.id];
-      _lastState[job.id] = job.state;
-      if (job.state == TransferState.done && was != TransferState.done) {
-        finished.add(job);
-      }
-    }
-    return finished;
+  /// Finds the jobs that ended since the last read and reads the folders they
+  /// changed again. The first read only takes note, so a launch refreshes
+  /// nothing for jobs of an earlier run.
+  void _noteEnded(List<TransferJob> jobs) {
+    final last = _lastState;
+    _lastState = {for (final job in jobs) job.id: job.state};
+    final ended = [
+      for (final job in jobs)
+        if (job.state.isEnded &&
+            last?[job.id] != job.state &&
+            (last != null || _places.containsKey(job.id)))
+          job,
+    ];
+    if (ended.isNotEmpty) unawaited(_refreshChangedFolders(ended));
   }
 
-  /// Refreshes each open folder that a finished job wrote into, once. A folder
-  /// is open when a tab or split pane shows it.
-  Future<void> _refreshOpenFolders(List<TransferJob> finished) async {
-    final open = <FolderPath>[
-      for (final tab in ref.read(filesWorkspaceControllerProvider).tabs)
-        for (final pane in tab.panes) pane.current,
-      ...ref.read(phoneOpenFoldersProvider),
-    ];
-    final downloads = [
-      for (final job in finished)
-        if (_downloadFolders[job.id] != null) _downloadFolders[job.id]!,
-    ];
-    final roots = downloads.isEmpty
-        ? const <LocalPlaceRoot>[]
-        : await ref.read(localPlaceRootsProvider.future);
-    if (_disposed) return;
-    final targetIds = {for (final job in finished) job.dest};
-    final targetFolders = {
-      for (final folder in downloads) _cleanFolder(folder),
+  /// Reads each listed folder that one of the [ended] jobs may have changed
+  /// again, once.
+  Future<void> _refreshChangedFolders(List<TransferJob> ended) async {
+    final downloads = {
+      for (final job in ended)
+        if (_downloadFolders[job.id] case final folder?) _cleanFolder(folder),
     };
-    final toRefresh = <String>{};
-    for (final path in open) {
-      if (path.isThisDeviceRoot) continue;
-      if (targetIds.contains(path.locationId)) toRefresh.add(path.locationId);
-      final folder = _absoluteFolder(path, roots);
-      if (folder != null && targetFolders.contains(folder)) {
-        toRefresh.add(path.locationId);
+    var roots = const <LocalPlaceRoot>[];
+    if (downloads.isNotEmpty) {
+      try {
+        roots = await ref.read(localPlaceRootsProvider.future);
+      } catch (error) {
+        debugPrint('[TransferQueue] places failed: ${error.runtimeType}');
       }
     }
-    for (final id in toRefresh) {
-      unawaited(ref.read(folderEntriesProvider(id).notifier).refresh());
-    }
+    if (_disposed) return;
+    refreshOpenListings(
+      ref,
+      (id) =>
+          ended.any((job) => job.touches(id)) ||
+          downloads.contains(_absoluteFolder(id, roots)),
+    );
   }
 
   /// True after a pause until the job stops after its current file.
   bool isPausing(String jobId) => _pausing.contains(jobId);
 
-  Future<void> pause(String id) async {
+  Future<void> pause(String id) => _act(() async {
+    await _service.pause(id);
     _pausing.add(id);
-    await _act(() => _service.pause(id));
-  }
+  });
 
   Future<void> resume(String id) => _act(() => _service.resume(id));
 
@@ -232,16 +225,13 @@ class TransferQueue extends _$TransferQueue {
   }
 }
 
-/// The absolute folder a local folder stands for, or null for other places.
-String? _absoluteFolder(FolderPath path, List<LocalPlaceRoot> roots) {
+/// The absolute folder a local folder ID stands for, or null for other places.
+String? _absoluteFolder(String id, List<LocalPlaceRoot> roots) {
+  final folder = locationKey(id);
   for (final root in roots) {
-    if (root.place.id != path.place.id) continue;
-    return _cleanFolder(
-      [
-        root.folder,
-        for (final crumb in path.crumbs.skip(1)) crumb.title,
-      ].join('/'),
-    );
+    final place = locationKey(root.place.id);
+    if (folder != place && !folder.startsWith('$place/')) continue;
+    return _cleanFolder(root.folder + folder.substring(place.length));
   }
   return null;
 }

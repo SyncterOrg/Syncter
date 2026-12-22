@@ -1,11 +1,9 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../domain/file_actions.dart';
 import '../domain/location_models.dart';
 import '../domain/transfer_job.dart';
+import '../domain/typed_path.dart';
 import 'files_providers.dart';
 import 'folder_entries.dart';
 import 'transfer_queue.dart';
@@ -110,16 +108,7 @@ class FileActionsController extends _$FileActionsController {
   /// Folder listings are cached by the engine; a write needs a fresh read.
   /// Only a folder on screen is refreshed.
   void _refreshFolder(String folderId) {
-    if (!ref.exists(folderEntriesProvider(folderId))) return;
-    unawaited(
-      ref
-          .read(folderEntriesProvider(folderId).notifier)
-          .refresh()
-          .catchError(
-            (Object error) => debugPrint(
-              '[FileActions] refresh failed: ${error.runtimeType}',
-            ),
-          ),
-    );
+    final changed = locationKey(folderId);
+    refreshOpenListings(ref, (id) => locationKey(id) == changed);
   }
 }

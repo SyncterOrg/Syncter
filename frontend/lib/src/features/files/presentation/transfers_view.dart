@@ -188,7 +188,8 @@ class _TransferRow extends ConsumerWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (state == TransferState.running || state == TransferState.queued)
+          if (job.kind.canPause &&
+              (state == TransferState.running || state == TransferState.queued))
             _RowControl(
               icon: 'pause',
               tooltip: 'Pause',

@@ -10,6 +10,10 @@ class LocationsBatch {
   final bool done;
 }
 
+/// A listing that has started. [cachedAt] is set when the engine answers from
+/// its memory: the time that list was read from the place.
+typedef StartedListing = ({String id, DateTime? cachedAt});
+
 /// Typed wrapper over the Locations exports. Throws [LocationsException] for
 /// every failed envelope.
 class LocationsService {
@@ -54,12 +58,26 @@ class LocationsService {
   }
 
   /// Starts a listing and returns its listing ID.
-  Future<String> startListing(String locationId, {bool refresh = false}) async {
+  Future<String> startListing(
+    String locationId, {
+    bool refresh = false,
+  }) async => (await openListing(locationId, refresh: refresh)).id;
+
+  /// Like [startListing], and says whether the answer comes from memory.
+  Future<StartedListing> openListing(
+    String locationId, {
+    bool refresh = false,
+  }) async {
     final data = await _call(
       'listStart',
       jsonEncode({'id': locationId, 'recursive': false, 'refresh': refresh}),
     );
-    return data['listing_id'] as String;
+    return (
+      id: data['listing_id'] as String,
+      cachedAt: data['cached'] == true
+          ? DateTime.tryParse(data['listed_at'] as String? ?? '')
+          : null,
+    );
   }
 
   Future<LocationsBatch> next(String listingId) async {

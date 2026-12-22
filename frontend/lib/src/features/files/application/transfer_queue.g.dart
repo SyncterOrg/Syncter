@@ -39,7 +39,7 @@ final class TransferQueueProvider
   TransferQueue create() => TransferQueue();
 }
 
-String _$transferQueueHash() => r'da20cf0ef00919d0d79c765974c9e328ec4d32bc';
+String _$transferQueueHash() => r'e0c08e7350e917972586459f5df54c12efc6e2af';
 
 /// The transfer queue, polled from the engine once a second. Phones start the
 /// queue while the app runs and stop it when the app leaves the screen.

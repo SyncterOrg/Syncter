@@ -1038,6 +1038,61 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('waiting and failed keeps show, and a failed one is retried', (
+      tester,
+    ) async {
+      final engine = _engine(
+        handlers: {
+          'pins': (_) => okEnvelope({
+            'pins': [
+              {
+                'id': 'pin-1',
+                'location': 'conn:abc/My%20plan.pdf',
+                'kind': 'file',
+                'state': 'failed',
+                'bytes': 10,
+              },
+              {
+                'id': 'pin-2',
+                'location': 'conn:abc/later.pdf',
+                'kind': 'file',
+                'state': 'pending',
+                'bytes': 10,
+              },
+            ],
+            'used_bytes': 0,
+            'limit_bytes': 0,
+            'free_bytes': 90000000000,
+          }),
+          // The engine's older answer: the keep itself, not under `pin`.
+          'pin': (_) => okEnvelope({
+            'id': 'pin-1',
+            'location': 'conn:abc/My%20plan.pdf',
+            'kind': 'file',
+            'state': 'pending',
+          }),
+        },
+      );
+      await _pump(
+        tester,
+        const OfflineSpaceScreen(),
+        size: const Size(320, 700),
+        engine: engine,
+      );
+
+      expect(find.text('Waiting to download'), findsOneWidget);
+      expect(find.text('later.pdf'), findsOneWidget);
+      await tester.tap(find.text('My plan.pdf'));
+      await _settle(tester);
+
+      expect(
+        engine.callsTo('pin').single.payload,
+        '{"id":"conn:abc/My%20plan.pdf"}',
+      );
+      expect(find.text("Couldn't finish that. Try again."), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('web fallback and layout', () {
