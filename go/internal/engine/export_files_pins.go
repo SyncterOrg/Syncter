@@ -103,7 +103,7 @@ func FilesPin(inputJSON string) string {
 	if err := queuePin(st, pin, false); err != nil {
 		return queueFailure(err)
 	}
-	forgetListing(r.ID)
+	locations.Default.Forget(r.ID)
 	jobs, err := pinJobs(st)
 	if err != nil {
 		return encodeResponse(false, nil, "the pins could not be read", "STORE_ERROR")
@@ -373,7 +373,7 @@ func FilesUnpin(inputJSON string) string {
 	}
 	transferManager().Kick() // another item may have waited for the room
 	if id, err := locations.Parse(pin.Location); err == nil {
-		forgetListing(id)
+		locations.Default.Forget(id)
 	}
 	return encodeResponse(true, map[string]any{"removed": true}, "", "")
 }
@@ -572,7 +572,7 @@ func runPinJob(ctx context.Context, j store.TransferJob) error {
 	if _, err := st.FinishPin(pin); err != nil {
 		return err
 	}
-	forgetListing(r.ID)
+	locations.Default.Forget(r.ID)
 	return nil
 }
 

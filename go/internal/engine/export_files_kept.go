@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -133,7 +133,7 @@ func keptIn(r locations.Resolved) []keptItem {
 			entries, _ := os.ReadDir(copyPath) // a file, or no copy yet: nothing in it
 			for _, e := range entries {
 				if fi, err := e.Info(); err == nil {
-					add(newKeptItem(p.Pin, path.Join(copyPath, e.Name()), fi))
+					add(newKeptItem(p.Pin, filepath.Join(copyPath, e.Name()), fi))
 				}
 			}
 			continue
@@ -249,13 +249,4 @@ func orKeptItems(r locations.Resolved, produce locations.Producer) locations.Pro
 		}
 		return locations.ErrKeptOnly
 	}
-}
-
-// forgetListing drops the stored listing of the folder that holds an item.
-func forgetListing(item locations.ID) {
-	dir := path.Dir(item.Rel)
-	if dir == "." {
-		dir = ""
-	}
-	locations.Default.Forget(item.WithRel(dir))
 }

@@ -731,6 +731,12 @@ func (m *Manager) execute(ctx context.Context, id string) {
 	_ = m.updateLocked(id, func(j *store.TransferJob) {
 		j.State = o.state
 		j.ErrorCode, j.ErrorMessage = o.code, o.msg
+		// The job has changed its folders, also when it stopped halfway.
+		for _, raw := range []string{j.Source, j.Dest} {
+			if place, err := locations.Parse(raw); err == nil {
+				locations.Default.Forget(place)
+			}
+		}
 	})
 	m.pumpLocked()
 }

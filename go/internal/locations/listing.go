@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"strings"
 	"sync"
 	"time"
 
@@ -334,12 +335,18 @@ func (m *Listings) sweepLocked(now time.Time) {
 	}
 }
 
-// Forget drops the stored listing of a folder after a change in it, so that the
-// next listing asks the storage again.
-func (m *Listings) Forget(folder ID) {
+// Forget drops the stored listings that a change of item can make wrong: the one
+// of the folder that holds it, its own, and those below it.
+func (m *Listings) Forget(item ID) {
+	own := item.Format()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.cache, folder.Format())
+	delete(m.cache, item.WithRel(parentRel(item.Rel)).Format())
+	for key := range m.cache {
+		if key == own || strings.HasPrefix(key, own+"/") {
+			delete(m.cache, key)
+		}
+	}
 }
 
 // ForgetAll drops every stored listing.

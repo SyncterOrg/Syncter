@@ -206,3 +206,48 @@ func TestPairStatusReadsExactTimesOnlyWhereNeeded(t *testing.T) {
 		t.Errorf("requests per file = %v, want one for each file of the same size", heads)
 	}
 }
+
+// A folder that is opened again after a change shows the change, also without
+// asking for a refresh.
+func TestChangesDropTheStoredListing(t *testing.T) {
+	home, _ := filesEnv(t)
+	writeTestFile(t, filepath.Join(home, "work", "sub", "a.txt"), "a")
+	writeTestFile(t, filepath.Join(home, "from", "b.txt"), "b")
+	names := func(id string) string {
+		var out []string
+		for _, it := range b7Items(t, id, false) {
+			out = append(out, it.Name)
+		}
+		return strings.Join(out, " ")
+	}
+	call := func(env locationsEnvelope) {
+		t.Helper()
+		if !env.Success {
+			t.Fatalf("%s (%s)", env.Error, env.Code)
+		}
+	}
+	const work = "local:home/work"
+	names(work)
+	names(work + "/sub")
+	call(decodeLocations(t, FilesNewFolder(filesJSON(t, map[string]any{"parent": work, "name": "new"}))))
+	if got := names(work); got != "new sub" {
+		t.Errorf("after New folder: %q", got)
+	}
+	call(decodeLocations(t, FilesRename(filesJSON(t, map[string]any{"id": work + "/sub", "name": "old"}))))
+	call(decodeLocations(t, FilesNewFolder(filesJSON(t, map[string]any{"parent": work, "name": "sub"}))))
+	if got := names(work + "/sub"); got != "" {
+		t.Errorf("a new folder shows the items of the one that had its name: %q", got)
+	}
+
+	names("local:home/from")
+	names(work)
+	startQueue(t)
+	call(decodeLocations(t, TransfersAdd(filesJSON(t, map[string]any{"kind": "move", "source": "local:home/from/b.txt", "dest": work}))))
+	waitQueueDone(t, 1)
+	if got := names(work); got != "b.txt new old sub" {
+		t.Errorf("after a move into it: %q", got)
+	}
+	if got := names("local:home/from"); got != "" {
+		t.Errorf("after a move out of it: %q", got)
+	}
+}
