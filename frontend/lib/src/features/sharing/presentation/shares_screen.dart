@@ -164,7 +164,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         context,
         message: 'Share revoked.',
         icon: 'trash',
-        onCommit: () => unawaited(_commitRevoke(service, id, share, index)),
+        onCommit: () => _commitRevoke(service, id, share, index),
         onUndo: () => _restoreShare(share, index),
         duration: const Duration(seconds: 5),
       ),

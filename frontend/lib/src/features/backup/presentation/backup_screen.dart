@@ -40,6 +40,7 @@ import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/presentation/app_runtime_profile_provider.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../dashboard/domain/storage_kind.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
 import '../../settings/data/backup_defaults_service.dart';
 import '../../sync/data/sync_policy_service.dart';
@@ -392,9 +393,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     setState(() {
       _showSourceRequirement = false;
       for (final file in files) {
-        final displayPath = file.relativePath.trim().isEmpty
+        final displayPath = file.relativePath.isEmpty
             ? file.name
-            : file.relativePath.trim();
+            : file.relativePath;
         _browserUploadFiles.add(file);
         _sources.add(displayPath);
       }
@@ -1853,7 +1854,7 @@ class _RepositoryPickerSheet extends StatelessWidget {
           ToneListRow(
             title: repository.name,
             subtitle:
-                '${_backupKind(repository)} · ${_repositoryLocationLabel(repository)}',
+                '${storageKindLabel(repository)} · ${_repositoryLocationLabel(repository)}',
             trailing: repository.id == selectedId
                 ? Text(
                     'Selected',
@@ -1875,24 +1876,4 @@ String _repositoryLocationLabel(RepositoryConfig repository) {
       ? repository.remoteName.trim()
       : repository.type;
   return path.isEmpty ? remote : '$remote:$path';
-}
-
-String _backupKind(RepositoryConfig repository) {
-  switch (repository.type) {
-    case 'local':
-      return 'This device';
-    case 'google':
-      return 'Google Drive';
-    case 'onedrive':
-      return 'OneDrive';
-    case 'sftp':
-    case 'smb':
-    case 'webdav':
-      return 'Network folder';
-    case 's3':
-    case 'b2':
-      return 'Cloud storage';
-    default:
-      return 'Backup';
-  }
 }

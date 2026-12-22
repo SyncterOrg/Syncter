@@ -380,8 +380,7 @@ class _FolderSyncSectionState extends ConsumerState<FolderSyncSection> {
         sub: 'Files already on the backend are not deleted.',
         icon: 'trash',
         duration: const Duration(seconds: 5),
-        onCommit: () =>
-            unawaited(_commitDelete(pair, pairs, scheduler, metadata)),
+        onCommit: () => _commitDelete(pair, pairs, scheduler, metadata),
         onUndo: () {
           if (!mounted) return;
           setState(() => _pendingDeleteIds.remove(pair.id));

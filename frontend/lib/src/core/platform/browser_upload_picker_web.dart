@@ -66,9 +66,9 @@ Future<List<BrowserUploadFile>> _pickBrowserUploadEntries({
     selections.add(
       BrowserUploadFile(
         name: file.name,
-        relativePath: (relativePath == null || relativePath.trim().isEmpty)
+        relativePath: (relativePath == null || relativePath.isEmpty)
             ? file.name
-            : relativePath.trim(),
+            : relativePath,
         size: file.size,
         modifiedAtMillis: file.lastModified,
         browserFileToken: token,

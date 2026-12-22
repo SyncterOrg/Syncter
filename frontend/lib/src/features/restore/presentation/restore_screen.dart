@@ -46,6 +46,7 @@ import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
+import '../../dashboard/domain/storage_kind.dart';
 import '../../dashboard/presentation/activity_screen.dart';
 import '../../dashboard/presentation/app_runtime_profile_provider.dart';
 import '../../dashboard/presentation/tone_pushed_action_header.dart';
@@ -1906,7 +1907,7 @@ class _RestoreSidebar extends ConsumerWidget {
                       Text(repo.name, style: context.toneRowTitle),
                       const SizedBox(height: 2),
                       Text(
-                        '${_backupKind(repo)} · ${_repositoryLocationLabel(repo)}',
+                        '${storageKindLabel(repo)} · ${_repositoryLocationLabel(repo)}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: context.toneBody.copyWith(
@@ -2061,7 +2062,7 @@ class _RepositoryPickerSheet extends StatelessWidget {
           ToneListRow(
             title: repository.name,
             subtitle:
-                '${_backupKind(repository)} · ${_repositoryLocationLabel(repository)}',
+                '${storageKindLabel(repository)} · ${_repositoryLocationLabel(repository)}',
             showChevron: repository.id != selectedId,
             trailing: repository.id == selectedId
                 ? Text(
@@ -2466,24 +2467,4 @@ String _formatCount(int value) {
     buffer.write(digits[i]);
   }
   return buffer.toString();
-}
-
-String _backupKind(RepositoryConfig repository) {
-  switch (repository.type) {
-    case 'local':
-      return 'This device';
-    case 'google':
-      return 'Google Drive';
-    case 'onedrive':
-      return 'OneDrive';
-    case 'sftp':
-    case 'smb':
-    case 'webdav':
-      return 'Network folder';
-    case 's3':
-    case 'b2':
-      return 'Cloud storage';
-    default:
-      return 'Backup';
-  }
 }

@@ -37,6 +37,7 @@ import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../dashboard/domain/storage_kind.dart';
 import '../../sharing/presentation/rclone_share_screen.dart';
 import '../../sharing/presentation/share_file_screen.dart';
 import '../../sharing/presentation/shares_screen.dart';
@@ -167,15 +168,7 @@ class _RepositorySettingsScreenState
     final repository = _repository;
     final operations = RepositoryCapabilities.operationsFor(repository);
     final availability = operations.availability;
-    final storageKind = switch (repository.type) {
-      'local' => 'This device',
-      'google' => 'Google Drive',
-      'onedrive' => 'OneDrive',
-      'sftp' || 'smb' || 'webdav' => 'Network folder',
-      's3' || 'b2' => 'Cloud storage',
-      _ => 'Backup',
-    };
-    final subtitle = '$storageKind · ${repository.path}';
+    final subtitle = '${storageKindLabel(repository)} · ${repository.path}';
     final queries = MediaQuery.sizeOf(context);
     final wide = queries.width >= toneSheetBreakpoint;
 
@@ -1544,7 +1537,7 @@ class _RepositorySettingsScreenState
         sub: '${key.shortId} · $account',
         duration: const Duration(seconds: 5),
         icon: 'trash',
-        onCommit: () => unawaited(_commitRemoveKey(container, key, index)),
+        onCommit: () => _commitRemoveKey(container, key, index),
         onUndo: () {
           if (!mounted) return;
           if (_keys.any((entry) => entry.id == key.id)) return;
@@ -1740,9 +1733,8 @@ class _RepositorySettingsScreenState
         sub: '${repository.name} · ${repository.path}',
         duration: const Duration(seconds: 5),
         icon: 'trash',
-        onCommit: () => unawaited(
-          _commitDeleteRepository(container, repository, pendingRemoval),
-        ),
+        onCommit: () =>
+            _commitDeleteRepository(container, repository, pendingRemoval),
         onUndo: () => pendingRemoval.clear(repository.id),
       ),
     );
