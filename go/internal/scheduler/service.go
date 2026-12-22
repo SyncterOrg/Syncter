@@ -56,7 +56,6 @@ type Options struct {
 	VaultPath    string
 	CacheDir     string
 	TempDir      string
-	Mode         string
 
 	Store *store.Store
 	Vault *vault.Vault
@@ -81,7 +80,6 @@ type StartRequest struct {
 	VaultPath    string `json:"vault_path"`
 	CacheDir     string `json:"cache_dir"`
 	TempDir      string `json:"temp_dir"`
-	Mode         string `json:"mode"`
 }
 
 // StartResult is the data of SyncterSchedulerStart.
@@ -173,7 +171,6 @@ type VaultState struct {
 // State is the data of SyncterSchedulerState.
 type State struct {
 	Running bool         `json:"running"`
-	Mode    string       `json:"mode"`
 	Lease   string       `json:"lease"`
 	Vault   VaultState   `json:"vault"`
 	Active  *Active      `json:"active"`
@@ -212,7 +209,6 @@ type Service struct {
 	retiredVaults []*vault.Vault
 	keyOffWatch   bool
 
-	mode       string
 	running    bool
 	loopCtx    context.Context
 	loopCancel context.CancelCauseFunc
@@ -258,12 +254,8 @@ type Service struct {
 // NewService creates a service with explicit options. The store is opened
 // lazily by Start/RunOnce unless Options.Store is already supplied.
 func NewService(opts Options) *Service {
-	if opts.Mode == "" {
-		opts.Mode = "desktop"
-	}
 	s := &Service{
 		opts:        opts,
-		mode:        opts.Mode,
 		vaultPath:   opts.VaultPath,
 		vaultReason: "not_set",
 		wakeCh:      make(chan struct{}, 1),
@@ -388,10 +380,6 @@ func (s *Service) configurePaths(req StartRequest) error {
 	if req.TempDir != "" {
 		s.opts.TempDir = req.TempDir
 	}
-	if req.Mode != "" {
-		s.opts.Mode = req.Mode
-		s.mode = req.Mode
-	}
 	s.slot.SetLockDir(s.opts.DataDir)
 	return nil
 }
@@ -430,9 +418,6 @@ func (s *Service) Start(req StartRequest) (StartResult, error) {
 	if req.DataDir == "" || req.DatabasePath == "" {
 		return StartResult{}, newError("INVALID_INPUT", "data_dir and database_path are required")
 	}
-	if req.Mode == "" {
-		req.Mode = "desktop"
-	}
 	s.mu.Lock()
 	if s.running || s.runOnceRunning {
 		lease := "waiting"
@@ -469,7 +454,6 @@ func (s *Service) Start(req StartRequest) (StartResult, error) {
 	s.loopCancel = cancel
 	s.loopDone = done
 	s.running = true
-	s.mode = s.opts.Mode
 	// A new service session re-arms once-per-launch app-open backups.
 	s.queue = nil
 	s.maint = nil
@@ -1724,7 +1708,6 @@ func (s *Service) State() State {
 	s.mu.Lock()
 	state := State{
 		Running:           s.running || s.runOnceRunning,
-		Mode:              s.mode,
 		Lease:             "waiting",
 		PermissionBlocked: s.permBlocked,
 		LastError:         s.lastErr,

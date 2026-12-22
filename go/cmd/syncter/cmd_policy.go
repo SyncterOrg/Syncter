@@ -211,7 +211,6 @@ var policySetCmd = &cobra.Command{
 			}
 		}
 
-		policy["mode"] = "backup"
 		data, err := json.Marshal(policy)
 		if err != nil {
 			return err

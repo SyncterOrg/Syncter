@@ -16,7 +16,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
-const duePolicy = `{"mode":"backup","trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`
+const duePolicy = `{"trigger":"scheduled","retention":{"autoCheck":true,"autoCleanup":true}}`
 
 type fakeOps struct {
 	calls    []string
@@ -199,7 +199,7 @@ func TestEvaluateSkipsManualMissingAndBusyRepositories(t *testing.T) {
 	addRepository(t, st, "repo-manual")
 	addRepository(t, st, "repo-active")
 	setPolicy(t, st, "repo-manual",
-		`{"mode":"backup","trigger":"manual","retention":{"autoCheck":true,"autoCleanup":true}}`)
+		`{"trigger":"manual","retention":{"autoCheck":true,"autoCleanup":true}}`)
 	// A schedule for a location that no longer exists.
 	setPolicy(t, st, "ghost", duePolicy)
 	setPolicy(t, st, "repo-active", duePolicy)

@@ -24,7 +24,6 @@ import (
 // Policy is the part of the app's SyncPolicy JSON (app_preferences key
 // "sync_policy::<repositoryId>") the daemon needs.
 type Policy struct {
-	Mode           string   `json:"mode"`
 	Trigger        string   `json:"trigger"`
 	CronExpression string   `json:"cronExpression"`
 	SyncSources    []string `json:"syncSources"`
@@ -162,10 +161,7 @@ func (q *Queue) EvaluateTriggers(ctx context.Context, triggers ...string) error 
 			continue // an unreadable policy is skipped, as in the app
 		}
 		trigger := normaliseTrigger(p.Trigger)
-		// Shortcut: only backup schedules run on their own. One-way and
-		// two-way schedules stay manual until that path is reviewed, and a
-		// blank trigger is the app's "manual".
-		if !allowed[trigger] || normaliseMode(p.Mode) != "backup" {
+		if !allowed[trigger] {
 			continue
 		}
 		if len(scheduledSources(p)) == 0 {
@@ -552,15 +548,6 @@ func (q *Queue) policy(repositoryID string) Policy {
 		q.logf("decode sync policy for %s: %v", repositoryID, err)
 	}
 	return p
-}
-
-// normaliseMode mirrors SyncPolicy.fromJson: mode is "backup" unless it is
-// "oneWay" or "twoWay".
-func normaliseMode(v string) string {
-	if v == "oneWay" || v == "twoWay" {
-		return v
-	}
-	return "backup"
 }
 
 // normaliseTrigger mirrors SyncPolicy.fromJson: "scheduled", "onFileChange"

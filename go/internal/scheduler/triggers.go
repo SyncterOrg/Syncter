@@ -326,8 +326,8 @@ func (t *Triggers) wantedKeys() (map[string]triggerSpec, error) {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			continue // an unreadable policy is skipped, as in the app
 		}
-		// Only backup policies with the file-change trigger watch sources.
-		if normaliseMode(p.Mode) != "backup" || normaliseTrigger(p.Trigger) != "onFileChange" {
+		// Only policies with the file-change trigger watch sources.
+		if normaliseTrigger(p.Trigger) != "onFileChange" {
 			continue
 		}
 		seconds := p.DebounceSeconds
@@ -497,7 +497,7 @@ func (t *Triggers) handleBackup(
 	if err := json.Unmarshal(raw, &policy); err != nil {
 		return
 	}
-	if normaliseMode(policy.Mode) != "backup" || normaliseTrigger(policy.Trigger) != "onFileChange" {
+	if normaliseTrigger(policy.Trigger) != "onFileChange" {
 		return
 	}
 	if !backupChangeRelevant(repo, policy.SyncSources, changes) {
@@ -699,7 +699,6 @@ func (t *Triggers) logBlocked(key, reason, format string, args ...any) {
 // triggerPolicy is the part of a stored SyncPolicy (app_preferences key
 // "sync_policy::<repositoryId>") the watchers need.
 type triggerPolicy struct {
-	Mode            string   `json:"mode"`
 	Trigger         string   `json:"trigger"`
 	SyncSources     []string `json:"syncSources"`
 	DebounceSeconds int      `json:"debounceSeconds"`

@@ -122,9 +122,6 @@ func TestPolicySetWritesGivenKeys(t *testing.T) {
 	}
 
 	policy := storedPolicy(t, path, "repo-policy-1")
-	if policy["mode"] != "backup" {
-		t.Errorf("mode = %v, want backup", policy["mode"])
-	}
 	if policy["trigger"] != "scheduled" {
 		t.Errorf("trigger = %v, want scheduled", policy["trigger"])
 	}
@@ -154,18 +151,15 @@ func TestPolicySetKeepsUnknownKeys(t *testing.T) {
 	_, path := newSandboxDB(t)
 	createPolicyRepo(t, path, "repo-policy-2", "main")
 	setPolicyPref(t, path, "repo-policy-2",
-		`{"mode":"backup","direction":"localToRemote","retention":{"madeUp":true,"hourly":3}}`)
+		`{"madeUp":"kept","retention":{"madeUp":true,"hourly":3}}`)
 
 	if out, err := runPolicyCLI(t, "policy", "set", "main", "--keep-daily", "9"); err != nil {
 		t.Fatalf("policy set: %v (out %q)", err, out)
 	}
 
 	policy := storedPolicy(t, path, "repo-policy-2")
-	if policy["direction"] != "localToRemote" {
-		t.Errorf("direction = %v, want it kept", policy["direction"])
-	}
-	if policy["mode"] != "backup" {
-		t.Errorf("mode = %v, want backup", policy["mode"])
+	if policy["madeUp"] != "kept" {
+		t.Errorf("madeUp = %v, want it kept", policy["madeUp"])
 	}
 	ret, ok := policy["retention"].(map[string]any)
 	if !ok {
@@ -231,7 +225,7 @@ func TestPolicyShowJSON(t *testing.T) {
 	_, path := newSandboxDB(t)
 	createPolicyRepo(t, path, "repo-policy-5", "main")
 	setPolicyPref(t, path, "repo-policy-5",
-		`{"mode":"backup","trigger":"scheduled","retention":{"daily":5}}`)
+		`{"trigger":"scheduled","retention":{"daily":5}}`)
 
 	// No repo argument: the single repository is used.
 	out, err := runPolicyCLI(t, "policy", "show", "--json")
@@ -243,7 +237,6 @@ func TestPolicyShowJSON(t *testing.T) {
 		t.Fatalf("output is not JSON: %v (%q)", err, out)
 	}
 	want := map[string]any{
-		"mode":      "backup",
 		"trigger":   "scheduled",
 		"retention": map[string]any{"daily": float64(5)},
 	}

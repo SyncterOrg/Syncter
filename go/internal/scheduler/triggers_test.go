@@ -139,7 +139,7 @@ func TestReconcileSetsPairAndBackupKeys(t *testing.T) {
 	st := newTriggerStore(t)
 	addTriggerRepo(t, st, "repo-1")
 	setTriggerPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/a","/data/b"],"debounceSeconds":120}`)
+		`{"trigger":"onFileChange","syncSources":["/data/a","/data/b"],"debounceSeconds":120}`)
 	saveTriggerPair(t, st, store.SyncPair{
 		ID: "pair-1", RepositoryID: "repo-1", Name: "p1", Mode: "copy",
 		Enabled: true, ScheduleType: "onChange", Status: "idle",
@@ -274,7 +274,7 @@ func TestDrainQueuesOneBackupWhileJobQueued(t *testing.T) {
 	st := newTriggerStore(t)
 	addTriggerRepo(t, st, "repo-1")
 	setTriggerPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/a","/data/b"]}`)
+		`{"trigger":"onFileChange","syncSources":["/data/a","/data/b"]}`)
 	stubPower(t, constraints.Power{}) // no battery: never blocks
 
 	queue := &Queue{
@@ -322,7 +322,7 @@ func TestDrainSkipsBackupWhenBlocked(t *testing.T) {
 	st := newTriggerStore(t)
 	addTriggerRepo(t, st, "repo-1")
 	setTriggerPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/a"]}`)
+		`{"trigger":"onFileChange","syncSources":["/data/a"]}`)
 	// On battery, below 20%: batteryAware (the FromPolicy default) blocks.
 	stubPower(t, constraints.Power{HasBattery: true, OnAC: false, Percent: 10})
 
@@ -385,12 +385,12 @@ func TestReconcileClampsDebounceForPairsAndBackups(t *testing.T) {
 			addTriggerRepo(t, st, id)
 		}
 		raw := fmt.Sprintf(
-			`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/%s"],"debounceSeconds":%d}`,
+			`{"trigger":"onFileChange","syncSources":["/data/%s"],"debounceSeconds":%d}`,
 			id, debounce)
 		setTriggerPolicy(t, st, id, raw)
 	}
 	setTriggerPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/repo-1"],"debounceSeconds":1}`)
+		`{"trigger":"onFileChange","syncSources":["/data/repo-1"],"debounceSeconds":1}`)
 	for _, tc := range []struct {
 		id       string
 		debounce int
@@ -429,7 +429,7 @@ func TestReconcileClampsDebounceForPairsAndBackups(t *testing.T) {
 	st2 := newTriggerStore(t)
 	addTriggerRepo(t, st2, "repo-default")
 	setTriggerPolicy(t, st2, "repo-default",
-		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/x"],"debounceSeconds":0}`)
+		`{"trigger":"onFileChange","syncSources":["/data/x"],"debounceSeconds":0}`)
 	trig2, fake2, _ := newTestTriggers(t, st2, nil)
 	if err := trig2.Reconcile(); err != nil {
 		t.Fatal(err)
@@ -443,7 +443,7 @@ func TestDrainRetriesAfterActiveRunEnds(t *testing.T) {
 	st := newTriggerStore(t)
 	addTriggerRepo(t, st, "repo-1")
 	setTriggerPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/a"]}`)
+		`{"trigger":"onFileChange","syncSources":["/data/a"]}`)
 	stubPower(t, constraints.Power{})
 	runs := 0
 	queue := &Queue{
@@ -489,7 +489,7 @@ func TestDrainSkipsBackupWhilePaused(t *testing.T) {
 	st := newTriggerStore(t)
 	addTriggerRepo(t, st, "repo-1")
 	setTriggerPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/a"]}`)
+		`{"trigger":"onFileChange","syncSources":["/data/a"]}`)
 	stubPower(t, constraints.Power{})
 	runs := 0
 	queue := &Queue{
@@ -519,7 +519,7 @@ func TestDrainIgnoresPolicyNoLongerOnFileChange(t *testing.T) {
 	st := newTriggerStore(t)
 	addTriggerRepo(t, st, "repo-1")
 	setTriggerPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"scheduled","syncSources":["/data/a"]}`)
+		`{"trigger":"scheduled","syncSources":["/data/a"]}`)
 	stubPower(t, constraints.Power{})
 	runs := 0
 	queue := &Queue{
@@ -697,7 +697,7 @@ func TestFirstWatchOfABackupRunsItOnce(t *testing.T) {
 	st := newTriggerStore(t)
 	addTriggerRepo(t, st, "repo-1")
 	setTriggerPolicy(t, st, "repo-1",
-		`{"mode":"backup","trigger":"onFileChange","syncSources":["/data/a","/data/b "]}`)
+		`{"trigger":"onFileChange","syncSources":["/data/a","/data/b "]}`)
 	var backups [][]string
 	trig, fake, _ := newTestTriggers(t, st, &Queue{
 		Store: st,

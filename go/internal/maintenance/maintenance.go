@@ -73,7 +73,6 @@ func ParseRetention(policy json.RawMessage) Retention {
 
 // policy is the part of the app's SyncPolicy JSON the daemon needs.
 type policy struct {
-	Mode      string          `json:"mode"`
 	Trigger   string          `json:"trigger"`
 	Retention json.RawMessage `json:"retention"`
 }
@@ -244,7 +243,7 @@ func (r *Runner) scan(now time.Time, slotBusy bool) ([]candidate, error) {
 		if err := json.Unmarshal(policies[id], &p); err != nil {
 			continue // an unreadable policy is skipped, as in the app
 		}
-		if normaliseMode(p.Mode) != "backup" || normaliseTrigger(p.Trigger) == "manual" {
+		if normaliseTrigger(p.Trigger) == "manual" {
 			continue
 		}
 		repo, ok := byID[id]
@@ -609,15 +608,6 @@ func successDetail(checkRan, cleanupRan bool, removed int) string {
 		parts = append(parts, fmt.Sprintf("Removed %d old versions.", removed))
 	}
 	return strings.Join(parts, " ")
-}
-
-// normaliseMode mirrors SyncPolicy.fromJson: mode is "backup" unless it is
-// "oneWay" or "twoWay" (scheduler.normaliseMode is unexported there).
-func normaliseMode(v string) string {
-	if v == "oneWay" || v == "twoWay" {
-		return v
-	}
-	return "backup"
 }
 
 // normaliseTrigger mirrors SyncPolicy.fromJson: "scheduled", "onFileChange"

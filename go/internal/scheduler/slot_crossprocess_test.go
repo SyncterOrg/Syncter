@@ -244,7 +244,7 @@ func TestMaintenanceWaitsForOtherProcessBackupLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"onFileChange","syncSources":["/data"],"retention":{"autoCheck":true,"autoCleanup":false}}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"onFileChange","syncSources":["/data"],"retention":{"autoCheck":true,"autoCleanup":false}}`)
 
 	helper := startLockHelper(t, dir, "hold")
 	done := make(chan error, 1)

@@ -125,7 +125,7 @@ func TestLeaseRetryDoesNotEvaluateWhileHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestMaintenanceHoldsBackupSlotAgainstManualBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"onFileChange","syncSources":["/data"],"retention":{"autoCheck":true,"autoCleanup":false}}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"onFileChange","syncSources":["/data"],"retention":{"autoCheck":true,"autoCleanup":false}}`)
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestPauseAllMarksActiveBackupPaused(t *testing.T) {
 		return BackupResult{}, ctx.Err()
 	}, true)
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	id, err := st.InsertSyncJob("repo-1", "backup", "manual")
 	if err != nil {
 		t.Fatal(err)
@@ -513,7 +513,7 @@ func TestStopCancelsRunningRunOnce(t *testing.T) {
 		return BackupResult{}, ctx.Err()
 	}, true)
 	addRepository(t, st, "repo-1")
-	setPolicy(t, st, "repo-1", `{"mode":"backup","trigger":"manual","syncSources":["/data"]}`)
+	setPolicy(t, st, "repo-1", `{"trigger":"manual","syncSources":["/data"]}`)
 	if _, err := st.InsertSyncJob("repo-1", "backup", "manual"); err != nil {
 		t.Fatal(err)
 	}

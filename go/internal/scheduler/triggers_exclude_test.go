@@ -42,7 +42,6 @@ func backupJobsForChange(t *testing.T, root string, rules ignore.Rules,
 		writeTriggerFile(t, filepath.Join(root, filepath.FromSlash(rel)), content)
 	}
 	policy, _ := json.Marshal(map[string]any{
-		"mode":            "backup",
 		"trigger":         "onFileChange",
 		"syncSources":     []string{root},
 		"debounceSeconds": 5,
@@ -214,7 +213,6 @@ func TestIgnoreFileChangeTriggersAndReloadsRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy, _ := json.Marshal(map[string]any{
-		"mode":            "backup",
 		"trigger":         "onFileChange",
 		"syncSources":     []string{root},
 		"debounceSeconds": 5,
