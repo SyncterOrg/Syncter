@@ -1,0 +1,225 @@
+---
+title: What Syncter skips
+description: Never back up, Never sync, and ignore files like .syncterignore, .gitignore, and .stignore.
+---
+
+Syncter can skip files you do not want in backups or folder sync. Use the
+**Never back up** or **Never sync** list for exact paths and patterns, or put
+ignore files in a folder. The same rules apply to backups and folder sync
+pairs.
+
+## Never back up and Never sync
+
+Open a backup's settings and find **Never back up** (inside **General** on
+computers). For a sync pair, open **Edit sync pair** and find **Never sync**.
+
+Each entry has its own row. Tap **x** to remove a row: it is removed at once,
+and the toast **Removed `<entry>`** offers **Undo** for 5 seconds. Backup
+settings save changes immediately. In **Edit sync pair**, choose **Save pair**
+to keep changes; **Cancel** discards them.
+
+Choose **Add path** (**Choose a file or folder, or type a pattern.**) to add an
+entry:
+
+- **Choose a file or folder** opens a small choice, **Choose a file** or
+  **Choose a folder**, then the system picker. The entry is one exact path. A
+  picked folder skips everything inside it. A picked path wins over every
+  other rule and cannot be re-included by a `!` pattern.
+- **Type a pattern** opens the pattern sheet. The helper reads **Patterns match
+  file and folder names, like `*.tmp`, `node_modules` or `build/**`.** Enter the
+  pattern in the **Pattern** field (placeholder `*.tmp`), then choose **Add**
+  or **Cancel**.
+
+Patterns use `.gitignore` syntax:
+
+- `*.tmp` matches matching file and folder names at any depth below a chosen
+  folder.
+- `node_modules` matches that name at any depth. A trailing `/` such as
+  `cache/` matches folders only, with everything inside them.
+- `build/**` matches everything inside `build`; `**/foo` and `a/**/b` also work.
+- A leading `/` anchors the pattern to the folder it applies to. A pattern
+  without `/` matches at any depth.
+- `!build/README.md` re-includes a file. The last matching rule wins. A file
+  inside an excluded parent folder cannot be re-included; Syncter, like git,
+  does not descend into an excluded folder.
+- Lines starting with `#` are comments. Use `\#` or `\!` for a name that starts
+  with those characters.
+
+Patterns apply relative to every chosen folder. A picked path is one exact
+path; if rules are carried to another device, a picked path matches there only
+when that same path exists, while patterns apply everywhere. A chosen folder
+itself is never excluded; rules apply to the items inside it.
+
+Paths in the **Never back up** and **Never sync** lists are stored and shown
+with forward slashes on every platform, like `.gitignore` — on Windows
+`C:/Data/Backups`, not `C:\Data\Backups`. On Windows the matcher accepts both
+separators.
+
+## .syncterignore
+
+`.syncterignore` is Syncter's own ignore file. It is always followed, in any
+chosen folder, and needs no switch. The quiet line **.syncterignore files are
+always followed.** and the **How it works** link always show under the rule
+list.
+
+Write it exactly like `.gitignore`:
+
+```text
+# Syncter's own rules
+*.tmp
+build/**
+!build/README.md
+cache/
+```
+
+A `.syncterignore` in a subfolder applies to that folder and below. A deeper
+`.syncterignore` overrides rules from a parent folder. The same `!` rule
+applies: you cannot re-include a file whose parent folder is ignored.
+
+Ignore files are ordinary files. Backups include them, and folder sync copies
+`.gitignore` and `.syncterignore` like any other file, unless a rule excludes
+them. `.stignore` is the one exception in folder sync (see below).
+
+## .gitignore and .stignore
+
+If a chosen folder contains `.gitignore` or `.stignore`, Syncter asks once
+when it finds the file:
+
+- **Follow .gitignore rules?** or **Follow .stignore rules?**
+- **Skip files that .gitignore lists. You can change this later in settings.**
+  (or the `.stignore` version).
+- Choose **Follow rules**, or **Back up everything** for a backup or **Sync
+  everything** for a sync pair.
+
+The sheet cannot be closed without choosing one of the two buttons. The answer
+is saved per backup or per sync pair. Change it later with the **Follow
+.gitignore rules** or **Follow .stignore rules** switch in **Never back up** or
+**Never sync**. The switches show only when that file exists in the chosen
+folders. Syncter checks the top level first and scans subfolders in the
+background, so a file found deeper turns its switch on later. If the file is
+removed the switch hides; a saved answer applies again if the file comes back.
+
+Until you answer, `.gitignore` and `.stignore` are not followed: a scheduled or
+command-line run includes everything, and Syncter asks the next time the app
+opens.
+
+Nested `.gitignore` files apply to their folder and below, like
+`.syncterignore`. `.stignore` is different: Syncter reads Syncthing's format and
+only uses the `.stignore` at the root of a chosen folder; nested `.stignore`
+files are ignored.
+
+`.stignore` rules:
+
+- The first matching pattern wins, not the last.
+- `//` starts a comment. `!` toggles ignore. A leading `/` roots the pattern;
+  other patterns match at any depth.
+- `**`, `?`, `[...]`, `{a,b}`, and backslash escapes work.
+- `#include <file>` includes another ignore file relative to the including
+  file. A missing, unreadable, duplicate, or cyclic include is a problem and
+  that include is skipped.
+- `#escape=<char>` at the top changes the escape character.
+- `(?i)` and `(?d)` prefixes work in any order. `(?d)` is read, but Syncter
+  never deletes ignored files, so it never deletes a file to clear a folder.
+- `.stignore` itself is not synced by folder sync, like Syncthing. In backups
+  it is an ordinary file unless a rule excludes it.
+
+## Order of rules
+
+When several rules match one file inside a chosen folder:
+
+1. Picked paths (**Choose a file or folder**) win over everything, including
+   `!` patterns.
+2. Ignore files at the same folder apply in this order: `.gitignore` (only
+   when followed), `.stignore` (only when followed), then `.syncterignore`.
+3. Nested ignore files apply in path depth order, so a deeper folder overrides
+   ancestor rules.
+4. Typed patterns (**Type a pattern**) apply last, in list order.
+
+## Folder sync
+
+Rules apply to folder sync pairs as well as backups. In **Copy**, source rules
+apply and ignored source files are not copied. In **Mirror**, **Move**, and
+**Two-way**, rules from both the source and the destination apply.
+
+Ignored files are never deleted on either side. Ignored source files are never
+copied or moved, and ignored destination files are never deleted. In the delete
+review (**Delete N files?**), ignored files are not listed and not counted.
+Ignored files stay where they are on disk. If the rules hide everything on both
+sides, the run succeeds and does nothing; the empty-source protection still
+applies when the source is empty after rules but the destination has files a
+sync would delete.
+
+## Web and phones
+
+On the standalone web build, **Add path** shows only **Type a pattern**;
+**Choose a file or folder** is hidden. Patterns work for browser-upload
+backups. Ignore files are hidden files, so a browser directory upload includes
+`.syncterignore`, `.gitignore`, or `.stignore` only when the picker includes
+them in the files you select. Folder sync pairs are available in the native
+app only.
+
+On phones, Syncter can read only the folders you chose for a backup or sync
+pair. Choose exclude paths inside them. A picked path outside every chosen
+folder stays in the list, but it matches nothing until a chosen folder contains
+it.
+
+## What a version records
+
+Rules apply to future backups and folder sync runs only. Changing a list or an
+ignore file does not rewrite existing versions. To remove paths from one
+existing version, use **Manage** → **Rewrite** → **Exclude paths**, which is a
+separate tool.
+
+Each backup version records which rules applied, never the contents of ignore
+files and never a list of ignored files. The record uses compact names:
+
+- `never:path:<path>` for each picked path.
+- `never:pattern:<pattern>` for each typed pattern.
+- `ignore:<absolute path>` for each ignore file that was read and applied.
+  Only `.gitignore` and `.stignore` files that were followed are included;
+  `.syncterignore` is always included.
+
+Ignore-file entries are deduplicated in discovery order. The record keeps the
+first 200 entries. When more exist, it ends with one `ignore:+N more` entry for
+the omitted ignore-file entries. The backup detail and sync pair pages also
+show a quiet rules summary, such as **Never backs up 3 paths · Follows
+.gitignore** or
+**Never syncs 3 paths · Follows .stignore**, or **No exclude rules** when none
+are set.
+
+## Ignore-file problems
+
+A problem in an ignore file never fails a backup or folder sync. Syncter skips
+the unreadable file, bad line, or bad include, ignores rules over the limit, and
+records a warning. Possible problems:
+
+- `Line N · This line can't be read` — that line is skipped.
+- `This file can't be read` — the ignore file is skipped.
+- `Include “<file>” not found`, `Include “<file>” can't be read`, `Include
+  “<file>” is listed twice`, or `Include “<file>” loops back` — that include is
+  skipped.
+- `More than 10,000 rules · the rest are ignored` — excess rules are ignored.
+
+A backup that saved its version with an ignore-file problem shows amber
+**Completed with warnings**; the version counts as saved. In **Activity**, the
+run's subtitle names the backup and count, for example **Work files · 3
+ignore-file problems**, or **Work files · 3 skipped · 3 warnings** when files
+were also skipped. The details list problems under **Ignore files**, one row per
+problem with the ignore file path and line or reason. If files were also
+skipped, **Files skipped** appears above **Ignore files**. On a sync pair page,
+the last run reads **Last run · Completed with warnings** in amber, and Sync
+activity shows **Completed with warnings**.
+
+The details sheet names the run, for example **Today, 09:41 · Your version was
+saved.** for a backup or **Today, 09:41 · The sync finished.** for folder sync.
+It ends with **Edit rules**, which opens this backup's **Never back up**
+settings or this pair's **Never sync** settings.
+
+Backup detail and the sync pair page show a quiet amber line, **N ignore-file
+problems · View** (singular **1 ignore-file problem · View**), until a run finds
+no problem. It opens the same problems list as Activity.
+
+<Callout kind="note" title="Ignored files stay on disk.">
+Syncter skips ignored files in backups and folder sync. It does not delete
+them, and ignore-file text is never stored in a version.
+</Callout>

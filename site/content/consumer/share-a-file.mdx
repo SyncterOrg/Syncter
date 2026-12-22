@@ -1,0 +1,48 @@
+---
+title: Share a file
+description: Share encrypted files from Syncter's desktop and mobile apps.
+---
+
+Sharing requires a Syncter account and a connection to the Syncter sync
+service. Share links go through your Syncter sync account.
+
+## Share from Files
+
+1. Open a version in **Files** and open a file or folder's item menu.
+2. Choose **Share** or **Share folder**.
+3. Choose who can open it under **Share with**:
+   - **Anyone with the link** — no account needed.
+   - **Syncter account** — enter the recipient's **Recipient email**.
+4. Choose **Link expires**: **In 1 day**, **In 7 days**, or **In 30 days**.
+5. Choose **Create share**. When it succeeds Syncter shows **Shared** and the
+   link.
+
+If you are not signed in, Syncter asks you to **Sign in to share**.
+
+Sharing an item from a workspace backup asks an admin to approve it first, because
+the item leaves the backup. See [Workspaces](/docs/consumer/workspaces#restore-approval).
+
+On the web build, **Share** and **Share folder** appear in the file menu, but
+tapping one shows the warning **Sharing works in the desktop and mobile apps.**
+
+## Shares
+
+Open **Shares** (also available from a backup's settings as **Shared with me /
+my shares**) to see encrypted files shared by you or with you. The screen is
+**Shares** with the subtitle **Encrypted files shared by or with you.** From
+there you can:
+
+- Choose **Open a public share link** and paste a link with **Open link**.
+- **Download** a share sent to you.
+- **Revoke** a share you created. Revoking shows an Undo toast before the
+  revoke is applied.
+
+## rclone public links
+
+A backup's settings **Sharing** section includes **Create rclone public link**:
+**Upload an encrypted file and use the backend public link.** The screen is
+**rclone public link** and asks you to choose a file, then fill in
+**Destination connection**, **Destination path**, and **Expires in days**, and
+choose **Create link**. This uploads the file you choose to your storage
+unchanged; the app does not encrypt it, and expiry depends on the storage
+backend.

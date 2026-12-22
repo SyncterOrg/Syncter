@@ -1,0 +1,72 @@
+---
+title: Getting started
+description: First launch, accounts, and the main screens.
+---
+
+## First launch
+
+On a new install, Syncter opens **Welcome to Syncter**. Choose one of these:
+
+- **Create account.** Enter an email and a password of at least 12 characters, then
+  enter the 6-digit code Syncter emails you. See [Accounts](/docs/consumer/accounts).
+- **Sign in.** Use an account you already have, with its email, password, and
+  two-step code if you have one on.
+- **Use without an account.** Backups work on this device without an account. You
+  can sign in later, and Syncter moves your backups into the account.
+
+Creating an account or using Syncter without one shows your recovery key once. Save
+it before you continue. It opens your backups on a new device if you lose this one.
+See [Recovery key, passwords, and passkeys](/docs/consumer/password-passkey-recovery-code).
+
+Then the welcome screen, **Set up your first backup**, reads **Step 1 of 3 · Choose
+where your backups are kept.** Choose **This Mac**, **This device**, or **This
+phone** with **Set up**, choose **Cloud storage** with **Connect**, or choose
+**Connect an existing backup**. After you choose a backup, Syncter shows the backup
+plan screen (**Back up &lt;name&gt;**), where you can add a folder with **Add a
+folder** or choose **Skip for now**.
+
+## Main screens
+
+Syncter uses three tabs:
+
+- **Files**: browse the files inside your backups and folders. See
+  [Files browser](/docs/consumer/files-browser).
+- **Backup**: your backup locations, backups, recovery, activity, and sync.
+- **Settings**: your space, recovery, account security, devices, app lock, files,
+  appearance, notifications, advanced options, and the desktop drive. See
+  [Settings](/docs/consumer/settings).
+
+The Backup tab's **⋯** menu holds **Add location**. If you have no backups yet,
+the tab shows **No backups yet** with **New backup**.
+
+## Activity
+
+**Activity** shows running jobs and recent history. Its **⋯** menu has
+**Refresh** and **Clear history**. **Clear history** hides entries older than
+now on this device and shows the **History cleared** toast with **Undo** for 5
+seconds; **Undo** restores the hidden entries. It never deletes backup versions
+— those stay in **Version history**.
+
+## Signing in
+
+The sign-in screen takes your **Email** and **Password**. It also shows **Continue
+with Google**, **Continue with Apple**, **Continue with Microsoft**, and **Continue
+with GitHub** when the server offers them, and **Company sign-in (SSO)** when your
+workspace uses it. **Forgot password?** starts a reset by email code. See
+[Accounts](/docs/consumer/accounts#sign-in).
+
+## Web builds
+
+The standalone web build works with remote backup repositories, but it cannot
+open local folders on the machine. Backup and recovery on the web use
+browser-upload and browser-safe flows. The web app signs in to your account, but it
+does not browse versions, keep files on this device, or search yet. Folder sync and
+sharing are not available on the web build: folder sync shows **Available in the
+native app**, and share actions show the warning **Sharing works in the desktop and
+mobile apps.** The app tells you when an action is not available in the current build.
+
+<Callout kind="warning" title="Save your recovery key.">
+Syncter shows the recovery key once. Keep it somewhere safe and offline. Without it,
+and without a signed-in device, password, or passkey, Syncter can't open your backups
+on a new device.
+</Callout>

@@ -1,0 +1,153 @@
+---
+title: Settings
+description: Appearance, notifications, sync, backup defaults, and account security.
+---
+
+Open the **Settings** tab for app preferences and account controls. On wide
+screens, the **Sections** navigation lists **Space**, **Recovery**, **Sync across
+devices**, **When Syncter syncs** (when signed in), **Devices and alerts** (when
+signed in), **App lock**, **Files** (not on the web), **Appearance**,
+**Notifications** (where supported), **Advanced**, **Drive** (computers),
+**About & help**, and **Session** (when signed in).
+
+## Space
+
+**Space** shows **Personal** (your own backups and devices) and each workspace you
+belong to. **Members** opens people, invites, and approvals. **Workspace** opens the
+workspace page, where you can leave or delete it. See [Workspaces](/docs/consumer/workspaces).
+
+## Recovery
+
+- **Recovery key** — **Renew the key that opens your backups on a new device.**
+  Choose **Renew recovery key** to replace it. The new key is shown once, so save it
+  when it appears.
+
+See [Recovery key, passwords, and passkeys](/docs/consumer/password-passkey-recovery-code)
+and [Forgot your password or lost access](/docs/consumer/cloud-recovery).
+
+## Sync across devices
+
+When signed out, the group shows **Sign in to sync** with the note **Optional. Same
+settings and locations on all devices.** When signed in, it shows your account email,
+**Sync server** with an **Edit** action, and **Account security** (**Two-step
+verification, password and account deletion**).
+
+## Account security
+
+Open **Account security** under **Sync across devices**. It holds:
+
+- **Two-step verification** — choose the ways Syncter can check it is you at
+  sign-in. See [Two-step sign-in](/docs/consumer/two-step-sign-in).
+- **Passkey or security key** — see [Passkeys and security keys](/docs/consumer/passkeys-and-security-keys).
+- **Change password** and **Delete account** — see [Accounts](/docs/consumer/accounts).
+
+## Devices and alerts
+
+Shown when you are signed in. **Devices** lists the devices signed in to your
+account, and **Alerts** lists security events for it. See [Accounts](/docs/consumer/accounts#devices).
+
+## App lock
+
+**App lock** locks Syncter's screens on this device. Backups keep running while it
+is locked. Choose **App PIN** (six digits), **App password** (at least 12
+characters), or **Biometrics** (Face, fingerprint, or Touch ID, where the device
+has them). **Auto-lock** sets when Syncter locks again: **Immediately**, after 1, 5,
+or 15 minutes.
+
+Turning the lock off or changing it asks for the current PIN, app password, or
+biometrics first. If you forget the PIN or password, choose **Forgot PIN?**. Enter
+your account password when signed in, or your recovery key when you use Syncter
+without an account. The lock is then off until you set a new one.
+
+## Files
+
+On the web this section is not shown. On the apps, **Files** holds two settings:
+
+- **Offline space** — **Limit the space kept files use on this device.** See
+  [Files browser](/docs/consumer/files-browser#keep-files-on-this-device).
+- **Search index** — **Names only, stored on this device.** See
+  [Files browser](/docs/consumer/files-browser#search).
+
+## Drive
+
+On computers, **Drive** turns on **Show Syncter as a drive** for Finder, Explorer,
+and Linux file managers. See [Desktop drive](/docs/consumer/desktop-drive).
+
+## Appearance
+
+Choose **System**, **Light**, or **Dark**. New installs follow the system theme;
+existing users keep their saved choice.
+
+## In the background
+
+On computers, **Settings → In the background** holds:
+
+- **Keep running in the menu bar** — on: **Closing the window keeps Syncter
+  running, so backups go on.** Off: closing the window quits Syncter. On by
+  default from the first start.
+- **Start at login** — on: **Syncter starts in the menu bar, without a
+  window.** Off: Syncter does not start when you log in. On by default for new
+  installs. The row is greyed out and off while **Keep running in the menu bar**
+  is off (**Start at login needs “Keep running in the menu bar” on.**), and it
+  reports a system-side block with a way to open settings: **Needs approval in
+  System Settings > Login Items** on macOS, **Turned off in Task Manager >
+  Startup apps** on Windows.
+
+On phones, background running is set in Android's battery settings and iOS's
+Background App Refresh; see
+[Backups while Syncter is closed](/docs/consumer/background-backups).
+
+## Notifications
+
+**Backup notifications** controls **Progress and results while backups run.**
+
+- On Android and desktop: the row reads **On. Progress and results while backups
+  run.** or **Off.** After a refusal only the phone's or the system's settings
+  can turn it on, so the row opens them.
+- On iOS the row says to turn them on or off in iOS Settings (**Progress and
+  results. Turn them on or off in iOS Settings.**).
+- On Linux without a notification daemon the row reads **Not available on this
+  desktop** instead of a switch that does nothing.
+- On mobile, the notification permission is requested after your first finished
+  backup, not at launch, and again before the first long background backup on
+  Android. Notifications are available on Android, iOS, and macOS, not on web.
+
+See [Backups while Syncter is closed](/docs/consumer/background-backups) for
+what notifications show while Syncter is closed.
+
+## Advanced
+
+- **Default backup compression** — choose **Auto**, **Off**, **Fastest**,
+  **Better**, or **Max** for new backups. Existing backups keep their own
+  setting.
+- **Browse cache** — shows **Up to N MB kept in memory.** and opens a sheet with
+  a **Memory limit** in MB (default 512). Syncter can keep recently viewed
+  folders in memory so repeat browsing is faster; higher limits use more memory
+  but reduce loading.
+
+## When Syncter syncs
+
+The **When Syncter syncs** group shows the sync toggles: **Sync on app launch**,
+**Sync when you return to Syncter**, **Sync after backup completes**, **Sync
+after storage changes**, **Sync on a schedule**, **Sync interval**, and
+**Review changes before applying** (**Ask before overwriting a newer version.**).
+It also has **Sync now** and **Review sync conflicts**.
+
+## Backup settings
+
+Open a backup's settings for controls specific to that backup. The sections
+include **Backup** (**Rename**, **Password**, **Use this backup**, **Default
+backup compression**, **Keys**), **Never back up** (**Add path**, **Follow
+.gitignore rules**, **Follow .stignore rules**), **Sharing** (**Shared with me
+/ my shares**, **Create rclone public link**, **Share a file**), **Copy** (**Copy versions to
+another backup**), **Maintenance** (**Browse versions over WebDAV**, **Repair
+damaged versions**, **Repair index**, **Read all data**, **Unlock backup**,
+**Upgrade backup format**, **Health check**, **Deep health check**, **Clean up
+old versions**), **Sync** (**Sync rules**, **Sync activity**), and **Danger
+zone** (**Remove this backup**).
+
+## About & help
+
+**About & help** shows **Syncter** with its version, **How Syncter works**,
+and **Privacy**. **Session** has **Sign out**, which shows a **Signed out**
+Undo toast before signing out.

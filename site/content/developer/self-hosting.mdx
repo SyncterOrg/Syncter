@@ -1,0 +1,215 @@
+---
+title: Self-hosting the sync server
+description: Run the Syncter account and sync server on your own host. The server lives in go/cmd/server and uses SQLite or PostgreSQL, JWT sessions, and encrypted storage for account key copies.
+---
+
+The server owns Syncter accounts: sign-up and sign-in, sessions and devices,
+two-step sign-in, passkeys, workspaces, alerts, and the encrypted key copies your
+devices use to open backups. It does not own running backups, restores, or direct
+repository access. It ships with single-host deployment assets under
+`deploy/selfhost/`. Syncter upstream has no access to a self-hosted instance. The
+operator is the data controller.
+
+<Callout kind="note" title="Local-first boundary">
+The server does not run backups, restores, or direct repository access for the
+native app. Those operations stay in the FFI and Wasm adapter layer.
+</Callout>
+
+## What the server holds
+
+- Account email, password verifier (a sign-in key, hashed on the server), devices,
+  sessions, and access logs.
+- Key copies, each wrapped with a key the server does not have: one wrapped by the
+  account password, one by the recovery key, one per device, and one per passkey or
+  security key (wrapped with the passkey's PRF output).
+- The account key bundle, encrypted with a key the server does not have, and the
+  settings that are part of it.
+- Workspace data the members need: team key copies, the audit log entries (encrypted),
+  invites, roles, and policies.
+- Storage OAuth brokering and custom OAuth app credentials, which the server encrypts.
+
+## What the server never holds
+
+- Your keys in readable form, or the recovery key, or your device key.
+- The PRF output of a passkey or security key. The engine strips it before any call.
+- Backup contents, backup access keys, or storage logins in readable form.
+
+Backup file data goes from the client to your chosen storage, not through the server.
+
+## Main route groups
+
+From `go/cmd/server`:
+
+- `/api/v1/accounts/*`: sign-up, sign-in, sessions, devices, passwords, keys and key
+  copies, passkeys, alerts, and account deletion.
+- `/api/v1/auth/mfa/*` and `/api/v1/auth/email/*`: two-step sign-in and email codes.
+- `/api/v1/workspaces/*`: workspaces, members, invites, roles, policies, restore
+  requests, and company sign-in.
+- `/api/v1/oauth/*`: storage OAuth brokering and custom OAuth app storage.
+- `/api/v1/shares` and folder sync routes.
+- `/api/v1/health`.
+
+The old password sign-in and reset routes, the settings and sync document routes,
+and the Cloud Recovery routes answer 404.
+
+## Self-host quickstart
+
+Requirements: Docker Engine and Compose v2, `openssl` for secrets, `curl` and `jq`
+for smoke tests, a domain and TLS reverse proxy for production, and SMTP for account
+email. The build uses the `restic-fork` submodule, so clone with submodules or run
+`git submodule update --init --recursive` first.
+
+```bash
+cd deploy/selfhost
+cp .env.example .env
+chmod 600 .env
+
+# Generate each secret separately and paste it into .env. Do not reuse them.
+openssl rand -base64 32        # JWT_SECRET
+openssl rand -base64 32        # DATA_ENCRYPTION_KEY
+
+$EDITOR .env
+```
+
+Minimum values to change in `.env`:
+
+```dotenv
+JWT_SECRET=<generated>
+DATA_ENCRYPTION_KEY=<generated>
+SYNC_SERVER_PUBLIC_URL=https://sync.example.com
+SMTP_HOST=smtp.example.com
+SMTP_USER=...
+SMTP_PASS=...
+SMTP_FROM="Syncter <noreply@example.com>"
+```
+
+Then:
+
+```bash
+docker compose up -d --build
+docker compose ps
+curl -fsS http://127.0.0.1:8080/api/v1/health
+./smoke.sh
+```
+
+The default bind is `127.0.0.1:8080`. Put a TLS reverse proxy on the same host, or
+set `SYNCTER_HTTP_BIND=0.0.0.0` only behind a firewall.
+
+Never commit `.env`. The repository ships `.env.example` only; keep real secrets out
+of git, logs, tickets, and documentation.
+
+## Configuration variables
+
+Verified against `deploy/selfhost/.env.example`, `docker-compose.yml`, and the server
+code:
+
+- **Server:** `APP_ENV` (`production` by default; `dev`, `development`, or `test`
+  write one-time codes to the log instead of sending mail), `PORT` (Compose fixes the
+  container port at 8080), `DB_PATH` (`/data/sync.db`), `JWT_SECRET`,
+  `DATA_ENCRYPTION_KEY`.
+- **Database:** `DATABASE_URL`, a `postgres://` or `postgresql://` URL, selects
+  PostgreSQL. Leave it unset to keep SQLite at `DB_PATH`. The URL is never logged.
+- **Public address:** `SYNC_SERVER_PUBLIC_URL`, an `https` address (plain `http` is
+  allowed only for `localhost`). Invite links, company sign-in redirects, social
+  sign-in callbacks, and the passkey relying party are built from it. Set it before
+  you invite anyone.
+- **Passkeys:** `WEBAUTHN_RP_ID` replaces the host of `SYNC_SERVER_PUBLIC_URL` as the
+  relying party ID. `WEBAUTHN_ORIGINS` is a comma list of extra origins, for the apps.
+  Native apps need the association files under [Passkeys and well-known files](#passkeys-and-well-known-files).
+- **Key writes:** `SYNC_SERVER_KEY_WRITE_LIMIT` sets the key bundle, key copy, and team
+  key writes allowed per IP per minute. The default is 30. Set a whole number of 1 or
+  more; the server does not start otherwise.
+- **SMTP:** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and
+  `SMTP_TLS` (`starttls` by default).
+- **Social sign-in:** `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`,
+  `APPLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`,
+  `MICROSOFT_TENANT`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`. Register
+  `<SYNC_SERVER_PUBLIC_URL>/api/v1/accounts/social/{provider}/callback` with each
+  provider.
+- **Server-managed storage OAuth:** `GOOGLE_CLIENT_ID`/`SECRET`,
+  `ONEDRIVE_CLIENT_ID`/`SECRET`, `DROPBOX_CLIENT_ID`/`SECRET`.
+- **Share storage:** `SHARE_STORAGE_DIR` (default `share-data`) and `SHARE_MAX_BYTES`
+  (default `10 GiB`).
+- **Geo:** `GEOIP_CITY_DB`, an optional DB-IP Lite city database. Without it, device
+  cities stay empty.
+- **Reserved:** `INSTANCE_NAME` and `TRUST_PROXY` are accepted by the example
+  configuration but are not read by the current server. Compose forces `TELEMETRY` off.
+- `SYNCTER_INSECURE_DEV_DEFAULTS=1` allows local development without `JWT_SECRET`;
+  never use it in production.
+
+## Reverse proxy and TLS
+
+Run Caddy, Nginx, or Traefik on the host and proxy to `127.0.0.1:8080`. Example
+Caddyfile:
+
+```text
+sync.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Notes:
+
+- Set `SYNC_SERVER_PUBLIC_URL` to the external address. The server warns at start when
+  it is unset.
+- Register OAuth redirect URIs against the external origin. Web uses the deployed
+  origin, usually with a trailing `/`; native apps keep their own schemes
+  (`syncter://oauth/callback` for OneDrive, `http://localhost:<port>/oauth/callback`
+  for Google and Dropbox loopback).
+- Do not expose port 8080 directly to the internet without TLS and a firewall.
+
+## Email
+
+Account email carries sign-up codes, reset codes, two-step email codes, and security
+alerts. Sign-up and reset codes expire after 10 minutes and allow 5 attempts.
+
+- Set the `SMTP_*` variables above. Use a dedicated app password, not the operator's
+  primary mailbox password.
+- Publish SPF, DKIM, and DMARC for the sending domain.
+- Rate-limit at the mail server as well as in the application.
+- Test a sign-up and a password reset on a test account after each change.
+- Do not put codes or keys in logs or tickets.
+- With `APP_ENV=dev`, `development`, or `test`, the server logs codes instead of
+  sending mail. Never use that mode in production.
+
+## Key handling
+
+The server never sees your keys. Account keys are made on the devices, wrapped
+there, and stored on the server only as encrypted copies. Back up the database
+(`sync.db` or your PostgreSQL database) and `DATA_ENCRYPTION_KEY` together: the
+server can't read its own encrypted fields without that key.
+
+## Backup and restore
+
+`deploy/selfhost/backup.sh` stops the service, copies the SQLite database and the
+data key, verifies sizes and checksums, and restarts it. `restore.sh` verifies,
+stops, restores the database and key, fixes ownership, and starts it. Read both
+scripts before running them on production data.
+
+## Health, logs, and upgrades
+
+- Health check: `GET /api/v1/health`. The Compose healthcheck probes it over loopback.
+- Keep `TELEMETRY=off` for self-host.
+- Back up the database and `DATA_ENCRYPTION_KEY` before upgrades.
+- The optional Helm chart lives in `deploy/selfhost/helm/syncter/` with Deployment,
+  Service, PVC, Secret, ConfigMap, and probes.
+
+## Passkeys and well-known files
+
+Native passkeys require the relying-party domain to serve association files:
+
+- `https://<domain>/.well-known/apple-app-site-association`
+- `https://<domain>/.well-known/assetlinks.json`
+
+Examples live in `deploy/selfhost/well-known/`. Replace the Team ID,
+bundle or package name, and signing-certificate SHA-256. Set `WEBAUTHN_RP_ID` to the
+relying-party domain when you build native apps. Web passkeys need only
+`SYNC_SERVER_PUBLIC_URL`.
+
+## Embedded web build
+
+The web build served by the server cannot open backups on the server's own disk yet.
+The app sends a backup ID to the server's local-repository routes, which still read a
+backup password, so those backups don't open there. Backups on remote storage open as
+usual.

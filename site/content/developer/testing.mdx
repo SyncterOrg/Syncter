@@ -1,0 +1,211 @@
+---
+title: Testing
+description: Regeneration, unit and widget tests, integration tests, Appium, and platform E2E.
+---
+
+## First: regenerate
+
+Run `./regen_all.sh` before analyzer, tests, platform builds, or E2E. It
+rebuilds FFI/Wasm artifacts and Dart code generation. Details and the manual
+sequence are in [Build and run](/docs/developer/build-and-run).
+
+Quick checks after regeneration:
+
+```bash
+cd frontend
+flutter analyze
+flutter test
+
+cd ../go
+go test ./cmd/server ./internal/recoverykms
+go vet ./cmd/server ./internal/recoverykms
+```
+
+Go integration tests for storage backends live under `go/tests/integration/`.
+They use Docker containers for MinIO (S3/R2), OpenSSH (SFTP), nginx WebDAV,
+and Samba (SMB); real B2, Google Drive, OneDrive, and Dropbox tests are
+skipped unless their credential environment variables are set.
+
+## Test harnesses
+
+Syncter uses two UI automation layers:
+
+- **Native `integration_test`** — Dart tests run inside the app. Fast gate and
+  fallback for surfaces Appium cannot reach.
+- **Appium Flutter Integration Driver** — `appium_flutter_server` (dev
+  dependency) starts an HTTP server inside the app and proxies to
+  UIAutomator2/XCUITest/Mac2. Primary UI automation layer for Android, macOS,
+  and web.
+
+The legacy Appium Flutter driver is not recommended (its screenshot path is
+broken against Flutter 3.47). Patrol was removed: it forced a native plugin
+into the app and complicated release builds.
+
+### Local fork for macOS
+
+`forks/appium-flutter-integration-driver` fixes the bundled
+WebDriverAgentMac deployment target (10.15 is rejected by Xcode 27; the fork
+uses 12.0). macOS also needs a one-time admin action:
+
+```bash
+sudo automationmodetool enable-automationmode-without-authentication
+```
+
+Without it WDA builds but the runner fails waiting for Automation Mode.
+
+Install the fork:
+
+```bash
+cd forks/appium-flutter-integration-driver
+npm install --legacy-peer-deps --ignore-scripts
+npx tsc
+appium driver uninstall flutter-integration
+appium driver install --source=local "$PWD"
+```
+
+### Unified suite
+
+`tool/automation/run.mjs` runs one journey over WebDriver for Android, macOS,
+and web:
+
+```bash
+node tool/automation/run.mjs --platform android
+node tool/automation/run.mjs --platform ios
+node tool/automation/run.mjs --platform macos
+node tool/automation/run.mjs --platform web --web-url http://127.0.0.1:8090
+```
+
+Status in this workspace:
+
+| Lane | Result |
+|---|---|
+| Android | Passed: tapped local setup, verified sheet, screenshot |
+| iOS | Passed: headless simulator, same journey, screenshot |
+| Web | Passed: loaded build/web, semantics enabled, verified web fallback |
+| macOS | Fails fast until Automation Mode is enabled; WDA build is green |
+
+## Native integration tests
+
+```bash
+cd frontend
+flutter test integration_test/smoke_test.dart -d emulator-5554
+
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/smoke_test.dart -d macos
+
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/smoke_test.dart -d web-server --web-port=8089 \
+  --browser-name=chrome --chrome-binary="<chrome-path>"
+```
+
+## Platform E2E
+
+### Android
+
+```bash
+./build_ffi.sh android
+cd frontend
+flutter test integration_test/local_repository_journey_test.dart -d emulator-5554
+flutter build apk --release --split-per-abi
+```
+
+`build_ffi.sh android` needs an Android NDK (`ANDROID_NDK_HOME` or the SDK's
+`ndk/` directory). It produces arm64-v8a, armeabi-v7a, x86_64, and x86 `.so`
+files in `frontend/android/app/src/main/jniLibs/`.
+
+### iOS Simulator
+
+```bash
+./build_ios_ffi.sh
+cd frontend
+flutter test integration_test/smoke_test.dart -d <simulator-udid>
+flutter test integration_test/local_repository_journey_test.dart -d <simulator-udid>
+flutter build ios --release --no-codesign
+```
+
+`build_ios_ffi.sh` builds static Go archives; `ios/Runner/FFI.xcconfig`
+force-loads them. The loader uses `DynamicLibrary.process()` on iOS. Known
+toolchain note: `storj.io/common/internal/hmacsha512` references
+`internal/cpu.sysctlEnabled` without an `!ios` build constraint;
+`go/cmd/ffi/ios_cpu_stub.go` supplies the iOS-only shim and `-lresolv` is
+linked in `FFI.xcconfig`.
+
+### macOS desktop
+
+```bash
+./build_ffi.sh macos
+cd frontend
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/local_repository_journey_test.dart -d macos
+```
+
+Verified: fresh vault → real local repository → detail → Backup/Restore/Settings.
+Both debug and ad-hoc release builds pass `codesign --verify --deep --strict`.
+Distribution signing needs an Apple certificate/team; see [Signing](/docs/developer/signing).
+
+### Web
+
+```bash
+cd frontend
+flutter build web --release
+python3 -m http.server 8093 --bind 127.0.0.1 --directory build/web
+```
+
+Open `http://localhost:8093/` (not `127.0.0.1`, because WebAuthn RP IDs cannot be
+IP addresses). Web has no local filesystem repository; the UI disables **This
+device** and offers remote/cloud backends.
+
+## Cross-platform journey matrix
+
+The shared Flutter journey lives in
+`frontend/integration_test/support/platform_journey.dart`. Explicit entrypoints
+select a target:
+
+| Platform | Entrypoint | Runner |
+|---|---|---|
+| Chrome/web | `integration_test/web_test.dart` | `tool/run_platform_integration.sh --platform web` |
+| Linux | `integration_test/linux_test.dart` | `tool/run_platform_integration.sh --platform linux` |
+| Android | `integration_test/android_test.dart` | `--platform android --device <id>` |
+| iOS | `integration_test/ios_test.dart` | `--platform ios --device <id>` |
+| macOS | `integration_test/macos_test.dart` | `tool/run_platform_integration.sh --platform macos` |
+| Windows | `integration_test/windows_test.dart` | `tool/run_platform_integration.sh --platform windows` |
+
+The default `smoke` scenario uses the real sync server. Use `--scenario target`
+to create a real S3 repository, and `--start-targets` to start the Docker
+target stack:
+
+```bash
+./tool/run_platform_integration.sh \
+  --platform linux --scenario target --start-targets
+./tool/run_platform_integration.sh \
+  --platform web --scenario smoke --start-targets
+```
+
+The runner manages ChromeDriver for web, configures Android `adb reverse`
+routes, and uses an isolated Linux profile. Failed journeys emit an
+`[IntegrationDiagnostics]` record with the failure, stack trace, and visible
+UI text; Android/web runs attach a screenshot when supported.
+
+## Continuous integration
+
+The only workflow is `.github/workflows/self-hosted.yml`, a single job
+`linux-android` on a dedicated self-hosted Linux runner (labels `self-hosted`,
+`Linux`, `X64`, `syncter-linux`). On every push to `main`, pull request, and
+manual dispatch it runs:
+
+1. checkout with `submodules: recursive`
+2. `flutter pub get`
+3. `./regen_all.sh` (Linux FFI, Android FFI, Go Wasm, and `build_runner`)
+4. `flutter analyze`
+5. `flutter test` (unit and widget tests)
+6. `go test ./cmd/server ./internal/recoverykms` and
+   `go vet ./cmd/server ./internal/recoverykms`
+7. Linux desktop `integration_test/smoke_test.dart` under `xvfb-run`
+8. Android emulator (`syncter-ci-api34`) smoke and local-repository journey
+9. `flutter build apk --release --split-per-abi` and upload of the APKs as an
+   artifact
+
+On a push to `main`, a further stage builds the embedded web client, builds the
+API container image, and deploys it. macOS, iOS, Windows, and the web lane run
+on healthy self-hosted runners or manually; they are not in the current
+workflow.

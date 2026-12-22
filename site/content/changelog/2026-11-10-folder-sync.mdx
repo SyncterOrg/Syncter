@@ -1,0 +1,23 @@
+---
+title: "Folder sync gets schedules and conflict review"
+date: "2026-11-10"
+category: "Engineering"
+summary: "Folder sync pairs support copy, mirror, move and two-way modes, on-change or timed schedules, conflict review and safe trash retention."
+art: "sync"
+---
+
+Folder sync keeps a working folder copied to a storage destination. It is now a full feature with explicit policies instead of a hidden background copy.
+
+## Modes and schedules
+
+Pairs support copy, mirror, move and two-way modes. New pairs default to an on-change schedule, with interval, timed reconciliation and manual options available. Desktop watchers and the background worker run due pairs.
+
+## Conflicts stay visible
+
+Two-way pairs use rclone bisync and detect conflict files. You can review a conflict and keep the local or remote version, or choose keep-both. Deletion tombstones merge between devices and prune after 90 days.
+
+<Callout kind="note" title="Safe trash">
+Mirror and copy destinations can be encrypted, and removals land in a trash that retention later cleans up.
+</Callout>
+
+Pair definitions sync as encrypted cloud metadata, and the web build gates browser sync where it cannot access the filesystem.

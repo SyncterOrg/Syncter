@@ -1,0 +1,30 @@
+---
+title: "Recover a file from any version, safely"
+date: "2026-11-09"
+category: "Guides"
+summary: "Pick a version, inspect the files, choose a destination. Restore now has an explicit overwrite rule, a dry run and guarded delete options."
+art: "restore"
+---
+
+Restoring is the step that matters. The restore flow now shows the destination up front and lets you check the result before writing.
+
+## Choose a version
+
+Versions can be filtered and grouped by host, tag or version. Unchanged files are skipped, so frequent backups stay small.
+
+## Choose what happens on collision
+
+Restore supports an explicit overwrite rule, a dry run, sparse output and guarded delete options. The destination is named before anything is written.
+
+<Callout kind="warning" title="Run a dry run first">
+Recovering into an existing folder follows the overwrite rule you pick. If you are unsure what will change, run a dry run first.
+</Callout>
+
+## From the terminal
+
+The desktop app bundles the `syncter` CLI. It uses the app's repositories and its encrypted vault:
+
+```bash
+syncter -r "My backup" snapshots
+syncter -r "My backup" restore latest --target ~/restore
+```

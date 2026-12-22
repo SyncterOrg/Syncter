@@ -1,0 +1,20 @@
+---
+title: "Retention, battery rules and file-change triggers"
+date: "2026-12-14"
+category: "Engineering"
+summary: "Retention now runs as part of maintenance, backups honour battery and Wi-Fi rules, and the daemon can start a backup when files change."
+---
+
+Background work is now more predictable. The app runs retention as a maintenance step, respects device conditions, and reacts to file changes.
+
+## Maintenance runs on a schedule
+
+Retention, cleanup checks and metadata reconciliation are scheduled maintenance work. The CLI daemon runs the same maintenance steps and can also react to file-change triggers.
+
+## Respecting the device
+
+Scheduled backups honour battery and Wi-Fi rules instead of starting under every condition. A backup that is skipped stays queued for the next eligible run.
+
+## More CLI controls
+
+The daemon gained pair, policy and conflict commands for folder sync. That makes it possible to inspect or change policies from a script without opening the desktop window.

@@ -1,0 +1,122 @@
+---
+title: Set up a backup
+description: Choose where backups live, what to protect, and run a backup.
+---
+
+A backup location is the storage where Syncter keeps encrypted versions. You
+can create a new backup location or connect an existing Syncter backup.
+
+## Add a backup location
+
+Open **Backup**, open the **⋯** menu, and choose **Add location** (or choose
+**New backup** when there are none). The **Add a backup location** screen
+offers:
+
+- **This device** — a folder on this device. It is not available in the
+  standalone web build.
+- **Cloud or remote storage** — opens **Use cloud storage** (**Connect a
+  provider you already use.**) with three groups:
+  - **Cloud** — Google Drive, OneDrive, Dropbox
+  - **Object storage** — Cloudflare R2, Backblaze B2, S3 compatible
+  - **Self-hosted** — SFTP, SMB, WebDAV
+
+  Cloud providers use a sign-in through Syncter's OAuth broker. Cloudflare R2
+  has a guided flow that asks for an **API token** and lets you pick a bucket.
+  The manual setup form offers **S3 / compatible object storage**, **Backblaze
+  B2**, **SFTP**, **SMB / CIFS**, and **WebDAV**. Network providers ask for a
+  **Connection name**, host and port, username, and **Connection password**;
+  SMB also asks for a **Domain**. WebDAV asks for a **WebDAV URL**, a **WebDAV
+  vendor**, username, and **WebDAV password**.
+- **Connect an existing backup** — point at a backup you already created and
+  enter its **Existing backup password**.
+
+On desktop and mobile, choose a folder for a new backup location. Syncter
+creates a backup sub-folder inside the folder you pick. The default name shown
+in the setup screen is `restic-backups`; you can change it. Choose **Create
+backup** to finish, or **Connect an existing backup** when reusing an existing
+repository. On the remote setup form the path hint depends on the storage, such
+as `mybucket/restic-backups` or `teamshare/restic-backups`.
+
+## Choose what to protect
+
+After creating or connecting a backup, the backup screen shows the **Target**,
+**Sources**, and **Tags**, and lets you set up what runs:
+
+- **Sources** — choose **Add folder** (or **Add files** in browser-upload
+  mode) to add what gets backed up.
+- **Tags** — optional labels for the version; suggestions come from earlier
+  versions and there is a **Refresh suggestions** link.
+- **Compression** — **Auto**, **Off**, **Fastest**, **Better**, or **Max** for
+  new backups; the default is set in Settings.
+- **Include patterns** and **Exclude patterns** — match paths to include or
+  skip. Patterns can follow ignore-style rules such as `Projects/**` or
+  `!**/*.tmp`; see the hints in the app.
+- **Exclude if marker file is present** — skip folders that contain a marker
+  file such as `CACHEDIR.TAG` or `.backup-ignore`.
+- **Skip unchanged versions** — **No new version when nothing changed.**
+- **Dry run** — **Scan and validate without writing.**
+- **One filesystem** — **Do not cross mount points.**
+- **Case-insensitive patterns** — **Ignore filename casing in patterns.**
+- On Windows, **Windows VSS backup** is available in the advanced options.
+
+Choose **Run backup**. The backup is queued and runs in the background; the
+Backup tab and **Activity** show progress and the result. If a backup fails,
+open the failed item and choose **Retry failed** or **Retry backup**.
+
+## Never back up
+
+Open a backup's settings and use **Never back up** to skip exact files or
+folders, or gitignore-style patterns such as `*.tmp` or `build/**`. Put a
+`.syncterignore` file in a chosen folder to skip its matches in every backup;
+Syncter can also ask once to follow `.gitignore` or `.stignore` files it finds.
+These rules apply to future backups only. See
+[What Syncter skips](/docs/consumer/ignore-rules).
+
+## Pausing, cancelling, and resuming
+
+- A running backup, restore, or download can be paused and resumed. A paused
+  job resumes automatically the next time you open Syncter, or earlier when you
+  choose **Resume**.
+- **Pause all** pauses every pausable job.
+- **Cancel** drops the job. It stops gracefully, removes the job, and does not
+  resume. Data already uploaded is reused by the next backup.
+- Folder sync and maintenance jobs keep **Cancel**; they do not have pause.
+
+## How often?
+
+Step 3 of the first-run setup asks **How often?**: **Every day**
+(recommended), **Every hour**, **Every week**, or **Only when I choose**. You
+can change it later in the backup's **Sync rules**. Unchanged files are skipped,
+so frequent backups stay small.
+
+What happens after you close Syncter depends on where you run it:
+
+- **Computers** — **Backups run in the background after you close this window.**
+- **Android** — **Android may run short backups in the background; allow
+  background use for long backups.**
+- **iPhone** — **Syncter also backs up while it is closed, when your phone
+  allows it.**
+- **Browser** — backups run **while Syncter is open**.
+
+See [Backups while Syncter is closed](/docs/consumer/background-backups).
+
+## Scheduled backups
+
+Backup schedules and retention live in **Sync rules** for a backup. You can
+also run backups without the app using the command-line daemon; see the
+[Developer docs](/docs/developer/cli) for `syncter daemon`.
+
+## Before you rely on it
+
+Run a test recovery of one version to check that you can open your backup
+location and restore files. See [Recover files](/docs/consumer/recover-files).
+
+<Callout kind="note" title="Local backups need no account.">
+Backups run on your device; the account is optional.
+</Callout>
+
+<Callout kind="warning" title="Save your recovery key.">
+Syncter shows your recovery key once, when you create an account or use Syncter
+without one. Save it somewhere safe. It opens your backups on a new device if you
+lose this one. See [Recovery key, passwords, and passkeys](/docs/consumer/password-passkey-recovery-code).
+</Callout>

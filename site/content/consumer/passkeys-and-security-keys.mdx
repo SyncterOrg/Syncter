@@ -1,0 +1,69 @@
+---
+title: Passkeys and security keys
+description: Add a passkey or security key as a two-step method, and use it to open your keys on a new device.
+---
+
+A passkey or security key is a second step for your account. When it supports
+the WebAuthn PRF extension, it also opens your account keys on a device where you
+have no other way in. Your passkey's private key and its PRF output never leave
+the authenticator, and the Syncter server never sees the PRF output.
+
+Find them in **Settings → Sync across devices → Account security → Two-step
+verification → Passkey or security key**. The screen is titled **Passkeys and
+security keys**.
+
+## What works where
+
+| | Web app | Phone and desktop apps |
+|---|---|---|
+| Add a passkey or security key | Yes | No. The screen says **Adding a passkey needs the web app for now.** |
+| List, rename, and remove | Yes | Yes |
+| Sign in with one as the second step | Yes | Not yet |
+| Open your keys with one | Yes | Not yet |
+
+The phone and desktop apps add a passkey after the app links for your domain are
+verified. Until then, add it in the web app.
+
+## Add a passkey
+
+1. Open **Passkeys and security keys**. Choose **+ Add** above the list, or on an
+   empty screen choose **Add a passkey** or **Add a security key**.
+2. Follow your browser's or system's prompt to save the passkey, or touch your
+   security key when asked (**Touch your security key** or **Insert your security
+   key**).
+3. Enter a **Name**, such as the device or key you use. The name uses 1 to 64
+   characters. It helps you tell your keys apart.
+
+The new key appears in the list with its name and the date it was added. If it
+can't open your keys, its row also says **Works for signing in. Can't open
+backups.**
+
+If the passkey was added but its key copy could not be saved, the screen says
+**The passkey was added, but it can't open backups yet. Add it again to open
+backups.** Add it again to fix that.
+
+## Remove or rename a passkey
+
+Choose a passkey, then **Rename passkey** or **Remove**. Removing a passkey shows an
+undo message. Syncter removes it from your account when that message ends, unless
+you undo.
+
+A passkey you remove stops working for sign-in and for opening your keys. Keep
+another way in, such as a second passkey, a recovery key, or another signed-in
+device.
+
+## Passkeys and your password
+
+A password change keeps every passkey. See [Accounts](/docs/consumer/accounts).
+
+## Passkeys and sign-in
+
+A passkey is not your first sign-in step. You still enter your email and
+password, and the passkey confirms the second step. See
+[Two-step sign-in](/docs/consumer/two-step-sign-in).
+
+<Callout kind="note" title="Browsers need a secure page.">
+Passkeys work only on a secure page: HTTPS, or `http://localhost` while you test.
+Some browsers and addresses do not support passkeys. Then use your password and a
+recovery key instead.
+</Callout>

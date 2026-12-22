@@ -1,0 +1,97 @@
+---
+title: FFI and bridge
+description: Native FFI, browser Wasm, Flutter bridge, and embedded-web transport.
+---
+
+Syncter runs the same Go engine from native apps and from the browser through
+two entrypoints, wrapped by a typed Flutter bridge.
+
+## Go entrypoints
+
+- **Native FFI:** `go/cmd/ffi/` builds the shared library
+  (`librestic_ffi.so`, `librestic_ffi.dylib`, `restic_ffi.dll`). The Flutter app
+  loads it on desktop and mobile.
+- **Browser Wasm:** `go/cmd/wasm/` builds `syncter_ffi.wasm` plus Go's
+  `wasm_exec.js`. The browser bootstrap is `frontend/web/syncter_wasm.js`.
+- **Embedded local transport:** when the Flutter web app is served by the Go
+  sync server (`APP_VARIANT=web_embedded`), repository operations for
+  server-host local paths go through the server's embedded local repository
+  endpoints instead of the browser Wasm transport.
+
+Both entrypoints decode requests and encode responses around
+`go/internal/resticops`, so repository behaviour is shared. Operations take
+the same repository locks as the restic CLI.
+
+## Flutter bridge
+
+`frontend/lib/src/core/ffi/` contains:
+
+- the typed bridge to native Go and Go/Wasm
+- `repository.dart` — the stable repository API for callers
+- `repository_transport.dart` — transport implementations for bridge-backed
+  repositories and the embedded-web machine-local transport, including
+  bridge-side remote config refresh and restore
+- `selected_repository_session.dart` — selection, effective remote, and
+  connect behaviour shared by UI and background flows
+
+`AppRuntime` classifies the build as native, `web_standalone`, or
+`web_embedded`. `RepositoryCapabilities` centralizes repository availability
+and backup/restore UI policy. `FFIRepository` delegates runtime-specific
+execution to the bridge and embedded-local transports.
+
+## Runtime capabilities
+
+| | Native | Standalone web | Embedded web |
+|---|---|---|---|
+| Local filesystem backup/recovery | yes | no | server-host local repositories through the embedded transport; direct filesystem restore needs the native app |
+| Remote repositories | yes | yes | yes |
+| Browser-upload backup | n/a | yes (remote repositories) | yes (remote repositories) |
+| Browser-safe recovery/downloads | n/a | yes | yes |
+| Notifications | Android, iOS, and macOS only | no | no |
+| Folder sync | native desktop and mobile | no; shows **Available in the native app** | no; needs a direct FFI backend connection |
+
+## Building artifacts
+
+Run `./build_ffi.sh` after changing Go engine code, and rebuild the affected
+platform app before testing:
+
+```bash
+./build_ffi.sh macos          # macOS
+./build_ios_ffi.sh            # iOS static archives (macOS host)
+./build_ffi.sh android        # per-ABI .so into jniLibs
+./build_ffi.sh web            # Wasm + wasm_exec.js
+```
+
+FFI/Wasm outputs are git-ignored and must not be hand-edited. On iOS,
+`go/cmd/ffi/ios_cpu_stub.go` supplies an iOS-only shim for a Go
+`internal/cpu.sysctlEnabled` reference; `FFI.xcconfig` links `-lresolv`.
+The macOS **Embed FFI** build phase copies and signs the dylib before app
+signing.
+
+## Passkeys on the web
+
+`frontend/web/passkeys.js` is the self-hosted passkey JS bundle loaded before
+`flutter_bootstrap.js`; the web build does not call a CDN. Passkeys require a
+secure context (HTTPS or `http://localhost`). Web uses the WebAuthn PRF
+extension; the passkey private key and PRF output never leave the
+authenticator.
+
+## OAuth and remote registration
+
+Cloud providers use OAuth-assisted setup for Google Drive, OneDrive, Dropbox,
+and Cloudflare R2. Native builds use `syncter://oauth/callback` (OneDrive) or a
+localhost loopback (Google/Dropbox); web uses the deployed origin. The adapter
+also supports `registerRemote` for rclone-based connections and server-managed
+OAuth brokering.
+
+## FFI method names
+
+`syncter call --list` prints every engine method that `syncter call <method>`
+accepts. The list covers repository methods (`Rclone*`, `Restic*`, `Sync*`), the
+account (`Account*`), key store (`KeyStore*`), Files (`Files*`), and drive (`Drive*`)
+groups, plus the vault and WebDAV methods.
+
+Methods that open a backup take its ID (`...ByBackup`), not its restic password, so
+the app and the CLI never hold a backup's password. The old password vault conversion
+(`VaultConvertPasswordVault`) stays until the first public release, so vaults made
+before the account keys can still be opened.

@@ -1,0 +1,75 @@
+---
+title: Recover files
+description: Restore a version, a folder, or a single file from a backup.
+---
+
+Recovery reads from the backup location you pick. It does not change the
+backup. For a safe first try, turn on **Dry run** in the advanced options, or
+keep **Recover into a new subfolder** on in the confirmation sheet.
+
+## Recover a version
+
+1. Open **Backup** and choose the backup you want to recover from.
+2. Choose **Recover** (or open a version in **Files**).
+3. Under **Choose a version**, pick a version from the newest-first list. Times
+   are shown in your local time zone.
+4. Under **Recover into**, choose a destination folder with the picker
+   (**Choose**, then **Change**). On the web build with a direct browser
+   restore, the row is **Recovery folder** with **Choose**, **Change**, and
+   **Clear selection**.
+5. Open **Advanced options** to pick **If a file already exists** behaviour:
+   - **Overwrite if changed** (default)
+   - **Overwrite if newer**
+   - **Always overwrite**
+   - **Never overwrite**
+6. Other advanced options:
+   - **Dry run** — report what would change without writing files.
+   - **Preserve sparse files** — restore sparse files efficiently.
+   - **Delete files not in this version** — removes extra files in the
+     destination. Use only inside a dedicated recovery folder; this cannot be
+     undone.
+7. Choose **Review recovery**. The **Recover this backup?** sheet shows the
+   destination and a **Recover into a new subfolder** toggle (on by default),
+   then choose **Recover** (or **Recover anyway** / **Recover and delete** when
+   the destination can overwrite or remove files). Choose **Not now** to go
+   back.
+
+While a restore runs you can pause and resume it. A paused restore keeps the
+files already written and continues with the rest; a paused job also resumes
+automatically the next time you open Syncter. **Cancel** drops the job: it
+stops gracefully, removes the job, and does not resume.
+
+When it finishes Syncter shows **Recovery completed**. A dry run shows
+**Recovery dry run** and the toast **Dry run completed. No files were
+written.** You can also choose **Export this version instead** with **Export**
+where native ZIP export is available.
+
+Restoring a whole backup from a workspace may need an admin's approval first. The
+screen says **Ask an admin to approve this restore.** See
+[Workspaces](/docs/consumer/workspaces#restore-approval).
+
+## Recover a single file or folder
+
+Open a version in **Files** (or from the version browser). Select files to
+**Download** them, or open a file's item menu and choose **Recover file**
+(folders offer **Recover this version**). Syncter can put the restored copy
+**Next to the current file**, **Replace the current file**, or in **Choose a folder**;
+see [Files browser](/docs/consumer/files-browser#restore-a-file-or-folder). On standalone web, recovery uses
+browser-safe downloads and **Download this version**; if a version cannot be
+restored directly, Syncter explains why and offers **Export this version
+instead** with **Export**.
+
+## What if recovery fails?
+
+- **No versions yet** — the backup location is empty or has not been backed up
+  yet. Run a backup first.
+- **This folder is empty** or **No files match** — the version has no matching
+  files; clear the filter or pick another version.
+- A failed restore shows **Recovery failed** with **Try again**. Check that the
+  storage is reachable and that you have free space at the destination.
+
+<Callout kind="note" title="Overwrite rules are explicit.">
+**Overwrite if changed** is the default. Choose **Never overwrite** to keep
+existing files at the destination, or turn on **Dry run** to see what would
+change before writing anything.
+</Callout>

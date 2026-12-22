@@ -1,0 +1,152 @@
+---
+title: Workspaces
+description: Share backups with a team. Members and invites, roles, policies, restore approval, company sign-in, the audit log, and leaving a workspace.
+---
+
+A workspace is a separate space for a team. It has its own backups, storage,
+members, and policies. Your personal backups stay in **Personal**.
+
+Switch spaces from the space switcher, **Switch space**. Create a workspace with
+**New workspace**: enter a **Workspace name**, then choose **Create workspace**.
+You can invite people after you create it.
+
+A workspace offers only its own storage. **This device** and **Connect an
+existing backup** are not offered inside a workspace; use **Cloud or remote
+storage** for team backups.
+
+**Settings → Space** lists your spaces. Its **Members** row opens people and invites,
+and its **Workspace** row opens the workspace page. The workspace page has these
+sections: **Members**, **Roles**, **Policies**, **Restore requests**, **Audit log**,
+**Always-on team device**, and **Hand over ownership**.
+
+## Members and invites
+
+Open **Settings → Space → Members**. Invite someone in one of two ways:
+
+- **Invite by email.** Enter an email address and choose **Send invite**. The
+  invite expires after 7 days. If the email can't be sent, choose **Copy invite
+  link** and send the link yourself.
+- **Invite link.** Turn on **Invite link**, then choose **Copy link** to share it.
+  People can join with the link while it is on.
+
+A person who opens an invite signs in or creates an account, then joins. Until an
+admin hands over the team key, they see **Waiting for your team**. If an admin
+must approve new members, they see **Waiting for approval** instead. Pending
+people appear under **Pending approvals**, where you choose **Approve** or
+**Decline**.
+
+To remove a member, open their row and choose **Remove member**. The member loses
+access to the workspace's backups on their devices. Syncter replaces the team
+keys and removes the old keys from the backups. Members can't remove themselves
+from the list; they leave from the workspace page.
+
+## Roles
+
+Each member has one role. Choose **Role** on a member's row to change it.
+
+| Role | What it can do |
+|---|---|
+| **Owner** | Everything, including deleting the workspace and handing over ownership. |
+| **Admin** | Everything except deleting the workspace and handing over ownership. |
+| **Member** | Create and restore backups, and delete versions of backups they created. |
+| **Restore only** | Browse and restore backups. |
+
+You can also make a custom role under **Roles → New role**. A custom role has a
+**Role name** and grants any of these permissions: **Create backup**, **Delete
+versions**, **Delete versions of own backups**, **Restore**, **Share**, and
+**Manage members**. People keep their access until you change their role.
+
+## Policies
+
+Open **Policies** on the workspace page to set how the workspace works. The
+policies include:
+
+- **Restore approval.** Require approval for whole-backup restores and bulk
+  downloads. **Who approves** picks the approvers. **Approval lasts** sets how
+  long an approval can be used: **One use**, **24 hours**, **7 days**, or
+  **Unlimited**. See [Restore approval](#restore-approval).
+- **Admin approves devices** and **Require 2FA**. Members must have two-step
+  verification on to join.
+- **Device limit**, **Sign-in length**, and **Retention lock**.
+- **Sharing limits**. Choose **None**, **No public links**, or **Inside only**.
+- **Who can delete**. Choose **Owner**, **Admins**, or **Per role**.
+- **Allowed storage** and **Team keys**. **Team keys** sets how new members get the
+  team key: **Trust company sign-in**, **Admin-signed invites**, or **Admin approval**.
+- **Domain auto-join**. Choose **Off**, **Approve once** (an admin approves each
+  person once), or **Automatic** (company sign-in vouches for each join).
+- **OpenID Connect and domains**. Company sign-in. See
+  [Company sign-in and domains](#company-sign-in-and-domains).
+
+## Restore approval
+
+When restore approval is on, a member who wants a whole-backup restore or a bulk
+download sends a request. An approver sees it under **Restore requests** and
+chooses **Approve** or **Decline**. Copying items out of a team backup also asks
+for approval, and the request reads **Ask an admin to approve copying these items
+out.**
+
+An approval lasts as long as its **Approval lasts** setting allows. The restore
+then starts. If an approval expires before use, the screen says **This approval has
+expired. Ask for approval again.**
+
+If the policy needs approval and no approver is left, restores stop. The screen
+says **Nobody can approve restores in this workspace right now.** Choose an approver
+under **Who approves**.
+
+Syncter checks approval in its apps and the command line. The approval is not
+enforced by the encryption: a changed app or a direct engine call can skip it. Only
+the apps and the `syncter` commands check it.
+
+## Company sign-in and domains
+
+Company sign-in lets members sign in with your company's identity provider. Open
+**Settings → Members → Policies → OpenID Connect and domains**.
+
+1. Enter the **Issuer URL**, the **Client ID**, and the **Client secret** from your
+   OpenID Connect provider. The **Provider** row names it from the issuer: **Okta**,
+   **Auth0**, **Entra ID**, **Google Workspace**, or the host of any other provider.
+   Copy the **Redirect URI** into your provider.
+2. Save. Enter a **Domain**, such as `company.com`. After you save, the DNS record for
+   the domain and **Check** show under the **Domain** field. Add the TXT record at
+   your DNS provider, then choose **Check**. DNS changes can take a while.
+3. Turn on **Require company sign-in** when members must use it only. Until then,
+   **Email sign-in is on**.
+
+When you require company sign-in, email sign-up and **Forgot password** are blocked
+for emails on your verified domains. If a domain's TXT record disappears, the domain
+stays verified through 3 failed daily checks, then it is unverified. Removing the last
+verified domain keeps the setting, but it has no effect.
+
+Company sign-in is enough: Syncter does not ask for its own two-step code after it.
+
+## Team storage and backups
+
+A workspace backup uses the storage the workspace adds under **Cloud or remote
+storage**. Members with a role that can create backups can add storage. Each storage
+login belongs to one space, and a workspace backup uses only its own workspace's
+logins.
+
+The desktop drive does not show workspace backups.
+
+## Always-on team device
+
+Some team members need the team keys even when no admin is at a computer. Set up an
+always-on team device on a server. Sign in on the server with an admin account, start
+`syncter daemon`, then tap the number shown on the new device. The daemon hands out
+team keys while it runs. Choose **Copy** to copy the setup command.
+
+## Audit log
+
+The audit log shows who did what in the workspace: backups, restores, files, members,
+and settings. Only admins can read it. Search people, backups, or files, and filter
+by **What** and **When**. The server stores the entries encrypted.
+
+## Leaving a workspace
+
+Choose **Leave workspace** on the workspace page. You lose access to its backups on
+this device. If you own the workspace, hand over ownership first, with **Hand over
+ownership**, then leave. The workspace page says **Hand over before you leave or
+delete.**
+
+To delete a workspace, the owner chooses **Delete workspace**. The screen says **Its
+members and invites are removed. This cannot be undone.**

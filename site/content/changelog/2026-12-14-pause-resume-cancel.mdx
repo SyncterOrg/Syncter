@@ -1,0 +1,31 @@
+---
+title: "Pre-release 1.0.0: pause, resume and cancel"
+date: "2026-12-14"
+category: "Releases"
+summary: "Backups, restores and downloads can now be paused, resumed or cancelled. A cancelled backup keeps its uploaded data for the next run."
+art: "paused"
+---
+
+This entry covers the 1.0.0 pre-release work in the repository. It is not a public release yet.
+
+## Real pause and resume
+
+Backups, restores and downloads now have a real pause action. A paused job continues when you tap Resume, and it resumes automatically on the next app launch. Folder sync and maintenance keep Cancel instead.
+
+<Callout kind="note" title="Cancel is not pause">
+Cancelling stops a job gracefully and removes it. It does not resume later. For backups, data already uploaded stays in the repository and is reused by the next backup.
+</Callout>
+
+## From the command line
+
+The `syncter` CLI follows the same rules:
+
+```bash
+syncter jobs pause <id>
+syncter jobs resume <id>
+syncter jobs cancel <id>
+```
+
+## Safer restores
+
+A paused restore keeps the files already written and continues with the rest of the selection. Restores, downloads and maintenance also gained a working Cancel action.

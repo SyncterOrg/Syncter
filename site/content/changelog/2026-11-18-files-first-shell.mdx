@@ -1,0 +1,23 @@
+---
+title: "A Files-first three-tab shell"
+date: "2026-11-18"
+category: "Engineering"
+summary: "The app moves to a Files, Backup and Settings shell with per-tab navigation, refreshed repository indexing and browser sync through the platform bridge."
+---
+
+Navigation is now built around three tabs: Files, Backup and Settings. Each tab keeps its own navigation stack, so switching tabs does not lose your place.
+
+## Files first
+
+Opening the app now lands on your files and versions. Repository browsing shows versions by date, and the tab bar has labelled icons for each destination.
+
+## Reliability fixes
+
+- The repository index refreshes under a lock.
+- Setup refreshes repositories when it completes.
+- Sync calls on the web go through the platform bridge.
+- The end-to-end journey follows the new tab shell on macOS, Linux and Android.
+
+## Why three tabs
+
+Backups, restores and settings are related but distinct jobs. Splitting them reduces nesting and makes the primary actions visible at a glance.

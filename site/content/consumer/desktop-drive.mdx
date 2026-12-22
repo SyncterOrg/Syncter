@@ -1,0 +1,57 @@
+---
+title: Desktop drive
+description: Show Syncter as a drive in Finder, Windows Explorer, or a Linux file manager, to browse your connections, folder pairs, and backups.
+---
+
+The desktop drive shows Syncter's places as a drive on your computer. You can open
+them in Finder, Windows Explorer, or a Linux file manager, without the app. It is
+available on macOS, Windows, and Linux. It is not available on the web or on phones.
+
+## Turn it on
+
+Open **Settings → Drive** and turn on **Show Syncter as a drive**. The row then
+reads **On. Stays up while Syncter runs.** Turn it off to remove the drive. The row
+then reads **Off. Turn on to open Syncter places in Finder or Explorer.**
+
+When the drive is on, the section shows **Open in Finder**, **Open in Explorer**, or
+**Open in file manager**, depending on your system.
+
+Only this computer can reach the drive. On Linux, the **Address** row shows an
+address that contains the drive's password. Anyone who has it can open the drive
+until you turn the drive off, so choose **Copy** only where you need it.
+
+## What it shows
+
+The drive has three folders, under **In the drive**:
+
+- **Connections** (**Your storage connections**). Each storage connection's folder.
+- **Sync pairs** (**Your folder pairs**). Each folder pair.
+- **Backups**. Each backup as a read-only folder. A backup has one dated folder per
+  snapshot, plus **Latest**, which holds the newest snapshot.
+
+The drive does not show workspace backups, or a backup whose settings can't be read.
+
+The backup folders are read-only. You can copy files out of them, but you can't
+change the backup from the drive.
+
+## The drive name
+
+The drive is called **Syncter** by default. Choose **Drive name** to rename it.
+The new name shows the next time the drive starts. The name can't be **Connections**,
+**Sync pairs**, or **Backups**, and it can't contain control characters.
+
+## Windows file size limit
+
+Windows limits files on a network drive to 50 MB by default. A bigger file shows
+**This file is over 50 MB.** and says to open it in Syncter instead.
+
+To raise the limit, choose **Fix the limit** in Settings. Syncter raises it to 4 GB
+and shows **Limit raised to 4 GB**. Changing the limit needs an administrator. If
+Windows doesn't change it, the screen says **Windows didn't change the limit. Open
+files in Syncter instead.**
+
+## Linux
+
+On GNOME and KDE, Syncter adds an entry to the file manager's places list, named
+after the drive, so GNOME Files and Dolphin show it. On other desktops, the address
+is the only way in: copy the address into your file manager.

@@ -1,0 +1,21 @@
+---
+title: "The syncter CLI signs in to accounts"
+date: "2026-12-22"
+category: "Engineering"
+summary: "New commands for accounts, backups from other devices, Files and workspaces. The local vault opens with a device key, so the CLI asks for no vault password."
+art: "sync"
+---
+
+The `syncter` command line now controls everything the app does with an account, from the same engine.
+
+## Account and workspace commands
+
+`syncter account` signs this computer in and manages devices, passwords, two-step sign-in, passkeys, alerts and account deletion. `syncter backups` lists your backups, including those on other devices. `syncter workspace` manages members, roles, policies, invites, restore requests and the audit log.
+
+## Files and approvals
+
+`syncter files` lists versions, files kept on this device and the name index. `syncter restore` and `syncter dump` ask for an admin's approval when a workspace requires it, and a dry run never asks.
+
+## Vault
+
+The local vault opens with this computer's device key, so the CLI asks for no vault password. `syncter vault init` prints the recovery key once.

@@ -1,0 +1,3357 @@
+---
+title: CLI reference
+description: The syncter command-line tool, generated from its --help output.
+---
+
+`syncter` is the command-line tool built from the same Go engine as the app. It
+uses the app's repositories and its encrypted vault.
+
+Where the binary lives:
+
+- **macOS:** `Syncter.app/Contents/Helpers/syncter`
+- **Linux:** `<bundle>/bin/syncter`
+- **Windows:** `<install directory>\bin\syncter.exe`
+
+Run `syncter install` to link it into a PATH directory (macOS/Linux). Build it
+alone with `cd go && go build -o syncter ./cmd/syncter`.
+
+The CLI opens the local vault with this computer's device key, so it asks for no
+vault password. Account commands ask for a password on the terminal without echo, or
+read it from stdin with `--password-stdin`. `syncter vault init` prints the recovery
+key once, and no other command prints a key. `SYNCTER_VAULT_PASSWORD` and
+`--vault-password-file` only convert a vault made with a password.
+
+This page is generated from the current `--help` output by
+`site/scripts/generate_cli_docs.sh`. Run the script again after changing flags
+or subcommands. Everything below the marker is replaced by the script; the
+text above stays hand-written.
+
+{/* cli:generated:start */}
+
+## syncter
+
+````text
+Control Syncter backups from the terminal
+
+Usage:
+  syncter [command]
+
+Available Commands:
+  account     Sign this computer in to a Syncter account and manage it
+  backup      Create a snapshot of the given paths
+  backups     List the backups in your account, including other devices'
+  call        Call an engine method directly
+  check       Verify repository consistency
+  completion  Generate the autocompletion script for the specified shell
+  connection  Inspect cloud connections
+  daemon      Run scheduled backups and folder syncs without the app
+  diff        Compare two snapshots
+  dump        Extract one file from a snapshot
+  files       Backup versions, files kept on this device, and the name index
+  forget      Remove snapshots, by id or by keep-policy
+  help        Help about any command
+  install     Link the syncter binary into a PATH directory
+  jobs        List, pause, resume and cancel scheduled backup jobs
+  key         Manage repository password keys
+  ls          List a directory inside a snapshot
+  pair        Inspect and run folder sync pairs
+  policy      Show or change a repository's backup policy
+  prefs       Read and change app preferences
+  prune       Reclaim unused space in the repository
+  repair      Repair the repository index or snapshots
+  repo        List and inspect repositories
+  restore     Restore a snapshot into a directory
+  snapshots   List snapshots of the selected repository
+  stats       Show repository statistics
+  status      Show local Syncter status
+  unlock      Remove stale locks from the repository
+  vault       Inspect and manage the encrypted vault
+  version     Print the syncter version
+  workspace   Manage workspaces: members, roles, policies, invites, restores and the audit log
+
+Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+  -h, --help                         help for syncter
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter [command] --help" for more information about a command.
+````
+
+## syncter account
+
+````text
+Sign this computer in to a Syncter account so 'syncter daemon --headless'
+can keep the account session fresh and hand out keys to the account's other
+devices. Passwords are asked for on the terminal without echo, or read from
+stdin with --password-stdin. No command prints a key.
+
+Usage:
+  syncter account [command]
+
+Available Commands:
+  alerts      Security alerts for this account
+  approvals   Requests from other devices that wait for an answer here
+  delete      Delete your Syncter account and its keys
+  devices     List or sign out this account's devices
+  not-me      Answer "This wasn't me" for a key handover alert
+  passkeys    Passkeys and security keys on the account (adding one needs a phone, computer or browser)
+  password    Manage this account's password
+  sign-in     Sign this computer in to a Syncter account
+  sign-out    Sign this computer out of its Syncter account
+  status      Show the account this computer is signed in to
+  two-step    Show and change the second steps for signing in
+
+Flags:
+  -h, --help   help for account
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account [command] --help" for more information about a command.
+````
+
+### syncter account alerts
+
+````text
+Security alerts for this account
+
+Usage:
+  syncter account alerts [command]
+
+Available Commands:
+  list        List security alerts (the ones this computer did not cause)
+  read        Mark alerts read on this computer (no ids: every listed alert)
+
+Flags:
+  -h, --help   help for alerts
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account alerts [command] --help" for more information about a command.
+````
+
+### syncter account alerts list
+
+````text
+List security alerts (the ones this computer did not cause)
+
+Usage:
+  syncter account alerts list [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account alerts read
+
+````text
+Mark alerts read on this computer (no ids: every listed alert)
+
+Usage:
+  syncter account alerts read [alert-id...] [flags]
+
+Flags:
+  -h, --help   help for read
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account approvals
+
+````text
+Requests from other devices that wait for an answer here
+
+Usage:
+  syncter account approvals [command]
+
+Available Commands:
+  answer      Answer a request with the number shown on the new device, or --not-me
+  list        List the requests waiting for an answer
+
+Flags:
+  -h, --help   help for approvals
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account approvals [command] --help" for more information about a command.
+````
+
+### syncter account approvals answer
+
+````text
+Answer a request with the number shown on the new device, or --not-me
+
+Usage:
+  syncter account approvals answer <id> [number] [flags]
+
+Flags:
+  -h, --help     help for answer
+      --not-me   answer that the request is not this person's
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account approvals list
+
+````text
+List the requests waiting for an answer
+
+Usage:
+  syncter account approvals list [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account delete
+
+````text
+Delete your account and its keys at once. There is no undo.
+
+The review shows the workspaces you own (hand them over first), the storages
+with your backups, and the backups on other devices. --delete-backups also
+deletes the backups' data at storage; if one cannot be deleted, the account is
+kept. You are asked to type the account's email; --yes skips the question for
+scripts.
+
+Usage:
+  syncter account delete [--delete-backups] [--yes] [flags]
+
+Flags:
+      --delete-backups   also delete the backups' data at storage (not for team backups)
+  -h, --help             help for delete
+      --yes              skip the email question (for scripts)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account devices
+
+````text
+List or sign out this account's devices
+
+Usage:
+  syncter account devices [command]
+
+Available Commands:
+  list        List this account's devices
+  sign-out    Sign another device of this account out
+
+Flags:
+  -h, --help   help for devices
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account devices [command] --help" for more information about a command.
+````
+
+### syncter account devices list
+
+````text
+List this account's devices
+
+Usage:
+  syncter account devices list [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account devices sign-out
+
+````text
+Sign another device out. It is wiped the next time it connects. Its keys
+are removed from the account. Use sign-out for this computer instead.
+
+Usage:
+  syncter account devices sign-out <device-id> [flags]
+
+Flags:
+  -h, --help   help for sign-out
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account not-me
+
+````text
+Answer "This wasn't me" for a key handover alert. The device that received the
+keys is signed out. The id is the refId of the alert, shown by 'account alerts list'.
+
+Usage:
+  syncter account not-me <handover-id> [flags]
+
+Flags:
+  -h, --help   help for not-me
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account passkeys
+
+````text
+Passkeys and security keys on the account (adding one needs a phone, computer or browser)
+
+Usage:
+  syncter account passkeys [command]
+
+Available Commands:
+  list        List passkeys and security keys
+  remove      Remove a passkey or security key
+  rename      Rename a passkey or security key
+
+Flags:
+  -h, --help   help for passkeys
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account passkeys [command] --help" for more information about a command.
+````
+
+### syncter account passkeys list
+
+````text
+List passkeys and security keys
+
+Usage:
+  syncter account passkeys list [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account passkeys remove
+
+````text
+Remove a passkey or security key
+
+Usage:
+  syncter account passkeys remove <id> [flags]
+
+Flags:
+  -h, --help   help for remove
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account passkeys rename
+
+````text
+Rename a passkey or security key
+
+Usage:
+  syncter account passkeys rename <id> <name> [flags]
+
+Flags:
+  -h, --help   help for rename
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account password
+
+````text
+Manage this account's password
+
+Usage:
+  syncter account password [command]
+
+Available Commands:
+  change           Change this account's password
+  set-after-not-me Set a new password after This wasn't me, within 15 minutes
+
+Flags:
+  -h, --help   help for password
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account password [command] --help" for more information about a command.
+````
+
+### syncter account password change
+
+````text
+Change the account password. The current and the new password are asked for
+on the terminal without echo, or read from stdin (current first, then new) with
+--password-stdin. Other devices stay signed in.
+
+Usage:
+  syncter account password change [flags]
+
+Flags:
+  -h, --help             help for change
+      --password-stdin   read the current and the new password from stdin, one per line
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account password set-after-not-me
+
+````text
+Set a new password on the device that answered "This wasn't me" for a key
+handover. No current password is asked for: the reset replaced it. The window is
+15 minutes and works once. The new password is asked for on the terminal without
+echo, or read from stdin with --password-stdin. Nothing is printed but the result.
+
+Usage:
+  syncter account password set-after-not-me [flags]
+
+Flags:
+  -h, --help             help for set-after-not-me
+      --password-stdin   read the new password from stdin, one line
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account sign-in
+
+````text
+Sign this computer in to a Syncter account
+
+Usage:
+  syncter account sign-in [flags]
+
+Flags:
+      --code-stdin           read the second-step code from stdin after the password line
+      --company              sign in through the browser with your company account (needs --email)
+      --device-name string   name for this computer in the account's device list (default: this computer's host name)
+      --email string         account email
+  -h, --help                 help for sign-in
+      --no-browser           show the sign-in address to open on any computer (with --with or --company)
+      --password-stdin       read the password from stdin instead of the terminal
+      --server string        Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
+      --two-step string      second step to use: app, email, device or backup-code (default: the first one offered)
+      --with string          sign in through the browser with google, apple, microsoft or github
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account sign-out
+
+````text
+Sign this computer out. Its account keys are removed from this computer.
+Backup access keys and storage logins are not replaced.
+
+Usage:
+  syncter account sign-out [flags]
+
+Flags:
+  -h, --help   help for sign-out
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account status
+
+````text
+Show the account this computer is signed in to
+
+Usage:
+  syncter account status [flags]
+
+Flags:
+  -h, --help   help for status
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account two-step
+
+````text
+Show and change the second steps for signing in
+
+Usage:
+  syncter account two-step [command]
+
+Available Commands:
+  app          Turn the authenticator app step on or off
+  backup-codes Make new backup codes; the old ones stop working
+  device       Turn tap on another device on or off
+  email        Turn the email code step on or off
+  status       Show which second steps are on
+
+Flags:
+  -h, --help   help for two-step
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account two-step [command] --help" for more information about a command.
+````
+
+### syncter account two-step app
+
+````text
+Turn the authenticator app step on or off
+
+Usage:
+  syncter account two-step app [command]
+
+Available Commands:
+  off         Turn the authenticator app step off
+  on          Set up an authenticator app
+
+Flags:
+  -h, --help   help for app
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account two-step app [command] --help" for more information about a command.
+````
+
+### syncter account two-step backup-codes
+
+````text
+Make new backup codes; the old ones stop working
+
+Usage:
+  syncter account two-step backup-codes [flags]
+
+Flags:
+  -h, --help   help for backup-codes
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter account two-step device
+
+````text
+Turn tap on another device on or off
+
+Usage:
+  syncter account two-step device [command]
+
+Available Commands:
+  off         Turn tap on another device off
+  on          Turn tap on another device on
+
+Flags:
+  -h, --help   help for device
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account two-step device [command] --help" for more information about a command.
+````
+
+### syncter account two-step email
+
+````text
+Turn the email code step on or off
+
+Usage:
+  syncter account two-step email [command]
+
+Available Commands:
+  off         Turn the email code step off
+  on          Turn the email code step on
+  send        Email a code, for turning off a step with it
+
+Flags:
+  -h, --help   help for email
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter account two-step email [command] --help" for more information about a command.
+````
+
+### syncter account two-step status
+
+````text
+Show which second steps are on
+
+Usage:
+  syncter account two-step status [flags]
+
+Flags:
+  -h, --help   help for status
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter backup
+
+````text
+Create a snapshot of the given paths.
+
+Saved Never back up rules always apply; --exclude-path and --exclude-pattern add to this run only. .syncterignore files are always followed. .gitignore and .stignore files are followed only when a saved answer or --follow-gitignore/--follow-stignore enables them.
+
+Usage:
+  syncter backup [paths...] [flags]
+
+Flags:
+      --compression string            compression mode: auto, off or max
+      --dry-run                       show what would be backed up
+      --exclude stringArray           exclude pattern (repeatable)
+      --exclude-path stringArray      exclude a file or folder path (repeatable; adds to this run)
+      --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable; adds to this run)
+      --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (default: saved answer; .syncterignore is always followed)
+      --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (default: saved answer; .syncterignore is always followed)
+  -h, --help                          help for backup
+      --skip-if-unchanged             skip the snapshot when nothing changed
+      --tag stringArray               snapshot tag (repeatable)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter backups
+
+````text
+List the backups kept in your account. This computer's backups come first,
+then the backups of your other devices. Each row shows the last run. The list
+holds no keys, passwords or logins.
+
+Usage:
+  syncter backups [flags]
+
+Flags:
+  -h, --help   help for backups
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter call
+
+````text
+Call an engine method directly
+
+Usage:
+  syncter call <Method> [params] [flags]
+
+Flags:
+  -h, --help   help for call
+      --list   print all method names and exit
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter check
+
+````text
+Verify repository consistency
+
+Usage:
+  syncter check [flags]
+
+Flags:
+  -h, --help        help for check
+      --read-data   read all pack data, not only metadata
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter completion
+
+````text
+Generate the autocompletion script for syncter for the specified shell.
+See each sub-command's help for details on how to use the generated script.
+
+Usage:
+  syncter completion [command]
+
+Available Commands:
+  bash        Generate the autocompletion script for bash
+  fish        Generate the autocompletion script for fish
+  powershell  Generate the autocompletion script for powershell
+  zsh         Generate the autocompletion script for zsh
+
+Flags:
+  -h, --help   help for completion
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter completion [command] --help" for more information about a command.
+````
+
+### syncter completion bash
+
+````text
+Generate the autocompletion script for the bash shell.
+
+This script depends on the 'bash-completion' package.
+If it is not installed already, you can install it via your OS's package manager.
+
+To load completions in your current shell session:
+
+	source <(syncter completion bash)
+
+To load completions for every new session, execute once:
+
+#### Linux:
+
+	syncter completion bash > /etc/bash_completion.d/syncter
+
+#### macOS:
+
+	syncter completion bash > $(brew --prefix)/etc/bash_completion.d/syncter
+
+You will need to start a new shell for this setup to take effect.
+
+Usage:
+  syncter completion bash
+
+Flags:
+  -h, --help              help for bash
+      --no-descriptions   disable completion descriptions
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter completion fish
+
+````text
+Generate the autocompletion script for the fish shell.
+
+To load completions in your current shell session:
+
+	syncter completion fish | source
+
+To load completions for every new session, execute once:
+
+	syncter completion fish > ~/.config/fish/completions/syncter.fish
+
+You will need to start a new shell for this setup to take effect.
+
+Usage:
+  syncter completion fish [flags]
+
+Flags:
+  -h, --help              help for fish
+      --no-descriptions   disable completion descriptions
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter completion powershell
+
+````text
+Generate the autocompletion script for powershell.
+
+To load completions in your current shell session:
+
+	syncter completion powershell | Out-String | Invoke-Expression
+
+To load completions for every new session, add the output of the above command
+to your powershell profile.
+
+Usage:
+  syncter completion powershell [flags]
+
+Flags:
+  -h, --help              help for powershell
+      --no-descriptions   disable completion descriptions
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter completion zsh
+
+````text
+Generate the autocompletion script for the zsh shell.
+
+If shell completion is not already enabled in your environment you will need
+to enable it.  You can execute the following once:
+
+	echo "autoload -U compinit; compinit" >> ~/.zshrc
+
+To load completions in your current shell session:
+
+	source <(syncter completion zsh)
+
+To load completions for every new session, execute once:
+
+#### Linux:
+
+	syncter completion zsh > "${fpath[1]}/_syncter"
+
+#### macOS:
+
+	syncter completion zsh > $(brew --prefix)/share/zsh/site-functions/_syncter
+
+You will need to start a new shell for this setup to take effect.
+
+Usage:
+  syncter completion zsh [flags]
+
+Flags:
+  -h, --help              help for zsh
+      --no-descriptions   disable completion descriptions
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter connection
+
+````text
+Inspect cloud connections
+
+Usage:
+  syncter connection [command]
+
+Available Commands:
+  list        List cloud connections
+
+Flags:
+  -h, --help   help for connection
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter connection [command] --help" for more information about a command.
+````
+
+### syncter connection list
+
+````text
+List cloud connections
+
+Usage:
+  syncter connection list [flags]
+
+Aliases:
+  list, ls
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter daemon
+
+````text
+Start the Syncter app hidden, or run scheduled backups and folder syncs headlessly.
+
+With the desktop app installed, 'syncter daemon' starts it hidden in the menu
+bar/notification area and exits; the app runs the schedules. Use
+'syncter daemon --headless' on computers without the app or without a display.
+Only one process runs schedules: the daemon waits while the Syncter app holds
+the scheduler lock, and the app leaves schedules to a running daemon.
+The vault opens with this device's key. A vault made with a password converts
+once: the password comes from SYNCTER_VAULT_PASSWORD, --vault-password-file or a
+prompt, and is ignored after that.
+
+Usage:
+  syncter daemon [flags]
+
+Flags:
+      --headless                 run without the app (servers, SSH, or no desktop app installed)
+  -h, --help                     help for daemon
+      --interval duration        how often to check for due work (default 1m0s)
+      --once                     run due work once and exit (for cron or systemd timers)
+      --sync-interval duration   how often to run due folder syncs (default 15m0s)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter diff
+
+````text
+Compare two snapshots
+
+Usage:
+  syncter diff <snapshot> <snapshot> [flags]
+
+Flags:
+  -h, --help   help for diff
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter dump
+
+````text
+Extract one file from a snapshot
+
+Usage:
+  syncter dump <snapshot> <path-in-snapshot> [flags]
+
+Flags:
+      --approval string   approved restore request ID, required for a workspace backup that needs approval
+      --force             overwrite an existing destination
+  -h, --help              help for dump
+      --out string        destination file, "-" for stdout (default: the file's base name)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter files
+
+````text
+Backup versions, files kept on this device and the opt-in name index of
+the Files browser. Locations are the IDs the app uses: a connection path is
+conn:<token>/<path>, a backup item is snap:<repo>/<snapshot>/<path>.
+
+Usage:
+  syncter files [command]
+
+Available Commands:
+  index       Turn the name index on or off for a connection or backup repository, or rebuild it
+  pin         Keep a connection file or folder on this device
+  pins        List the files and folders kept on this device
+  search      Find names in the places that have the name index on
+  unpin       Stop keeping a file or folder on this device and remove the copy
+  versions    List every backup snapshot in which an item exists, newest first
+
+Flags:
+  -h, --help   help for files
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter files [command] --help" for more information about a command.
+````
+
+### syncter files index
+
+````text
+Turn the name index on or off for a connection or backup repository, or rebuild it
+
+Usage:
+  syncter files index [command]
+
+Available Commands:
+  off         Turn the name index off and remove its names
+  on          Turn the name index on and build it
+  rebuild     Build the name index again
+
+Flags:
+  -h, --help   help for index
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter files index [command] --help" for more information about a command.
+````
+
+### syncter files index off
+
+````text
+Turn the name index off and remove its names
+
+Usage:
+  syncter files index off <place> [flags]
+
+Flags:
+  -h, --help   help for off
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter files index on
+
+````text
+Turn the name index on and build it
+
+Usage:
+  syncter files index on <place> [flags]
+
+Flags:
+  -h, --help   help for on
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter files index rebuild
+
+````text
+Build the name index again
+
+Usage:
+  syncter files index rebuild <place> [flags]
+
+Flags:
+  -h, --help   help for rebuild
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter files pin
+
+````text
+Keep a connection file or folder on this device
+
+Usage:
+  syncter files pin <connection-location> [flags]
+
+Flags:
+  -h, --help   help for pin
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter files pins
+
+````text
+List the files and folders kept on this device
+
+Usage:
+  syncter files pins [flags]
+
+Flags:
+  -h, --help   help for pins
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter files search
+
+````text
+Find names in the places that have the name index on
+
+Usage:
+  syncter files search <name> [flags]
+
+Flags:
+  -h, --help   help for search
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter files unpin
+
+````text
+Stop keeping a file or folder on this device and remove the copy
+
+Usage:
+  syncter files unpin <connection-location> [flags]
+
+Flags:
+  -h, --help   help for unpin
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter files versions
+
+````text
+List every backup snapshot in which an item exists, newest first
+
+Usage:
+  syncter files versions <snap-location> [flags]
+
+Flags:
+  -h, --help   help for versions
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter forget
+
+````text
+Remove snapshots, by id or by keep-policy
+
+Usage:
+  syncter forget [snapshot...] [flags]
+
+Flags:
+      --dry-run            show what would be forgotten
+      --group-by string    group policy snapshots by host,path,tag (default "host,path")
+  -h, --help               help for forget
+      --keep-daily int     keep N daily snapshots
+      --keep-hourly int    keep N hourly snapshots
+      --keep-last int      keep the newest N snapshots
+      --keep-monthly int   keep N monthly snapshots
+      --keep-weekly int    keep N weekly snapshots
+      --keep-yearly int    keep N yearly snapshots
+      --yes                confirm removing snapshots
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter install
+
+````text
+Link the syncter binary into a PATH directory
+
+Usage:
+  syncter install [flags]
+
+Flags:
+      --dir string   directory to link the binary into (default: a writable PATH directory)
+      --force        replace an existing file at the target
+  -h, --help         help for install
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter jobs
+
+````text
+List, pause, resume and cancel the scheduled backup jobs the app and
+'syncter daemon' share.
+
+Paused jobs resume on the next app or daemon start, or at once with
+'jobs resume'. Cancel drops the job for good; the next backup still reuses
+the data already uploaded. Whichever process runs the job (the app or the
+daemon) stops it within a few seconds.
+
+Usage:
+  syncter jobs [command]
+
+Available Commands:
+  cancel      Drop a queued, running or paused job
+  list        List recent jobs, newest first
+  pause       Pause a queued or running job (resumes on next start)
+  resume      Queue a paused, failed or dead job again
+
+Flags:
+  -h, --help   help for jobs
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter jobs [command] --help" for more information about a command.
+````
+
+### syncter jobs cancel
+
+````text
+Drop a queued, running or paused job
+
+Usage:
+  syncter jobs cancel <job> [flags]
+
+Flags:
+  -h, --help   help for cancel
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter jobs list
+
+````text
+List recent jobs, newest first
+
+Usage:
+  syncter jobs list [flags]
+
+Flags:
+  -h, --help        help for list
+      --limit int   maximum number of jobs to show (default 20)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter jobs pause
+
+````text
+Pause a queued or running job (resumes on next start)
+
+Usage:
+  syncter jobs pause [<job>|--all] [flags]
+
+Flags:
+      --all    pause every queued or running job
+  -h, --help   help for pause
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter jobs resume
+
+````text
+Queue a paused, failed or dead job again
+
+Usage:
+  syncter jobs resume <job> [flags]
+
+Flags:
+  -h, --help   help for resume
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter key
+
+````text
+Manage the repository's restic password keys.
+
+Adding a key creates an extra password that can unlock the repository; it
+adds a restic key, and the app keeps using its own key.
+
+Usage:
+  syncter key [command]
+
+Available Commands:
+  add         Add a new repository password key
+  list        List repository password keys
+  remove      Remove a repository password key
+
+Flags:
+  -h, --help   help for key
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter key [command] --help" for more information about a command.
+````
+
+### syncter key add
+
+````text
+Add a new repository password key.
+
+Adding a key adds a restic key; the app keeps using its own key.
+
+Usage:
+  syncter key add [flags]
+
+Flags:
+  -h, --help          help for add
+      --host string   hostname stored with the key
+      --user string   username stored with the key
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter key list
+
+````text
+List repository password keys
+
+Usage:
+  syncter key list [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter key remove
+
+````text
+Remove a repository password key
+
+Usage:
+  syncter key remove <id> [flags]
+
+Flags:
+  -h, --help   help for remove
+      --yes    confirm removing the key
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter ls
+
+````text
+List a directory inside a snapshot
+
+Usage:
+  syncter ls <snapshot|latest> [dir] [flags]
+
+Flags:
+  -h, --help   help for ls
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter pair
+
+````text
+Inspect and run folder sync pairs
+
+Usage:
+  syncter pair [command]
+
+Available Commands:
+  add         Create a sync pair
+  conflicts   List file conflicts of a sync pair
+  disable     Disable a sync pair
+  edit        Edit a sync pair
+  enable      Enable a sync pair
+  list        List sync pairs
+  remove      Remove a sync pair from Syncter, keeping its files
+  resolve     Keep one side of a file conflict or dismiss it
+  run         Run a sync pair now and wait for it to finish
+  runs        List recent runs of a sync pair
+  show        Show one sync pair
+
+Flags:
+  -h, --help   help for pair
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter pair [command] --help" for more information about a command.
+````
+
+### syncter pair add
+
+````text
+Create a sync pair
+
+Usage:
+  syncter pair add <name> [flags]
+
+Flags:
+      --clear-excludes                clear Never sync entries and both follow answers before applying other flags
+      --debounce int                  onChange schedule: seconds to wait for changes to settle (default 5)
+      --exclude-path stringArray      exclude a file or folder path (repeatable)
+      --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
+      --filter stringArray            rclone filter rule, e.g. "- .git/**" (repeatable)
+      --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --from string                   source: a local folder or <connection>:<path>
+  -h, --help                          help for add
+      --interval int                  interval schedule: minutes between runs (1-10080) (default 30)
+      --max-delete int                maximum number of files one run may delete (default 100)
+      --mode string                   sync mode: copy, mirror, move or twoWay (default "copy")
+      --no-source-folder              do not sync the source folder itself
+      --no-trash                      delete files instead of moving them to trash
+      --schedule string               schedule type: manual, interval or onChange (default "onChange")
+      --to string                     destination <connection>:<path> (remote only)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair conflicts
+
+````text
+List file conflicts of a sync pair
+
+Usage:
+  syncter pair conflicts <pair> [flags]
+
+Flags:
+      --all    include resolved conflicts
+  -h, --help   help for conflicts
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair disable
+
+````text
+Disable a sync pair
+
+Usage:
+  syncter pair disable <pair> [flags]
+
+Flags:
+  -h, --help   help for disable
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair edit
+
+````text
+Edit a sync pair
+
+Usage:
+  syncter pair edit <pair> [flags]
+
+Flags:
+      --clear-excludes                clear Never sync entries and both follow answers before applying other flags
+      --debounce int                  onChange schedule: seconds to wait for changes to settle (default 5)
+      --exclude-path stringArray      exclude a file or folder path (repeatable)
+      --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
+      --filter stringArray            rclone filter rule, e.g. "- .git/**" (repeatable)
+      --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --from string                   source: a local folder or <connection>:<path>
+  -h, --help                          help for edit
+      --interval int                  interval schedule: minutes between runs (1-10080) (default 30)
+      --max-delete int                maximum number of files one run may delete (default 100)
+      --mode string                   sync mode: copy, mirror, move or twoWay (default "copy")
+      --name string                   new name for the sync pair
+      --no-source-folder              do not sync the source folder itself
+      --no-trash                      delete files instead of moving them to trash
+      --schedule string               schedule type: manual, interval or onChange (default "onChange")
+      --to string                     destination <connection>:<path> (remote only)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair enable
+
+````text
+Enable a sync pair
+
+Usage:
+  syncter pair enable <pair> [flags]
+
+Flags:
+  -h, --help   help for enable
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair list
+
+````text
+List sync pairs
+
+Usage:
+  syncter pair list [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair remove
+
+````text
+Remove a sync pair from Syncter, keeping its files
+
+Usage:
+  syncter pair remove <pair> [flags]
+
+Flags:
+  -h, --help   help for remove
+      --yes    confirm the removal
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair resolve
+
+````text
+Keep one side of a file conflict or dismiss it
+
+Usage:
+  syncter pair resolve <pair> <conflict> [flags]
+
+Flags:
+      --dismiss       mark the conflict dismissed without touching files
+  -h, --help          help for resolve
+      --keep string   keep one side: local, remote or both
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair run
+
+````text
+Run a sync pair now and wait for it to finish
+
+Usage:
+  syncter pair run <pair> [flags]
+
+Flags:
+      --allow-empty-side     run once even when a folder is empty, deleting whatever the sync would delete
+      --dry-run              show what would change without changing anything
+  -h, --help                 help for run
+      --resync               two-way only: rebuild the sync state (needed for the first run)
+      --resync-mode string   two-way resync: which side wins when both differ (default "newer")
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair runs
+
+````text
+List recent runs of a sync pair
+
+Usage:
+  syncter pair runs <pair> [flags]
+
+Flags:
+  -h, --help        help for runs
+      --limit int   maximum number of runs to show (default 10)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter pair show
+
+````text
+Show one sync pair
+
+Usage:
+  syncter pair show <pair> [flags]
+
+Flags:
+  -h, --help   help for show
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter policy
+
+````text
+Show or change a repository's backup policy
+
+Usage:
+  syncter policy [command]
+
+Available Commands:
+  set         Change a repository's backup policy
+  show        Show a repository's backup policy
+
+Flags:
+  -h, --help   help for policy
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter policy [command] --help" for more information about a command.
+````
+
+### syncter policy set
+
+````text
+Change a repository's backup policy
+
+Usage:
+  syncter policy set [repo] [flags]
+
+Flags:
+      --auto-check           check repository health every week
+      --auto-cleanup         delete versions outside the keep counts
+      --battery-aware        skip backups on a low battery
+      --charging-only        wait for a charger when the battery is low
+      --debounce int         seconds to wait after changes (1-86400)
+  -h, --help                 help for set
+      --keep-daily int       daily snapshots to keep
+      --keep-hourly int      hourly snapshots to keep
+      --keep-monthly int     monthly snapshots to keep
+      --keep-weekly int      weekly snapshots to keep
+      --keep-yearly int      yearly snapshots to keep
+      --network string       network constraint: any|wifiOnly|unmeteredOnly
+      --schedule string      cron expression: @hourly, @daily or @weekly
+      --source stringArray   folder to back up; repeat to add more
+      --trigger string       when backups run: manual|scheduled|onFileChange|onAppOpen
+      --yes                  skip the confirmation
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter policy show
+
+````text
+Show a repository's backup policy
+
+Usage:
+  syncter policy show [repo] [flags]
+
+Flags:
+  -h, --help   help for show
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter prefs
+
+````text
+Read and change app preferences
+
+Usage:
+  syncter prefs [command]
+
+Available Commands:
+  get         Print one preference
+  list        List all preferences
+  set         Set a preference
+  unset       Remove a preference
+
+Flags:
+  -h, --help   help for prefs
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter prefs [command] --help" for more information about a command.
+````
+
+### syncter prefs get
+
+````text
+Print one preference
+
+Usage:
+  syncter prefs get <key> [flags]
+
+Flags:
+  -h, --help   help for get
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter prefs list
+
+````text
+List all preferences
+
+Usage:
+  syncter prefs list [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter prefs set
+
+````text
+Set a preference
+
+Usage:
+  syncter prefs set <key> <value> [flags]
+
+Flags:
+  -h, --help   help for set
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter prefs unset
+
+````text
+Remove a preference
+
+Usage:
+  syncter prefs unset <key> [flags]
+
+Flags:
+  -h, --help   help for unset
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter prune
+
+````text
+Reclaim unused space in the repository
+
+Usage:
+  syncter prune [flags]
+
+Flags:
+      --dry-run               show what pruning would do
+  -h, --help                  help for prune
+      --max-unused string     max unused space after pruning, e.g. "5%"
+      --repack-uncompressed   repack uncompressed data
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter repair
+
+````text
+Repair the repository index or snapshots
+
+Usage:
+  syncter repair [command]
+
+Available Commands:
+  index       Rebuild the repository index
+  snapshots   Repair damaged snapshots
+
+Flags:
+  -h, --help   help for repair
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter repair [command] --help" for more information about a command.
+````
+
+### syncter repair index
+
+````text
+Rebuild the repository index
+
+Usage:
+  syncter repair index [flags]
+
+Flags:
+  -h, --help             help for index
+      --read-all-packs   read all packs instead of trusting the index
+      --yes              confirm rewriting the index
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter repair snapshots
+
+````text
+Repair damaged snapshots
+
+Usage:
+  syncter repair snapshots <snapshot...> [flags]
+
+Flags:
+      --dry-run   show what repairing would change
+      --forget    forget snapshots that cannot be repaired
+  -h, --help      help for snapshots
+      --yes       confirm rewriting snapshot data
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter repo
+
+````text
+List and inspect repositories
+
+Usage:
+  syncter repo [command]
+
+Available Commands:
+  add         Add a repository to Syncter
+  edit        Edit a repository's Never back up rules
+  list        List repositories
+  remove      Remove a repository from Syncter, keeping its data
+  show        Show one repository
+
+Flags:
+  -h, --help   help for repo
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter repo [command] --help" for more information about a command.
+````
+
+### syncter repo add
+
+````text
+Add a repository to Syncter
+
+Usage:
+  syncter repo add [flags]
+
+Flags:
+      --existing               connect an existing repository (key from SYNCTER_REPO_PASSWORD)
+  -h, --help                   help for add
+      --init                   create a new repository with a generated key
+      --name string            repository name (required)
+      --path string            repository path (required)
+      --rclone-config string   path to a JSON file with the rclone remote config
+      --remote string          rclone remote name (required unless --type local)
+      --type string            repository type: local or the rclone remote type (default "local")
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter repo edit
+
+````text
+Edit a repository's Never back up rules
+
+Usage:
+  syncter repo edit <repo> [flags]
+
+Flags:
+      --clear-excludes                clear Never back up entries and both follow answers before applying other flags
+      --exclude-path stringArray      exclude a file or folder path (repeatable)
+      --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
+      --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+  -h, --help                          help for edit
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter repo list
+
+````text
+List repositories
+
+Usage:
+  syncter repo list [flags]
+
+Aliases:
+  list, ls
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter repo remove
+
+````text
+Remove a repository from Syncter, keeping its data
+
+Usage:
+  syncter repo remove <repo> [flags]
+
+Flags:
+      --forget-key   also drop the repository key from the vault
+  -h, --help         help for remove
+      --yes          confirm removing the repository
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter repo show
+
+````text
+Show one repository
+
+Usage:
+  syncter repo show <repo> [flags]
+
+Flags:
+  -h, --help   help for show
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter restore
+
+````text
+Restore a snapshot into a directory
+
+Usage:
+  syncter restore <snapshot|latest> [flags]
+
+Flags:
+      --approval string    approved restore request ID, required for a workspace backup that needs approval
+      --delete             delete files in the target that are not in the snapshot
+      --dry-run            show what would be restored
+  -h, --help               help for restore
+      --overwrite string   overwrite policy: always, if-changed, if-newer, never (default "if-changed")
+      --sparse             restore sparse files efficiently
+      --target string      directory to restore into (required)
+      --yes                confirm destructive operations
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter snapshots
+
+````text
+List snapshots of the selected repository
+
+Usage:
+  syncter snapshots [flags]
+
+Flags:
+  -h, --help   help for snapshots
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter stats
+
+````text
+Show repository statistics
+
+Usage:
+  syncter stats [flags]
+
+Flags:
+  -h, --help   help for stats
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter status
+
+````text
+Show local Syncter status
+
+Usage:
+  syncter status [flags]
+
+Flags:
+  -h, --help   help for status
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter unlock
+
+````text
+Remove stale locks from the repository
+
+Usage:
+  syncter unlock [flags]
+
+Flags:
+  -h, --help         help for unlock
+      --remove-all   also remove locks held by running operations
+      --yes          confirm removing all locks
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter vault
+
+````text
+Inspect and manage the encrypted vault
+
+Usage:
+  syncter vault [command]
+
+Available Commands:
+  check       Unlock the vault and count the stored keys
+  init        Create the vault on a machine where the app was never set up
+  passwd      Change the vault password
+  recover     Open the vault with its recovery key on a device that lost its device key
+  recovery    Manage the recovery code of a vault that still has a password
+  status      Show vault status without unlocking it
+
+Flags:
+  -h, --help   help for vault
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter vault [command] --help" for more information about a command.
+````
+
+### syncter vault check
+
+````text
+Unlock the vault and count the stored keys
+
+Usage:
+  syncter vault check [flags]
+
+Flags:
+  -h, --help   help for check
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter vault init
+
+````text
+Create the vault on a machine where the app was never set up.
+The vault has no password. This device's key opens it: the engine keeps the key in
+the macOS Keychain or Windows Credential Manager, or in a file only you can read on Linux.
+The recovery key is printed once, on stderr. Save it: it reopens the vault on another device.
+
+Usage:
+  syncter vault init [flags]
+
+Flags:
+  -h, --help   help for init
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter vault passwd
+
+````text
+Change the vault password
+
+Usage:
+  syncter vault passwd [flags]
+
+Flags:
+  -h, --help   help for passwd
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter vault recover
+
+````text
+Open the password-free vault with its recovery key, and make a new device key
+for this device. The recovery key is read from the terminal, or from stdin when
+stdin is not a terminal.
+
+Usage:
+  syncter vault recover [flags]
+
+Flags:
+  -h, --help   help for recover
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter vault recovery
+
+````text
+Manage the recovery code of a vault that still has a password
+
+Usage:
+  syncter vault recovery [command]
+
+Available Commands:
+  disable     Remove the recovery code
+  enable      Create a recovery code for the vault
+
+Flags:
+  -h, --help   help for recovery
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter vault recovery [command] --help" for more information about a command.
+````
+
+### syncter vault recovery disable
+
+````text
+Remove the recovery code
+
+Usage:
+  syncter vault recovery disable [flags]
+
+Flags:
+  -h, --help   help for disable
+      --yes    confirm removing the recovery code
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter vault recovery enable
+
+````text
+Create a recovery code for the vault
+
+Usage:
+  syncter vault recovery enable [flags]
+
+Flags:
+  -h, --help   help for enable
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter vault status
+
+````text
+Show vault status without unlocking it
+
+Usage:
+  syncter vault status [flags]
+
+Flags:
+  -h, --help   help for status
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter version
+
+````text
+Print the syncter version
+
+Usage:
+  syncter version [flags]
+
+Flags:
+  -h, --help   help for version
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+## syncter workspace
+
+````text
+Manage the workspaces this account belongs to. Ids come from 'workspace list'.
+Keys are never printed. The invite token is shown once, by 'workspace invite-link'.
+
+Usage:
+  syncter workspace [command]
+
+Available Commands:
+  accept        Join a workspace with an invite token read from stdin
+  approve       Approve a member waiting for approval
+  audit         Search the audit log (newest first)
+  create        Create a workspace; this account is its owner
+  delete        Delete a workspace (owner only)
+  domain        Email domains a workspace claims for company sign-in
+  hand-over     Hand workspace ownership to an active member (owner only)
+  invite        Invite a person by email
+  invite-link   Make an invite link (the token is shown once)
+  invites       List the pending invites
+  leave         Leave a workspace (its team key changes for the others)
+  list          List the workspaces this account belongs to
+  members       List the members of a workspace
+  policies      Show or set a workspace's policies
+  remove        Remove a member; the team key changes
+  rename        Rename a workspace
+  restore       Restore requests that need approval
+  revoke-invite Turn an invite off
+  role-delete   Delete a custom role
+  role-save     Create or change a custom role (--role-id to change one)
+  roles         List the presets and custom roles of a workspace
+  set-role      Change a member's role (a preset or a custom role id)
+  sso           Company sign-in set-up of a workspace
+  storage       Storage logins a workspace's backups use
+  sync          Run the team pass now (keys, copies, key changes)
+
+Flags:
+  -h, --help   help for workspace
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter workspace [command] --help" for more information about a command.
+````
+
+### syncter workspace accept
+
+````text
+Join a workspace. The invite token is read from stdin, one line, so it stays out of the shell history.
+
+Usage:
+  syncter workspace accept [flags]
+
+Flags:
+  -h, --help   help for accept
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace approve
+
+````text
+Approve a member waiting for approval
+
+Usage:
+  syncter workspace approve <id> <user-id> [flags]
+
+Flags:
+  -h, --help   help for approve
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace audit
+
+````text
+Search the audit log (newest first)
+
+Usage:
+  syncter workspace audit <id> [flags]
+
+Flags:
+      --before uint   only entries older than this id (from nextBefore)
+  -h, --help          help for audit
+      --kind string   restore, delete, member or other (empty: all)
+      --limit int     entries per page, 1 to 200 (default 50)
+      --text string   search text: action, backup id, actor email or file names
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace create
+
+````text
+Create a workspace; this account is its owner
+
+Usage:
+  syncter workspace create <name> [flags]
+
+Flags:
+  -h, --help   help for create
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace delete
+
+````text
+Delete a workspace (owner only)
+
+Usage:
+  syncter workspace delete <id> [flags]
+
+Flags:
+  -h, --help   help for delete
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace domain
+
+````text
+Email domains a workspace claims for company sign-in
+
+Usage:
+  syncter workspace domain [command]
+
+Available Commands:
+  add         Claim a domain and print the TXT record to publish
+  list        List the claimed domains
+  remove      Give up a claimed domain
+  verify      Check the TXT record of a claimed domain
+
+Flags:
+  -h, --help   help for domain
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter workspace domain [command] --help" for more information about a command.
+````
+
+### syncter workspace domain add
+
+````text
+Claim a domain and print the TXT record to publish
+
+Usage:
+  syncter workspace domain add <id> <domain> [flags]
+
+Flags:
+  -h, --help   help for add
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace domain list
+
+````text
+List the claimed domains
+
+Usage:
+  syncter workspace domain list <id> [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace domain remove
+
+````text
+Give up a claimed domain
+
+Usage:
+  syncter workspace domain remove <id> <domain> [flags]
+
+Flags:
+  -h, --help   help for remove
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace domain verify
+
+````text
+Check the TXT record of a claimed domain
+
+Usage:
+  syncter workspace domain verify <id> <domain> [flags]
+
+Flags:
+  -h, --help   help for verify
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace hand-over
+
+````text
+Hand workspace ownership to an active member (owner only)
+
+Usage:
+  syncter workspace hand-over <id> <user-id> [flags]
+
+Flags:
+  -h, --help   help for hand-over
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace invite
+
+````text
+Invite a person by email
+
+Usage:
+  syncter workspace invite <id> <email> [flags]
+
+Flags:
+  -h, --help          help for invite
+      --role string   role for the invite: admin, member or restore_only, or a custom role id (default "member")
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace invite-link
+
+````text
+Make an invite link (the token is shown once)
+
+Usage:
+  syncter workspace invite-link <id> [flags]
+
+Flags:
+  -h, --help          help for invite-link
+      --role string   role for the invite: owner is refused, admin, member or restore_only, or a custom role id (default "member")
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace invites
+
+````text
+List the pending invites
+
+Usage:
+  syncter workspace invites <id> [flags]
+
+Flags:
+  -h, --help   help for invites
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace leave
+
+````text
+Leave a workspace (its team key changes for the others)
+
+Usage:
+  syncter workspace leave <id> [flags]
+
+Flags:
+  -h, --help   help for leave
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace list
+
+````text
+List the workspaces this account belongs to
+
+Usage:
+  syncter workspace list [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace members
+
+````text
+List the members of a workspace
+
+Usage:
+  syncter workspace members <id> [flags]
+
+Flags:
+  -h, --help   help for members
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace policies
+
+````text
+Show or set a workspace's policies
+
+Usage:
+  syncter workspace policies [command]
+
+Available Commands:
+  set         Save the policies of a workspace from a JSON file (--file -, or stdin)
+  show        Show the policies of a workspace (admins)
+
+Flags:
+  -h, --help   help for policies
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter workspace policies [command] --help" for more information about a command.
+````
+
+### syncter workspace policies set
+
+````text
+Save the policies of a workspace from a JSON file (--file -, or stdin)
+
+Usage:
+  syncter workspace policies set <id> [flags]
+
+Flags:
+      --file string   policies JSON file, or - for stdin (default "-")
+  -h, --help          help for set
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace policies show
+
+````text
+Show the policies of a workspace (admins)
+
+Usage:
+  syncter workspace policies show <id> [flags]
+
+Flags:
+  -h, --help   help for show
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace remove
+
+````text
+Remove a member; the team key changes
+
+Usage:
+  syncter workspace remove <id> <user-id> [flags]
+
+Flags:
+  -h, --help   help for remove
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace rename
+
+````text
+Rename a workspace
+
+Usage:
+  syncter workspace rename <id> <name> [flags]
+
+Flags:
+  -h, --help   help for rename
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace restore
+
+````text
+Restore requests that need approval
+
+Usage:
+  syncter workspace restore [command]
+
+Available Commands:
+  restore-answer    Approve (--approve) or deny (--deny) a restore request
+  restore-approvers List the members who approve restores
+  restore-request   Ask the approvers for a restore, whole-backup restore, bulk download or copy out
+  restore-requests  List restore requests you can see
+  restore-status    Show one restore request
+  restore-use       Use an approved restore grant before a restore
+
+Flags:
+  -h, --help   help for restore
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter workspace restore [command] --help" for more information about a command.
+````
+
+### syncter workspace restore restore-answer
+
+````text
+Approve (--approve) or deny (--deny) a restore request
+
+Usage:
+  syncter workspace restore restore-answer <id> <request-id> [flags]
+
+Flags:
+      --approve   approve the request
+      --deny      deny the request
+  -h, --help      help for restore-answer
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace restore restore-approvers
+
+````text
+List the members who approve restores
+
+Usage:
+  syncter workspace restore restore-approvers <id> [flags]
+
+Flags:
+  -h, --help   help for restore-approvers
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace restore restore-request
+
+````text
+Ask the approvers for a restore, whole-backup restore, bulk download or copy out
+
+Usage:
+  syncter workspace restore restore-request <id> <backup-id> [flags]
+
+Flags:
+      --backup-name string   backup name the approver sees
+  -h, --help                 help for restore-request
+      --path stringArray     a path in the request (repeat for each path)
+      --scope string         restore, whole_backup, bulk_download or copy_out (default "restore")
+      --total-size int       total size in bytes
+      --version-at string    version time (RFC 3339), empty for the latest
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace restore restore-requests
+
+````text
+List restore requests you can see
+
+Usage:
+  syncter workspace restore restore-requests <id> [flags]
+
+Flags:
+  -h, --help   help for restore-requests
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace restore restore-status
+
+````text
+Show one restore request
+
+Usage:
+  syncter workspace restore restore-status <id> <request-id> [flags]
+
+Flags:
+  -h, --help   help for restore-status
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace restore restore-use
+
+````text
+Use an approved restore grant before a restore
+
+Usage:
+  syncter workspace restore restore-use <id> <request-id> [flags]
+
+Flags:
+  -h, --help   help for restore-use
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace revoke-invite
+
+````text
+Turn an invite off
+
+Usage:
+  syncter workspace revoke-invite <id> <invite-id> [flags]
+
+Flags:
+  -h, --help   help for revoke-invite
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace role-delete
+
+````text
+Delete a custom role
+
+Usage:
+  syncter workspace role-delete <id> <role-id> [flags]
+
+Flags:
+  -h, --help   help for role-delete
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace role-save
+
+````text
+Create or change a custom role (--role-id to change one)
+
+Usage:
+  syncter workspace role-save <id> <name> [flags]
+
+Flags:
+  -h, --help                 help for role-save
+      --permissions string   comma-separated permission names
+      --role-id string       id of the custom role to change (empty creates one)
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace roles
+
+````text
+List the presets and custom roles of a workspace
+
+Usage:
+  syncter workspace roles <id> [flags]
+
+Flags:
+  -h, --help   help for roles
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace set-role
+
+````text
+Change a member's role (a preset or a custom role id)
+
+Usage:
+  syncter workspace set-role <id> <user-id> <role> [flags]
+
+Flags:
+  -h, --help   help for set-role
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace sso
+
+````text
+Company sign-in set-up of a workspace
+
+Usage:
+  syncter workspace sso [command]
+
+Available Commands:
+  remove      Turn company sign-in off for a workspace
+  set         Save the company sign-in set-up
+  show        Show the company sign-in set-up
+
+Flags:
+  -h, --help   help for sso
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter workspace sso [command] --help" for more information about a command.
+````
+
+### syncter workspace sso remove
+
+````text
+Turn company sign-in off for a workspace
+
+Usage:
+  syncter workspace sso remove <id> [flags]
+
+Flags:
+  -h, --help   help for remove
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace sso set
+
+````text
+Saves the issuer and client id. The client secret is read from the terminal, or
+from the first line of stdin when stdin is not a terminal. Use --keep-secret to
+keep the stored secret when it did not change.
+
+Usage:
+  syncter workspace sso set <id> [flags]
+
+Flags:
+      --client-id string   the client id the provider gave
+  -h, --help               help for set
+      --issuer string      the provider's https issuer address
+      --keep-secret        keep the stored client secret; do not read a new one
+      --require-sign-in    members on verified domains must sign in with company sign-in
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace sso show
+
+````text
+Show the company sign-in set-up
+
+Usage:
+  syncter workspace sso show <id> [flags]
+
+Flags:
+  -h, --help   help for show
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace storage
+
+````text
+Storage logins a workspace's backups use
+
+Usage:
+  syncter workspace storage [command]
+
+Available Commands:
+  add         Add a storage login to a workspace from a JSON object on stdin
+  list        List the storage connections a workspace's backups use
+  remove      Remove a storage login that no backup uses
+
+Flags:
+  -h, --help   help for storage
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+
+Use "syncter workspace storage [command] --help" for more information about a command.
+````
+
+### syncter workspace storage add
+
+````text
+Reads the login as a JSON object of text values on stdin: the rclone config of
+the remote, for example {"type":"s3","access_key_id":"...","secret_access_key":"..."}.
+A secret is never read from a flag. The login goes to the workspace's bundle, for
+every member's device. Needs the role's permission to create backups.
+
+Usage:
+  syncter workspace storage add <id> <remote-name> [flags]
+
+Flags:
+  -h, --help   help for add
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace storage list
+
+````text
+List the storage connections a workspace's backups use
+
+Usage:
+  syncter workspace storage list <id> [flags]
+
+Flags:
+  -h, --help   help for list
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace storage remove
+
+````text
+Remove a storage login that no backup uses
+
+Usage:
+  syncter workspace storage remove <token> [flags]
+
+Flags:
+  -h, --help   help for remove
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````
+
+### syncter workspace sync
+
+````text
+Run the team pass now (keys, copies, key changes)
+
+Usage:
+  syncter workspace sync [flags]
+
+Flags:
+  -h, --help   help for sync
+
+Global Flags:
+      --data-dir string              Syncter data directory (default: the desktop app's)
+      --json                         print machine-readable JSON
+  -r, --repo string                  repository name or id
+      --vault-password-file string   read the vault password from this file (used only to convert a vault made with a password)
+````

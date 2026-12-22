@@ -1,0 +1,130 @@
+---
+title: Sync folders
+description: Copy a working folder to your storage with folder sync pairs.
+---
+
+Folder sync keeps a working folder copied to a storage destination. It is
+separate from backups: backups store versioned snapshots; folder sync copies
+the current files in a folder. Folder sync is available in the native app only;
+on the web build the section shows **Available in the native app** because it
+needs a direct FFI backend connection.
+
+## Create a sync pair
+
+1. Open **Backup** → **Sync** → **Folder sync** (or **Sync** in the Backup
+   tab).
+2. Choose **New pair**. The editor is **New sync pair**.
+3. Fill in:
+   - **Name** — a label for the pair.
+   - **Source type** — **Local folder** with **Choose**, or **Backend path**
+     with a **Source connection** and **Source path**.
+   - **Connection** and **Destination path** — where the files go. The note
+     says **A prefix in backup storage. Never the backup storage path.** A
+     destination inside the backup storage path is rejected.
+   - **Run when** — **On change + 15-minute check**, **Every N minutes** with
+     **Interval (minutes)**, or **Manual only**.
+   - **Mode** — **Copy**, **Mirror**, **Move**, or **Two-way**; see below.
+   - **Include source folder name** — keeps the source folder's name inside the
+     destination.
+   - **Keep a trash copy** — required for modes that can replace files.
+   - **Max deletes** — a safety guard for mirror; 0 means unlimited.
+   - **Never sync** — exact files or folders, or gitignore-style patterns, to
+     skip. Add entries with **Add path**, and choose whether to **Follow
+     .gitignore rules** or **Follow .stignore rules** when those files exist.
+     `.syncterignore` files are always followed; see
+     [What Syncter skips](/docs/consumer/ignore-rules).
+   - **Filters (one rclone rule per line)** — optional rclone rules.
+4. Choose **Save pair**. The pair's destination is encrypted with rclone crypt.
+   Its key is kept in this device's encrypted vault.
+
+## Modes
+
+- **Copy** is additive and never overwrites existing files.
+- **Mirror** deletes destination extras. It requires **Keep a trash copy**, and
+  **Max deletes** caps how many destination-only files a run may delete.
+- **Move** copies files to the destination and removes them from the source. It
+  requires **Keep a trash copy**.
+- **Two-way** keeps both sides in sync and requires exactly one source and one
+  destination. On the first run, the **First two-way run** sheet asks which side
+  wins files changed on both sides: **Newer wins**, **Local wins**, or **Remote
+  wins**. Later runs use the pair's conflict handling.
+
+## Skip files in a sync pair
+
+Use **Never sync** in **Edit sync pair** to leave exact paths or patterns out
+of sync. Ignored files are never deleted on either side and are not listed or
+counted in the delete review. See
+[What Syncter skips](/docs/consumer/ignore-rules) for the full rules and ignore
+files.
+
+## Run and check results
+
+Open a pair to choose **Run now** or **Dry run**, edit it with **Edit pair**,
+delete it with **Delete pair**, and see **Recent runs** and the **Conflicts**
+section. Conflicts offer **Keep local**, **Keep remote**, or **Dismiss**.
+Running pairs appear in **Sync activity**; choose **Cancel** to stop a run. Only
+one Syncter process runs a pair at a time; if another process is syncing it,
+Syncter asks you to wait for that run to finish.
+
+You can also inspect and run pairs from the CLI; see `syncter pair` in the
+[CLI reference](/docs/developer/cli).
+
+## When a run stops
+
+### A folder cannot be read or written
+
+If a whole source folder cannot be read, or the destination cannot be written,
+the pair stops before changing anything. The pair page shows a card at the top:
+**Sync stopped · Syncter can't read “`<folder>`”** with **Nothing was changed.**
+and the buttons **Choose the folder again** and **Try again**; for a write
+problem the card reads **Syncter can't write to “`<folder>`”** with **Choose
+another folder** and **Try again**. The pair's row in the list reads
+**Sync stopped · Can't read `<folder>`** in rose. A background or scheduled sync
+stopped this way posts a notification — **Sync stopped** / **Syncter can't read
+“`<folder>`”. Open Syncter to choose it again.** — only when notifications are
+allowed. With a cloud destination there is no system folder picker, so
+**Choose another folder** opens **Edit sync pair** at the destination.
+
+### Files that cannot be read
+
+Single unreadable files inside a readable folder do not stop the sync. The rest
+is synced; the run shows **N files skipped** with a list, **Try again**, and
+**Always skip these files**, which adds them to the pair's **Never sync**. A
+skipped file is never deleted on the other side.
+
+### One side becomes empty
+
+If a side becomes empty, a sync could delete or copy everything, so the pair
+stops. The amber card reads **“`<folder>`” is empty** with **Nothing was
+deleted.** (or **Nothing was copied.** for a copy that would run again) and the
+buttons **Review** and **Try again**.
+
+- **Delete side** — **Review** opens a sheet that previews the first files a
+  sync would delete, with **Delete these files** and **Keep them**. Confirming
+  runs that sync once; the protection stays on for later runs. A file counts as
+  changed since the review when its size or modified time changed: changed files
+  are kept, and the sync stops again with a new list. Anything new that would be
+  deleted is kept too.
+- **Copy side** — **Review** opens **Copy N files again?** with the first files
+  it would copy (**Show all N files** grows the list), **Copy them again**, and
+  **Keep stopped**.
+- Before either sheet, Syncter tries on its own **3 tries · 1 minute apart**.
+  While they run, the Last run line and **Sync activity** read **Waiting for
+  “`<folder>`” · try 2 of 3**, and **Cancel** stays available.
+- A **Move** pair with an empty source finishes **Up to date** with nothing to
+  move. If both sides are empty, the run also finishes **Up to date**.
+
+From the command line, `syncter pair run --allow-empty-side` runs once past the
+empty-side protection; without the flag, `pair run` stops and prints what it
+would delete or copy. See the
+[CLI reference](/docs/developer/cli).
+
+<Callout kind="note" title="Never delete when unsure.">
+If a retry cannot tell why a file is gone, Syncter keeps the other side's copy.
+It may come back on a later run.
+</Callout>
+
+<Callout kind="note" title="Folder sync is not a backup.">
+Backups keep history so you can recover an older version. Folder sync keeps a
+working folder copied to a destination; use backup versions for recovery.
+</Callout>

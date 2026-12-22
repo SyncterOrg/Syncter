@@ -1,0 +1,138 @@
+---
+title: Accounts
+description: Create an account or use Syncter without one, sign in, manage devices and your password, and delete your account.
+---
+
+A Syncter account is optional. Local backups work without one. An account lets
+your other devices open your backups, and it is needed for workspaces, sharing,
+and the web app.
+
+## Create an account or use Syncter without one
+
+On the **Welcome to Syncter** screen, choose one of:
+
+- **Create account.** Enter an **Email** and a **Password** of at least 12
+  characters. Syncter emails you a 6-digit code. Enter it under **Check your
+  email** to finish.
+- **Sign in.** Use an account you already have. See [Sign in](#sign-in).
+- **Use without an account.** Syncter keeps your backup keys on this device.
+  You can sign in later.
+
+Creating an account or using Syncter without one shows your recovery key once.
+Save it before you continue: choose **Copy** or **Save as file**, tick **I saved
+my recovery key**, and choose **Continue**. The recovery key opens your backups
+on a new device if you lose this one. Syncter can't reset it for you. See
+[Recovery key, passwords, and passkeys](/docs/consumer/password-passkey-recovery-code).
+
+When you use Syncter without an account and then sign in, Syncter moves your
+backups into the account. The screen shows **Moved 1 backup into your account.**
+or **Moved N backups into your account.**
+
+## Sign in
+
+1. Enter your **Email** and **Password**, then choose **Sign in**.
+2. If two-step verification is on, enter the code the screen asks for, or
+   approve the sign-in on another device. See
+   [Two-step sign-in](/docs/consumer/two-step-sign-in).
+3. If you forgot your password, choose **Forgot password?**. See
+   [Forgot your password or lost access](/docs/consumer/cloud-recovery).
+
+The sign-in screen also shows **Continue with Google**, **Continue with Apple**,
+**Continue with Microsoft**, and **Continue with GitHub** when the server offers
+them. A social sign-in never joins an existing account by email address. If you
+already have an account with that address, sign in the way you did before.
+
+If your workspace uses company sign-in, the screen shows **Company sign-in
+(SSO)**. Syncter opens your browser, and you sign in with your company account.
+Syncter does not ask for its own two-step code after company sign-in. See
+[Workspaces](/docs/consumer/workspaces).
+
+<Callout kind="note" title="A computer without a screen">
+`syncter account sign-in --no-browser` prints a sign-in address when no browser
+opens. Open the address on any computer, then paste the address of the last page
+back into the command line. The address alone signs nobody in.
+</Callout>
+
+## Add a device
+
+A new device asks to join your account. Choose one of these:
+
+- **Approve on your other device.** The other device shows a number. Pick the
+  same number there. Requests expire after 5 minutes.
+- **Use password.** Enter your account password.
+- **Use a passkey.** Shown where the device supports passkeys. See
+  [Passkeys and security keys](/docs/consumer/passkeys-and-security-keys).
+- **Enter recovery key.** Enter the recovery key from your account.
+
+If no other device is signed in, the screen offers the other choices instead.
+
+## Devices
+
+Open **Settings → Devices and alerts → Devices** for the devices signed in to
+your account. Each row shows **This device** for the current device, when it was
+last active, and its city when known.
+
+- **Rename.** Choose a device, then choose **Rename device**. Names use 1 to 64
+  characters.
+- **Sign out.** Choose a device and then **Sign out and wipe**. The device is
+  wiped the next time it connects. Its backup access keys are replaced: old keys
+  are removed from backups, and **Storage logins** change where the provider
+  allows. To sign out this device, choose **Sign out this device**.
+
+Backups on the signed-out device stop until it signs in again. Backups on a
+device's own disk are updated by that device at its next run.
+
+## Change your password
+
+Open **Settings → Sync across devices → Account security → Change password**.
+Enter **Current password**, then **New password** and **Repeat new password**.
+Use at least 12 characters.
+
+Other devices keep working with the new password, and your passkeys keep
+working. You get a security alert by email and in the app. Changing your
+password does not sign anyone out.
+
+## Start over
+
+Start over is the last resort. Use it only when no device, password, passkey,
+security key, or recovery key is left.
+
+Start over gives your account new keys beside the old ones. Nothing is deleted.
+Old personal backups show as locked until you find a recovery key from before
+Start over: choose **Try an old recovery key**. Workspace backups come back from
+your team.
+
+Start over sends a security alert by email and in the app.
+
+## Alerts
+
+**Settings → Devices and alerts → Alerts** lists security events for your
+account, such as a new device signing in, a password change, or new keys being
+made. If an alert is not yours, choose **This wasn't me** where the alert offers
+it.
+
+## Delete your account
+
+Open **Settings → Sync across devices → Account security → Delete account**.
+The screen says **Deletes your account and its keys at once.** and **There is no
+undo.**
+
+Before you delete:
+
+- Hand over ownership of each workspace you own. Syncter won't delete the account
+  while you own a workspace with other members.
+- Choose whether to also delete your backups at storage, with **Also delete
+  backups at storage**. Syncter deletes only the files each backup made. It never
+  deletes other files in the folder, team backups, or backups on another device's
+  own disk. If a backup can't be deleted, the account stays, so nothing is left
+  without its keys.
+- If the screen says **Some backups on this device aren't in your account yet.**,
+  connect to the internet first, so those backups reach your account.
+
+Syncter sends one email to say the account was deleted. Invites and shares sent
+to your email address are removed only when you confirmed that address.
+
+<Callout kind="warning" title="Deleting an account removes its keys.">
+Your backups at storage can't be opened after that without a key, and Syncter
+can't recover them for you.
+</Callout>

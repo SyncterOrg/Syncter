@@ -1,0 +1,24 @@
+---
+title: "The syncter CLI shares the app's vault"
+date: "2026-12-13"
+category: "Releases"
+summary: "Desktop bundles now include the syncter CLI. It reads the app's data directory and encrypted vault, and adds daemon, folder sync and maintenance commands."
+---
+
+The bundled `syncter` command-line tool is part of the 1.0.0 pre-release. It uses the shared Go engine and the app's encrypted vault.
+
+## Same engine, same vault
+
+The FFI engine moved into an importable Go package so the desktop app and the CLI call the same code. The CLI reads the app's data directory and SQLite store, and it can read and write the encrypted vault.
+
+<Callout kind="note" title="One app at a time">
+The desktop app holds an app lock, so the CLI can tell when the app is running. This keeps vault, database and schedule writes from colliding.
+</Callout>
+
+## What is included
+
+- `syncter install` links the binary into `/usr/local/bin` or `~/.local/bin`.
+- Headless daemon, folder sync and shared vault writes.
+- Maintenance, settings and vault commands.
+
+Desktop bundles ship the CLI beside the app: a helper in the macOS bundle and `bin/syncter` on Linux and Windows.

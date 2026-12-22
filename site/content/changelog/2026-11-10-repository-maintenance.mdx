@@ -1,0 +1,24 @@
+---
+title: "Repository check, repair and prune"
+date: "2026-11-10"
+category: "Guides"
+summary: "Repository maintenance covers deep checks, index rebuilds, snapshot repair, prune dry runs and lock removal from the app or CLI."
+---
+
+A backup repository needs occasional care. Syncter now exposes the maintenance actions directly, with dry runs where they make sense.
+
+## Check the repository
+
+A deep check reads all data, not just the structure. It verifies the repository can be read end to end and reports what it finds.
+
+## Repair the index
+
+If the index is damaged, Syncter can rebuild it from repository settings and repair snapshot records. Repository locks are taken during check and repair so two operations cannot fight.
+
+## Prune with a dry run
+
+Prune exposes dry-run and repack controls. Dry runs show what would be removed before anything is deleted.
+
+- List, add and remove restic repository keys.
+- Remove a stale lock or all locks after an interrupted run.
+- Deep check, index rebuild and snapshot repair.

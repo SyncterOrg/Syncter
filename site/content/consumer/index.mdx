@@ -1,0 +1,57 @@
+---
+title: Consumer docs
+description: How to use the Syncter app to back up files and recover them.
+---
+
+Syncter is an encrypted backup client for storage you already trust. You choose
+where the backups live — a folder on this device, a network share, or cloud
+storage you already use — and Syncter keeps encrypted, deduplicated versions
+there. Backup execution stays on your device. The optional Syncter account lets your
+other devices, your team, and the web app open your backups, and the Syncter sync
+service handles sign-in and keeps your account's settings and backup locations in
+step. It does not run backups or store your backed-up files.
+
+## What to read first
+
+- [Getting started](/docs/consumer/getting-started): first launch, accounts, and the
+  main screens.
+- [Set up a backup](/docs/consumer/set-up-a-backup): choose a backup location and run
+  your first backup.
+- [Recover files](/docs/consumer/recover-files): restore a version, a folder, or a
+  single file.
+- [Files browser](/docs/consumer/files-browser): browse versions, keep files on this
+  device, search, and see sync pairs.
+- [Versions](/docs/consumer/versions): inspect, compare, and clean up backup versions.
+- [Sync folders](/docs/consumer/sync-folders): keep a working folder copied to your
+  storage.
+- [Share a file](/docs/consumer/share-a-file): share encrypted files from the desktop
+  and mobile apps.
+- [Accounts](/docs/consumer/accounts): create an account or use Syncter without one,
+  sign in, manage devices, and delete your account.
+- [Two-step sign-in](/docs/consumer/two-step-sign-in): codes, a tap on another device,
+  and backup codes.
+- [Passkeys and security keys](/docs/consumer/passkeys-and-security-keys): add a passkey
+  as a second step.
+- [Recovery key, passwords, and passkeys](/docs/consumer/password-passkey-recovery-code):
+  what opens your backups, and what to do if you lose the recovery key.
+- [Forgot your password or lost access](/docs/consumer/cloud-recovery): reset your
+  password by email, and Start over.
+- [Workspaces](/docs/consumer/workspaces): share backups with a team.
+- [Desktop drive](/docs/consumer/desktop-drive): browse Syncter in Finder, Explorer, or
+  a Linux file manager.
+- [Settings](/docs/consumer/settings): recovery, account security, app lock, files,
+  appearance, and more.
+- [Troubleshooting](/docs/consumer/troubleshooting): common errors and what to try.
+
+## Where Syncter runs
+
+| Build | What you can do |
+|---|---|
+| Native desktop and mobile (macOS, Windows, Linux, iOS, Android) | Local folders and remote backup locations, filesystem backup and restore, folder sync pairs, and sharing. Store notifications are available on Android, iOS, and macOS. |
+| Standalone web | Remote backup locations only: browser-upload backups, browser-safe recovery and downloads, snapshot management, and remote maintenance. No local folders, folder sync, or notifications. Share actions show a warning that sharing works in the desktop and mobile apps. |
+| Embedded web | The browser workflow for remote backups, plus machine-local backups on the server host through the embedded local transport. No folder picker; direct filesystem restores require the native app. |
+
+<Callout kind="note" title="Local backups need no account.">
+Backups run on your device. An account is optional. It handles sign-in, settings
+sync, and backup location mirroring between devices.
+</Callout>

@@ -1,0 +1,67 @@
+---
+title: Versions
+description: Browse, compare, and clean up backup versions.
+---
+
+Each backup creates a **Version** (the app's name for a snapshot). Versions
+are stored encrypted in your backup location.
+
+## Browse versions
+
+Open a backup to see its detail screen and version list. The list is newest
+first, and you can filter with **Filter path, host or tag** and the **Host**,
+**Tag**, and **Group** filters. Each version row opens its file browser and
+offers **Compare** with the previous version. On a version group, the **Version
+actions** menu has **Version history**, and the Backup tab's **Versions**
+section header has a **Version history** action. The **Files** tab browses a
+version's contents in **Mosaic**, **List**, **Gallery**, or **Columns** layout;
+use **Columns** and **View & sort** to change the layout.
+
+## Versions in Files
+
+In **Files**, a backup's versions appear on a time strip. **Find all versions** on a
+file lists every version of that file, and deleted files show greyed out. See
+[Files browser](/docs/consumer/files-browser#versions-and-the-time-strip).
+
+## Compare two versions
+
+Choose **Compare** on a version row to open **Compare versions**. Pick the two
+versions to see which files were added, changed, or removed. If nothing
+changed, Syncter shows **No file changes**.
+
+## Manage versions
+
+Choose **Manage** on a version group to open **Manage versions**:
+
+- Select versions and choose **Delete N** to remove them from the backup. You
+  confirm **Remove N version(s)?** before removal.
+- Choose **Rewrite** to open **Exclude paths** (**One path per line**) and
+  confirm **Rewrite this version?**. Paths are removed from this version only.
+- Use the retention fields **Keep last**, **Keep daily**, **Keep weekly**,
+  **Keep monthly**, and **Keep yearly**, then choose **Dry run first** to
+  preview what would happen or **Apply policy** to apply the keep rules.
+
+Removing versions only affects the backup location's history; the files you
+backed up on your device are not touched.
+
+## Repair and maintenance
+
+In a backup's settings, the **Maintenance** section provides:
+
+- **Health check** with the **Check** action, and **Deep health check** with
+  **Deep check** to read all stored data.
+- **Clean up old versions** with the **Clean up** action. The sheet **Clean Up
+  Backup** has **Maximum unused space** (0–50%, default 5%), a **Dry run**
+  toggle that is off by default, optional reorganise toggles, and a **Clean up**
+  button (or **Preview cleanup** when dry run is on). Cleanup does not remove
+  versions.
+- **Repair damaged versions** (opens a sheet with **Dry run** and **Repair**)
+  and **Repair index** with a **Read all data** toggle.
+- **Unlock backup** to remove leftover locks; in the **Unlock backup** sheet
+  you confirm **Remove all locks** and **I understand this can interrupt other
+  devices**, then choose **Unlock**.
+- **Upgrade backup format**, which moves a legacy repository to the standard
+  restic layout, and **Copy versions to another backup**.
+
+Running maintenance jobs can be cancelled from their progress row, and
+background results show a toast when they finish.

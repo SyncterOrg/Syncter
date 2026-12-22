@@ -1,0 +1,117 @@
+---
+title: Files browser
+description: Browse your backups and folders in Files. Versions and the time strip, deleted files, restoring, keeping files on this device, search, sync pairs, and refused files.
+---
+
+**Files** shows your places side by side: folders on this device, your storage
+connections, your backups, your sync pairs, and **Transfers**. Open a backup to
+browse what it holds. You can open, preview, copy, move, rename, and share files
+from there.
+
+The web app does not browse versions, keep files on this device, or search yet.
+
+## Versions and the time strip
+
+Open a backup in Files, then open a folder inside it. On desktop, a strip of ticks
+shows one tick per version, oldest on the left. On a phone, the strip has previous and
+next arrows. Choose a tick, or use the arrows, to see the backup as it was then.
+
+- **Today** is your current file, shown as **Today · Current** when it still exists.
+- **Newer version** and **Older version** name the versions next to the one shown.
+- A version view is read-only. The screen says **Read-only. Showing the backup from**
+  and the date.
+- **Browse this version** opens that version. Files deleted since the latest backup
+  show greyed out, so you can see what was removed.
+
+To see every version of one file, open its menu and choose **Find all versions**.
+Syncter scans the versions, shows **Scanning versions…**, then lists them. If none
+exists, it shows **No versions found.**
+
+## Restore a file or folder
+
+Choose **Restore** on a version or file, then pick where the restored copy goes
+under **Restore to**:
+
+- **Next to the current file.** Offered when the file is on this device and still
+  there.
+- **Replace the current file.** Offered in the same case. The current file goes to
+  the Trash first.
+- **Choose a folder.** Always offered. Pick any folder.
+
+A restored item that has the same name as one already there gets the date of its
+version in brackets: `report (28 Nov).pdf`. If the version is from an earlier year,
+the year is added: `report (28 Nov 2025).pdf`. **Restore added to Transfers** confirms
+the job started.
+
+When a copy or upload clashes with a name on a storage that has no trash and no
+versions (plain S3, SFTP, or WebDAV), the prompt offers **Replace (the old file can't
+be recovered)**.
+
+Restoring a whole backup, or copying files out of a team backup, may need approval.
+See [Workspaces](/docs/consumer/workspaces).
+
+## Keep files on this device
+
+Choose **Keep on this device** on a file or folder to store a copy on this device.
+Syncter then opens it without a connection. Kept files show their size under
+**Kept files use … of this device**. The rows show **Online only** for files that
+are not kept.
+
+The keep limit is in **Settings → Files → Offline space**. Enter a size in GB, or
+leave it empty for **No limit**. The limit is for kept files only. When the limit is
+full, new keeps wait, and a file larger than the whole limit waits with **Bigger than
+the space for pinned files**. Raise the limit to keep it.
+
+On desktop, **Stop keeping on this device** opens the **Keep** panel, with the
+progress of each kept item.
+
+## Search
+
+Search finds names only. Syncter keeps the search index on this device.
+
+Turn the search index on for a connection or backup, under **Settings → Files →
+Search index**. The row reads **Names only, stored on this device**. Choose **Search
+all indexed places** to search every place that has an index. Local folders are not
+indexed: search them with your system's search.
+
+Choose **Rebuild index** if results look stale. The screen says **The search index is
+off** for places where it is turned off.
+
+## Folder sync pairs
+
+Folder sync pairs appear in Files under **Sync pairs**. Each pair shows its two
+folders, its mode (**Two-way** or **Mirror**), and when it last synced. **Last synced**
+comes from the latest finished run. Choose **Sync now** to run a pair.
+
+A file the storage refused shows on its pair's row:
+
+- **Too large for Drive** (or the name of the storage) when the storage refuses
+  the file because of its size.
+- **Storage refused this file** otherwise. The row's details line says why:
+  **Storage is full**, **Name not allowed by this storage**, **No permission at this
+  storage**, or **Storage refused this file**.
+
+Folder sync has no size limit of its own. A file the storage refuses shows as an
+error on its pair.
+
+## Moving and copying
+
+Drag items to a folder to move or copy them:
+
+- Dropping on the same place moves. Dropping on a different place copies.
+- On macOS, hold **Option** to force a copy, or **Command** or **Shift** to force a
+  move.
+- On Windows and Linux, hold **Ctrl** to force a copy, or **Shift** to force a move.
+
+Dropping files from Finder, Explorer, or a Linux file manager onto a folder uploads
+them. Links that the destination can't hold are skipped, and the job row says so.
+
+If a name is already there, the clash prompt offers **Replace**, **Skip**, or
+**Keep both**. **Do this for the other N files** applies your choice to the rest.
+
+## Opening files
+
+Open fetches a connection file up to 200 MB. A bigger file shows **This file is too
+large to open here.** with **Download it to this device to open it.** Thumbnails
+are fetched for visible tiles only, and a picture Syncter can't draw shows
+**Couldn't show this image.**

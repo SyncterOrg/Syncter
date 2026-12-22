@@ -1,0 +1,244 @@
+---
+title: Troubleshooting
+description: Common errors and what to check first.
+---
+
+## I cannot sign in or open my backups
+
+- Check your account email and password. If you forgot the password, choose
+  **Forgot password?** on the sign-in screen.
+- If two-step verification is on and you can't use your usual way, choose **Use a
+  backup code** or **Use email code instead**.
+- On a new device, choose **Approve on your other device**, **Use password**,
+  **Use a passkey**, or **Enter recovery key**.
+- If no signed-in device, password, passkey, or recovery key is left, see
+  [Forgot your password or lost access](/docs/consumer/cloud-recovery).
+
+## My cloud provider will not connect
+
+- Check the connection name and password, or sign in again with the provider's
+  OAuth flow.
+- Google Drive, OneDrive, and Dropbox use OAuth. If the cloud session expires,
+  choose **Reconnect** in the **Reconnect Cloud Account** prompt. Cloudflare R2
+  uses a guided flow with an **API token** and bucket selection.
+- For SFTP, SMB, and WebDAV, check the host, port, user, password, and path.
+- The standalone web build cannot use **This device** as a backup location.
+
+## A backup failed
+
+Open the failed item in the Backup tab or **Activity** and choose **Retry
+backup** or **Retry failed**. Check that the backup location is reachable and
+has free space. If the backup was interrupted by quitting the app, run the
+backup again: data already uploaded is reused and the next run resumes from it.
+
+## A restore did not write the files I expected
+
+- Check the **If a file already exists** setting. **Never overwrite** leaves
+  existing files in place; **Overwrite if changed** is the default.
+- Use **Dry run** to see what would change.
+- Check the **Recover into a new subfolder** toggle in the **Recover this
+  backup?** sheet; when it is on, files go into a `syncter-restore-` subfolder.
+- Make sure the destination folder is not read-only or full.
+- On the web build, local folders are not available; Syncter uses a browser
+  download or **Export this version instead** when needed.
+
+## Sync conflicts
+
+If two devices changed settings or backup details, open **Sync → Conflicts**
+and choose **Use this device** or **Use synced version**, or choose **Dismiss**
+if you do not want to apply the change yet. Use **Refresh** to reload the list.
+
+## Folder sync will not run
+
+- The pair must be enabled and have a source and a destination.
+- **Mirror**, **Move**, and **Two-way** require **Keep a trash copy**. **Two-way**
+  needs exactly one source and one destination and asks which side wins on its
+  first run.
+- A pair cannot write into a backup storage path.
+- Only one Syncter process runs a pair at a time; if another process is syncing
+  it, wait for that run to finish.
+- Folder sync is available in the native app only; the web build shows
+  **Available in the native app**.
+
+## Web limitations
+
+- No access to local folders in standalone web.
+- Passkeys need HTTPS or `http://localhost`.
+- Sharing works in the desktop and mobile apps; the web file menu shows the
+  warning "Sharing works in the desktop and mobile apps."
+
+## When files cannot be read
+
+### Backed up, N files skipped
+
+Some files could not be read — open in another app, no permission, or deleted
+while the backup ran. Syncter saves what it can read and says **Backed up, N
+files skipped**. Open **View files** for the list with the reason, choose **Try
+again** to read them again, or **Always skip these files** to add them to the
+exclude list. The card goes back to green after a clean backup.
+
+### A folder can't be read
+
+A whole chosen folder cannot be read. Nothing is saved, so your last version is
+safe. The card reads **Backup stopped · A folder can't be read**; open **View
+folder** for the folder and the reason, choose **Try again**, or **Change
+folders**. On a phone, if access was taken away later, the card reads **Choose
+the folder again** and **Choose folder** re-picks it.
+
+### This folder has no files
+
+Every chosen folder is empty, so nothing is saved: **Nothing saved · This
+folder has no files**. Choose a folder that contains files. Empty folders inside
+a folder that has files are kept in the version as they are.
+
+### Your filters exclude every file
+
+Your include and exclude patterns left nothing to back up: **Nothing saved ·
+Your filters exclude every file**. Choose **Edit filters**. If only your rules
+exclude everything, the row reads **No files left to back up**.
+
+### Local network access is off
+
+Syncter cannot reach a device on your home network (SFTP, SMB, or WebDAV on a
+local host). The notice reads **Local network access is off** with **Settings**
+to open the system prompt, then **Try again**. iPhone and Mac ask for local
+network permission the first time; a run stopped by this shows the same line.
+
+## Folder sync stopped
+
+### Sync stopped, nothing was deleted
+
+One side of the pair is empty, so a sync would delete everything from the other
+side. Syncter stops before changing anything: **“`<folder>`” is empty** with
+**Nothing was deleted.** Choose **Review** to see the files a sync would delete,
+then **Delete these files** or **Keep them**; or **Try again**. Confirming runs
+that sync once — the protection stays on for later runs. A listed file counts as
+changed if its size or modified time changed since the review; anything new is
+kept and the sync stops again with a new list.
+
+### Waiting for a try
+
+Before the review, Syncter tries on its own three times, one minute apart. The
+Last run line and **Sync activity** read **Waiting for “`<folder>`” · try 2 of 3**
+with **3 tries · 1 minute apart** underneath, and **Cancel** stays available. A
+background pair waiting this way steps aside so other pairs can run; a manual
+**Run now** waits on its own page.
+
+### Copy N files again?
+
+A **Mirror** or **Move** pair whose destination is empty would copy every file
+again. After the same three tries, the card reads **“`<folder>`” is empty** with
+**Nothing was copied.** Choose **Review** for **Copy N files again?**, listing
+the first files (**Show all N files** grows the list), then **Copy them again**
+or **Keep stopped**. A **Move** pair with an empty source just finishes **Up to
+date**; if both sides are empty, the run also finishes **Up to date**. From the
+command line, `syncter pair run --allow-empty-side` runs once past this
+protection; without the flag the run stops and prints what it would delete or
+copy.
+
+### Sync stopped · can't read or can't write
+
+Syncter cannot read a source folder or write to the destination, so the run
+stops before changing anything: **Sync stopped · Can't read `<folder>`** or
+**Sync stopped · Can't write to `<folder>`**, with **Nothing was changed.**
+Choose **Choose the folder again** (read) or **Choose another folder** (write),
+then **Try again**. The pair's row in the list reads the same line in rose. A
+background or scheduled sync stopped this way posts a notification — **Sync
+stopped** / **Syncter can't read “`<folder>`”. Open Syncter to choose it again.**
+— only when notifications are allowed.
+
+### Files skipped in a folder sync
+
+Single unreadable files do not stop the sync. The rest is synced, and the run
+shows **N files skipped** with a list and **Always skip these files** (which
+adds them to the pair's **Never sync**). A skipped file is never deleted on the
+other side.
+
+## Folder and permission messages
+
+Each message appears on the page where the action is; the raw system error stays
+behind **Details**.
+
+### The folder moved
+
+Syncter found “`<folder>`” in a new place and keeps backing it up. Nothing to
+do.
+
+### Choose the folder again
+
+Syncter lost access to “`<folder>`”. It may be deleted or on a drive that is not
+connected. Choose **Choose** and pick it again.
+
+### Use the folder button
+
+macOS gives access only to folders you choose, not to a typed path. Choose
+**Choose** and use the folder button.
+
+### Syncter can't read this folder
+
+Your user account has no permission for “`<folder>`”. Choose **Choose** and pick
+a folder you can read, or fix the permissions on this one.
+
+### Syncter can't write to this folder
+
+Your user account has no permission for “`<folder>`”. Choose **Choose** and
+pick another folder.
+
+### Windows protects this folder
+
+Allow Syncter in Windows Security under **Controlled folder access**, or choose
+another folder. The action is **Choose**.
+
+### This path is too long
+
+Choose a folder with a shorter path. The action is **Choose**.
+
+### Key file damaged
+
+Linux only. Syncter keeps this device's key in a private file, and that file can't be
+read, for example after a disk error. Syncter can't open your keys on this device until
+you choose **Start over** (see [Accounts](/docs/consumer/accounts#start-over)). Syncter keeps the
+damaged file under a new name and makes new keys. People who shared with you will need
+to share again. Your backups don't change.
+
+### This desktop has no tray
+
+Syncter keeps running when you close the window. Open it again from the app
+menu. Nothing is lost; only the tray menu is missing.
+
+### The sign-in window was blocked
+
+The browser blocked the sign-in pop-up. Allow pop-ups for this site, then choose
+**Retry**.
+
+### The download was blocked
+
+The browser blocked a download. Allow downloads for this site, then choose
+**Retry**.
+
+### Syncter can't save in this browser
+
+The browser blocks storage, or storage is full. Leave private mode or free some
+space, then choose **Retry**.
+
+### Passkeys don't work here
+
+This browser or address does not support passkeys. Use your account password or your recovery key.
+
+### Choose the recovery folder again
+
+The browser forgot the folder after a reload. Choose **Choose**; the recovery
+goes on from where it stopped.
+
+### This page can't reach that server
+
+Browsers block servers without HTTPS. Use an https address or the Syncter app.
+
+### Couldn't copy
+
+The browser blocked the clipboard. Select the text and copy it yourself.
+
+## Getting help
+
+**Settings → About & help** shows app information. On a self-hosted instance,
+contact the operator of the Syncter server for account and recovery support.

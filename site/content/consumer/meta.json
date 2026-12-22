@@ -1,0 +1,28 @@
+{
+  "title": "Consumer docs",
+  "pages": [
+    "---Getting started---",
+    "index",
+    "getting-started",
+    "set-up-a-backup",
+    "background-backups",
+    "---Everyday use---",
+    "recover-files",
+    "versions",
+    "files-browser",
+    "sync-folders",
+    "ignore-rules",
+    "share-a-file",
+    "desktop-drive",
+    "---Accounts & security---",
+    "accounts",
+    "two-step-sign-in",
+    "passkeys-and-security-keys",
+    "password-passkey-recovery-code",
+    "cloud-recovery",
+    "workspaces",
+    "settings",
+    "---Help---",
+    "troubleshooting"
+  ]
+}

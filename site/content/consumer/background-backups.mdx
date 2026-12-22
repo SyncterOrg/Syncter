@@ -1,0 +1,139 @@
+---
+title: Backups while Syncter is closed
+description: What keeps running after you close Syncter, on computers, phones, and in a browser.
+---
+
+Syncter can keep backing up after you close it. What runs depends on where you
+run it: a computer, a phone, or a browser.
+
+## Computers
+
+On macOS, Windows, and Linux, Syncter runs from the menu bar (macOS) or the
+notification area (Windows and Linux). Click the icon for the menu.
+
+### The icon and its menu
+
+The menu shows a status line first — **All backups are up to date**, **Backing
+up `<name>` · 62%**, **Backup paused** — then the actions for
+that state:
+
+- **Back up now** and **Pause backups** when idle.
+- **Pause** and **Cancel backup** while a backup runs.
+- **Resume backups** and **Cancel backup** while a backup is paused.
+- **Open Syncter**, **Settings…**, and **Quit Syncter** in every state.
+
+macOS shows the percentage next to the icon while backing up. Windows and Linux
+show a blue dot instead, because their trays cannot show text.
+
+### Keep running in the menu bar
+
+**Settings → In the background → Keep running in the menu bar** is on from the
+first start, with or without schedules. While it is on, closing the window hides
+Syncter and backups keep running. The first time you close the window, Syncter
+tells you once: **Syncter is still running in the menu bar.** On Windows and
+Linux the notice reads **Syncter is still running in the notification area.**
+
+Turn the switch off and closing the window quits Syncter, as it did before.
+
+### Start at login
+
+**Start at login** is on by default for new installs. Syncter starts in the menu
+bar when you log in, without a window. The row is greyed out and off while
+**Keep running in the menu bar** is off.
+
+- On macOS, System Settings → Login Items may ask you to approve Syncter. The
+  row offers **Open settings** until you do.
+- On Windows, the entry lives in the startup list. If it is turned off in Task
+  Manager, the row says so and offers to open the startup settings.
+- On Linux, Syncter uses a systemd user service where systemd exists (login start
+  and restart after a crash), or an autostart entry otherwise (login start only).
+
+### After you log in, and after a crash
+
+When you log in, the menu bar icon appears and no window opens. If Syncter
+crashes while it is hidden, the system starts it again by itself and an
+interrupted backup goes on. Quitting never starts it again.
+
+### Quit
+
+**Quit Syncter** in the menu stops everything: no backups run until you open
+Syncter again or log in again. While a job is doing work, Quit asks first with
+the job's name. For a backup the question is **A backup is running** with
+**QUIT ANYWAY** and **KEEP RUNNING**; quitting stops it, and the next backup
+picks up where it stopped. A recovery, a folder sync, a cleanup, or a download
+gets the same question with its own name.
+
+### Linux without a tray
+
+Some Linux desktops have no tray. Closing the window still keeps Syncter
+running, hidden, and you get one notice: **This desktop has no tray** with
+**Syncter keeps running when you close the window. Open it again from the app
+menu.** Opening Syncter again from the app menu shows the same window; only one
+copy runs.
+
+### Without a window at all
+
+`syncter daemon` starts the app hidden in the menu bar, so schedules run without
+a window. On a computer without the app, or without a display, it stops and tells
+you to use `syncter daemon --headless`, which runs scheduled backups and folder
+syncs with no app and no window (a server, or a shell over SSH). See the
+[CLI reference](/docs/developer/cli) for `syncter daemon`.
+
+<Callout kind="note" title="Quit and schedules.">
+Quit stops scheduled work until Syncter runs again. Closing the window does not,
+while **Keep running in the menu bar** is on.
+</Callout>
+
+## Phones
+
+Your phone decides when a closed app may run. Syncter works inside those rules;
+it cannot choose its own moments. Where this page says "when your phone allows
+it", that is the whole rule.
+
+### Android
+
+- **Short runs always.** Scheduled backups run in short windows. Android may
+  pause them; a backup that stops continues next time from where it stopped.
+  Nothing partial is saved.
+- **Allow background use.** In **Settings → Background use**, the switch mirrors
+  Android's own battery setting and opens Android's battery page. With it on, a
+  long backup runs to the end while Syncter is closed, with a progress
+  notification (**Backing up `<name>`**, then the file count and percentage).
+- **Android's limits still apply.** The system can stop the run: daily quotas,
+  battery savers, and Doze all count. When that happens Syncter says so —
+  **Backup paused by Android** — and the run goes on by itself next time. If a
+  background backup cannot start at all, you get **Background backup couldn't
+  start** with a way into battery settings.
+- **Notifications.** Syncter asks for notification permission after your first
+  finished backup, and again before the first long background backup if that
+  backup would otherwise show no progress. Without permission the backup still
+  runs; the progress line may be hidden by Android.
+
+### iPhone
+
+- Scheduled backups run when the phone is idle. iOS decides when that is; expect
+  runs **when your phone allows it**.
+- A backup you start yourself goes on after you leave the app (iOS 26). Leave
+  Syncter mid-backup and it finishes, with the progress on the lock screen.
+- If iOS is not allowing background work (**Background activity is off**), or
+  Low Power Mode blocks it, scheduled backups run when you next open Syncter.
+- Notifications show progress and results. iOS asks for permission in the app,
+  never in the background; without it, results stay inside Syncter.
+
+<Callout kind="note" title="The background key.">
+Backups while Syncter is closed need the background key, which is on for
+everyone. See [Security &amp; privacy](/security/) for what it is, where it
+lives, and how to turn it off.
+</Callout>
+
+## In the browser
+
+The web build only works while the tab is open. Close the tab and Syncter stops:
+no schedules, no tray, no start at login. Scheduled work runs when you open the
+app again.
+
+## If a run stops
+
+A run stopped by the system, by a locked folder, or by your phone's settings is
+never saved as an empty or partial backup. Open Syncter to fix what it names, or
+let the next run continue. See [Troubleshooting](/docs/consumer/troubleshooting).

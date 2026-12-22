@@ -1,0 +1,116 @@
+---
+title: Contributing
+description: Repository layout, code conventions, and the checks to run.
+---
+
+## Before you change code
+
+1. Read `CONTRIBUTING.md` and `AGENTS.md` at the repository root.
+   `CONTRIBUTING.md` lists the steps before a pull request; `AGENTS.md` holds
+   the Flutter and Riverpod rules and the regeneration policy.
+2. Sign the Contributor License Agreement (`CLA.md`). We can only merge a
+   contribution after its author has agreed to the CLA. Add this line to your
+   first pull request's description:
+
+   > I have read the Syncter CLA (CLA.md) and agree to its terms for this and
+   > all my future contributions to Syncter.
+
+   The CLA is an individual contributor agreement based on the Apache
+   Software Foundation ICLA v2.2. It grants rights to SyncterOrg, including the
+   right to distribute contributions under AGPL-3.0 or another licence such as
+   app store terms.
+3. Keep secrets out of the repo: no `.env` files, credentials, tokens, real
+   emails, or personal data in code, tests, docs, or screenshots.
+
+## Licence
+
+Syncter's own code is licensed under the GNU Affero General Public License
+v3.0 (`AGPL-3.0-only`); see `LICENSE` at the repository root. By contributing,
+you license your contribution to everyone under that licence, and you grant
+SyncterOrg the additional rights in `CLA.md`.
+
+Bundled third-party code keeps its upstream licence:
+
+- `restic-fork/` stays BSD-2-Clause (see `restic-fork/LICENSE`).
+- `forks/appium-flutter-integration-driver/` stays MIT (see its `LICENSE`).
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `frontend/` | Flutter app, assets, tests, platform runners |
+| `go/` | FFI/Wasm, sync server, CLI, restic/rclone operations, integration tests |
+| `docs/` | Implementation docs and working notes |
+| `design/figcraft/` | Design system scripts, boards, and exports |
+| `deploy/` | API and self-host deployment assets |
+| `site/` | This Next.js static site and Fumadocs docs |
+| `tool/`, `scripts/` | Automation and helper scripts |
+
+## Flutter conventions (summary)
+
+See `AGENTS.md` for the full rules. The essentials:
+
+- Use Riverpod with `@riverpod` code generation for new providers.
+- Prefer `AsyncNotifier<T>` over `Notifier<AsyncValue<T>>`; use
+  `AsyncValue.guard()` in notifier methods; guard async methods with a busy
+  flag; register `ref.onDispose()` in `build()` for timers/subscriptions.
+- Keep layers separated: services do data access, controllers hold state and
+  business logic, screens build UI. Services must not import `presentation/` or
+  `application/`; controllers must not import `presentation/`.
+- Immutable state with `const` constructors and `copyWith`/freezed.
+- Use `debugPrint()` with structured prefixes; never log secrets or PII.
+- Inject dependencies through constructors and provider overrides for tests.
+
+## Regenerate and verify
+
+Run before analyzer, tests, or platform builds:
+
+```bash
+./regen_all.sh
+```
+
+Then:
+
+```bash
+cd frontend
+flutter analyze
+flutter test
+
+cd ../go
+go test ./cmd/server ./internal/recoverykms
+go vet ./cmd/server ./internal/recoverykms
+```
+
+Platform E2E commands are in [Testing](/docs/developer/testing); signing
+details are in [Signing](/docs/developer/signing).
+
+## Docs and design changes
+
+- Keep docs accurate. Do not invent features, guarantees, or availability
+  claims; pricing, hosting model, release availability, storage limits, and
+  formal encryption guarantees are undecided.
+- Update the relevant page under `docs/` when behaviour changes.
+- If you change the site's docs, run `cd site && bun install && bun run build`
+  and commit `site/bun.lock` with `site/package.json` changes.
+- Regenerate the CLI reference with
+  `site/scripts/generate_cli_docs.sh` when `syncter --help` changes.
+- Generated design exports (H3 art, marks) are reproducible from the scripts in
+  `design/figcraft/` and `site/scripts/`.
+
+## Site stack notes
+
+The site is a Next.js static export (`output: 'export'`) using bun. Docs use
+Fumadocs with two collections (`content/consumer` and `content/developer`),
+client-side static search, and the "Calm canvas" theme in
+`site/src/theme/tone.css`. Build with `bun run build` (output in `site/out/`).
+See `site/README.md` for deploy notes.
+
+## Branches, commits and review
+
+- Branch from `main`. Name the branch after the change: `feat/…`, `fix/…` or
+  `docs/…`.
+- Write commit messages like `feat(app): pause a restore`: a type (`feat`,
+  `fix`, `docs`, `design`, `build`), the area in parentheses, then what changed.
+- Open a pull request. One maintainer reviews and approves it before it merges.
+- Everyone who takes part follows the
+  [code of conduct](https://github.com/SyncterOrg/Syncter/blob/main/CODE_OF_CONDUCT.md).

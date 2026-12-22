@@ -1,0 +1,17 @@
+{
+  "title": "Developer docs",
+  "pages": [
+    "---CLI reference---",
+    "cli",
+    "---Sync server---",
+    "self-hosting",
+    "---FFI & Wasm---",
+    "ffi-and-bridge",
+    "architecture",
+    "---Contributing---",
+    "contributing",
+    "build-and-run",
+    "testing",
+    "signing"
+  ]
+}

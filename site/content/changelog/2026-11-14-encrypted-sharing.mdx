@@ -1,0 +1,27 @@
+---
+title: "Encrypted file sharing, end to end"
+date: "2026-11-14"
+category: "Privacy"
+summary: "Share files through the Syncter relay. Files are encrypted on the device before upload, and recipients decrypt them locally."
+art: "share"
+---
+
+Sharing keeps the same encrypted boundary as backup. The relay moves ciphertext; recipients decrypt it on their device.
+
+## Account shares and public links
+
+You can share a file with another Syncter account, or create a public link. The app encrypts the file with a random content key before upload. For an account share, the content key is wrapped for the recipient's published public key, so only they can unwrap it. A public link carries the key in its URL fragment, which the browser does not send to the server.
+
+## Separate: rclone public links
+
+A backup's settings also offer **Create rclone public link**. That flow uploads the file you choose to a connected remote and asks the backend for a public link. The app does not encrypt that file; expiry depends on the backend.
+
+## Cleanup and limits
+
+Relay quota and expired-share cleanup keep old shares from lingering. Share creation validates recipients before upload, and covered public upload and download paths have their own tests.
+
+<Callout kind="warning" title="Links leave your control">
+Anyone with a public link and its key material can download the encrypted file until the link expires or you remove it. Share only what you mean to share.
+</Callout>
+
+The share screen is available in the desktop and mobile apps. On the web build, Share actions show a warning that sharing works in the desktop and mobile apps.
