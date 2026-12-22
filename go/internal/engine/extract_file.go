@@ -71,6 +71,8 @@ type extraction struct {
 	result singleFileExtractResult
 	code   string
 	err    error
+	// cancelled is set when the caller that runs it was cancelled.
+	cancelled bool
 }
 
 var (
@@ -96,6 +98,10 @@ func extractSingleFileFromTree(
 		extractionsMu.Unlock()
 		select {
 		case <-running.done:
+			if running.cancelled && ctx.Err() == nil {
+				// The other caller gave up, this one did not.
+				return extractSingleFileFromTree(ctx, repo, snapshotID, filePath, tmpPrefix, trackProgress, tree)
+			}
 			return running.result, running.code, running.err
 		case <-ctx.Done():
 			return singleFileExtractResult{}, "CANCELLED", ctx.Err()
@@ -117,6 +123,7 @@ func extractSingleFileFromTree(
 		close(e.done)
 	}()
 	e.result, e.code, e.err = writeExtractedFile(ctx, repo, snapshotID, filePath, tmpPrefix, &e.track, tree)
+	e.cancelled = e.err != nil && ctx.Err() != nil
 	return e.result, e.code, e.err
 }
 
@@ -146,12 +153,18 @@ func writeExtractedFile(
 	}
 	setExtractProgressCurrentPath(filePath)
 
-	tmpDir, err := os.MkdirTemp("", tmpPrefix)
+	tmpDir, err := newDecryptedDir(tmpPrefix)
 	if err != nil {
 		return singleFileExtractResult{}, resticops.WriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED"), fmt.Errorf("mktemp: %w", err)
 	}
-	outPath := filepath.Join(tmpDir, node.Name)
-	f, err := os.Create(outPath)
+	complete := false
+	defer func() {
+		if !complete {
+			_ = os.RemoveAll(tmpDir) // half a file in plain form
+		}
+	}()
+	outPath := filepath.Join(tmpDir, filepath.Base(node.Name))
+	f, err := os.OpenFile(outPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return singleFileExtractResult{}, resticops.WriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED"), fmt.Errorf("create: %w", err)
 	}
@@ -193,6 +206,12 @@ func writeExtractedFile(
 	if err != nil {
 		return singleFileExtractResult{}, "BLOB_ERROR", err
 	}
+	// Close first: the last write may fail only now, and it can change the
+	// time that tells an edited copy from an untouched one.
+	if err := f.Close(); err != nil {
+		return singleFileExtractResult{}, resticops.WriteErrorCode(err, "IO_ERROR", "RESTORE_PERMISSION_DENIED"), fmt.Errorf("write: %w", err)
+	}
+	complete = true
 
 	if trackProgress.Load() {
 		updateExtractProgress(1, 1, bytesWritten, node.Size)

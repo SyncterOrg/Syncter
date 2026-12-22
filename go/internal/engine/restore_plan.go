@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -41,8 +42,9 @@ func stampOf(path string) fileStamp {
 
 // trackRestorePlan records the plan of this run in file and applies the one an
 // interrupted run left there. Call the returned function with the result of
-// the restore.
-func trackRestorePlan(opts *client_adapter.RestoreOptions, file, dst string) (finish func(error) error, err error) {
+// the restore. Files that failed stay in the plan, so that running the restore
+// again completes them.
+func trackRestorePlan(opts *client_adapter.RestoreOptions, file, dst string) (finish func(restoreOutcome, error) error, err error) {
 	// RestoreTo resolves a relative destination against the current directory;
 	// stamp the same absolute paths so a later launch sees them unchanged.
 	if abs, absErr := filepath.Abs(dst); absErr == nil {
@@ -76,8 +78,13 @@ func trackRestorePlan(opts *client_adapter.RestoreOptions, file, dst string) (fi
 		current = next
 		return nil
 	}
-	return func(restoreErr error) error {
-		if restoreErr == nil {
+	return func(outcome restoreOutcome, restoreErr error) error {
+		if restoreErr == nil && current != nil && outcome.FailedCount > 0 {
+			maps.DeleteFunc(current.Files, func(location string, _ fileStamp) bool {
+				_, failed := outcome.FailedPaths[location]
+				return !failed
+			})
+		} else if restoreErr == nil {
 			if err := removeIfExists(file); err != nil {
 				return err
 			}

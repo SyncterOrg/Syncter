@@ -58,7 +58,7 @@ func openTargetRepo(ctx context.Context, t repoTarget, pwd string, opts client_a
 	}
 	repoStateMu.Unlock()
 
-	value, err, _ := targetOpenGroup.Do(key+"\x00"+pwd+"\x00"+compression, func() (interface{}, error) {
+	repo, _, err := doShared(ctx, &targetOpenGroup, key+"\x00"+pwd+"\x00"+compression, func(ctx context.Context) (*client_adapter.Repository, error) {
 		be := entry.backend
 		if be == nil {
 			var err error
@@ -82,8 +82,5 @@ func openTargetRepo(ctx context.Context, t repoTarget, pwd string, opts client_a
 		repoStateMu.Unlock()
 		return repo, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return value.(*client_adapter.Repository), nil
+	return repo, err
 }

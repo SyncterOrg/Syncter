@@ -6,8 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"sort"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,9 +22,15 @@ import (
 // extractedFileMu guards extractedFileCache.
 var extractedFileMu sync.Mutex
 
-// extractedFileCache maps "snapshotID:filePath" → local temp path.
-// If the file still exists on disk, we return it immediately.
-var extractedFileCache = map[string]string{}
+// extractedFile is a file taken out of a backup, as it was when written.
+type extractedFile struct {
+	path  string
+	stamp fileStamp
+}
+
+// extractedFileCache maps "snapshotID:filePath" → local temp file. While the
+// file is on disk as it was written, we return it immediately.
+var extractedFileCache = map[string]extractedFile{}
 
 type snapshotCacheKey struct {
 	generation uint64
@@ -46,17 +51,55 @@ type treeCacheKey struct {
 	treeID     client_adapter.ID
 }
 
-// treeCacheMu guards treeCache.
+// treeCacheMu guards treeCache and treeCacheNodes.
 var treeCacheMu sync.RWMutex
 
 // treeCache maps backend generation + tree ID → loaded *Tree.
 var treeCache = map[treeCacheKey]*client_adapter.Tree{}
+
+// treeCacheNodes counts the files and folders in treeCache. A backup can hold
+// millions, so beyond maxTreeCacheNodes other trees make room.
+var treeCacheNodes int
+
+const maxTreeCacheNodes = 100_000
+
+// storeTreeLocked puts t into treeCache. Which trees leave does not matter
+// much: they are still in the disk cache.
+func storeTreeLocked(key treeCacheKey, t *client_adapter.Tree) {
+	if _, ok := treeCache[key]; ok {
+		return
+	}
+	for other, old := range treeCache {
+		if treeCacheNodes+len(t.Nodes) <= maxTreeCacheNodes {
+			break
+		}
+		delete(treeCache, other)
+		treeCacheNodes -= len(old.Nodes)
+	}
+	treeCache[key] = t
+	treeCacheNodes += len(t.Nodes)
+}
 
 // treeLoadGroup deduplicates concurrent loads for the same tree.
 var treeLoadGroup singleflight.Group
 
 // repoInitGroup deduplicates concurrent cold repo opens.
 var repoInitGroup singleflight.Group
+
+// doShared runs fn once for everyone who wants key at the same time. The work
+// goes on when the caller that started it is cancelled, because others can be
+// waiting for it; each caller stops waiting when its own ctx ends.
+func doShared[T any](ctx context.Context, group *singleflight.Group, key string, fn func(context.Context) (T, error)) (value T, shared bool, err error) {
+	select {
+	case result := <-group.DoChan(key, func() (any, error) { return fn(context.WithoutCancel(ctx)) }):
+		if result.Err != nil {
+			return value, result.Shared, result.Err
+		}
+		return result.Val.(T), result.Shared, nil
+	case <-ctx.Done():
+		return value, false, ctx.Err()
+	}
+}
 
 // ============================================================================
 // EXTRACT PROGRESS STATE
@@ -142,30 +185,28 @@ func (p *extractProgressPrinter) V(_ string, _ ...interface{})  {}
 func (p *extractProgressPrinter) VV(_ string, _ ...interface{}) {}
 
 // lookupExtractedFile returns a cached local path if the file was previously
-// extracted and still exists on disk.
+// extracted and is still as it was written. A copy that was edited or saved in
+// another app is no longer what the backup holds; it stays where it is, and
+// the file is extracted again.
 func lookupExtractedFile(snapshotID, filePath string) (string, bool) {
 	key := snapshotID + ":" + filePath
 	extractedFileMu.Lock()
-	p, ok := extractedFileCache[key]
-	extractedFileMu.Unlock()
+	defer extractedFileMu.Unlock()
+	file, ok := extractedFileCache[key]
 	if !ok {
 		return "", false
 	}
-	if _, err := os.Stat(p); err != nil {
-		// File was cleaned up — remove stale entry.
-		extractedFileMu.Lock()
+	if stamp := stampOf(file.path); stamp == (fileStamp{}) || stamp != file.stamp {
 		delete(extractedFileCache, key)
-		extractedFileMu.Unlock()
 		return "", false
 	}
-	return p, true
+	return file.path, true
 }
 
 // storeExtractedFile records a successfully extracted file path.
 func storeExtractedFile(snapshotID, filePath, localPath string) {
-	key := snapshotID + ":" + filePath
 	extractedFileMu.Lock()
-	extractedFileCache[key] = localPath
+	extractedFileCache[snapshotID+":"+filePath] = extractedFile{path: localPath, stamp: stampOf(localPath)}
 	extractedFileMu.Unlock()
 }
 
@@ -245,7 +286,7 @@ func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Op
 		return cachedRepoRef, nil
 	}
 
-	value, err, shared := repoInitGroup.Do(repoInitSingleflightKey(generation, pwd, compressionKey), func() (interface{}, error) {
+	repo, shared, err := doShared(ctx, &repoInitGroup, repoInitSingleflightKey(generation, pwd, compressionKey), func(ctx context.Context) (*client_adapter.Repository, error) {
 		repoStateMu.RLock()
 		backendRef := currentRcloneBackend
 		cachedRepoRef := cachedRepo
@@ -288,7 +329,7 @@ func initRepoWithOptions(ctx context.Context, pwd string, opts client_adapter.Op
 	}
 
 	debugElapsed(startedAt, "initRepo", "cached=false compression=%q shared=%v", compressionKey, shared)
-	return value.(*client_adapter.Repository), nil
+	return repo, nil
 }
 
 // openRepoOnBackend unlocks a repository on backendRef (trying keyHint first
@@ -325,99 +366,22 @@ func initDetachedRepoWithCompression(ctx context.Context, pwd, compression strin
 	return openRepoOnBackend(ctx, backendRef, pwd, client_adapter.Options{Compression: mode}, keyHint)
 }
 
-func snapshotSummaryData(snapshotID string, sn *client_adapter.Snapshot) map[string]interface{} {
-	excludes := sn.Excludes
-	if excludes == nil {
-		excludes = []string{}
+// initDetachedRepoWithoutIndex opens a private instance of the repository ctx
+// is for and leaves its index unread.
+func initDetachedRepoWithoutIndex(ctx context.Context, pwd string) (*client_adapter.Repository, error) {
+	repoStateMu.RLock()
+	backendRef := currentRcloneBackend
+	repoStateMu.RUnlock()
+	if t, other := otherTarget(ctx); other {
+		var err error
+		if backendRef, err = backend.NewRcloneBackend(ctx, t.Remote, t.Path); err != nil {
+			return nil, err
+		}
 	}
-	data := map[string]interface{}{
-		"id":       snapshotID,
-		"time":     sn.Time.Format("2006-01-02T15:04:05Z07:00"),
-		"paths":    sn.Paths,
-		"hostname": sn.Hostname,
-		"username": sn.Username,
-		"tags":     sn.Tags,
-		"excludes": excludes,
+	if backendRef == nil {
+		return nil, fmt.Errorf("no backend connected")
 	}
-	// Older snapshots carry no summary; omit the keys so the app hides the
-	// file count and size instead of showing zero.
-	if sn.Summary != nil {
-		data["files"] = sn.Summary.TotalFilesProcessed
-		data["size"] = sn.Summary.TotalBytesProcessed
-	}
-	return data
-}
-
-func loadSnapshotSummaries(
-	ctx context.Context,
-	repo *client_adapter.Repository,
-	snapshotIDs []string,
-) ([]map[string]interface{}, error) {
-	startedAt := time.Now()
-
-	type indexedSummary struct {
-		index int
-		data  map[string]interface{}
-	}
-
-	var mu sync.Mutex
-	collected := make([]indexedSummary, 0, len(snapshotIDs))
-	var wg sync.WaitGroup
-	// As many as the backend allows (restic's own snapshot loaders do the
-	// same): on first load each snapshot is one request to the remote.
-	sem := make(chan struct{}, max(4, int(repo.Connections())))
-	skipped := 0
-
-	for i, snapshotID := range snapshotIDs {
-		wg.Add(1)
-		go func(idx int, id string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			parsedID, err := client_adapter.ParseID(id)
-			if err != nil {
-				debuglog.Printf("[DEBUG loadSnapshotSummaries] skip snapshot=%q parse_error=%v", id, err)
-				mu.Lock()
-				skipped++
-				mu.Unlock()
-				return
-			}
-
-			snapshot, err := client_adapter.LoadSnapshot(ctx, repo, parsedID)
-			if err != nil {
-				debuglog.Printf("[DEBUG loadSnapshotSummaries] skip snapshot=%q load_error=%v", id, err)
-				mu.Lock()
-				skipped++
-				mu.Unlock()
-				return
-			}
-
-			mu.Lock()
-			collected = append(collected, indexedSummary{index: idx, data: snapshotSummaryData(id, snapshot)})
-			mu.Unlock()
-		}(i, snapshotID)
-	}
-	wg.Wait()
-
-	sort.Slice(collected, func(i, j int) bool {
-		return collected[i].index < collected[j].index
-	})
-
-	summaries := make([]map[string]interface{}, 0, len(collected))
-	for _, c := range collected {
-		summaries = append(summaries, c.data)
-	}
-
-	debugElapsed(
-		startedAt,
-		"loadSnapshotSummaries",
-		"requested=%d returned=%d skipped=%d",
-		len(snapshotIDs),
-		len(summaries),
-		skipped,
-	)
-	return summaries, nil
+	return resticops.OpenRepository(ctx, backendRef, pwd, resticops.OpenOptions{SkipIndex: true, Logf: debuglog.Printf})
 }
 
 func normalizeBrowsePath(absPath string) string {
@@ -452,7 +416,7 @@ func getOrLoadSnapshot(
 	}
 	snapshotCacheMu.RUnlock()
 
-	value, err, _ := snapshotLoadGroup.Do(snapshotLoadSingleflightKey(generation, snapshotID), func() (interface{}, error) {
+	sn, _, err := doShared(ctx, &snapshotLoadGroup, snapshotLoadSingleflightKey(generation, snapshotID), func(ctx context.Context) (*client_adapter.Snapshot, error) {
 		snapshotCacheMu.RLock()
 		if sn, ok := snapshotCache[cacheKey]; ok {
 			snapshotCacheMu.RUnlock()
@@ -475,11 +439,7 @@ func getOrLoadSnapshot(
 		}
 		return snapshot, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	return value.(*client_adapter.Snapshot), nil
+	return sn, err
 }
 
 // indexReloadMu serialises index reloads of kept-open repositories.
@@ -490,7 +450,7 @@ var indexReloadMu sync.Mutex
 // it. Such a miss reloads the index once and runs fn again; it never loops.
 func withIndexReload(ctx context.Context, repo *client_adapter.Repository, fn func() error) error {
 	err := fn()
-	if err == nil || !strings.Contains(err.Error(), "not found in repository") {
+	if !resticops.IndexOutdated(err) {
 		return err
 	}
 	indexReloadMu.Lock()
@@ -514,7 +474,7 @@ func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id cli
 	}
 	treeCacheMu.RUnlock()
 
-	value, err, _ := treeLoadGroup.Do(treeLoadSingleflightKey(generation, id), func() (interface{}, error) {
+	tree, _, err := doShared(ctx, &treeLoadGroup, treeLoadSingleflightKey(generation, id), func(ctx context.Context) (*client_adapter.Tree, error) {
 		treeCacheMu.RLock()
 		if t, ok := treeCache[cacheKey]; ok {
 			treeCacheMu.RUnlock()
@@ -538,16 +498,12 @@ func cachedLoadTree(ctx context.Context, repo *client_adapter.Repository, id cli
 
 		if currentRepoGeneration() == generation {
 			treeCacheMu.Lock()
-			treeCache[cacheKey] = t
+			storeTreeLocked(cacheKey, t)
 			treeCacheMu.Unlock()
 		}
 		return t, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	return value.(*client_adapter.Tree), nil
+	return tree, err
 }
 
 func loadTreeAtPath(
@@ -690,10 +646,17 @@ func encodeResponse(success bool, data interface{}, errMsg, code string) string 
 }
 
 func encodeResponseWithExitCode(success bool, data interface{}, errMsg, code string, exitCode int) string {
+	return encodeEnvelope(success, data, errMsg, code, exitCode, nil)
+}
+
+// encodeEnvelope is encodeResponseWithExitCode with further fields beside the
+// data.
+func encodeEnvelope(success bool, data interface{}, errMsg, code string, exitCode int, beside map[string]interface{}) string {
 	resp := map[string]interface{}{
 		"success":   success,
 		"exit_code": exitCode,
 	}
+	maps.Copy(resp, beside)
 
 	if data != nil {
 		resp["data"] = data

@@ -353,13 +353,12 @@ func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolv
 	}
 	restorer := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{Overwrite: 1})
 	restorer.SelectFilter = resticops.SelectionFilter([]string{"/" + src.ID.Rel})
-	restorer.Error = func(_ string, err error) error { return err }
-	err = withIndexReload(rctx, repo, func() error {
-		_, e := restorer.RestoreTo(rctx, staged)
-		return e
-	})
+	outcome, err := runRestorer(rctx, repo, restorer, staged)
 	if err != nil {
 		return fail(&locations.Error{Code: "IO_ERROR", Message: "the restore could not read the backup"})
+	}
+	if _, message := outcome.AddTo(map[string]any{}); message != "" {
+		return fail(&locations.Error{Code: "INCOMPLETE_RESTORE", Message: message})
 	}
 
 	picked := filepath.Join(staged, filepath.FromSlash(src.ID.Rel))

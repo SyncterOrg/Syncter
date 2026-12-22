@@ -71,7 +71,9 @@ func validateRestoreRequest(req restoreRequest) error {
 			return &restoreValidationError{"CONFIRM_DELETE_REQUIRED", "delete requires confirm_delete"}
 		}
 		cleaned := filepath.Clean(strings.TrimSpace(req.Destination))
-		if cleaned == "." || cleaned == string(filepath.Separator) || cleaned == "" {
+		// A Windows drive (C:\) or share (\\server\share) is a root too.
+		root := filepath.VolumeName(cleaned) + string(filepath.Separator)
+		if cleaned == "." || cleaned == "" || cleaned == root || cleaned == filepath.VolumeName(cleaned) {
 			return &restoreValidationError{"UNSAFE_DESTINATION", "refusing to delete files at the filesystem root"}
 		}
 	}
@@ -143,7 +145,7 @@ func runRestore(req restoreRequest) (out string) {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid overwrite policy %q", req.Overwrite), "INVALID_OVERWRITE")
 	}
 
-	finishPlan := func(error) error { return nil }
+	finishPlan := func(restoreOutcome, error) error { return nil }
 	if file := strings.TrimSpace(req.ResumeFile); file != "" && !req.DryRun && (overwrite == "if-newer" || overwrite == "never") {
 		if finishPlan, err = trackRestorePlan(&opts, file, dst); err != nil {
 			return encodeResponse(false, nil, fmt.Sprintf("read restore plan: %v", err), "RESTORE_ERROR")
@@ -166,12 +168,8 @@ func runRestore(req restoreRequest) (out string) {
 	}
 
 	debuglog.Printf("[DEBUG RcloneRestore] starting RestoreTo dest=%q overwrite=%s dry_run=%v delete=%v", dst, overwrite, req.DryRun, req.Delete)
-	var restoredCount uint64
-	err = withIndexReload(ctx, repo, func() (e error) {
-		restoredCount, e = res.RestoreTo(ctx, dst)
-		return e
-	})
-	if planErr := finishPlan(err); planErr != nil {
+	outcome, err := runRestorer(ctx, repo, res, dst)
+	if planErr := finishPlan(outcome, err); planErr != nil {
 		debuglog.Printf("[RcloneRestore] restore plan not updated: %v", planErr)
 	}
 	if err != nil {
@@ -181,15 +179,14 @@ func runRestore(req restoreRequest) (out string) {
 		}
 		extractProgressState.Active = false
 		extractProgressMu.Unlock()
-		code := resticops.WriteErrorCode(err, "RESTORE_ERROR", "RESTORE_PERMISSION_DENIED")
-		return encodeResponse(false, map[string]interface{}{
+		return encodeRestoreError(err, map[string]interface{}{
 			"files_written": restoreCompletedFiles.Load(),
 			"destination":   dst,
-		}, fmt.Sprintf("restore failed: %v", err), code)
+		}, fmt.Sprintf("restore failed: %v", err))
 	}
-	debuglog.Printf("[DEBUG RcloneRestore] RestoreTo OK: dest=%q", dst)
+	debuglog.Printf("[DEBUG RcloneRestore] RestoreTo OK: dest=%q failed=%d", dst, outcome.FailedCount)
 
-	return encodeResponse(true, map[string]interface{}{
+	return encodeRestored(outcome, map[string]interface{}{
 		"status":        "restored",
 		"destination":   dst,
 		"snapshot_id":   sID,
@@ -197,6 +194,23 @@ func runRestore(req restoreRequest) (out string) {
 		"dry_run":       req.DryRun,
 		"delete":        req.Delete,
 		"sparse":        req.Sparse,
-		"files_written": restoredCount,
-	}, "", "")
+		"files_written": outcome.Restored,
+	})
+}
+
+// encodeRestored is the answer of a restore that ran to its end. Like a
+// backup that had to skip files, one with failed files succeeds with a code.
+func encodeRestored(outcome restoreOutcome, data map[string]interface{}) string {
+	code, message := outcome.AddTo(data)
+	if code == "" {
+		return encodeResponse(true, data, "", "")
+	}
+	return encodeResponseWithExitCode(true, data, message, code, client_adapter.ResticExitIncompleteSourceData)
+}
+
+// encodeRestoreError is the answer of a restore that stopped.
+func encodeRestoreError(err error, data map[string]interface{}, message string) string {
+	preferred := resticops.WriteErrorCode(err, resticops.Code(err, "RESTORE_ERROR"), "RESTORE_PERMISSION_DENIED")
+	code, exitCode := resticErrorMetadata(err, preferred)
+	return encodeResponseWithExitCode(false, data, message, code, exitCode)
 }

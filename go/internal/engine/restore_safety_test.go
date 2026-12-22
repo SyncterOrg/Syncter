@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -64,7 +65,7 @@ func TestRestoreToReadOnlyFolderIsRefused(t *testing.T) {
 	}
 }
 
-func TestFailedRestoreReportsFilesWritten(t *testing.T) {
+func TestRestoreReportsWhatItCouldNotDo(t *testing.T) {
 	skipPermissionTest(t)
 	setupSafetyRepo(t)
 	snapshotID := makeSnapshotForRestore(t)
@@ -86,17 +87,18 @@ func TestFailedRestoreReportsFilesWritten(t *testing.T) {
 		"confirm_delete": true,
 	}))
 	res := decodeRestoreResult(t, raw)
-	if res.Success {
-		t.Fatalf("restore succeeded, want failure removing unexpected file in read-only folder: %+v", res)
+	if !res.Success || res.ExitCode != 3 || res.Code != "INCOMPLETE_RESTORE" {
+		t.Fatalf("restore = %+v, want INCOMPLETE_RESTORE for the file it could not remove", res)
 	}
-	if res.Code != "RESTORE_PERMISSION_DENIED" {
-		t.Fatalf("code = %q, want RESTORE_PERMISSION_DENIED (%+v)", res.Code, res)
+	if res.Data["status"] != "incomplete" || res.Data["failed_count"] != float64(1) || res.Data["files_written"] != float64(1) {
+		t.Fatalf("data = %+v, want one failed item and one file written", res.Data)
 	}
-	if got := res.Data["files_written"]; got != float64(1) {
-		t.Fatalf("files_written = %#v, want 1", got)
+	failed, _ := json.Marshal(res.Data["failed_files"])
+	if !strings.Contains(string(failed), "extra.txt") || !strings.Contains(string(failed), "permission denied") {
+		t.Fatalf("failed_files = %s, want the file and the cause", failed)
 	}
 	if len(dirEntriesNamed(t, dst, "a.txt")) != 1 {
-		t.Fatalf("a.txt was not restored before the failure")
+		t.Fatalf("a.txt was not restored")
 	}
 }
 

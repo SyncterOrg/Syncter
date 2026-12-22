@@ -113,6 +113,6 @@ func clearBrowseCaches() {
 	snapshotCache = map[snapshotCacheKey]*client_adapter.Snapshot{}
 	snapshotCacheMu.Unlock()
 	treeCacheMu.Lock()
-	treeCache = map[treeCacheKey]*client_adapter.Tree{}
+	treeCache, treeCacheNodes = map[treeCacheKey]*client_adapter.Tree{}, 0
 	treeCacheMu.Unlock()
 }

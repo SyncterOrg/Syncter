@@ -484,7 +484,7 @@ func TestRestorePlanLifecycle(t *testing.T) {
 		t.Errorf("after a crash only planned files resume, err %v", err)
 	}
 
-	if err := finish(context.Canceled); err != nil {
+	if err := finish(restoreOutcome{}, context.Canceled); err != nil {
 		t.Fatal(err)
 	}
 	if p := load(); !p.Stopped || p.Files["/a"].Size != 4 {
@@ -501,7 +501,7 @@ func TestRestorePlanLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := finish(context.Canceled); err != nil {
+	if err := finish(restoreOutcome{}, context.Canceled); err != nil {
 		t.Fatal(err)
 	}
 	if second.Resumed("/a") || load().Files["/a"].Size != 4 {
@@ -534,7 +534,7 @@ func TestRestorePlanFailedSaveAndRelativeDestination(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dest, "a"), []byte("half"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := finish(context.Canceled); err != nil {
+	if err := finish(restoreOutcome{}, context.Canceled); err != nil {
 		t.Fatal(err)
 	}
 
@@ -550,7 +550,7 @@ func TestRestorePlanFailedSaveAndRelativeDestination(t *testing.T) {
 	if plannedErr == nil {
 		t.Fatal("Planned succeeded although saving failed")
 	}
-	if err := finishBlocked(plannedErr); err != nil {
+	if err := finishBlocked(restoreOutcome{}, plannedErr); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(file)
@@ -586,7 +586,7 @@ func TestRestorePlanFailedSaveAndRelativeDestination(t *testing.T) {
 	if err := os.WriteFile(filepath.Join("rel", "a"), []byte("half"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := finish(context.Canceled); err != nil {
+	if err := finish(restoreOutcome{}, context.Canceled); err != nil {
 		t.Fatal(err)
 	}
 	var again client_adapter.RestoreOptions
