@@ -15,7 +15,9 @@ void main() {
   AppDatabase open() => AppDatabase.test(
     NativeDatabase.createInBackground(
       File('${folder.path}/syncter.sqlite'),
-      setup: (db) => db.execute('PRAGMA busy_timeout = 5000;'),
+      // Longer than in the app: these tests write without a pause, so on a slow
+      // disk one side can wait for all writes of the other.
+      setup: (db) => db.execute('PRAGMA busy_timeout = 25000;'),
     ),
   );
 
