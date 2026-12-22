@@ -75,7 +75,11 @@ func AccountDelete(inputJSON string) (out string) {
 		return encodeResponse(false, map[string]any{"workspaces": names},
 			"Hand over ownership of these workspaces first.", "owns_workspaces")
 	}
-	if v := currentKeyVault(); v != nil && v.Unlocked() && keystore.Count(keystore.NoAccountKeys(v)) > 0 {
+	left, err := svc.KeysOnlyHere()
+	if err != nil {
+		return accountFail(err)
+	}
+	if left > 0 {
 		return encodeResponse(false, nil,
 			"Some backups on this device are not in your account yet. Connect to the internet, then delete the account.",
 			"keys_not_moved")
@@ -121,10 +125,6 @@ func AccountDelete(inputJSON string) (out string) {
 
 	if err := svc.DeleteAccount(); err != nil {
 		return accountFail(err)
-	}
-	if v := currentKeyVault(); v != nil && v.Unlocked() {
-		// The account's keys were in the bundle; a wipe leaves nothing behind here.
-		_ = keystore.DropMoved(v, keystore.NoAccountKeys(v))
 	}
 	return accountOK(map[string]any{"deleted": true, "deletedIds": deletedIDs(targets)})
 }

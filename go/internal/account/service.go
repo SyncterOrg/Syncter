@@ -1,14 +1,17 @@
 package account
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
@@ -28,8 +31,14 @@ type Service struct {
 
 	access    string
 	accessExp int64
-	bundle    *openBundle
-	pending   *pendingSignIn
+	// lastFailedContact is when the server last could not be reached, zero after an
+	// answer. copyAnswers is set while a call runs that has an answer on this device
+	// (see answerFromCopy).
+	lastFailedContact time.Time
+	copyAnswers       bool
+
+	bundle  *openBundle
+	pending *pendingSignIn
 	// copyRetry holds approvals that were approved but whose device copy did
 	// not upload. A later AccountApprovalRespond uploads only the copy.
 	copyRetry map[string]approvalRow
@@ -73,6 +82,8 @@ type settingStore interface {
 	Refresh() error
 	Setting(key string) (any, bool)
 	SetSetting(key string, value any) error
+	// EditData changes the stored values as they are now, in one write.
+	EditData(edit func(d *vault.Data) error) error
 }
 
 // NewService makes a service on v. v may be nil until SetVault.
@@ -115,12 +126,17 @@ func (s *Service) openedVault() (settingStore, error) {
 	return s.vault, nil
 }
 
-// clearMemory drops every decrypted value this service holds.
-func (s *Service) clearMemory() {
+// closeBundle drops the open bundle and its key from memory.
+func (s *Service) closeBundle() {
 	if s.bundle != nil {
 		zero(s.bundle.key)
 		s.bundle = nil
 	}
+}
+
+// clearMemory drops every decrypted value this service holds.
+func (s *Service) clearMemory() {
+	s.closeBundle()
 	if s.pending != nil {
 		zero(s.pending.copyKey)
 		s.pending.keys.wipe()
@@ -140,10 +156,11 @@ func (s *Service) clearLocal() error {
 		return nil
 	}
 	// The bundle copy is sealed under the bundle key, which goes with the state.
-	if err := s.copySave(nil); err != nil {
-		return err
-	}
-	return s.saveState(nil)
+	return s.vault.EditData(func(d *vault.Data) error {
+		delete(d.Settings, settingKey)
+		delete(d.Settings, settingBundleCopy)
+		return nil
+	})
 }
 
 // api returns the client for a server root address.
@@ -151,60 +168,113 @@ func (s *Service) api(root string) *api {
 	return &api{base: root, http: s.http}
 }
 
-// wiped reports whether a failure means the device must forget its keys.
-func wiped(err error) bool {
+// wiped reports whether a failure means the device must forget its keys. Only the
+// server's order to do so counts.
+func wiped(err error) bool { return codeOf(err) == "device_wipe_required" }
+
+// sessionOver reports whether a failure means that this device must sign in again.
+// Its keys stay: the person signs in on top of them.
+func sessionOver(err error) bool {
 	switch codeOf(err) {
-	case "device_wipe_required", "session_ended":
+	case "session_ended", "refresh_token_expired", "refresh_token_invalid":
 		return true
 	}
 	return false
 }
 
-// refresh rotates this device's refresh token, retrying transient failures
-// inside the server's 30 s reuse window.
+// endSession forgets the tokens of st after the server ended its session. The keys,
+// the bundle copy and everything not sent yet stay on this device. Nothing changes
+// when another process renewed the session meanwhile.
+func (s *Service) endSession(st *state) {
+	s.access, s.accessExp = "", 0
+	cur, err := s.loadState()
+	if err != nil || cur == nil || cur.RefreshToken != st.RefreshToken {
+		return
+	}
+	st.RefreshToken = ""
+	st.RefreshTokenExpiresAt = 0
+	_ = s.saveState(st)
+}
+
+// obey does what a failed answer of the server asks of this device: a wipe drops the
+// keys, the end of the session only the tokens. It returns err.
+func (s *Service) obey(st *state, err error) error {
+	switch {
+	case wiped(err):
+		_ = s.clearLocal()
+	case sessionOver(err):
+		s.endSession(st)
+	}
+	return err
+}
+
+// sessionLockWait is how long a renewal waits for another process that renews the
+// session of the same vault. After that it goes on: the server takes a replaced
+// token again for a short time.
+const sessionLockWait = 10 * time.Second
+
+// refresh renews this device's session. Another process that uses this vault renews
+// the same one, so only one of them does it at a time, with the token the other has
+// just saved. A renewal whose reply was lost is tried again inside the server's 30 s
+// reuse window. Without a connection nothing was sent, so nothing is waited for.
 func (s *Service) refresh(st *state) error {
+	if v := s.vaultOrNil(); v != nil {
+		defer vault.LockBeside(v.Path, "session", sessionLockWait)()
+	}
 	deadline := time.Now().Add(s.retryFor)
+	replyLost := false
 	for {
-		err := s.refreshOnce(st)
+		sent, err := s.refreshOnce(st)
 		if err == nil {
 			return nil
 		}
-		if !transient(err) || !time.Now().Before(deadline) {
-			if wiped(err) {
-				_ = s.clearLocal()
-			}
-			return err
+		replyLost = replyLost || sent
+		if !replyLost || !transient(err) || !time.Now().Before(deadline) {
+			return s.obey(st, err)
 		}
 		time.Sleep(s.retryEvery)
 	}
 }
 
-func (s *Service) refreshOnce(st *state) error {
+// refreshOnce asks for a new session once. sent reports whether the request that
+// replaces the token went out.
+func (s *Service) refreshOnce(st *state) (sent bool, err error) {
+	cur, err := s.loadState()
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case cur == nil || cur.DeviceID != st.DeviceID:
+		return false, fail("not_signed_in")
+	case cur.RefreshToken == "":
+		return false, fail("session_ended")
+	}
+	st.takeTokens(cur)
 	var ch struct {
 		Challenge string `json:"challenge"`
 	}
 	if err := s.api(st.ServerURL).do("POST", "/accounts/session/challenge", "",
 		map[string]string{"deviceId": st.DeviceID}, &ch); err != nil {
-		return err
+		return false, err
 	}
 	var out session
-	err := s.api(st.ServerURL).do("POST", "/accounts/session/refresh", "", map[string]string{
+	err = s.api(st.ServerURL).do("POST", "/accounts/session/refresh", "", map[string]string{
 		"deviceId":     st.DeviceID,
 		"refreshToken": st.RefreshToken,
 		"challenge":    ch.Challenge,
 		"signature":    refreshSignature(ed25519.PrivateKey(st.SigningPrivateKey), st.DeviceID, ch.Challenge),
 	}, &out)
 	if err != nil {
-		return err
+		return true, err
 	}
 	st.RefreshToken = out.RefreshToken
 	st.RefreshTokenExpiresAt = out.RefreshTokenExpiresAt
 	if err := s.saveState(st); err != nil {
-		return err
+		return true, err
 	}
 	s.access = out.AccessToken
 	s.accessExp = out.AccessTokenExpiresAt
-	return nil
+	return true, nil
 }
 
 // accessToken returns a token valid for at least 60 more seconds.
@@ -218,16 +288,34 @@ func (s *Service) accessToken(st *state) (string, error) {
 	return s.access, nil
 }
 
-// authedWith calls a device-bound endpoint and drops keys when the server
-// ends this device's session.
+// contactMemory is how long a call that has an answer on this device goes without
+// the server after the server could not be reached.
+const contactMemory = 45 * time.Second
+
+// answerFromCopy marks the calls until the returned function runs as having an
+// answer on this device when have is true. They do not wait for a server that could
+// not be reached a moment ago. Every other call still tries.
+func (s *Service) answerFromCopy(have bool) (done func()) {
+	s.copyAnswers = have
+	return func() { s.copyAnswers = false }
+}
+
+// authedWith calls a device-bound endpoint.
 func (s *Service) authedWith(st *state, method, path string, in, out any) error {
-	tok, err := s.accessToken(st)
-	if err != nil {
-		return err
+	if st.RefreshToken == "" {
+		return fail("session_ended")
 	}
-	err = s.api(st.ServerURL).do(method, path, tok, in, out)
-	if wiped(err) {
-		_ = s.clearLocal()
+	if s.copyAnswers && time.Since(s.lastFailedContact) < contactMemory {
+		return fail("network_error")
+	}
+	tok, err := s.accessToken(st)
+	if err == nil {
+		err = s.obey(st, s.api(st.ServerURL).do(method, path, tok, in, out))
+	}
+	if unreachable(err) {
+		s.lastFailedContact = time.Now()
+	} else {
+		s.lastFailedContact = time.Time{}
 	}
 	return err
 }
@@ -239,6 +327,72 @@ func (s *Service) authed(method, path string, in, out any) error {
 		return err
 	}
 	return s.authedWith(st, method, path, in, out)
+}
+
+// readyForSignIn checks that a person may sign in on this device. An unfinished
+// sign-up is dropped first: another address, or the same one again, starts over. A
+// device whose session is over keeps its account; its state is returned, and only the
+// same account may sign in on top of it (startSession).
+func (s *Service) readyForSignIn() (*state, error) {
+	st, err := s.loadState()
+	if err != nil || st == nil {
+		return nil, err
+	}
+	if st.unfinished() {
+		// The server lets only the first device of an unconfirmed account sign in, so
+		// this one goes there too.
+		if err := s.authedWith(st, "POST", "/accounts/session/sign-out", nil, nil); unreachable(err) {
+			return nil, err
+		}
+		return nil, s.clearLocal()
+	}
+	if st.RefreshToken != "" {
+		return nil, fail("already_signed_in")
+	}
+	return st, nil
+}
+
+// startSession stores the session of a finished sign-in and returns the state to go
+// on with. When this device's own session is over, the new one goes on top of it: the
+// keys, the bundle copy and everything not sent yet stay. Another account is refused,
+// because its sign-in would replace them; the session just made for it is ended.
+// browser marks a sign-in without a password.
+func (s *Service) startSession(root string, sess session, keys deviceKeys, browser bool) (*state, error) {
+	old, err := s.loadState()
+	if err != nil {
+		return nil, err
+	}
+	st := newState(root, sess, keys)
+	// Until the keys open, the account of a browser sign-in is taken as having no
+	// password. The keys' check replaces it.
+	st.NoPassword = browser
+	formerID := ""
+	if old != nil {
+		if old.UserID != sess.UserID || old.ServerURL != root {
+			_ = s.api(root).do("POST", "/accounts/session/sign-out", sess.AccessToken, nil, nil)
+			return nil, fail("different_account")
+		}
+		next := *old
+		next.Email, next.EmailVerified, next.NoPassword = st.Email, st.EmailVerified, st.NoPassword
+		next.DeviceID, next.deviceKeys = st.DeviceID, st.deviceKeys
+		next.RefreshToken, next.RefreshTokenExpiresAt = st.RefreshToken, st.RefreshTokenExpiresAt
+		if old.DeviceID != st.DeviceID {
+			formerID = old.DeviceID
+			next.FormerDeviceIDs = append(slices.Clone(old.FormerDeviceIDs), formerID)
+		}
+		st = &next
+	}
+	if err := s.saveState(st); err != nil {
+		return nil, err
+	}
+	s.access = sess.AccessToken
+	s.accessExp = sess.AccessTokenExpiresAt
+	if formerID != "" {
+		// Nothing uses the earlier entry any more. Left alone it would stay in the
+		// device list and count as a device.
+		_ = s.authedWith(st, "POST", "/accounts/devices/"+escape(formerID)+"/sign-out", nil, nil)
+	}
+	return st, nil
 }
 
 // SignUpInput is the sign-up request. Password is used as typed for keys.
@@ -263,10 +417,10 @@ func (s *Service) SignUp(in SignUpInput) (SignUpResult, error) {
 	if _, err := s.openedVault(); err != nil {
 		return SignUpResult{}, err
 	}
-	if st, err := s.loadState(); err != nil {
+	if old, err := s.readyForSignIn(); err != nil {
 		return SignUpResult{}, err
-	} else if st != nil && st.RefreshToken != "" {
-		return SignUpResult{}, fail("already_signed_in")
+	} else if old != nil {
+		return SignUpResult{}, fail("different_account")
 	}
 	email, err := normalizeEmail(in.Email)
 	if err != nil {
@@ -428,10 +582,10 @@ func (s *Service) SignIn(in SignInInput) (SignInResult, error) {
 	if _, err := s.openedVault(); err != nil {
 		return SignInResult{}, err
 	}
-	if st, err := s.loadState(); err != nil {
+	if old, err := s.readyForSignIn(); err != nil {
 		return SignInResult{}, err
-	} else if st != nil && st.RefreshToken != "" {
-		return SignInResult{}, fail("already_signed_in")
+	} else if old != nil && in.DeviceID == "" {
+		in.DeviceID = old.DeviceID
 	}
 	email, err := normalizeEmail(in.Email)
 	if err != nil {
@@ -553,16 +707,17 @@ func (s *Service) SignInMFA(code, method string) (SignInResult, error) {
 func (s *Service) finishSignIn(root string, sess session, keys deviceKeys, copyKey []byte, kdf KDF) (SignInResult, error) {
 	defer zero(copyKey)
 	defer keys.wipe()
-	st := newState(root, sess, keys)
-	if err := s.saveState(st); err != nil {
-		return SignInResult{}, err
-	}
-	s.access = sess.AccessToken
-	s.accessExp = sess.AccessTokenExpiresAt
-	open, err := s.openForNewDevice(st, copyKey, kdf)
+	st, err := s.startSession(root, sess, keys, false)
 	if err != nil {
 		return SignInResult{}, err
 	}
+	open, err := s.openForNewDevice(st, copyKey, kdf)
+	if wiped(err) || sessionOver(err) {
+		return SignInResult{}, err
+	}
+	// The sign-in stands even when the keys did not open now, for example because the
+	// connection dropped. The answer says so, and they open at the next unlock.
+	open = open && err == nil
 	res := SignInResult{Status: "signed_in", BundleOpen: &open, DeviceID: st.DeviceID}
 	if open {
 		// A failed move is retried at the next pass, so sign-in itself still succeeds.
@@ -571,46 +726,92 @@ func (s *Service) finishSignIn(root string, sess session, keys deviceKeys, copyK
 	return res, nil
 }
 
-// openForNewDevice opens the bundle on a device without a device copy, using
-// the password copy. With no copy it returns false and no error. When the
-// bundle exists but no password copy does (a reset removed it), the password
-// key waits in the account setting until another device sends the keys.
+// openForNewDevice opens the bundle on a device without a device copy, using the key
+// this device kept from before its session ended, or the password copy. With no copy
+// it returns false and no error. When the bundle exists but no password copy does (a
+// reset removed it), the password key waits in the account setting until another
+// device sends the keys. When the account has no bundle yet (its sign-up stopped
+// before that), the keys are made here once the email is confirmed.
 func (s *Service) openForNewDevice(st *state, copyKey []byte, kdf KDF) (bool, error) {
 	var resp bundleResp
 	if err := s.authedWith(st, "GET", "/accounts/keys", nil, &resp); err != nil {
-		if codeOf(err) == "bundle_not_found" {
+		if codeOf(err) != "bundle_not_found" {
+			return false, err
+		}
+		if copyKey == nil {
 			return false, nil
 		}
-		return false, err
-	}
-	if resp.DeviceCopy != nil {
-		if key, err := openFromDevice(st.WrappingPrivateKey, resp.DeviceCopy.WrappedKey); err == nil {
-			return true, s.adoptBundle(st, key, resp, false)
+		st.PendingPasswordKey = append([]byte(nil), copyKey...)
+		st.PendingKDF = &kdf
+		if err := s.saveState(st); err != nil || !st.EmailVerified {
+			return false, err
 		}
+		// The recovery key made here stays unconfirmed, so the app asks the person to
+		// make one they see.
+		_, done, err := s.finishSetup(st)
+		return done, err
 	}
 	if copyKey == nil {
+		return s.openHereLocked(st, resp)
+	}
+	cp, copyErr := s.getCopy(st, "password", "")
+	if wiped(copyErr) || sessionOver(copyErr) {
+		return false, copyErr
+	}
+	// A key that waits here makes the password copy as soon as the keys are open. When
+	// this device can open them itself, that is now, and a copy the server already has
+	// is only written again.
+	missing := codeOf(copyErr) == "copy_not_found"
+	if missing || (copyErr != nil && st.BundleKey != nil) {
+		st.HandoverWait = &handoverWait{PasswordKey: append([]byte(nil), copyKey...), KDF: kdf}
+		if resp.Handover != nil {
+			st.HandoverWait.ID = resp.Handover.ID
+			st.HandoverWait.ExpiresAt = resp.Handover.ExpiresAt
+		}
+		if err := s.saveState(st); err != nil {
+			return false, err
+		}
+	}
+	if opened, err := s.openHereLocked(st, resp); opened || wiped(err) || sessionOver(err) {
+		return opened, err
+	}
+	if missing {
 		return false, nil
 	}
-	cp, err := s.getCopy(st, "password", "")
-	if err != nil {
-		if codeOf(err) == "copy_not_found" {
-			st.HandoverWait = &handoverWait{PasswordKey: append([]byte(nil), copyKey...), KDF: kdf}
-			if resp.Handover != nil {
-				st.HandoverWait.ID = resp.Handover.ID
-				st.HandoverWait.ExpiresAt = resp.Handover.ExpiresAt
-			}
-			return false, s.saveState(st)
-		}
-		return false, err
+	if copyErr != nil {
+		return false, copyErr
 	}
 	key, err := openAEAD(copyKey, aadPasswordCopy, cp.WrappedKey)
 	if err != nil {
 		return false, fail("password_wrong")
 	}
-	if err := s.adoptBundle(st, key, resp, true); err != nil {
-		return false, err
+	return true, s.openedLocked(st, s.adoptBundle(st, key, resp, true))
+}
+
+// openHereLocked opens the bundle the server answered with using what this device has:
+// the key it keeps, else its device copy. The key it keeps does not open a bundle that
+// another device started over. opened is false when this device has neither.
+func (s *Service) openHereLocked(st *state, resp bundleResp) (opened bool, err error) {
+	if own, err := s.bundleKeyLocked(st); err == nil {
+		switch _, err := decodeBundle(own, resp.Bundle.Ciphertext); codeOf(err) {
+		case "":
+			key := append([]byte(nil), own...)
+			return true, s.openedLocked(st, s.adoptBundle(st, key, resp, resp.DeviceCopy == nil))
+		case "bundle_tampered":
+			// Copies made with this key would open nothing.
+			s.closeBundle()
+		default:
+			return false, err
+		}
 	}
-	return true, nil
+	if resp.DeviceCopy == nil {
+		return false, nil
+	}
+	key, err := openFromDevice(st.WrappingPrivateKey, resp.DeviceCopy.WrappedKey)
+	if err != nil {
+		return false, fail("bundle_tampered")
+	}
+	return true, s.openedLocked(st, s.adoptBundle(st, key, resp, false))
 }
 
 // adoptBundle opens the bundle with key, keeps it in memory and in the vault,
@@ -625,19 +826,49 @@ func (s *Service) adoptBundle(st *state, key []byte, resp bundleResp, makeDevice
 		zero(s.bundle.key)
 	}
 	s.bundle = &openBundle{key: key, generation: resp.Bundle.Generation, bundle: b}
-	st.BundleKey = append([]byte(nil), key...)
-	if err := s.saveState(st); err != nil {
+	if oldKey := st.BundleKey; !bytes.Equal(oldKey, key) {
+		st.BundleKey = append([]byte(nil), key...)
+		if err := s.saveStateWith(st, func(d *vault.Data) error {
+			return resealCopy(d, oldKey, key, resp.Bundle.Generation)
+		}); err != nil {
+			return err
+		}
+	}
+	// Offline reads need a copy from the first open on. Changes this device has not
+	// sent yet go out now. A failure only leaves them for later, so the open still
+	// succeeds.
+	if _, err := s.takePersonalLocked(st, key, resp); wiped(err) {
 		return err
 	}
-	// Offline reads need a copy from the first open on. A failed copy save
-	// only costs offline reads, so the open still succeeds.
-	_ = s.rememberPersonalLocked(bundleSave{Bundle: b, Generation: resp.Bundle.Generation, Ciphertext: resp.Bundle.Ciphertext}, false)
 	if makeDeviceCopy {
-		if err := s.putDeviceCopy(st, key); err != nil {
+		// The keys are open. A copy that did not reach the server goes with the next
+		// pass.
+		if err := s.putDeviceCopy(st, key); wiped(err) || sessionOver(err) {
 			return err
 		}
 	}
 	return s.applyForgottenWorkspaces(st)
+}
+
+// resealCopy seals the bundle copy in d under newKey when it was sealed under oldKey
+// and has changes that the server's bundle at generation lacks. The account's keys
+// were replaced while this device was away; its changes must open with the new key.
+func resealCopy(d *vault.Data, oldKey, newKey []byte, generation int) error {
+	if len(oldKey) == 0 {
+		return nil
+	}
+	cp, err := decodeCopy(d.Settings[settingBundleCopy])
+	if err != nil || !cp.unsent(generation) {
+		return nil
+	}
+	b, err := decodeBundle(oldKey, cp.Ciphertext)
+	if err != nil {
+		return nil
+	}
+	if cp.Ciphertext, err = encodeBundle(newKey, b); err != nil {
+		return err
+	}
+	return putCopy(d, *cp)
 }
 
 // applyForgottenWorkspaces removes workspaces whose removal arrived while the
@@ -704,6 +935,7 @@ func (s *Service) finishSetup(st *state) (recovery string, done bool, err error)
 	var resp bundleResp
 	var key []byte
 	existing := false
+	resumed := s.bundle == nil || st.PendingPasswordKey != nil
 	err = s.authedWith(st, "GET", "/accounts/keys", nil, &resp)
 	switch {
 	case err == nil:
@@ -731,11 +963,16 @@ func (s *Service) finishSetup(st *state) (recovery string, done bool, err error)
 			return "", false, err
 		}
 	}
-	if existing {
+	switch {
+	case existing && resumed && st.RecoveryUnconfirmed:
+		// Nobody has seen the key of the copy that is there: the reply to its write was
+		// lost.
+		recovery, err = s.renewRecoveryCopyLocked(st, key)
+	case existing:
 		recovery, err = s.ensureRecoveryCopy(st, key, resp)
-		if err != nil {
-			return "", false, err
-		}
+	}
+	if err != nil {
+		return "", false, err
 	}
 	return recovery, true, nil
 }
@@ -760,9 +997,14 @@ func (s *Service) setupBundleKey(st *state) ([]byte, error) {
 // key is kept before the upload, so the recovery flag is set before the key is
 // shown.
 func (s *Service) createBundle(st *state) (key []byte, recovery string, err error) {
-	key, err = randomBytes(32)
-	if err != nil {
-		return nil, "", err
+	// A key kept from an earlier attempt is used again: that attempt may still reach
+	// the server.
+	kept := st.BundleKey
+	key = append([]byte(nil), kept...)
+	if len(key) == 0 {
+		if key, err = randomBytes(32); err != nil {
+			return nil, "", err
+		}
 	}
 	b, err := newBundle()
 	if err != nil {
@@ -796,9 +1038,9 @@ func (s *Service) createBundle(st *state) (key []byte, recovery string, err erro
 	}, &put)
 	if err != nil {
 		zero(key)
-		// After a lost reply the bundle may exist. Without a password this key is
-		// then the only way in, so it stays until the set-up is tried again.
-		if !wiped(err) && !(st.NoPassword && transient(err)) {
+		// After a lost reply the bundle may exist, and this key is then the only way in.
+		// It stays until the set-up is tried again.
+		if !transient(err) && len(kept) == 0 {
 			st.BundleKey = nil
 			st.RecoveryUnconfirmed = false
 			_ = s.saveState(st)
@@ -809,6 +1051,8 @@ func (s *Service) createBundle(st *state) (key []byte, recovery string, err erro
 		zero(s.bundle.key)
 	}
 	s.bundle = &openBundle{key: key, generation: put.Generation, bundle: b}
+	// Keys can be made offline from now on.
+	_ = s.rememberPersonalLocked(bundleSave{Bundle: b, Generation: put.Generation, Ciphertext: sealed}, "")
 	return key, recovery, nil
 }
 
@@ -884,7 +1128,8 @@ func recoveryCopyFor(key []byte) (display, wrapped string, err error) {
 // writeRecoveryCopy replaces the recovery copy. The bundle ciphertext is sent
 // unchanged with its generation, so the write is a compare-and-set and only
 // the recovery copy changes. The flag is set before the write and restored if
-// the write fails. It returns the key to show and the new generation.
+// the server refuses the write. After a lost reply it stays: the server may have the
+// new key, which nobody has seen. It returns the key to show and the new generation.
 func (s *Service) writeRecoveryCopy(st *state, key []byte, cur bundleResp) (string, int, error) {
 	display, wrapped, err := recoveryCopyFor(key)
 	if err != nil {
@@ -904,7 +1149,7 @@ func (s *Service) writeRecoveryCopy(st *state, key []byte, cur bundleResp) (stri
 		"recoveryCopy": map[string]string{"wrappedKey": wrapped},
 	}, &put)
 	if err != nil {
-		if !wiped(err) {
+		if !transient(err) {
 			st.RecoveryUnconfirmed = was
 			_ = s.saveState(st)
 		}
@@ -928,6 +1173,12 @@ func (s *Service) RenewRecoveryKey() (string, error) {
 		return "", err
 	}
 	defer zero(key)
+	return s.renewRecoveryCopyLocked(st, key)
+}
+
+// renewRecoveryCopyLocked makes a new recovery key for the bundle that key opens and
+// returns it.
+func (s *Service) renewRecoveryCopyLocked(st *state, key []byte) (string, error) {
 	for attempt := 0; ; attempt++ {
 		var cur bundleResp
 		if err := s.authedWith(st, "GET", "/accounts/keys", nil, &cur); err != nil {
@@ -962,16 +1213,23 @@ func (s *Service) ConfirmRecoveryKeySaved() error {
 	return s.saveState(st)
 }
 
-// bundleKeyFor returns a copy of the bundle key, from memory when the bundle
-// is open, else from the vault.
+// bundleKeyFor returns a copy of the bundle key, to make another copy of the keys
+// with. A key kept from an earlier start is checked against the server's bundle
+// first: a copy made with one that opens nothing would lock the person out.
 func (s *Service) bundleKeyFor(st *state) ([]byte, error) {
-	if s.bundle != nil {
-		return append([]byte(nil), s.bundle.key...), nil
+	if s.bundle == nil && st.BundleKey != nil {
+		var resp bundleResp
+		if err := s.authedWith(st, "GET", "/accounts/keys", nil, &resp); err != nil {
+			return nil, err
+		}
+		if _, err := s.openHereLocked(st, resp); err != nil {
+			return nil, err
+		}
 	}
-	if st.BundleKey != nil {
-		return append([]byte(nil), st.BundleKey...), nil
+	if s.bundle == nil {
+		return nil, fail("bundle_locked")
 	}
-	return nil, fail("bundle_locked")
+	return append([]byte(nil), s.bundle.key...), nil
 }
 
 // RefreshSession rotates the refresh token and returns the new access token
@@ -990,7 +1248,8 @@ func (s *Service) RefreshSession() (int64, error) {
 }
 
 // SignOutThisDevice signs this device out. Local keys are removed even when
-// the server call fails; serverSignedOut reports whether the server agreed.
+// the server call fails; serverSignedOut reports whether the server agreed. It is
+// refused with keys_not_moved while something is only on this device.
 func (s *Service) SignOutThisDevice() (serverSignedOut bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -998,17 +1257,24 @@ func (s *Service) SignOutThisDevice() (serverSignedOut bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if st != nil && st.RefreshToken != "" {
-		// Sign-out removes the keys from this device. A key that never reached the
-		// account would be lost, so sign-out waits until every key is in the account.
-		_, _ = s.moveVaultKeysLocked(st)
-		left, err := s.vaultHoldsNoAccountKeys()
+	// Keys made before a sign-up that never finished stay in the vault, so only an
+	// account with keys is checked.
+	if st != nil && !st.unfinished() {
+		left, err := s.keysOnlyHereLocked(st)
 		if err != nil {
 			return false, err
+		}
+		if left > 0 && st.RefreshToken == "" {
+			return false, &Error{
+				Code:    "keys_not_moved",
+				Message: "Some backups on this device are not in your account yet. Sign in again, then sign out.",
+			}
 		}
 		if left > 0 {
 			return false, fail("keys_not_moved")
 		}
+	}
+	if st != nil && st.RefreshToken != "" {
 		err = s.authedWith(st, "POST", "/accounts/session/sign-out", nil, nil)
 		serverSignedOut = err == nil
 	}
@@ -1016,6 +1282,53 @@ func (s *Service) SignOutThisDevice() (serverSignedOut bool, err error) {
 		return serverSignedOut, err
 	}
 	return serverSignedOut, nil
+}
+
+// KeysOnlyHere counts the backup keys, storage logins and backup settings that are on
+// this device and not in the account: the ones made before the sign-in, and the
+// changes made while the server could not be reached. It sends them first when it can.
+// Signing out and deleting the account remove them, so both wait until it is 0.
+func (s *Service) KeysOnlyHere() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.loadState()
+	if err != nil || st == nil || st.unfinished() {
+		return 0, err
+	}
+	return s.keysOnlyHereLocked(st)
+}
+
+func (s *Service) keysOnlyHereLocked(st *state) (int, error) {
+	_, _ = s.moveVaultKeysLocked(st)
+	left, err := s.vaultHoldsNoAccountKeys()
+	if err != nil {
+		return 0, err
+	}
+	key, keyErr := s.bundleKeyLocked(st)
+	if keyErr == nil {
+		_ = s.flushLocked(st, key)
+	}
+	cp, err := s.copyLoad()
+	if err != nil {
+		return 0, err
+	}
+	if cp == nil || !cp.Pending {
+		return left, nil
+	}
+	changed := 0
+	if keyErr == nil && cp.FetchedAt > 0 {
+		if b, err := decodeBundle(key, cp.Ciphertext); err == nil {
+			for _, entries := range []keystore.Entries{b.BackupKeys, b.StorageLogins, b.BackupSettings} {
+				for _, e := range entries {
+					if e.At >= cp.FetchedAt {
+						changed++
+					}
+				}
+			}
+		}
+	}
+	// The copy waits for something, even when none of these three changed.
+	return left + max(changed, 1), nil
 }
 
 // Device is the server's device object. Current is true for this device.
@@ -1095,15 +1408,18 @@ func (s *Service) SignOutDevice(id string) (string, error) {
 
 // Status is the non-secret account state.
 type Status struct {
-	VaultOpen     bool   `json:"vaultOpen"`
-	SignedIn      bool   `json:"signedIn"`
-	Email         string `json:"email"`
-	EmailVerified bool   `json:"emailVerified"`
-	DeviceID      string `json:"deviceId"`
-	ServerURL     string `json:"serverUrl"`
-	BundleOpen    bool   `json:"bundleOpen"`
-	SetupPending  bool   `json:"setupPending"`
-	MFAPending    bool   `json:"mfaPending"`
+	VaultOpen bool `json:"vaultOpen"`
+	SignedIn  bool `json:"signedIn"`
+	// SessionExpired is true when the session is over and the person must sign in
+	// again. The keys on this device still work, so SignedIn stays true.
+	SessionExpired bool   `json:"sessionExpired"`
+	Email          string `json:"email"`
+	EmailVerified  bool   `json:"emailVerified"`
+	DeviceID       string `json:"deviceId"`
+	ServerURL      string `json:"serverUrl"`
+	BundleOpen     bool   `json:"bundleOpen"`
+	SetupPending   bool   `json:"setupPending"`
+	MFAPending     bool   `json:"mfaPending"`
 	// RecoveryKeyUnconfirmed is true until the person confirms the saved key.
 	RecoveryKeyUnconfirmed bool `json:"recoveryKeyUnconfirmed"`
 	// InsecureTransport is true when the server address uses plain http.
@@ -1136,10 +1452,11 @@ func (s *Service) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	if st == nil || st.RefreshToken == "" {
+	if st == nil {
 		return out, nil
 	}
 	out.SignedIn = true
+	out.SessionExpired = st.RefreshToken == ""
 	out.Email = st.Email
 	out.EmailVerified = st.EmailVerified
 	out.DeviceID = st.DeviceID
@@ -1158,19 +1475,33 @@ func (s *Service) Status() (Status, error) {
 	return out, nil
 }
 
-// finishInterruptedSetup makes the keys of an account without a password when
-// its first sign-in stopped before they existed. The recovery key made here is
-// not shown: it stays unconfirmed, so the app asks the person to make one.
+// finishInterruptedSetup finishes a sign-up or a browser sign-in that stopped
+// half-way: it makes the keys when the account has none yet, and otherwise finds out
+// whether the account has a password. The recovery key made here is not shown: it
+// stays unconfirmed, so the app asks the person to make one.
 func (s *Service) finishInterruptedSetup(st *state) error {
-	if s.bundle != nil || !st.NoPassword || !st.EmailVerified {
+	if s.bundle != nil || !st.EmailVerified || !(st.NoPassword || st.PendingPasswordKey != nil) {
 		return nil
 	}
 	err := s.authedWith(st, "GET", "/accounts/keys", nil, nil)
-	if codeOf(err) != "bundle_not_found" {
-		return nil
+	switch {
+	case codeOf(err) == "bundle_not_found":
+		_, _, err = s.finishSetup(st)
+		return err
+	case err == nil && st.NoPassword:
+		return s.notePasswordLocked(st)
 	}
-	_, _, err = s.finishSetup(st)
-	return err
+	return nil
+}
+
+// notePasswordLocked records whether the account has a password copy of its keys.
+func (s *Service) notePasswordLocked(st *state) error {
+	_, err := s.getCopy(st, "password", "")
+	if err != nil && codeOf(err) != "copy_not_found" {
+		return err
+	}
+	st.NoPassword = err != nil
+	return s.saveState(st)
 }
 
 // Unlock opens the bundle with the cached bundle key, else this device's
@@ -1192,25 +1523,11 @@ func (s *Service) Unlock() error {
 	if err := s.authedWith(st, "GET", "/accounts/keys", nil, &resp); err != nil {
 		return err
 	}
-	if st.BundleKey != nil {
-		if err := s.adoptBundle(st, append([]byte(nil), st.BundleKey...), resp, false); err != nil {
-			return err
-		}
-		if resp.DeviceCopy == nil {
-			// A set-up that stopped after the bundle left no copy for this device.
-			// The keys are open, so a failed upload waits for the next open.
-			_ = s.putDeviceCopy(st, s.bundle.key)
-		}
-		return nil
-	}
-	if resp.DeviceCopy == nil {
+	opened, err := s.openHereLocked(st, resp)
+	if err == nil && !opened {
 		return fail("device_copy_missing")
 	}
-	key, err := openFromDevice(st.WrappingPrivateKey, resp.DeviceCopy.WrappedKey)
-	if err != nil {
-		return fail("bundle_tampered")
-	}
-	return s.adoptBundle(st, key, resp, false)
+	return err
 }
 
 // UnlockWithPassword opens the bundle with the password copy and makes this
@@ -1252,7 +1569,23 @@ func (s *Service) UnlockWithPassword(password string) error {
 	if err != nil {
 		return fail("password_wrong")
 	}
-	return s.adoptBundle(st, key, resp, true)
+	return s.openedLocked(st, s.adoptBundle(st, key, resp, true))
+}
+
+// openedLocked ends every way of opening the keys. After a password reset the account
+// has no password copy, and this device kept the key for a new one: it is made as soon
+// as the keys are open. A failure here leaves the rest to the next pass.
+func (s *Service) openedLocked(st *state, err error) error {
+	if err != nil || s.bundle == nil {
+		return err
+	}
+	if err := s.finishHandoverWait(st); wiped(err) {
+		return err
+	}
+	if err := s.claimSettingsLocked(st); wiped(err) {
+		return err
+	}
+	return nil
 }
 
 // UnlockWithRecoveryKey opens the bundle with the recovery copy and makes this
@@ -1292,7 +1625,7 @@ func (s *Service) UnlockWithRecoveryKey(recoveryKey string) error {
 	if err != nil {
 		return fail("recovery_key_wrong")
 	}
-	return s.adoptBundle(st, key, resp, true)
+	return s.openedLocked(st, s.adoptBundle(st, key, resp, true))
 }
 
 // Lock drops the open bundle from memory. The cached key stays in the vault.

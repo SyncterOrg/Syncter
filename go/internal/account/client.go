@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,7 @@ var messages = map[string]string{
 	"device_wipe_required":       "This device was signed out. Wipe its local data and sign in again.",
 	"session_ended":              "This session ended. Sign in again.",
 	"not_signed_in":              "Sign in first.",
+	"different_account":          "This device still holds the keys of another account. Sign in to that account, or sign out first.",
 	"already_signed_in":          "Sign out of this device first.",
 	"vault_not_open":             "Open the vault first.",
 	"vault_key_invalid":          "The vault key does not open this vault.",
@@ -66,6 +68,7 @@ var messages = map[string]string{
 	"sign_in_method_invalid":     "Choose Google, Apple, Microsoft, GitHub or company sign-in.",
 	"sign_in_failed":             "Couldn't sign in. Try again.",
 	"permission_denied":          "Your role in this workspace does not allow that.",
+	"password_copy_missing":      "Your password signs in, but it does not open your keys yet. Open them with another device or your recovery key.",
 	"passkey_cancelled":          "The passkey prompt was closed. Try again when you are ready.",
 	"passkey_prf_missing":        "This passkey cannot open backups. Use your password, another device or your recovery key.",
 	"passkey_prf_wrong":          "That passkey did not give the right key for this account.",
@@ -113,6 +116,24 @@ func transient(err error) bool {
 		return false
 	}
 	return ae.Status == 0 || ae.Status >= 500
+}
+
+// unreachable reports whether a failure means that the Syncter server gave no answer:
+// no reply, a server error, too many requests, or a reply that something in between
+// sent (a proxy, or a hotel's sign-in page). Syncter's own refusals carry a code.
+// Too large a request is a refusal: it fails the same way each time.
+func unreachable(err error) bool {
+	var ae *Error
+	if !errors.As(err, &ae) {
+		return false
+	}
+	switch {
+	case ae.Code == "network_error", ae.Code == "bad_response":
+		return true
+	case ae.Status == http.StatusTooManyRequests, ae.Status >= 500:
+		return true
+	}
+	return strings.HasPrefix(ae.Code, "http_") && ae.Status != http.StatusRequestEntityTooLarge
 }
 
 // api is one server base URL: scheme, host and optional path, without /api/v1.

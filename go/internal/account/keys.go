@@ -6,7 +6,13 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
+
+// settingUnreadCopies is the vault setting that keeps bundle copies this device can
+// no longer open and that still held unsent changes. Nothing reads it; it exists so
+// that such a copy is never deleted.
+const settingUnreadCopies = "bundleCopiesUnread"
 
 // settingBundleCopy is the vault setting that holds this device's copy of the
 // personal bundle. The copy is sealed under the bundle key and the vault seals
@@ -21,6 +27,13 @@ type bundleCopy struct {
 	Ciphertext string `json:"ciphertext"`
 	Pending    bool   `json:"pending,omitempty"`
 	FetchedAt  int64  `json:"fetchedAt,omitempty"`
+}
+
+// unsent reports whether the copy holds changes that the server's bundle at
+// generation may lack: changes made while the server could not be reached, or, when
+// the server is behind the copy, everything since the backup it was restored from.
+func (cp *bundleCopy) unsent(generation int) bool {
+	return cp != nil && (cp.Pending || cp.Generation > generation)
 }
 
 // bundleCopyMaxAge is how old a copy may be and still answer key reads without
@@ -40,8 +53,13 @@ func (s *Service) copyLoad() (*bundleCopy, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, ok := v.Setting(settingBundleCopy)
-	if !ok {
+	raw, _ := v.Setting(settingBundleCopy)
+	return decodeCopy(raw)
+}
+
+// decodeCopy reads the bundle copy setting's value. It returns nil when there is none.
+func decodeCopy(raw any) (*bundleCopy, error) {
+	if raw == nil {
 		return nil, nil
 	}
 	encoded, err := json.Marshal(raw)
@@ -55,42 +73,134 @@ func (s *Service) copyLoad() (*bundleCopy, error) {
 	return &cp, nil
 }
 
-// copySave writes the bundle copy. A nil copy deletes it.
-func (s *Service) copySave(cp *bundleCopy) error {
-	v, err := s.openedVault()
-	if err != nil {
-		return err
-	}
-	if cp == nil {
-		return v.SetSetting(settingBundleCopy, nil)
-	}
+// putCopy writes the bundle copy into d.
+func putCopy(d *vault.Data, cp bundleCopy) error {
 	raw, err := json.Marshal(cp)
 	if err != nil {
 		return err
 	}
-	return v.SetSetting(settingBundleCopy, json.RawMessage(raw))
+	d.Settings[settingBundleCopy] = json.RawMessage(raw)
+	return nil
 }
 
 // rememberPersonalLocked keeps a bundle the server holds as this device's copy,
-// and as the open bundle when one is open.
-func (s *Service) rememberPersonalLocked(saved bundleSave, pending bool) error {
+// and as the open bundle when one is open. sent is the ciphertext of the copy whose
+// changes saved already has, or "". A copy with other unsent changes stays as it
+// is: the next write to the server takes them along.
+func (s *Service) rememberPersonalLocked(saved bundleSave, sent string) error {
 	if s.bundle != nil {
 		s.bundle.bundle = saved.Bundle
 		s.bundle.generation = saved.Generation
 	}
-	cur, err := s.copyLoad()
+	v, err := s.openedVault()
 	if err != nil {
 		return err
 	}
-	if cur != nil && cur.Generation == saved.Generation && cur.Ciphertext == saved.Ciphertext && cur.Pending == pending && copyFresh(cur.FetchedAt) {
+	return v.EditData(func(d *vault.Data) error {
+		cur, err := decodeCopy(d.Settings[settingBundleCopy])
+		if err != nil {
+			return err
+		}
+		if cur.unsent(saved.Generation) && cur.Ciphertext != sent {
+			return vault.ErrNoChange
+		}
+		if cur != nil && !cur.Pending && cur.Generation == saved.Generation && cur.Ciphertext == saved.Ciphertext && copyFresh(cur.FetchedAt) {
+			return vault.ErrNoChange
+		}
+		return putCopy(d, bundleCopy{
+			Generation: saved.Generation,
+			Ciphertext: saved.Ciphertext,
+			FetchedAt:  time.Now().UnixMilli(),
+		})
+	})
+}
+
+// addUnsentLocked merges the unsent changes of cp into b, the server's bundle at
+// generation. A copy that key does not open was sealed under keys this account no
+// longer uses; it is put aside, not deleted.
+func (s *Service) addUnsentLocked(st *state, key []byte, cp *bundleCopy, generation int, b *Bundle) error {
+	local, err := decodeBundle(key, cp.Ciphertext)
+	if err != nil {
+		return s.setCopyAside(cp)
+	}
+	if cp.Generation > generation {
+		if err := s.addRestoredTeamsLocked(st, local, b); err != nil {
+			return err
+		}
+	}
+	return mergeInto(local)(b)
+}
+
+// addRestoredTeamsLocked keeps the workspace keys this device knows when the server
+// was restored from an older backup. local is this device's bundle and b the
+// server's older one. A workspace whose team key changed since then goes back to the
+// server's key, so its copy here is sealed again under that one. A workspace the
+// server no longer knows has no bundle to write to, so its backups' keys move into
+// the personal bundle.
+func (s *Service) addRestoredTeamsLocked(st *state, local Bundle, b *Bundle) error {
+	changed := false
+	for id, old := range local.TeamKeys {
+		cached, ok := st.WorkspaceCache[id]
+		now := b.TeamKeys[id]
+		if !ok || now == old {
+			continue
+		}
+		team, err := decodeBundle(unb64(old), cached.Ciphertext)
+		if err != nil {
+			continue
+		}
+		if now == "" {
+			if err := mergeInto(Bundle{
+				BackupKeys:     team.BackupKeys,
+				StorageLogins:  team.StorageLogins,
+				BackupSettings: team.BackupSettings,
+			})(b); err != nil {
+				return err
+			}
+			continue
+		}
+		if cached.Ciphertext, err = encodeBundle(unb64(now), team); err != nil {
+			return err
+		}
+		st.WorkspaceCache[id] = cached
+		changed = true
+	}
+	if !changed {
 		return nil
 	}
-	return s.copySave(&bundleCopy{
-		Generation: saved.Generation,
-		Ciphertext: saved.Ciphertext,
-		Pending:    pending,
-		FetchedAt:  time.Now().UnixMilli(),
+	return s.saveState(st)
+}
+
+// setCopyAside moves the bundle copy cp out of the way without deleting it.
+func (s *Service) setCopyAside(cp *bundleCopy) error {
+	v, err := s.openedVault()
+	if err != nil {
+		return err
+	}
+	return v.EditData(func(d *vault.Data) error {
+		cur, err := decodeCopy(d.Settings[settingBundleCopy])
+		if err != nil || cur == nil || cur.Ciphertext != cp.Ciphertext {
+			return vault.ErrNoChange
+		}
+		var aside []any
+		if raw, err := json.Marshal(d.Settings[settingUnreadCopies]); err == nil {
+			_ = json.Unmarshal(raw, &aside)
+		}
+		d.Settings[settingUnreadCopies] = append(aside, d.Settings[settingBundleCopy])
+		delete(d.Settings, settingBundleCopy)
+		return nil
 	})
+}
+
+// hasCopyLocked reports whether this device keeps a copy of the bundle of scope (""
+// personal) that can answer without the server.
+func (s *Service) hasCopyLocked(st *state, scope string) bool {
+	if scope != "" {
+		_, ok := st.WorkspaceCache[scope]
+		return ok
+	}
+	cp, err := s.copyLoad()
+	return err == nil && cp != nil
 }
 
 // copyIfFreshLocked returns the personal bundle from this device's copy when the
@@ -143,10 +253,11 @@ func (s *Service) personalBundleLocked(st *state) (Bundle, error) {
 	return decodeBundle(key, cp.Ciphertext)
 }
 
-// fromCopyLocked answers a read that could not reach the server from the copy.
-// Any other failure is returned as it is.
+// fromCopyLocked answers a read that got nothing from the server from the copy: the
+// server could not be reached, or this device's session is over. Any other failure
+// is returned as it is.
 func (s *Service) fromCopyLocked(key []byte, cause error) (Bundle, error) {
-	if codeOf(cause) != "network_error" {
+	if !unreachable(cause) && !sessionOver(cause) {
 		return Bundle{}, cause
 	}
 	cp, err := s.copyLoad()
@@ -173,115 +284,176 @@ func mergeInto(local Bundle) func(*Bundle) error {
 }
 
 // flushLocked writes pending offline changes back to the server. With nothing
-// pending it does nothing. A network failure leaves the changes pending.
+// pending it does nothing. A failure leaves the changes pending.
 func (s *Service) flushLocked(st *state, key []byte) error {
 	cp, err := s.copyLoad()
-	if err != nil {
+	if err != nil || cp == nil || !cp.Pending {
 		return err
 	}
-	if cp == nil || !cp.Pending {
-		return nil
-	}
-	local, err := decodeBundle(key, cp.Ciphertext)
-	if err != nil {
-		return err
-	}
-	saved, err := s.casBundleLocked(st, key, mergeInto(local))
-	if err != nil {
-		return err
-	}
-	return s.rememberPersonalLocked(saved, false)
+	_, err = s.casBundleLocked(st, key, nil)
+	return err
 }
 
-// readPersonalLocked returns the personal bundle: written-back changes first,
-// then the server's copy. Offline, it returns the copy this device kept.
+// readPersonalLocked returns the personal bundle from the server, with the changes
+// of this device that the server lacks. When the server gives no answer, it returns
+// the copy this device kept.
 func (s *Service) readPersonalLocked(st *state) (Bundle, error) {
 	key, err := s.bundleKeyLocked(st)
 	if err != nil {
 		return Bundle{}, err
 	}
-	if err := s.flushLocked(st, key); err != nil {
-		return s.fromCopyLocked(key, err)
-	}
 	var resp bundleResp
 	if err := s.authedWith(st, "GET", "/accounts/keys", nil, &resp); err != nil {
 		return s.fromCopyLocked(key, err)
 	}
+	return s.takePersonalLocked(st, key, resp)
+}
+
+// takePersonalLocked opens the bundle the server answered with and keeps it as this
+// device's copy. Changes the server lacks are written back first. While that fails
+// they stay in the copy, and the result has them all the same.
+func (s *Service) takePersonalLocked(st *state, key []byte, resp bundleResp) (Bundle, error) {
 	b, err := decodeBundle(key, resp.Bundle.Ciphertext)
 	if err != nil {
 		return Bundle{}, err
 	}
-	// A copy that cannot be saved only costs offline reads; the read still succeeds.
-	_ = s.rememberPersonalLocked(bundleSave{Bundle: b, Generation: resp.Bundle.Generation, Ciphertext: resp.Bundle.Ciphertext}, false)
+	cp, err := s.copyLoad()
+	if err != nil {
+		return Bundle{}, err
+	}
+	if !cp.unsent(resp.Bundle.Generation) {
+		// A copy that cannot be saved only costs offline reads; the read still succeeds.
+		_ = s.rememberPersonalLocked(bundleSave{Bundle: b, Generation: resp.Bundle.Generation, Ciphertext: resp.Bundle.Ciphertext}, "")
+		return b, nil
+	}
+	saved, err := s.casBundleLocked(st, key, nil)
+	if err == nil {
+		return saved.Bundle, nil
+	}
+	if wiped(err) {
+		return Bundle{}, err
+	}
+	if local, derr := decodeBundle(key, cp.Ciphertext); derr == nil {
+		if err := mergeInto(local)(&b); err != nil {
+			return Bundle{}, err
+		}
+	}
+	if s.bundle != nil {
+		s.bundle.bundle = b
+		s.bundle.generation = resp.Bundle.Generation
+	}
 	return b, nil
 }
 
-// changePersonalLocked applies mutate to the personal bundle. Offline, the
-// change is applied to the copy and kept as pending, to be written back later.
+// changePersonalLocked applies mutate to the personal bundle. When the server gives
+// no answer, or this device's session is over, the change is applied to the copy and
+// kept as pending, to be written back later.
 func (s *Service) changePersonalLocked(st *state, mutate func(*Bundle) error) error {
 	key, err := s.bundleKeyLocked(st)
 	if err != nil {
 		return err
 	}
-	if err := s.flushLocked(st, key); err != nil && codeOf(err) != "network_error" {
-		return err
+	_, cause := s.casBundleLocked(st, key, mutate)
+	if cause == nil || !(unreachable(cause) || sessionOver(cause)) {
+		return cause
 	}
-	saved, err := s.casBundleLocked(st, key, mutate)
-	if err == nil {
-		// The server has the change. A failed copy save only costs offline reads.
-		_ = s.rememberPersonalLocked(saved, false)
-		return nil
-	}
-	if codeOf(err) != "network_error" {
-		return err
-	}
-	cp, cerr := s.copyLoad()
-	if cerr != nil {
-		return cerr
-	}
-	if cp == nil {
-		return err
-	}
-	b, err := decodeBundle(key, cp.Ciphertext)
+	v, err := s.openedVault()
 	if err != nil {
 		return err
 	}
-	if err := mutate(&b); err != nil {
-		return err
-	}
-	sealed, err := encodeBundle(key, b)
-	if err != nil {
-		return err
-	}
-	return s.copySave(&bundleCopy{Generation: cp.Generation, Ciphertext: sealed, Pending: true})
+	return v.EditData(func(d *vault.Data) error {
+		cp, err := decodeCopy(d.Settings[settingBundleCopy])
+		if err != nil {
+			return err
+		}
+		if cp == nil {
+			return cause
+		}
+		b, err := decodeBundle(key, cp.Ciphertext)
+		if err != nil {
+			return err
+		}
+		if err := mutate(&b); err != nil {
+			return err
+		}
+		sealed, err := encodeBundle(key, b)
+		if err != nil {
+			return err
+		}
+		if s.bundle != nil {
+			s.bundle.bundle = b
+		}
+		return putCopy(d, bundleCopy{Generation: cp.Generation, Ciphertext: sealed, Pending: true, FetchedAt: cp.FetchedAt})
+	})
 }
 
-// readWorkspaceLocked reads a workspace bundle with the team key. Offline, it
-// uses the ciphertext cached on this device.
+// fetchWorkspaceLocked reads a workspace bundle from the server and opens it. It
+// never answers from the copy kept on this device.
+func (s *Service) fetchWorkspaceLocked(st *state, id string) (Bundle, error) {
+	teamKey, err := s.teamKeyFor(st, id)
+	if err != nil {
+		return Bundle{}, err
+	}
+	wk, err := s.workspaceKeysLocked(st, id)
+	if err != nil {
+		return Bundle{}, err
+	}
+	b, _, err := openWorkspaceBundle(teamKey, wk.Bundle)
+	return b, err
+}
+
+// readWorkspaceLocked reads a workspace bundle with the team key. When the server
+// gives no answer, it uses the ciphertext kept on this device.
 func (s *Service) readWorkspaceLocked(st *state, id string) (Bundle, error) {
 	teamKey, err := s.teamKeyFor(st, id)
 	if err != nil {
 		return Bundle{}, err
 	}
-	var wk workspaceKeys
-	if err := s.authedWith(st, "GET", wsPath(id, "/keys"), nil, &wk); err != nil {
+	wk, err := s.workspaceKeysLocked(st, id)
+	if err != nil {
 		cached, ok := st.WorkspaceCache[id]
-		if codeOf(err) == "network_error" && ok {
+		if ok && (unreachable(err) || sessionOver(err)) {
 			return decodeBundle(teamKey, cached.Ciphertext)
 		}
 		return Bundle{}, err
 	}
-	if wk.Bundle == nil {
-		return emptyTeamBundle(), nil
+	return s.takeWorkspaceLocked(st, id, teamKey, wk.Bundle)
+}
+
+// openWorkspaceBundle opens a workspace bundle and returns its generation. A
+// workspace without one yet has an empty bundle at generation 0.
+func openWorkspaceBundle(teamKey []byte, wb *workspaceBundle) (Bundle, int64, error) {
+	if wb == nil {
+		return emptyTeamBundle(), 0, nil
 	}
-	b, err := decodeBundle(teamKey, wk.Bundle.Ciphertext)
+	b, err := decodeBundle(teamKey, wb.Ciphertext)
+	return b, wb.Generation, err
+}
+
+// takeWorkspaceLocked opens the workspace bundle the server answered with and keeps
+// it for offline reads. A bundle that does not open is not kept, so the last good one
+// stays. A copy here that is ahead of the server means that the server was restored
+// from an older backup: the copy is written back when this account's role may, and
+// until then it stays and the result has its entries.
+func (s *Service) takeWorkspaceLocked(st *state, id string, teamKey []byte, wb *workspaceBundle) (Bundle, error) {
+	b, generation, err := openWorkspaceBundle(teamKey, wb)
 	if err != nil {
 		return Bundle{}, err
 	}
-	if err := s.cacheWorkspaceLocked(st, id, wk.Bundle); err != nil {
-		return Bundle{}, err
+	if cached, ok := st.WorkspaceCache[id]; ok && cached.Generation > generation {
+		local, err := decodeBundle(teamKey, cached.Ciphertext)
+		if err != nil {
+			return b, nil
+		}
+		if err := s.changeWorkspaceLocked(st, id, nil); wiped(err) {
+			return Bundle{}, err
+		}
+		return b, mergeInto(local)(&b)
 	}
-	return b, nil
+	if wb == nil {
+		return b, nil
+	}
+	return b, s.cacheWorkspaceLocked(st, id, wb)
 }
 
 // teamKeyFor returns a workspace's team key from the personal bundle.
@@ -336,41 +508,48 @@ func (s *Service) workspaceCopyLocked(st *state, id string) (Bundle, bool) {
 
 // changeWorkspaceLocked applies mutate to a workspace bundle and writes it with
 // a compare-and-set on the generation. Workspace bundles are written only
-// online.
+// online. A copy on this device that is ahead of the server is merged in first
+// (see takeWorkspaceLocked). mutate may be nil.
 func (s *Service) changeWorkspaceLocked(st *state, id string, mutate func(*Bundle) error) error {
 	teamKey, err := s.teamKeyFor(st, id)
 	if err != nil {
 		return err
 	}
 	for attempt := 0; ; attempt++ {
-		var wk workspaceKeys
-		if err := s.authedWith(st, "GET", wsPath(id, "/keys"), nil, &wk); err != nil {
+		wk, err := s.workspaceKeysLocked(st, id)
+		if err != nil {
 			return err
 		}
-		b := emptyTeamBundle()
-		var gen int64
-		if wk.Bundle != nil {
-			gen = wk.Bundle.Generation
-			b, err = decodeBundle(teamKey, wk.Bundle.Ciphertext)
-			if err != nil {
-				return err
+		b, generation, err := openWorkspaceBundle(teamKey, wk.Bundle)
+		if err != nil {
+			return err
+		}
+		if cached, ok := st.WorkspaceCache[id]; ok && cached.Generation > generation {
+			if local, err := decodeBundle(teamKey, cached.Ciphertext); err == nil {
+				if err := mergeInto(local)(&b); err != nil {
+					return err
+				}
 			}
 		}
-		if err := mutate(&b); err != nil {
-			return err
+		if mutate != nil {
+			if err := mutate(&b); err != nil {
+				return err
+			}
 		}
 		sealed, err := encodeBundle(teamKey, b)
 		if err != nil {
 			return err
 		}
+		var put workspaceBundle
 		err = s.authedWith(st, "PUT", wsPath(id, "/keys"), map[string]any{
 			"ciphertext": sealed,
-			"generation": gen,
-		}, nil)
+			"generation": generation,
+		}, &put)
 		if err == nil {
-			// The server has the change. Reading it back refreshes the offline
-			// cache; a failure there only leaves the cache older.
-			_, _ = s.readWorkspaceLocked(st, id)
+			// The server has the change. A failed save here only leaves the offline
+			// copy older.
+			put.Ciphertext = sealed
+			_ = s.cacheWorkspaceLocked(st, id, &put)
 			return nil
 		}
 		if codeOf(err) != "generation_conflict" || attempt >= bundleWriteRetries {
@@ -379,13 +558,14 @@ func (s *Service) changeWorkspaceLocked(st *state, id string, mutate func(*Bundl
 	}
 }
 
-// keysAvailable reports whether the key store can use the account bundle:
-// signed in, with the bundle open or its key kept on this device.
+// keysAvailable reports whether the key store can use the account bundle: this
+// device has an account, with the bundle open or its key kept here. That is still so
+// after the session ended.
 func (s *Service) keysAvailable() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.loadState()
-	if err != nil || st == nil || st.RefreshToken == "" {
+	if err != nil || st == nil {
 		return false
 	}
 	return s.bundle != nil || len(st.BundleKey) > 0
@@ -407,7 +587,7 @@ func (s *Service) keyWorkspaces() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.loadState()
-	if err != nil || st == nil || st.RefreshToken == "" {
+	if err != nil || st == nil {
 		return nil
 	}
 	b, err := s.personalBundleLocked(st)
@@ -428,10 +608,11 @@ func (s *Service) keyWorkspaces() []string {
 func (s *Service) readKeys(scope string, fresh bool) (b Bundle, cached bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.requireSession()
+	st, err := s.requireAccount()
 	if err != nil {
 		return Bundle{}, false, err
 	}
+	defer s.answerFromCopy(s.hasCopyLocked(st, scope))()
 	if !fresh {
 		if scope == "" {
 			if b, ok := s.copyIfFreshLocked(st); ok {
@@ -455,9 +636,10 @@ func (s *Service) DeviceNames() map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.loadState()
-	if err != nil || st == nil || st.RefreshToken == "" {
+	if err != nil || st == nil {
 		return nil
 	}
+	defer s.answerFromCopy(len(st.DeviceNames) > 0)()
 	var resp struct {
 		Devices []Device `json:"devices"`
 	}
@@ -481,11 +663,12 @@ func (s *Service) DeviceNames() map[string]string {
 func (s *Service) changeKeys(scope string, mutate func(*Bundle) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.requireSession()
+	st, err := s.requireAccount()
 	if err != nil {
 		return err
 	}
 	if scope == "" {
+		defer s.answerFromCopy(s.hasCopyLocked(st, scope))()
 		return s.changePersonalLocked(st, mutate)
 	}
 	return s.changeWorkspaceLocked(st, scope, mutate)
@@ -534,10 +717,10 @@ func keysOf(b Bundle) keystore.Keys {
 	return keystore.Keys{BackupKeys: b.BackupKeys, StorageLogins: b.StorageLogins, BackupSettings: b.BackupSettings}
 }
 
-// keysError maps an unreachable server to the key store's offline error. Other
-// errors pass through.
+// keysError maps a server that gave no answer to the key store's offline error.
+// Other errors pass through.
 func keysError(err error) error {
-	if codeOf(err) == "network_error" {
+	if unreachable(err) {
 		return keystore.ErrOffline
 	}
 	return err

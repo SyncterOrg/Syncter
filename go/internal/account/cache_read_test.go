@@ -26,7 +26,21 @@ func setCopyAge(t *testing.T, s *Service, at time.Time) {
 		t.Fatal("no bundle copy to age")
 	}
 	cp.FetchedAt = at.UnixMilli()
-	mustOK(t, s.copySave(cp))
+	setCopy(t, s, cp)
+}
+
+// setCopy replaces the device's bundle copy. nil removes it.
+func setCopy(t *testing.T, s *Service, cp *bundleCopy) {
+	t.Helper()
+	v, err := s.openedVault()
+	mustOK(t, err)
+	mustOK(t, v.EditData(func(d *vault.Data) error {
+		if cp == nil {
+			delete(d.Settings, settingBundleCopy)
+			return nil
+		}
+		return putCopy(d, *cp)
+	}))
 }
 
 func TestFreshCopyAnswersKeyReadsWithoutServer(t *testing.T) {

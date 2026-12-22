@@ -340,7 +340,7 @@ func (s *Service) PasskeyUnlockFinish(credential json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	return s.adoptBundle(st, key, bundle, true)
+	return s.openedLocked(st, s.adoptBundle(st, key, bundle, true))
 }
 
 // SignInPasskeyBegin starts the passkey step of the pending sign-in.

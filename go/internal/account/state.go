@@ -1,10 +1,13 @@
 package account
 
 import (
+	"bytes"
 	"encoding/json"
 	"runtime"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
 // settingKey is the vault setting that holds the local account state.
@@ -54,6 +57,43 @@ type state struct {
 	// PendingTeamSignOut holds, per workspace, a time of a member leaving or being
 	// removed that this device could not write into the workspace bundle yet.
 	PendingTeamSignOut map[string]int64 `json:"pendingTeamSignOut,omitempty"`
+
+	// FormerDeviceIDs are the IDs this device had before it signed in again on top of
+	// its own account, until its backup settings name the new one (claimSettingsLocked).
+	FormerDeviceIDs []string `json:"formerDeviceIds,omitempty"`
+
+	// stored holds the fields as this process last read or wrote them. It is nil
+	// for a new sign-in. saveState writes only what changed since.
+	stored stateFields
+}
+
+// takeTokens makes the tokens another process stored the tokens of st.
+func (st *state) takeTokens(cur *state) {
+	st.RefreshToken = cur.RefreshToken
+	st.RefreshTokenExpiresAt = cur.RefreshTokenExpiresAt
+	if st.stored != nil {
+		for _, name := range []string{"refreshToken", "refreshTokenExpiresAt"} {
+			st.stored[name] = cur.stored[name]
+		}
+	}
+}
+
+// unfinished reports whether a sign-up stopped before the email was confirmed. No
+// keys exist then, so nothing is lost when this state goes.
+func (st *state) unfinished() bool {
+	return !st.EmailVerified && len(st.BundleKey) == 0
+}
+
+// stateFields is the account setting with each field in its JSON form.
+type stateFields map[string]json.RawMessage
+
+func (st *state) fields() (stateFields, error) {
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return nil, err
+	}
+	var out stateFields
+	return out, json.Unmarshal(raw, &out)
 }
 
 // handoverWait is the wait for keys from another device. The password copy is
@@ -148,8 +188,13 @@ func (s *Service) loadState() (*state, error) {
 	if err := v.Refresh(); err != nil {
 		return nil, err
 	}
-	raw, ok := v.Setting(settingKey)
-	if !ok {
+	raw, _ := v.Setting(settingKey)
+	return decodeState(raw)
+}
+
+// decodeState reads the account setting's value. It returns nil when there is none.
+func decodeState(raw any) (*state, error) {
+	if raw == nil {
 		return nil, nil
 	}
 	encoded, err := json.Marshal(raw)
@@ -160,33 +205,95 @@ func (s *Service) loadState() (*state, error) {
 	if err := json.Unmarshal(encoded, &st); err != nil {
 		return nil, fail("account_state_invalid")
 	}
+	if st.stored, err = st.fields(); err != nil {
+		return nil, fail("account_state_invalid")
+	}
 	return &st, nil
 }
 
-// saveState writes the account setting. A nil state deletes it.
+// saveState writes the account setting. Only the fields changed since st was read
+// are written: another process that uses this vault (the command line tool, the
+// scheduler) may have renewed the session meanwhile, and st takes over what it
+// wrote. A state read before the device was signed out or wiped is refused, so it
+// cannot bring the keys back.
 func (s *Service) saveState(st *state) error {
+	return s.saveStateWith(st, nil)
+}
+
+// saveStateWith is saveState with edit in the same write. edit may be nil.
+func (s *Service) saveStateWith(st *state, edit func(d *vault.Data) error) error {
 	v, err := s.openedVault()
 	if err != nil {
 		return err
 	}
-	if st == nil {
-		return v.SetSetting(settingKey, nil)
-	}
-	raw, err := json.Marshal(st)
+	mine, err := st.fields()
 	if err != nil {
 		return err
 	}
-	return v.SetSetting(settingKey, json.RawMessage(raw))
+	var saved *state
+	err = v.EditData(func(d *vault.Data) error {
+		next := mine
+		if st.stored != nil {
+			cur, err := decodeState(d.Settings[settingKey])
+			if err != nil {
+				return err
+			}
+			if cur == nil || !bytes.Equal(cur.stored["deviceId"], st.stored["deviceId"]) {
+				return fail("not_signed_in")
+			}
+			next = cur.stored
+			for name := range st.stored {
+				if _, ok := mine[name]; !ok {
+					delete(next, name)
+				}
+			}
+			for name, value := range mine {
+				if !bytes.Equal(value, st.stored[name]) {
+					next[name] = value
+				}
+			}
+		}
+		raw, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		if saved, err = decodeState(json.RawMessage(raw)); err != nil {
+			return err
+		}
+		d.Settings[settingKey] = json.RawMessage(raw)
+		if edit != nil {
+			return edit(d)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	*st = *saved
+	return nil
 }
 
-// requireSession returns the local state of a signed-in device.
-func (s *Service) requireSession() (*state, error) {
+// requireAccount returns the local state of a device with an account. The session may
+// be over: the keys on this device still answer then.
+func (s *Service) requireAccount() (*state, error) {
 	st, err := s.loadState()
 	if err != nil {
 		return nil, err
 	}
-	if st == nil || st.RefreshToken == "" {
+	if st == nil {
 		return nil, fail("not_signed_in")
+	}
+	return st, nil
+}
+
+// requireSession returns the local state of a signed-in device.
+func (s *Service) requireSession() (*state, error) {
+	st, err := s.requireAccount()
+	if err != nil {
+		return nil, err
+	}
+	if st.RefreshToken == "" {
+		return nil, fail("session_ended")
 	}
 	return st, nil
 }

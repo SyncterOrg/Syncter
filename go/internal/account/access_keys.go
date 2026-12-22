@@ -394,11 +394,8 @@ func (s *Service) storeScopedAccessKey(scope, id, oldPw, newPw string) error {
 		if scope != "" {
 			return s.changeWorkspaceLocked(st, scope, mutate)
 		}
-		saved, err := s.casBundleLocked(st, key, mutate)
-		if err != nil {
-			return err
-		}
-		return s.rememberPersonalLocked(saved, false)
+		_, err := s.casBundleLocked(st, key, mutate)
+		return err
 	})
 }
 
@@ -452,7 +449,8 @@ func (s *Service) locked(fn func(st *state, key []byte) error) error {
 	return fn(st, key)
 }
 
-// freshScope reads the bundle of scope ("" personal) from the server.
+// freshScope reads the bundle of scope ("" personal) from the server. It fails when
+// the server cannot be reached: a copy kept here says nothing about what the server has.
 func (s *Service) freshScope(scope string) (Bundle, error) {
 	if scope == "" {
 		return s.freshBundle()
@@ -460,7 +458,7 @@ func (s *Service) freshScope(scope string) (Bundle, error) {
 	var b Bundle
 	err := s.locked(func(st *state, _ []byte) error {
 		var err error
-		b, err = s.readWorkspaceLocked(st, scope)
+		b, err = s.fetchWorkspaceLocked(st, scope)
 		return err
 	})
 	return b, err

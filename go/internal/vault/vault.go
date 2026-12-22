@@ -841,14 +841,20 @@ func (v *Vault) reload() error {
 // out, but every goroutine of one process gets them at once.
 var processLocks sync.Map
 
-// lockInProcess takes this process's lock on the vault at path.
-func lockInProcess(path string) (unlock func()) {
+// processLock returns this process's mutex for path.
+func processLock(path string) *sync.Mutex {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
 	mu, _ := processLocks.LoadOrStore(filepath.Clean(path), &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	return mu.(*sync.Mutex).Unlock
+	return mu.(*sync.Mutex)
+}
+
+// lockInProcess takes this process's lock on the vault at path.
+func lockInProcess(path string) (unlock func()) {
+	mu := processLock(path)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // lockVault takes the exclusive lock on the vault at path, in this process and
@@ -878,6 +884,40 @@ func lockVault(path string) (unlock func(), err error) {
 		_ = f.Close()
 		release()
 	}, nil
+}
+
+// LockBeside takes the lock called name that belongs to the vault at path, in this
+// process and across processes. It does not hold the vault itself, so the vault can
+// be read and written meanwhile. It waits at most wait and then goes on without the
+// lock. The returned function releases it.
+func LockBeside(path, name string, wait time.Duration) (unlock func()) {
+	path += "." + name + ".lock"
+	deadline := time.Now().Add(wait)
+	patient := func(try func() bool) bool {
+		for !try() {
+			if !time.Now().Before(deadline) {
+				return false
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return true
+	}
+	mu := processLock(path)
+	if !patient(mu.TryLock) {
+		return func() {}
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return mu.Unlock
+	}
+	locked := patient(func() bool { return tryLockFile(f) == nil })
+	return func() {
+		if locked {
+			_ = unlockFile(f)
+		}
+		_ = f.Close()
+		mu.Unlock()
+	}
 }
 
 // SetAside renames the vault at path and its backup copy to

@@ -44,13 +44,12 @@ func (s *Service) sendHandovers(st *state) (int, error) {
 	return sent, nil
 }
 
-// receiveHandover opens the bundle on a device that has none open: from the
-// cached key, else from its device copy. A device that signed in after a reset
-// has neither yet, so it waits (HandoverWait) for another device.
+// receiveHandover reads the bundle from the server and opens it: with the key this
+// device has, else from its device copy. A device that signed in after a reset has
+// neither yet, so it waits (HandoverWait) for another device. On a device with open
+// keys it brings both sides level: changes that did not reach the server yet go out,
+// and so does a device copy the server lacks.
 func (s *Service) receiveHandover(st *state) error {
-	if s.bundle != nil {
-		return nil
-	}
 	var resp bundleResp
 	if err := s.authedWith(st, "GET", "/accounts/keys", nil, &resp); err != nil {
 		if codeOf(err) == "bundle_not_found" {
@@ -58,23 +57,11 @@ func (s *Service) receiveHandover(st *state) error {
 		}
 		return err
 	}
-	var key []byte
-	switch {
-	case st.BundleKey != nil:
-		key = append([]byte(nil), st.BundleKey...)
-	case resp.DeviceCopy != nil:
-		k, err := openFromDevice(st.WrappingPrivateKey, resp.DeviceCopy.WrappedKey)
-		if err != nil {
-			return fail("bundle_tampered")
-		}
-		key = k
-	default:
-		return s.noteHandoverExpiry(st, resp.Handover)
-	}
-	if err := s.adoptBundle(st, key, resp, false); err != nil {
+	opened, err := s.openHereLocked(st, resp)
+	if err != nil || opened {
 		return err
 	}
-	return s.finishHandoverWait(st)
+	return s.noteHandoverExpiry(st, resp.Handover)
 }
 
 // noteHandoverExpiry stores the expiry the server gives for this device's
@@ -89,11 +76,24 @@ func (s *Service) noteHandoverExpiry(st *state, h *handoverExpiry) error {
 }
 
 // finishHandoverWait makes the password copy from the key kept at sign-in, now
-// that the bundle is open. A failed write keeps the key for the next pass.
+// that the bundle is open. A failed write keeps the key for the next pass. A key of a
+// password that was changed since then is dropped: its copy would not open with the
+// password the person signs in with.
 func (s *Service) finishHandoverWait(st *state) error {
 	w := st.HandoverWait
 	if w == nil {
 		return nil
+	}
+	var now struct {
+		KDF KDF `json:"kdf"`
+	}
+	if err := s.api(st.ServerURL).do("POST", "/accounts/kdf", "", map[string]string{"email": st.Email}, &now); err != nil {
+		return err
+	}
+	if now.KDF != w.KDF {
+		zero(w.PasswordKey)
+		st.HandoverWait = nil
+		return s.saveState(st)
 	}
 	sealed, err := sealAEAD(w.PasswordKey, aadPasswordCopy, s.bundle.key)
 	if err != nil {

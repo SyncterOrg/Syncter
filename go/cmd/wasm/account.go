@@ -225,7 +225,11 @@ func accountMethod(method, payload string) (out string, ok bool) {
 		return accountOKJSON(map[string]any{"success": true, "serverSignedOut": serverSignedOut}, err), true
 	case "accountSignOutCheck":
 		signedIn, stopping, err := webSignOutCheck()
-		return accountOKJSON(map[string]any{"signedIn": signedIn, "backupsStopping": stopping, "keysNotMoved": 0}, err), true
+		left := 0
+		if signedIn && err == nil {
+			left, err = svc.KeysOnlyHere()
+		}
+		return accountOKJSON(map[string]any{"signedIn": signedIn, "backupsStopping": stopping, "keysNotMoved": left}, err), true
 	case "accountListDevices":
 		devices, err := svc.ListDevices()
 		if devices == nil {

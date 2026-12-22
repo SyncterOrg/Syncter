@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sync"
 	"testing"
+	"time"
 )
 
 const concurrentPassword = "vault password for tests"
@@ -208,5 +209,23 @@ func TestSetAsideKeepsBothFiles(t *testing.T) {
 	}
 	if _, _, err := Create(path, concurrentPassword, false, TestKDF); err != nil {
 		t.Fatalf("a new vault after setting the old one aside: %v", err)
+	}
+}
+
+// Whoever holds a lock beside the vault keeps others out, and a holder that hangs
+// keeps them out only for their waiting time.
+func TestLockBesideIsHeldByOneAtATime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.json")
+	unlock := LockBeside(path, "session", time.Second)
+	start := time.Now()
+	LockBeside(path, "session", 200*time.Millisecond)()
+	if waited := time.Since(start); waited < 200*time.Millisecond {
+		t.Fatalf("a second holder got in after %s", waited)
+	}
+	unlock()
+	start = time.Now()
+	LockBeside(path, "session", 10*time.Second)()
+	if waited := time.Since(start); waited > 5*time.Second {
+		t.Fatalf("the released lock was still held for %s", waited)
 	}
 }

@@ -65,7 +65,7 @@ func (s *Service) ApprovalStatus(id string) (ApprovalStatusResult, error) {
 			zero(key)
 			return ApprovalStatusResult{}, err
 		}
-		if err := s.adoptBundle(st, key, keys, false); err != nil {
+		if err := s.openedLocked(st, s.adoptBundle(st, key, keys, false)); err != nil {
 			return ApprovalStatusResult{}, err
 		}
 	}

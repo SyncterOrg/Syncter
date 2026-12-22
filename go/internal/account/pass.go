@@ -12,7 +12,8 @@ type PassResult struct {
 
 // Pass runs one account pass on this device, in this order:
 //  1. a device without open keys takes them: from its cached key, from its
-//     device copy, or the device copy that another device sends (after a reset);
+//     device copy, or the device copy that another device sends (after a reset).
+//     Changes made while the server could not be reached go out;
 //  2. with the bundle open, the keys go to every waiting device of the account;
 //  3. the workspace team pass runs;
 //  4. the access keys that another device's sign-out made old are replaced
@@ -49,8 +50,8 @@ func (s *Service) passLocked() (PassResult, error) {
 			firstErr = err
 		}
 	}
-	keep(s.receiveHandover(st))
 	keep(s.finishInterruptedSetup(st))
+	keep(s.receiveHandover(st))
 	if s.bundle == nil {
 		if firstErr != nil {
 			return res, firstErr

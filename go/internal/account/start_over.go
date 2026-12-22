@@ -47,15 +47,18 @@ func (s *Service) StartOver(in StartOverInput) (StartOverResult, error) {
 	if code == "" {
 		return StartOverResult{}, fail("code_required")
 	}
-	if s.bundle != nil || st.BundleKey != nil {
-		return StartOverResult{}, fail("start_over_not_needed")
-	}
 	var cur bundleResp
 	if err := s.authedWith(st, "GET", "/accounts/keys", nil, &cur); err != nil {
 		return StartOverResult{}, err
 	}
 	if cur.DeviceCopy != nil {
 		return StartOverResult{}, fail("start_over_not_needed")
+	}
+	// A key left from before another device started over opens nothing any more.
+	if own, err := s.bundleKeyLocked(st); err == nil {
+		if _, err := decodeBundle(own, cur.Bundle.Ciphertext); err == nil {
+			return StartOverResult{}, fail("start_over_not_needed")
+		}
 	}
 
 	key, err := randomBytes(32)
@@ -84,7 +87,8 @@ func (s *Service) StartOver(in StartOverInput) (StartOverResult, error) {
 	}
 
 	// Keep the key and the unconfirmed flag before the upload, as createBundle
-	// does.
+	// does. After a lost reply the device copy opens the new bundle, and the flag
+	// stays: nobody has seen its recovery key.
 	prevKey, prevFlag := st.BundleKey, st.RecoveryUnconfirmed
 	st.BundleKey = append([]byte(nil), key...)
 	st.RecoveryUnconfirmed = true
@@ -114,17 +118,18 @@ func (s *Service) StartOver(in StartOverInput) (StartOverResult, error) {
 	}
 	if err := s.authedWith(st, "POST", "/accounts/keys/start-over", body, &put); err != nil {
 		zero(key)
-		if !wiped(err) {
-			st.BundleKey = prevKey
+		st.BundleKey = prevKey
+		if !transient(err) {
 			st.RecoveryUnconfirmed = prevFlag
-			_ = s.saveState(st)
 		}
+		_ = s.saveState(st)
 		return StartOverResult{}, err
 	}
 	if s.bundle != nil {
 		zero(s.bundle.key)
 	}
 	s.bundle = &openBundle{key: key, generation: put.Generation, bundle: b}
+	_ = s.rememberPersonalLocked(bundleSave{Bundle: b, Generation: put.Generation, Ciphertext: sealed}, "")
 	return StartOverResult{RecoveryKey: recovery, RecoveryKeyUnconfirmed: true}, nil
 }
 

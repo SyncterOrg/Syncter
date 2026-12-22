@@ -104,10 +104,10 @@ func (s *Service) BrowserSignInStart(in BrowserSignInInput) (BrowserSignInStarte
 	if _, err := s.openedVault(); err != nil {
 		return BrowserSignInStarted{}, err
 	}
-	if st, err := s.loadState(); err != nil {
+	if old, err := s.readyForSignIn(); err != nil {
 		return BrowserSignInStarted{}, err
-	} else if st != nil && st.RefreshToken != "" {
-		return BrowserSignInStarted{}, fail("already_signed_in")
+	} else if old != nil && strings.TrimSpace(in.DeviceID) == "" {
+		in.DeviceID = old.DeviceID
 	}
 	s.dropBrowserLocked()
 
@@ -261,24 +261,21 @@ func (s *Service) BrowserSignInFinish(code, errorCode string) (BrowserSignInResu
 // gets its keys when the code is confirmed (AccountConfirmEmail).
 func (s *Service) finishBrowserSignIn(root string, sess session, keys deviceKeys) (SignInResult, error) {
 	defer keys.wipe()
-	st := newState(root, sess, keys)
-	// Until the keys open, the account is taken as having no password. The
-	// keys' check below replaces it.
-	st.NoPassword = true
-	if err := s.saveState(st); err != nil {
+	st, err := s.startSession(root, sess, keys, true)
+	if err != nil {
 		return SignInResult{}, err
 	}
-	s.access = sess.AccessToken
-	s.accessExp = sess.AccessTokenExpiresAt
 
 	res := SignInResult{Status: "signed_in", DeviceID: st.DeviceID}
 	open := false
 	if sess.EmailVerified {
 		var err error
 		open, res.RecoveryKey, err = s.openBrowserKeys(st)
-		if err != nil {
+		if wiped(err) || sessionOver(err) {
 			return SignInResult{}, err
 		}
+		// The sign-in stands even when the keys did not open now.
+		open = open && err == nil
 	}
 	res.BundleOpen = &open
 	if open {
@@ -306,15 +303,7 @@ func (s *Service) openBrowserKeys(st *state) (open bool, recovery string, err er
 	if err != nil {
 		return false, "", err
 	}
-	if _, err := s.getCopy(st, "password", ""); err != nil {
-		if codeOf(err) != "copy_not_found" {
-			return false, "", err
-		}
-		st.NoPassword = true
-	} else {
-		st.NoPassword = false
-	}
-	if err := s.saveState(st); err != nil {
+	if err := s.notePasswordLocked(st); err != nil {
 		return false, "", err
 	}
 	open, err = s.openForNewDevice(st, nil, KDF{})

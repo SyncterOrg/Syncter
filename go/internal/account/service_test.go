@@ -367,8 +367,8 @@ func TestReplayedRefreshAfter30sEndsSession(t *testing.T) {
 	mustErr(t, err, "session_ended")
 	status, err := a.Status()
 	mustOK(t, err)
-	if status.SignedIn {
-		t.Fatal("reused refresh token did not end the local session")
+	if !status.SignedIn || !status.SessionExpired {
+		t.Fatalf("status after a reused refresh token = %+v, want an expired session with the account kept", status)
 	}
 }
 
