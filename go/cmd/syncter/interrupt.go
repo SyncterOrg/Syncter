@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/signal"
 	"syscall"
@@ -9,6 +10,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 )
+
+const stoppingText = "Stopping… press Ctrl-C again to quit now."
 
 // cancelOnInterrupt makes the first Ctrl-C (or SIGTERM) stop the running
 // engine operation cleanly: it releases the repository lock and fails with
@@ -28,7 +31,7 @@ func cancelOnInterrupt() func() {
 		if _, err := parseEnvelope(engine.CancelOperation("")); err != nil {
 			exitInterrupted()
 		}
-		lipgloss.Fprintln(os.Stderr, dimStyle.Render("Stopping… press Ctrl-C again to quit now."))
+		lipgloss.Fprintln(os.Stderr, dimStyle.Render(stoppingText))
 		// A command can run several operations. One that starts after the first
 		// stopped is stopped too.
 		again := time.NewTicker(50 * time.Millisecond)
@@ -47,6 +50,35 @@ func cancelOnInterrupt() func() {
 	return func() {
 		signal.Stop(sig)
 		close(done)
+	}
+}
+
+// interruptContext gives work that ends with its context the same rule: the first
+// Ctrl-C (or SIGTERM) ends ctx, so the work stops cleanly, and a second one exits
+// at once. Call stop when the command is done.
+func interruptContext(parent context.Context) (ctx context.Context, stop func()) {
+	ctx, cancel := context.WithCancel(parent)
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-sig:
+		case <-done:
+			return
+		}
+		cancel()
+		lipgloss.Fprintln(os.Stderr, dimStyle.Render(stoppingText))
+		select {
+		case <-sig:
+			exitInterrupted()
+		case <-done:
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sig)
+		close(done)
+		cancel()
 	}
 }
 

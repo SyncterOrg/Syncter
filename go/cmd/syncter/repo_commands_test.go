@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
 // newLocalRepo makes a vault and a local repository "r" with n snapshots of one
@@ -256,6 +259,84 @@ func TestConfirmLoss(t *testing.T) {
 		}
 		if err := confirmLoss(false, "this deletes X", c.name); (err == nil) != c.ok {
 			t.Errorf("name %q answer %q: %v", c.name, c.answer, err)
+		}
+	}
+}
+
+func TestSnapshotsSaysWhenSomeCouldNotBeRead(t *testing.T) {
+	repoDir, _ := newLocalRepo(t, 2)
+	bad := filepath.Join(repoDir, "snapshots", snapshotIDs(t)[0])
+	if err := os.Chmod(bad, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err := runCLICapture(t, "snapshots", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []json.RawMessage
+	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list) != 1 {
+		t.Fatalf("list = %s (%v), want the readable snapshot", out, err)
+	}
+	if !strings.Contains(stderr, "1 snapshot(s) could not be read") {
+		t.Errorf("stderr = %q, want the missing snapshot named", stderr)
+	}
+}
+
+func TestPairRunKeepsProgressOutOfTheJSON(t *testing.T) {
+	waiting := map[string]any{"phase": "waiting_empty_side", "waiting": map[string]any{"try": 1.0, "tries": 3.0, "name": "Photos"}}
+	jsonFlag = true
+	defer func() { jsonFlag = false }()
+	out, _ := captureStdout(t, func() error {
+		pairProgress(newProgressLine())(store.SyncRun{}, waiting)
+		return nil
+	})
+	if out != "" {
+		t.Fatalf("stdout = %q, want only the result there", out)
+	}
+	jsonFlag = false
+	out, _ = captureStdout(t, func() error {
+		pairProgress(newProgressLine())(store.SyncRun{}, waiting)
+		return nil
+	})
+	if out != "waiting for Photos: try 1 of 3\n" {
+		t.Fatalf("stdout = %q", out)
+	}
+}
+
+// TestInterruptPairChild is the process TestASecondInterruptEndsAStuckSync
+// stops: work that got Ctrl-C and does not end by itself.
+func TestInterruptPairChild(t *testing.T) {
+	mode := os.Getenv("SYNCTER_TEST_INTERRUPT_PAIR_CHILD")
+	if mode == "" {
+		t.Skip("runs only as a child process")
+	}
+	ctx, stop := interruptContext(context.Background())
+	defer stop()
+	proc, _ := os.FindProcess(os.Getpid())
+	_ = proc.Signal(os.Interrupt)
+	<-ctx.Done()
+	if mode == "once" {
+		return
+	}
+	time.Sleep(200 * time.Millisecond)
+	_ = proc.Signal(os.Interrupt)
+	time.Sleep(5 * time.Second)
+	t.Fatal("still running")
+}
+
+func TestASecondInterruptEndsAStuckSync(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("os.Interrupt cannot be delivered to the own process on Windows")
+	}
+	for mode, want := range map[string]int{"once": 0, "twice": 130} {
+		child := exec.Command(os.Args[0], "-test.run=^TestInterruptPairChild$", "-test.v")
+		child.Env = append(os.Environ(), "SYNCTER_TEST_INTERRUPT_PAIR_CHILD="+mode)
+		out, _ := child.CombinedOutput()
+		if code := child.ProcessState.ExitCode(); code != want {
+			t.Errorf("%s: exit code = %d, want %d\n%s", mode, code, want, out)
 		}
 	}
 }

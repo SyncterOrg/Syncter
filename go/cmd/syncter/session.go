@@ -202,6 +202,9 @@ func (s *repoSession) summaries(ids []string) ([]snapshotSummary, error) {
 		}
 		out = append(out, chunk...)
 	}
+	if missing := len(ids) - len(out); missing > 0 {
+		fmt.Fprintf(os.Stderr, "warning: %d snapshot(s) could not be read and are not listed; check the repository with: syncter check\n", missing)
+	}
 	// Compare instants, not strings: snapshots from other machines carry other UTC offsets.
 	sort.SliceStable(out, func(i, j int) bool { return snapshotTime(out[i]).Before(snapshotTime(out[j])) })
 	return out, nil

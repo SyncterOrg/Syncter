@@ -795,6 +795,24 @@ func TestPairConflictsAndResolve(t *testing.T) {
 	if strings.Contains(out, "RESOLUTION") {
 		t.Errorf("out = %q, want no RESOLUTION column without --all", out)
 	}
+	// Each row has an ID of its own, and resolve takes it.
+	for _, ref := range []string{"path1:a.txt", "path1:b.txt"} {
+		if !strings.Contains(out, ref) {
+			t.Errorf("out = %q, want the ID %s", out, ref)
+		}
+	}
+	st, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflicts, err := st.SyncConflicts("pair-1")
+	st.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := matchConflict(conflicts, "path1:b.txt"); err != nil || c.Path != "b.txt" {
+		t.Errorf("matchConflict = %+v, %v", c, err)
+	}
 
 	// A pair without conflicts says so.
 	out, err = runCLI(t, "pair", "conflicts", "pair-empty")
