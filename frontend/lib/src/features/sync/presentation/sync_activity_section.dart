@@ -81,7 +81,8 @@ class SyncJobRow extends ConsumerWidget {
     final icon = switch (job.status) {
       SyncJobStatus.failed || SyncJobStatus.dead => 'circle-alert',
       SyncJobStatus.done => warnings ? 'file-warning' : 'circle-check',
-      SyncJobStatus.paused => 'pause',
+      SyncJobStatus.paused || SyncJobStatus.interrupted => 'pause',
+      SyncJobStatus.cancelled => 'x',
       SyncJobStatus.queued => 'clock',
       SyncJobStatus.active => 'refresh-ccw',
     };
@@ -324,6 +325,8 @@ class SyncJobRow extends ConsumerWidget {
     SyncJobStatus.failed => 'Failed',
     SyncJobStatus.dead => 'Failed permanently',
     SyncJobStatus.paused => 'Paused',
+    SyncJobStatus.cancelled => 'Cancelled',
+    SyncJobStatus.interrupted => 'Interrupted',
   };
 }
 

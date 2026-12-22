@@ -110,10 +110,8 @@ String _modeLabel(fs.SyncMode mode) => switch (mode) {
 SyncJobStatus _status(fs.SyncRunStatus status) => switch (status) {
   fs.SyncRunStatus.success => SyncJobStatus.done,
   fs.SyncRunStatus.failed => SyncJobStatus.failed,
-  // `sync_jobs` maps a cancelled row to dead today (SyncJob.fromMap); the
-  // folder-sync rows stay consistent with that mapping.
-  fs.SyncRunStatus.cancelled ||
-  fs.SyncRunStatus.interrupted => SyncJobStatus.dead,
+  fs.SyncRunStatus.cancelled => SyncJobStatus.cancelled,
+  fs.SyncRunStatus.interrupted => SyncJobStatus.interrupted,
   fs.SyncRunStatus.running => SyncJobStatus.active,
   fs.SyncRunStatus.queued => SyncJobStatus.queued,
 };

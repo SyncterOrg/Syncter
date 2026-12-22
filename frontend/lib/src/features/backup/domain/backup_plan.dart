@@ -8,7 +8,11 @@ enum BackupFrequency {
   daily('@daily', 'Every day'),
   hourly('@hourly', 'Every hour'),
   weekly('@weekly', 'Every week'),
-  manual(null, 'Only when I choose');
+  manual(null, 'Only when I choose'),
+
+  /// Chosen under Sync rules. The plan keeps these two but does not offer them.
+  onFileChange(null, 'When files change'),
+  onAppOpen(null, 'When the app opens');
 
   const BackupFrequency(this.cron, this.label);
 
@@ -16,11 +20,19 @@ enum BackupFrequency {
   final String? cron;
   final String label;
 
-  static BackupFrequency of(SyncPolicy policy) {
-    if (policy.trigger != SyncTrigger.scheduled) return manual;
-    final cron = policy.cronExpression?.trim();
-    return values.firstWhere((f) => f.cron == cron, orElse: () => daily);
-  }
+  /// The frequencies that run on a clock.
+  static const scheduled = [hourly, daily, weekly];
+
+  static BackupFrequency of(SyncPolicy policy) => switch (policy.trigger) {
+    SyncTrigger.manual => manual,
+    SyncTrigger.onFileChange => onFileChange,
+    SyncTrigger.onAppOpen => onAppOpen,
+    SyncTrigger.scheduled => ofCron(policy.cronExpression),
+  };
+
+  /// Only the three macros are known; any other text runs daily.
+  static BackupFrequency ofCron(String? cron) =>
+      scheduled.firstWhere((f) => f.cron == cron?.trim(), orElse: () => daily);
 }
 
 /// True once folders have been chosen for this location's backup.
@@ -44,9 +56,12 @@ SyncPolicy withBackupPlan(
   return SyncPolicy(
     mode: SyncMode.backup,
     direction: policy.direction,
-    trigger: frequency == BackupFrequency.manual
-        ? SyncTrigger.manual
-        : SyncTrigger.scheduled,
+    trigger: switch (frequency) {
+      BackupFrequency.manual => SyncTrigger.manual,
+      BackupFrequency.onFileChange => SyncTrigger.onFileChange,
+      BackupFrequency.onAppOpen => SyncTrigger.onAppOpen,
+      _ => SyncTrigger.scheduled,
+    },
     cronExpression: frequency.cron,
     debounceSeconds: policy.debounceSeconds,
     conflictResolution: policy.conflictResolution,

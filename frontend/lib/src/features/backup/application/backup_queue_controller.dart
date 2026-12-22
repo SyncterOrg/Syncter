@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -275,9 +276,13 @@ const backupAutoRetries = 5;
 @visibleForTesting
 Duration backupSlotRetryInterval = const Duration(milliseconds: 200);
 
+/// Wait before the first automatic retry.
+@visibleForTesting
+Duration backupFirstRetryDelay = const Duration(seconds: 30);
+
 /// Wait before automatic retry [attempt] (1-based): 30 s, 1, 2, 4, 8 min.
 Duration backupRetryDelay(int attempt) =>
-    Duration(seconds: 30 * (1 << (attempt - 1).clamp(0, 4)));
+    backupFirstRetryDelay * (1 << (attempt - 1).clamp(0, 4));
 
 /// Thrown by [BackupQueueController.runAndWait] when the backup was cancelled
 /// or dropped.
@@ -290,7 +295,11 @@ class BackupCancelledException implements Exception {
 
 /// Thrown by [BackupQueueController.runAndWait] when the backup was paused.
 class BackupPausedException implements Exception {
-  const BackupPausedException();
+  const BackupPausedException([this.jobId]);
+
+  /// The paused job, to follow it with [BackupQueueController.waitFor] once
+  /// it is resumed.
+  final String? jobId;
 
   @override
   String toString() => 'Backup paused';
@@ -340,6 +349,8 @@ class BackupQueueController extends Notifier<BackupQueueState> {
   /// was being written, before the record existed; it is removed again then,
   /// so a finished or cancelled backup cannot resume.
   Future<void> _recordPending(PendingBackup backup) async {
+    // A scheduled backup that was already open comes back through its own job.
+    if (_jobById(backup.id)?.autoRetry == false) return;
     await _pending((store) => store.put(backup));
     final job = _jobById(backup.id);
     if (job == null || job.isTerminal) {
@@ -355,18 +366,24 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     required RepositoryConfig repository,
     Future<void>? cancelWhen,
   }) async {
-    final done = Completer<BackupQueueJob>();
-    final id = await _enqueue(
-      request,
-      repository,
-      autoRetry: false,
-      waiter: done,
-    );
-    unawaited(cancelWhen?.then((_) => cancel(id)));
-    final job = await done.future;
-    if (job.isPaused) {
-      throw const BackupPausedException();
-    }
+    final id = await _enqueue(request, repository, autoRetry: false);
+    return waitFor(id, cancelWhen: cancelWhen);
+  }
+
+  /// Completes when the job ends, like [runAndWait].
+  Future<BackupQueueJob> waitFor(
+    String jobId, {
+    Future<void>? cancelWhen,
+  }) async {
+    unawaited(cancelWhen?.then((_) => cancel(jobId)));
+    final current = _jobById(jobId);
+    if (current == null) throw const BackupCancelledException();
+    final job = current.isTerminal || current.isPaused
+        ? current
+        : await _waiters
+              .putIfAbsent(jobId, Completer<BackupQueueJob>.new)
+              .future;
+    if (job.isPaused) throw BackupPausedException(jobId);
     if (job.status == BackupQueueJobStatus.cancelled) {
       throw const BackupCancelledException();
     }
@@ -384,7 +401,12 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     // A user pause must not count towards the crash-loop guard.
     unawaited(_pending((store) => store.resetLaunches(jobId)));
     if (job.isPending) {
-      _updateJob(jobId, status: BackupQueueJobStatus.cancelled, paused: true);
+      final paused = _updateJob(
+        jobId,
+        status: BackupQueueJobStatus.cancelled,
+        paused: true,
+      );
+      _completeWaiter(jobId, paused);
       return;
     }
     _pauseRequested.add(jobId);
@@ -472,11 +494,13 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     }
   }
 
+  /// Adds a job and returns its id. An open job of the same backup and
+  /// folders is returned instead of adding a second one, and resumed if it
+  /// was paused.
   Future<String> _enqueue(
     BackupRequest request,
     RepositoryConfig repository, {
     required bool autoRetry,
-    Completer<BackupQueueJob>? waiter,
   }) async {
     // Every runner sends the saved rules: Backup now, Retry, the manual queue
     // and the web Dart scheduler all pass through here.
@@ -500,6 +524,18 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       );
     }
 
+    final same = _requestKey(effectiveRequest);
+    for (final open in state.jobs) {
+      if (open.isTerminal ||
+          open.repository.id != repository.id ||
+          _cancelRequested.contains(open.id) ||
+          _requestKey(open.request) != same) {
+        continue;
+      }
+      if (open.isPaused) resume(open.id);
+      return open.id;
+    }
+
     final job = BackupQueueJob(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       repository: repository,
@@ -510,7 +546,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     );
 
     state = state.copyWith(jobs: [...state.jobs, job]);
-    if (waiter != null) _waiters[job.id] = waiter;
 
     final notifications = ref.read(localNotificationServiceProvider);
     await notifications.showQueued(
@@ -522,6 +557,12 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     _ensureProcessing();
     return job.id;
   }
+
+  /// What makes two backups of one location the same work. Whether an
+  /// unchanged backup saves a version does not.
+  static String _requestKey(BackupRequest request) => jsonEncode(
+    request.copyWith(skipIfUnchanged: false, jobId: '', backupId: '').toMap(),
+  );
 
   void clearFinished() {
     state = state.copyWith(
@@ -558,6 +599,9 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       }
 
       if (nextJob == null) break;
+      // Only a queued job may take the backup slot. A due retry left as it is
+      // would be picked again at once, forever.
+      _updateJob(nextJob.id, status: BackupQueueJobStatus.queued);
       await _runJob(nextJob.id);
     }
 
@@ -965,7 +1009,15 @@ class BackupQueueController extends Notifier<BackupQueueState> {
           phase: '${step.label} (${index + 1}/${postSteps.length})',
           notificationTitle: 'Finalizing backup',
         );
-        await step.action();
+        // The version is saved. A local step that fails must not report the
+        // backup as failed, or upload it again.
+        try {
+          await step.action();
+        } on Object catch (error) {
+          debugPrint(
+            '[BackupQueue] "${step.label}" skipped: ${error.runtimeType}',
+          );
+        }
       }
 
       final progress = _jobById(jobId)?.progress ?? const BackupProgress();

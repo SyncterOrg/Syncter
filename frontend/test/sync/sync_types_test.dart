@@ -246,6 +246,22 @@ void main() {
       expect(statusFromMap('paused'), SyncJobStatus.paused);
     });
 
+    test('a stopped job is over, and not a failure', () {
+      for (final status in [
+        SyncJobStatus.cancelled,
+        SyncJobStatus.interrupted,
+      ]) {
+        final job = SyncJob.fromMap({
+          'id': 'id',
+          'repository_id': 'repo-1',
+          'status': status.name,
+          'created_at': 1,
+        });
+        expect(job.status, status);
+        expect(job.status.isTerminal, isTrue);
+      }
+    });
+
     test('duration is computed correctly', () {
       final startedAt = DateTime(2025, 1, 1, 12, 0);
       final finishedAt = DateTime(2025, 1, 1, 12, 5);

@@ -427,7 +427,7 @@ ActivityFeedItem folderRunActivityItem({
     title: 'Folder sync $status',
     detail: pairName,
     time: time,
-    bad: status == 'failed' || status == 'cancelled',
+    bad: status == 'failed',
     pairId: pairId,
   );
 }
@@ -641,6 +641,8 @@ String syncJobTitle(SyncJob job) {
     SyncJobStatus.active => 'running',
     SyncJobStatus.paused => 'paused',
     SyncJobStatus.queued => 'waiting',
+    SyncJobStatus.cancelled => 'cancelled',
+    SyncJobStatus.interrupted => 'interrupted',
   };
   return '$what $how';
 }
@@ -1325,11 +1327,9 @@ class _BackupSettingsCard extends StatelessWidget {
     return switch (policy.trigger) {
       SyncTrigger.manual => 'Manual',
       SyncTrigger.scheduled => switch (policy.cronExpression?.trim()) {
-        null || '' => 'Scheduled',
         '@hourly' => 'Hourly',
-        '@daily' => 'Daily',
         '@weekly' => 'Weekly',
-        final cron => cron,
+        _ => 'Daily',
       },
       SyncTrigger.onFileChange => 'After files change',
       SyncTrigger.onAppOpen => 'When Syncter opens',

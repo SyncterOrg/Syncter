@@ -8,8 +8,11 @@ import 'package:uuid/uuid.dart';
 import '../../../core/database/app_database.dart' as db;
 import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/ffi/repository.dart';
+import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/notifications/local_notification_service.dart';
+import '../../../core/platform_detection.dart';
 import '../../backup/application/backup_queue_controller.dart';
+import '../../backup/domain/backup_plan.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_stop_watcher.dart';
@@ -31,13 +34,12 @@ Duration syncJobRetryDelay(int retryCount) {
 }
 
 /// How often a scheduled policy runs. Only the cron macros the app writes are
-/// understood; any other expression keeps the old 15-minute floor.
+/// understood; any other expression runs daily.
 Duration scheduleInterval(String? cronExpression) =>
-    switch (cronExpression?.trim()) {
-      '@hourly' => const Duration(hours: 1),
-      '@daily' => const Duration(days: 1),
-      '@weekly' => const Duration(days: 7),
-      _ => const Duration(minutes: 15),
+    switch (BackupFrequency.ofCron(cronExpression)) {
+      BackupFrequency.hourly => const Duration(hours: 1),
+      BackupFrequency.weekly => const Duration(days: 7),
+      _ => const Duration(days: 1),
     };
 
 /// Attempts before a failed job is given up ('dead'); mirrors
@@ -50,6 +52,11 @@ const syncJobTransientAttempts = 12;
 /// or `syncter jobs cancel` stopped it: one primary-key lookup.
 @visibleForTesting
 Duration syncJobPauseCheckInterval = const Duration(seconds: 3);
+
+/// Wait before the outcome of a job is written again after a failed write,
+/// times the attempt.
+@visibleForTesting
+Duration syncJobWriteRetryDelay = const Duration(seconds: 1);
 
 /// Runs one backup of [policy]'s folders into [repository] and completes when
 /// it ends, throwing its error. Completing [cancelled] stops it.
@@ -83,17 +90,40 @@ final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
             cancelWhen: cancelled,
           );
     },
+    waitForBackup: (jobId, cancelled) => ref
+        .read(backupQueueControllerProvider.notifier)
+        .waitFor(jobId, cancelWhen: cancelled),
+    backups: () => ref.read(backupQueueControllerProvider).jobs,
+    schedulerRuns: (repositoryId) {
+      if (kIsWeb) return false;
+      try {
+        final active = ref.read(schedulerTransportProvider).state().active;
+        return active != null &&
+            active.isBackup &&
+            active.repositoryId == repositoryId;
+      } on Object {
+        // No scheduler in this process: nothing runs there.
+        return false;
+      }
+    },
   );
   ref.onDispose(queue.dispose);
   // A running manual backup that ends or pauses releases a cleanup that waited
-  // for it (queued and paused backups hold nothing).
+  // for it (queued and paused backups hold nothing). On a computer the Go
+  // scheduler owns the schedules and cleanups.
   ref.listen(
     backupQueueControllerProvider.select(
       (state) => state.jobs.any((job) => job.isActive),
     ),
     (wasBusy, busy) {
-      if (wasBusy == true && !busy) unawaited(queue.evaluateAllPolicies());
+      if (wasBusy == true && !busy && !isDesktopPlatform()) {
+        unawaited(queue.evaluateAllPolicies());
+      }
     },
+  );
+  ref.listen(
+    backupQueueControllerProvider.select((state) => state.jobs),
+    (_, jobs) => queue.followPausedBackups(jobs),
   );
   // A manual backup that starts holds the shared slot: cleanups of other
   // storages show as waiting at once.
@@ -129,7 +159,24 @@ class _SyncJobQueue {
   final RepositoryConfigService _repositoryConfigService;
   final MaintenanceRunner? _maintenance;
   final ScheduledBackupRunner? _runBackup;
+  final Future<BackupQueueJob> Function(String jobId, Future<void> cancelled)?
+  _waitForBackup;
+  final List<BackupQueueJob> Function()? _backups;
+  final bool Function(String repositoryId)? _schedulerRuns;
   final DeviceConditions _conditions;
+
+  /// Rows older than this were left by an earlier launch.
+  final DateTime _launchedAt = DateTime.now();
+
+  /// "Back up now" runs in progress, by backup. A second tap joins the first.
+  final Map<String, Future<SyncJob>> _manualRuns = {};
+
+  /// Ids of the rows this process is running.
+  final Set<String> _runningRows = {};
+
+  /// Rows of backups paused in the app, by backup queue job. Resume carries
+  /// the row on and Cancel closes it.
+  final Map<String, SyncJob> _pausedRows = {};
 
   Timer? _evaluationTimer;
   bool _disposed = false;
@@ -169,6 +216,10 @@ class _SyncJobQueue {
     required RepositoryConfigService repositoryConfigService,
     MaintenanceRunner? maintenance,
     ScheduledBackupRunner? runBackup,
+    Future<BackupQueueJob> Function(String jobId, Future<void> cancelled)?
+    waitForBackup,
+    List<BackupQueueJob> Function()? backups,
+    bool Function(String repositoryId)? schedulerRuns,
     DeviceConditions? conditions,
     FolderSyncWatcher Function()? folderWatcherFactory,
     Future<bool> Function()? schedulerLease,
@@ -178,6 +229,9 @@ class _SyncJobQueue {
        _repositoryConfigService = repositoryConfigService,
        _maintenance = maintenance,
        _runBackup = runBackup,
+       _waitForBackup = waitForBackup,
+       _backups = backups,
+       _schedulerRuns = schedulerRuns,
        _conditions = conditions ?? DeviceConditions(),
        _folderWatcherFactory = folderWatcherFactory,
        _lease = schedulerLease ?? FFIBridge.holdSchedulerLock,
@@ -194,25 +248,32 @@ class _SyncJobQueue {
     unawaited(evaluateAllPolicies());
   }
 
-  /// Jobs are claimed ('active') only by this process, so any 'active' job at
-  /// startup was orphaned by a previous run that crashed or was killed.
+  /// Jobs are claimed ('active') only by this process, so an 'active' job from
+  /// before this launch was orphaned by a run that crashed or was killed.
   /// Re-queue it; otherwise it would block its repository forever.
   Future<void> _recoverOrphanedJobs() async {
     try {
-      await (_database.update(_database.syncJobs)
-            ..where((t) => t.status.equals('active')))
+      await (_database.update(_database.syncJobs)..where(
+            (t) => t.status.equals('active') & _beforeLaunch(t.startedAt),
+          ))
           .write(const db.SyncJobsCompanion(status: drift.Value('queued')));
     } catch (e, st) {
       debugPrint('[SyncJobQueue] orphaned job recovery failed: $e\n$st');
     }
   }
 
-  /// Paused jobs resume automatically on the next app launch.
+  drift.Expression<bool> _beforeLaunch(drift.Expression<int> time) =>
+      time.isNull() |
+      time.isSmallerThanValue(_launchedAt.millisecondsSinceEpoch);
+
+  /// Paused jobs resume automatically on the next app launch, so one paused
+  /// since this launch stays paused.
   Future<void> _resumePausedJobs() async {
     try {
-      await (_database.update(
-        _database.syncJobs,
-      )..where((t) => t.status.equals('paused'))).write(
+      await (_database.update(_database.syncJobs)..where(
+            (t) => t.status.equals('paused') & _beforeLaunch(t.finishedAt),
+          ))
+          .write(
         const db.SyncJobsCompanion(
           status: drift.Value('queued'),
           retryCount: drift.Value(0),
@@ -402,6 +463,7 @@ class _SyncJobQueue {
     // While this job runs, cleanups of other storages show as waiting.
     unawaited(_maintenance?.evaluateMaintenance(listOnly: true));
     await _executeJob(job);
+    await _processNextJob();
     return true;
   }
 
@@ -420,15 +482,23 @@ class _SyncJobQueue {
     return claimed == 1;
   }
 
-  Future<void> _executeJob(SyncJob job) async {
+  /// Runs the backup of [job], a row this process claimed. [resumed] is the
+  /// queue job to wait for when the backup was paused and goes on. Returns the
+  /// error of a failed run; the row holds the outcome either way.
+  Future<Object?> _executeJob(SyncJob job, {String? resumed}) async {
     _activeJobs++;
+    _runningRows.add(job.id);
     final cancelled = Completer<void>();
     final pauseWatch = Timer.periodic(syncJobPauseCheckInterval, (_) async {
       if (cancelled.isCompleted) return;
-      final status = await _rawStatus(job.id);
-      if ((status == 'paused' || status == 'cancelled') &&
-          !cancelled.isCompleted) {
-        cancelled.complete();
+      try {
+        final status = await _rawStatus(job.id);
+        if ((status == 'paused' || status == 'cancelled') &&
+            !cancelled.isCompleted) {
+          cancelled.complete();
+        }
+      } on Object catch (error) {
+        debugPrint('[SyncJobQueue] pause check failed: ${error.runtimeType}');
       }
     });
     try {
@@ -438,43 +508,52 @@ class _SyncJobQueue {
           .firstOrNull;
       final policy = await _syncPolicyService.getPolicy(job.repositoryId);
 
-      SyncResult result;
-      BackupQueueJob? backupJob;
+      final BackupQueueJob backupJob;
       switch (job.syncMode) {
         case SyncMode.backup:
           final runBackup = _runBackup;
+          final waitForBackup = _waitForBackup;
           if (repo == null || runBackup == null) {
             throw const _LocationGone();
+          }
+          if (resumed != null && waitForBackup != null) {
+            backupJob = await waitForBackup(resumed, cancelled.future);
+            break;
           }
           if (policy.syncSources.isEmpty) {
             throw StateError('Choose folders to back up first.');
           }
           backupJob = await runBackup(repo, policy, cancelled.future);
-          result = SyncResult(
-            mode: SyncMode.backup,
-            success: true,
-            snapshotId: backupJob.snapshotId,
-          );
-          break;
         case SyncMode.oneWay:
         case SyncMode.twoWay:
           throw const _ModeRetired();
       }
-      await _markJobDone(job.id, result, backupJob: backupJob);
-    } on BackupPausedException {
+      await _writeOutcome(() => _markJobDone(job.id, backupJob));
+    } on BackupPausedException catch (paused) {
       // Paused here or by `syncter jobs pause`: it stays paused until Resume
       // or the next app launch, and is never retried on its own.
-      final status = await _rawStatus(job.id);
-      if (status != 'paused' && status != 'cancelled') {
-        await _markJobPaused(job.id);
+      await _writeOutcome(() async {
+        final status = await _rawStatus(job.id);
+        if (status != 'paused' && status != 'cancelled') {
+          await _markJobPaused(job.id);
+        }
+      });
+      final jobId = paused.jobId;
+      final backups = _backups;
+      if (jobId != null && backups != null) {
+        _pausedRows[jobId] = job;
+        // Resume or Cancel may have come while the row was being written.
+        followPausedBackups(backups());
       }
     } on BackupCancelledException {
       // Cancel drops the job. An external `syncter jobs cancel` already
       // marked the row cancelled; never overwrite it.
-      final status = await _rawStatus(job.id);
-      if (status != 'cancelled' && status != 'paused') {
-        await _markJobCancelled(job.id);
-      }
+      await _writeOutcome(() async {
+        final status = await _rawStatus(job.id);
+        if (status != 'cancelled' && status != 'paused') {
+          await _markJobCancelled(job.id);
+        }
+      });
     } catch (e) {
       final logDetail = e is FfiException
           ? '${e.code ?? 'FFI_ERROR'}${e.exitCode == null ? '' : ' (exit ${e.exitCode})'}'
@@ -484,29 +563,143 @@ class _SyncJobQueue {
       // mode would fail the same way forever. Unreadable or empty sources are
       // retried only at the schedule's next normal time.
       final permanentSource = _isPermanentSourceFailure(e);
-      await _markJobFailed(
-        job.id,
-        e.toString(),
-        retry: e is! _LocationGone && e is! _ModeRetired && !permanentSource,
-        transient: !permanentSource && isRetryableError(e),
+      await _writeOutcome(
+        () => _markJobFailed(
+          job.id,
+          e.toString(),
+          retry: e is! _LocationGone && e is! _ModeRetired && !permanentSource,
+          transient: !permanentSource && isRetryableError(e),
+        ),
       );
+      return e;
     } finally {
       pauseWatch.cancel();
+      _runningRows.remove(job.id);
       _activeJobs--;
     }
-    await _processNextJob();
+    return null;
   }
 
-  /// [mode] is ignored: a backup location only ever runs backups, so the job
-  /// is always enqueued as [SyncMode.backup]. Folder sync pairs handle
-  /// one-way and two-way sync.
-  Future<void> triggerManualJob({required String repositoryId}) async {
-    await enqueueJob(
-      repositoryId: repositoryId,
-      mode: SyncMode.backup,
-      triggerType: 'manual',
-    );
-    await _processNextJob();
+  /// Writes how a job ended. A row left 'active' keeps its backup's schedule
+  /// off, so a locked database or a full disk gets a few more tries.
+  Future<void> _writeOutcome(Future<void> Function() write) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await write();
+      } on Object catch (error) {
+        if (attempt == 5 || _disposed) {
+          debugPrint(
+            '[SyncJobQueue] job outcome not saved: ${error.runtimeType}',
+          );
+          return;
+        }
+        await Future<void>.delayed(syncJobWriteRetryDelay * attempt);
+      }
+    }
+  }
+
+  /// Carries on or closes the rows of backups that were paused in the app.
+  void followPausedBackups(List<BackupQueueJob> backups) {
+    for (final jobId in [..._pausedRows.keys]) {
+      final backup = backups.where((job) => job.id == jobId).firstOrNull;
+      if (backup != null && backup.isPaused) continue;
+      final row = _pausedRows.remove(jobId)!;
+      unawaited(
+        backup == null || backup.status == BackupQueueJobStatus.cancelled
+            ? _writeOutcome(() => _markJobCancelled(row.id))
+            : _resumeRow(row, jobId),
+      );
+    }
+  }
+
+  Future<void> _resumeRow(SyncJob row, String jobId) async {
+    await _writeOutcome(() => _takeRow(row.id));
+    await _executeJob(row, resumed: jobId);
+  }
+
+  /// Makes a waiting or paused row this process's running one. Returns false
+  /// if another runner took it first.
+  Future<bool> _takeRow(String id) async {
+    final taken =
+        await (_database.update(_database.syncJobs)..where(
+              (t) => t.id.equals(id) & t.status.isIn(['queued', 'paused']),
+            ))
+            .write(
+              db.SyncJobsCompanion(
+                status: const drift.Value('active'),
+                startedAt: drift.Value(DateTime.now().millisecondsSinceEpoch),
+                finishedAt: const drift.Value(null),
+                retryCount: const drift.Value(0),
+                errorMessage: const drift.Value(null),
+              ),
+            );
+    return taken == 1;
+  }
+
+  /// Backs [repositoryId] up now and completes with its job when it ends, or
+  /// with the error of a failed run.
+  ///
+  /// The job is claimed before anything else can see it, so no other runner
+  /// starts it too. A backup that already runs is not started twice: a second
+  /// call completes with the first one, and one the scheduler runs is returned
+  /// as it is. A waiting or paused one runs now.
+  Future<SyncJob> triggerManualJob({required String repositoryId}) =>
+      _manualRuns[repositoryId] ??= _runManualJob(repositoryId).whenComplete(
+        () {
+          _manualRuns.remove(repositoryId);
+        },
+      );
+
+  Future<SyncJob> _runManualJob(String repositoryId) async {
+    final elsewhere = _schedulerRuns?.call(repositoryId) ?? false;
+    final open =
+        await (_database.select(_database.syncJobs)
+              ..where(
+                (t) =>
+                    t.repositoryId.equals(repositoryId) &
+                    t.syncMode.equals(SyncMode.backup.name) &
+                    t.status.isIn(['active', 'queued', 'paused']),
+              )
+              ..orderBy([(t) => drift.OrderingTerm.desc(t.createdAt)]))
+            .get();
+    for (final row in open) {
+      if (row.status == 'active' &&
+          (elsewhere || _runningRows.contains(row.id))) {
+        return _toDomain(row);
+      }
+    }
+    // An active row that nobody is known to run stays as it is: the next
+    // launch queues it again.
+    final waiting = open.where((row) => row.status != 'active').firstOrNull;
+    final SyncJob job;
+    if (waiting != null) {
+      if (!await _takeRow(waiting.id)) {
+        return await _getJob(waiting.id) ?? _toDomain(waiting);
+      }
+      _pausedRows.removeWhere((_, row) => row.id == waiting.id);
+      job = _toDomain(waiting);
+    } else {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      job = _toDomain(
+        await _database
+            .into(_database.syncJobs)
+            .insertReturning(
+              db.SyncJobsCompanion.insert(
+                id: const Uuid().v4(),
+                repositoryId: repositoryId,
+                syncMode: drift.Value(SyncMode.backup.name),
+                triggerType: const drift.Value('manual'),
+                status: const drift.Value('active'),
+                createdAt: now,
+                startedAt: drift.Value(now),
+              ),
+            ),
+      );
+    }
+    final error = await _executeJob(job);
+    // ignore: only_throw_errors, the error the backup itself threw
+    if (error != null) throw error;
+    return await _getJob(job.id) ?? job;
   }
 
   /// Pauses a queued or active scheduled job from the app. A running job
@@ -665,26 +858,21 @@ class _SyncJobQueue {
     return text.contains('SOURCE_UNREADABLE') || text.contains('SOURCE_EMPTY');
   }
 
-  Future<void> _markJobDone(
-    String id,
-    SyncResult result, {
-    BackupQueueJob? backupJob,
-  }) async {
+  Future<void> _markJobDone(String id, BackupQueueJob backup) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final existing = await _getJob(id);
-    final pairId = existing?.pairId;
+    final pairId = (await _getJob(id))?.pairId;
     String? skippedJson;
     if (pairId != null ||
-        (backupJob != null &&
-            (backupJob.skippedCount > 0 ||
-                backupJob.skipped.isNotEmpty ||
-                backupJob.emptySources.isNotEmpty ||
-                backupJob.ignoreProblems.isNotEmpty))) {
+        backup.skippedCount > 0 ||
+        backup.skipped.isNotEmpty ||
+        backup.emptySources.isNotEmpty ||
+        backup.ignoreProblems.isNotEmpty) {
       skippedJson = encodeSyncJobSkippedJson(
-        count: backupJob?.skippedCount ?? 0,
-        skipped: backupJob?.skipped ?? const [],
-        emptySources: backupJob?.emptySources ?? const [],
-        ignoreProblems: backupJob?.ignoreProblems ?? const [],
+        count: backup.skippedCount,
+        skipped: backup.skipped,
+        emptySources: backup.emptySources,
+        ignoreProblems: backup.ignoreProblems,
+        ignoreProblemsCount: backup.ignoreProblemsCount,
         pairId: pairId,
       );
     }
@@ -697,9 +885,7 @@ class _SyncJobQueue {
         status: drift.Value('done'),
         finishedAt: drift.Value(now),
         progress: drift.Value(1.0),
-        filesChanged: drift.Value(result.filesSynced),
-        bytesTransferred: drift.Value(result.totalBytes),
-        snapshotId: drift.Value(result.snapshotId),
+        snapshotId: drift.Value(backup.snapshotId),
         skippedJson: drift.Value(skippedJson),
       ),
     );
@@ -829,8 +1015,11 @@ class _SyncJobQueue {
       case 'failed':
         return SyncJobStatus.failed;
       case 'dead':
-      case 'cancelled':
         return SyncJobStatus.dead;
+      case 'cancelled':
+        return SyncJobStatus.cancelled;
+      case 'interrupted':
+        return SyncJobStatus.interrupted;
       case 'paused':
         return SyncJobStatus.paused;
       default:

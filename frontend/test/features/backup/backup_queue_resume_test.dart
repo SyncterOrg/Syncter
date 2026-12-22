@@ -16,11 +16,15 @@ import 'package:syncter/src/features/backup/application/backup_queue_controller.
 import 'package:syncter/src/features/backup/data/pending_backup_store.dart';
 import 'package:syncter/src/features/dashboard/data/activity_ledger_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
+import 'package:syncter/src/features/dashboard/data/repository_metadata_cache_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
 import 'package:syncter/src/features/permissions/data/notification_permission_service.dart';
 import 'package:syncter/src/features/permissions/domain/folder_access.dart';
 import 'package:syncter/src/features/permissions/domain/notification_permission.dart';
+import 'package:syncter/src/features/sync/application/sync_job_queue.dart';
+import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
+import 'package:syncter/src/features/sync/domain/sync_types.dart';
 
 import '../../support/fake_scheduler_ffi.dart';
 
@@ -156,6 +160,12 @@ class _FakeFolderPermissions extends FolderPermissionService {
       );
     }
   }
+}
+
+class _FailingStore implements RepositoryMetadataStore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('database is locked');
 }
 
 /// Fails the next [failRemoves] removes, as a write that hits a locked database.
@@ -542,6 +552,143 @@ void main() {
         throw const FfiException('wrong password', code: 'WRONG_PASSWORD');
     final failed = await controller().enqueue(request, repository: _repo);
     await _until(() => job(failed).status == BackupQueueJobStatus.failed);
+  });
+
+  test('a due retry reaches the engine again', () async {
+    final previous = backupFirstRetryDelay;
+    backupFirstRetryDelay = const Duration(milliseconds: 20);
+    addTearDown(() => backupFirstRetryDelay = previous);
+    repo.onBackup = (_) async {
+      if (repo.requests.length == 1) {
+        throw const FfiException(
+          'dial tcp: lookup s3: no such host',
+          code: 'BACKUP_ERROR',
+          retryable: true,
+        );
+      }
+      return {'success': true};
+    };
+    final id = await controller().enqueue(request, repository: _repo);
+    await _until(() => job(id).status == BackupQueueJobStatus.succeeded);
+    expect(repo.requests, hasLength(2));
+  });
+
+  test('a second equal backup joins the open one', () async {
+    final first = await controller().enqueue(request, repository: _repo);
+    final second = await controller().enqueue(request, repository: _repo);
+    final waiting = controller().runAndWait(
+      request.copyWith(skipIfUnchanged: true),
+      repository: _repo,
+    );
+    expect(second, first);
+    await _until(() => repo.requests.isNotEmpty);
+    repo.gate.complete({'success': true});
+    expect((await waiting).id, first);
+    expect(repo.requests, hasLength(1));
+
+    // Once it ended, the next one is a new backup.
+    final next = await controller().enqueue(request, repository: _repo);
+    expect(next, isNot(first));
+    await _until(() => repo.requests.length == 2);
+  });
+
+  test('other folders are another backup', () async {
+    final first = await controller().enqueue(request, repository: _repo);
+    final second = await controller().enqueue(
+      request.copyWith(sources: ['/Users/me/Pictures']),
+      repository: _repo,
+    );
+    expect(second, isNot(first));
+  });
+
+  test('pausing a backup that waits in the queue ends its wait', () async {
+    await controller().enqueue(
+      request.copyWith(sources: ['/Users/me/Pictures']),
+      repository: _repo,
+    );
+    await _until(() => repo.requests.length == 1);
+    final waiting = controller().runAndWait(request, repository: _repo);
+    await _until(
+      () => container.read(backupQueueControllerProvider).jobs.length == 2,
+    );
+    final id = container.read(backupQueueControllerProvider).jobs.last.id;
+    final ended = expectLater(
+      waiting,
+      throwsA(
+        isA<BackupPausedException>().having((e) => e.jobId, 'jobId', id),
+      ),
+    );
+    controller().pause(id);
+    await ended;
+  });
+
+  test('a local step that fails after the upload does not fail the backup', () async {
+    final failing = ProviderContainer(
+      parent: container,
+      overrides: [
+        repositoryMetadataStoreProvider.overrideWithValue(_FailingStore()),
+        backupQueueControllerProvider.overrideWith(BackupQueueController.new),
+      ],
+    );
+    addTearDown(failing.dispose);
+    repo.onBackup = (_) async => {'success': true, 'snapshot_id': 'snap-1'};
+    final done = await failing
+        .read(backupQueueControllerProvider.notifier)
+        .runAndWait(request, repository: _repo);
+    expect(done.status, BackupQueueJobStatus.succeeded);
+    expect(done.snapshotId, 'snap-1');
+    expect(repo.requests, hasLength(1));
+  });
+
+  group('the job row of a paused backup', () {
+    Future<String> rowStatus() async =>
+        (await database.select(database.syncJobs).get()).single.status;
+
+    Future<void> untilRow(String status) async {
+      for (var i = 0; i < 400 && await rowStatus() != status; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(await rowStatus(), status);
+    }
+
+    Future<String> pauseRunning() async {
+      await container
+          .read(syncPolicyServiceProvider)
+          .savePolicy('repo-1', SyncPolicy(syncSources: request.sources));
+      final run = container
+          .read(syncJobQueueProvider)
+          .triggerManualJob(repositoryId: 'repo-1');
+      await _until(() => repo.requests.length == 1);
+      final id = container.read(backupQueueControllerProvider).jobs.single.id;
+      controller().pause(id);
+      expect((await run).status, SyncJobStatus.paused);
+      repo.gate = Completer<Map<String, dynamic>>();
+      return id;
+    }
+
+    test('is done once the resumed backup ends', () async {
+      controller().resume(await pauseRunning());
+      await untilRow('active');
+      await _until(() => repo.requests.length == 2);
+      repo.gate.complete({'success': true});
+      await untilRow('done');
+    });
+
+    test('is cancelled with it', () async {
+      controller().cancel(await pauseRunning());
+      await untilRow('cancelled');
+    });
+
+    test('runs on when the person backs up again', () async {
+      await pauseRunning();
+      repo.onBackup = (_) async => {'success': true};
+      final again = await container
+          .read(syncJobQueueProvider)
+          .triggerManualJob(repositoryId: 'repo-1');
+      expect(again.status, SyncJobStatus.done);
+      expect(await rowStatus(), 'done');
+      expect(repo.requests, hasLength(2));
+    });
   });
 
   test('runAndWait throws BackupCancelledException when cancelled', () async {

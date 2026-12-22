@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
+import 'package:syncter/src/core/ignore/ignore_problem.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
 import 'package:syncter/src/features/dashboard/data/activity_ledger_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
@@ -19,6 +21,8 @@ import 'package:syncter/src/features/sync/application/sync_job_queue.dart';
 import 'package:syncter/src/features/sync/data/device_conditions.dart';
 import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
+
+import '../../support/fake_scheduler_ffi.dart';
 
 /// Lets a test decide when automatic runs are blocked.
 class _AllowConditions implements DeviceConditions {
@@ -77,6 +81,8 @@ class _RecordingBackupQueue extends BackupQueueController {
   int skippedCount = 0;
   List<BackupPathIssue> skipped = const [];
   List<String> emptySources = const [];
+  List<IgnoreProblem> ignoreProblems = const [];
+  int? ignoreProblemsCount;
 
   @override
   BackupQueueState build() => const BackupQueueState();
@@ -99,6 +105,8 @@ class _RecordingBackupQueue extends BackupQueueController {
       skippedCount: skippedCount,
       skipped: skipped,
       emptySources: emptySources,
+      ignoreProblems: ignoreProblems,
+      ignoreProblemsCount: ignoreProblemsCount,
     );
   }
 }
@@ -137,6 +145,26 @@ class _PauseBeforeFailureUpdate extends QueryInterceptor {
         "UPDATE sync_jobs SET status = 'paused' WHERE status = 'active'",
         const [],
       );
+    }
+    return super.runUpdate(executor, statement, args);
+  }
+}
+
+/// Fails the first writes of a finished job, like a locked database.
+class _FailFirstOutcomes extends QueryInterceptor {
+  _FailFirstOutcomes(this.left);
+
+  int left;
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (left > 0 && args.contains('done')) {
+      left--;
+      throw StateError('database is locked');
     }
     return super.runUpdate(executor, statement, args);
   }
@@ -219,6 +247,133 @@ void main() {
     expect(await statuses(), ['done']);
   });
 
+  test('"Back up now" runs its own backup, not an older waiting one', () async {
+    await database
+        .into(database.syncJobs)
+        .insert(
+          SyncJobsCompanion.insert(
+            id: 'other',
+            repositoryId: 'repo-2',
+            syncMode: const drift.Value('backup'),
+            createdAt: 1,
+          ),
+        );
+    final job = await container
+        .read(syncJobQueueProvider)
+        .triggerManualJob(repositoryId: 'repo-1');
+    expect(job.repositoryId, 'repo-1');
+    expect(job.status, SyncJobStatus.done);
+    expect(backups.requests.map((r) => r.backupId), ['repo-1']);
+    final other = await (database.select(
+      database.syncJobs,
+    )..where((t) => t.id.equals('other'))).getSingle();
+    expect(other.status, 'queued');
+  });
+
+  test('a second "Back up now" joins the running one', () async {
+    backups.onRun = (_) => gate.future;
+    final queue = container.read(syncJobQueueProvider);
+    final first = queue.triggerManualJob(repositoryId: 'repo-1');
+    await _until(() => backups.requests.length == 1);
+    final second = queue.triggerManualJob(repositoryId: 'repo-1');
+    gate.complete();
+    expect((await second).id, (await first).id);
+    expect(backups.requests, hasLength(1));
+    expect(await statuses(), ['done']);
+  });
+
+  test('"Back up now" runs the waiting backup of the same location', () async {
+    await database
+        .into(database.syncJobs)
+        .insert(
+          SyncJobsCompanion.insert(
+            id: 'waiting',
+            repositoryId: 'repo-1',
+            syncMode: const drift.Value('backup'),
+            createdAt: 1,
+            retryCount: const drift.Value(2),
+            errorMessage: const drift.Value('offline'),
+          ),
+        );
+    final job = await container
+        .read(syncJobQueueProvider)
+        .triggerManualJob(repositoryId: 'repo-1');
+    expect(job.id, 'waiting');
+    expect(job.status, SyncJobStatus.done);
+    expect(job.errorMessage, isNull);
+    expect(backups.requests, hasLength(1));
+    expect(await statuses(), ['done']);
+  });
+
+  test('a backup the scheduler runs is not started again', () async {
+    await database
+        .into(database.syncJobs)
+        .insert(
+          SyncJobsCompanion.insert(
+            id: 'scheduled',
+            repositoryId: 'repo-1',
+            syncMode: const drift.Value('backup'),
+            status: const drift.Value('active'),
+            createdAt: 1,
+          ),
+        );
+    final ffi = FakeSchedulerFfi()
+      ..on(
+        'SyncterSchedulerState',
+        (_) => schedulerOk({
+          'running': true,
+          'active': {
+            'kind': 'backup',
+            'jobId': 'scheduled',
+            'repositoryId': 'repo-1',
+            'startedAt': 1,
+          },
+        }),
+      );
+    final local = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+        schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
+      ],
+    );
+    addTearDown(local.dispose);
+    final job = await local
+        .read(syncJobQueueProvider)
+        .triggerManualJob(repositoryId: 'repo-1');
+    expect(job.id, 'scheduled');
+    expect(job.status.manualRunMessage, 'This backup is already running.');
+    expect(backups.requests, isEmpty);
+  });
+
+  test('the outcome of a backup is written again after a failed write', () async {
+    final previous = syncJobWriteRetryDelay;
+    syncJobWriteRetryDelay = Duration.zero;
+    addTearDown(() => syncJobWriteRetryDelay = previous);
+    final failing = AppDatabase.test(
+      NativeDatabase.memory().interceptWith(_FailFirstOutcomes(2)),
+    );
+    final local = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(failing),
+        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+        backupQueueControllerProvider.overrideWith(() => backups),
+      ],
+    );
+    addTearDown(() async {
+      local.dispose();
+      await failing.close();
+    });
+    await local
+        .read(syncPolicyServiceProvider)
+        .savePolicy('repo-1', const SyncPolicy(syncSources: ['/docs']));
+    final job = await local
+        .read(syncJobQueueProvider)
+        .triggerManualJob(repositoryId: 'repo-1');
+    expect(job.status, SyncJobStatus.done);
+  });
+
   test('jobs orphaned as active by a previous run are re-queued', () async {
     await database
         .into(database.syncJobs)
@@ -260,7 +415,11 @@ void main() {
         BackupPathIssue(path: '/data/locked', reason: 'permission'),
         BackupPathIssue(path: '/data/open.db', reason: 'in_use'),
       ]
-      ..emptySources = const ['/data/empty'];
+      ..emptySources = const ['/data/empty']
+      ..ignoreProblems = const [
+        IgnoreProblem(file: '/data/.gitignore', kind: IgnoreProblemKind.unreadable),
+      ]
+      ..ignoreProblemsCount = 340;
     final queue = container.read(syncJobQueueProvider);
     await queue.triggerManualJob(repositoryId: 'repo-1');
     final row = (await database.select(database.syncJobs).get()).single;
@@ -268,6 +427,7 @@ void main() {
     expect(row.snapshotId, 'snap-1');
     expect(row.skippedJson, contains('"skipped_count":2'));
     expect(row.skippedJson, contains('/data/locked'));
+    expect(row.skippedJson, contains('"ignore_problems_count":340'));
 
     final history = await queue.getJobHistory(limit: 1);
     expect(history.single.status, SyncJobStatus.done);
@@ -314,7 +474,11 @@ void main() {
       retryable: true,
     );
     final queue = container.read(syncJobQueueProvider);
-    await queue.triggerManualJob(repositoryId: 'repo-1');
+    await expectLater(
+      queue.triggerManualJob(repositoryId: 'repo-1'),
+      throwsA(isA<FfiException>()),
+      reason: 'the caller learns that its backup failed',
+    );
     expect(
       backups.requests,
       hasLength(1),
@@ -354,8 +518,8 @@ void main() {
     expect(scheduleInterval('@hourly'), const Duration(hours: 1));
     expect(scheduleInterval('@daily'), const Duration(days: 1));
     expect(scheduleInterval('@weekly'), const Duration(days: 7));
-    expect(scheduleInterval(null), const Duration(minutes: 15));
-    expect(scheduleInterval('0 3 * * *'), const Duration(minutes: 15));
+    expect(scheduleInterval(null), const Duration(days: 1));
+    expect(scheduleInterval('0 3 * * *'), const Duration(days: 1));
   });
 
   test('a daily backup schedule backs up its folders once a day', () async {
@@ -805,9 +969,12 @@ void main() {
         code: 'BACKUP_ERROR',
         retryable: true,
       );
-      await container
-          .read(syncJobQueueProvider)
-          .triggerManualJob(repositoryId: 'repo-1');
+      await expectLater(
+        container
+            .read(syncJobQueueProvider)
+            .triggerManualJob(repositoryId: 'repo-1'),
+        throwsA(isA<FfiException>()),
+      );
       final job = (await intercepted.select(intercepted.syncJobs).get()).single;
       expect(interceptor.triggered, isTrue);
       expect(job.status, 'paused');
