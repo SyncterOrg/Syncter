@@ -1,0 +1,372 @@
+name: Release
+
+# A tag like v0.9.1 builds every package and puts them, with their checksums,
+# into a draft release. A person checks the draft and publishes it. A pull
+# request that changes the packaging builds the same packages and stops there.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/release.yml", "build_ffi.sh", "build_variants.sh", "frontend/*/CMakeLists.txt"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux packages
+    # The oldest Ubuntu here, so the programs also start on older systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: &checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &submodules
+          # go/go.mod replaces github.com/restic/restic with ../restic-fork.
+          submodules: recursive
+          persist-credentials: false
+
+      - name: The tag names the version
+        if: github.ref_type == 'tag'
+        run: tool/version.sh --tag "$GITHUB_REF_NAME"
+
+      - name: Install the build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang cmake ninja-build pkg-config \
+            libgtk-3-dev libsecret-1-dev libx11-dev libxi-dev desktop-file-utils
+          cd "$RUNNER_TEMP"
+          base=https://github.com
+          curl -fsSL -o nfpm.deb "$base/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb"
+          curl -fsSL -o appimagetool "$base/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+          curl -fsSL -o appimage-runtime "$base/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
+          sha256sum -c <<'EOF'
+          e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456  nfpm.deb
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  appimage-runtime
+          EOF
+          sudo dpkg -i nfpm.deb
+          sudo install -m 755 appimagetool /usr/local/bin/appimagetool
+          {
+            echo "APPIMAGE_EXTRACT_AND_RUN=1"
+            echo "APPIMAGE_RUNTIME=$RUNNER_TEMP/appimage-runtime"
+            echo "FLUTTER_VERSION=$(cat "$GITHUB_WORKSPACE/.flutter-version")"
+          } >> "$GITHUB_ENV"
+
+      - name: Check the menu entry
+        run: |
+          desktop-file-validate packaging/linux/org.syncter.app.desktop
+          # The checker of Ubuntu 22.04 is too old for the newer tags.
+          docker run --rm -v "$PWD/packaging/linux:/files:ro" ubuntu:24.04 sh -c \
+            'apt-get update -qq && apt-get install -y -qq appstream >/dev/null && appstreamcli validate --no-net /files/*.xml'
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: &go
+          go-version-file: go/go.mod
+          cache: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with: &flutter
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Generate Dart code
+        run: &dart cd frontend && flutter pub get && dart run build_runner build
+
+      - name: Build the app
+        run: ./build_variants.sh linux
+
+      - name: Pack
+        run: packaging/linux/package.sh
+
+      # Each package is installed on a clean system, and no library may be missing.
+      - name: Try the packages
+        run: |
+          cat > "$RUNNER_TEMP/try.sh" <<'EOF'
+          set -eu
+          syncter version
+          if LD_LIBRARY_PATH=/usr/lib/syncter/lib ldd /usr/lib/syncter/syncter /usr/lib/syncter/lib/*.so \
+            | grep 'not found'; then exit 1; fi
+          command -v xvfb-run >/dev/null || exit 0
+          # 124: the app was still running when the time was over.
+          code=0; timeout 20 xvfb-run -a syncter-app || code=$?
+          [ "$code" = 124 ]
+          EOF
+          try() {
+            echo "::group::$1"
+            docker run --rm -v "$PWD/dist:/dist:ro" -v "$RUNNER_TEMP/try.sh:/try.sh:ro" "$1" sh -c "$2 && sh /try.sh"
+            echo "::endgroup::"
+          }
+          try debian:12 'apt-get update -qq && apt-get install -y -qq /dist/*.deb xvfb xauth >/dev/null'
+          try ubuntu:24.04 'apt-get update -qq && apt-get install -y -qq /dist/*.deb >/dev/null'
+          try fedora:latest 'dnf install -y -q /dist/*.rpm >/dev/null'
+          try archlinux:latest 'pacman -Syu --noconfirm >/dev/null && pacman -U --noconfirm /dist/*.pkg.tar.zst >/dev/null'
+
+      - name: Keep the packages
+        uses: &upload actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  cli:
+    name: Command line for Linux (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: *checkout
+        with: *submodules
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: *go
+
+      - name: Build
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version="$(tool/version.sh)"
+          version="${version%+*}" # without the build number
+          mkdir -p dist cli
+          (cd go && CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$version-$(git describe --always --exclude '*')" -o ../cli/syncter ./cmd/syncter)
+          cli/syncter version
+          cp LICENSE cli/
+          tar -C cli --owner=0 --group=0 -czf "dist/syncter-cli-$version-linux-$ARCH.tar.gz" .
+
+      - name: Keep the archive
+        uses: *upload
+        with:
+          name: cli-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS app
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: *checkout
+        with: *submodules
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: *go
+
+      - name: Read the Flutter version
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with: *flutter
+
+      - name: Generate Dart code
+        run: *dart
+
+      # Ad-hoc signed until the project has an Apple Developer account
+      # (docs/signing.md).
+      - name: Build the app
+        run: ./build_variants.sh macos
+
+      - name: Pack
+        run: |
+          version="$(tool/version.sh)"
+          version="${version%+*}" # without the build number
+          app=frontend/build/macos/Build/Products/Release/Syncter.app
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/Helpers/syncter" version
+          mkdir -p dist dmg
+          ditto "$app" dmg/Syncter.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Syncter -srcfolder dmg -format UDZO "dist/syncter-$version-macos.dmg"
+          tar -C "$app/Contents/Helpers" -czf "dist/syncter-cli-$version-macos.tar.gz" syncter
+
+      - name: Keep the packages
+        uses: *upload
+        with:
+          name: macos
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: *checkout
+        with: *submodules
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: *go
+
+      - name: Read the Flutter version
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with: *flutter
+
+      - name: Generate Dart code
+        run: *dart
+
+      - name: Build the app
+        run: ./build_variants.sh windows
+
+      - name: Pack
+        run: |
+          version="$(tool/version.sh)"
+          version="${version%+*}" # without the build number
+          release=frontend/build/windows/x64/runner/Release
+          # The app needs the C++ runtime, which not every PC has.
+          vs="$(cygpath -u "$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)")"
+          crt="$(printf '%s\n' "$vs"/VC/Redist/MSVC/14*/x64/Microsoft.VC*.CRT | sort -V | tail -n 1)"
+          cp "$crt"/{msvcp140,vcruntime140,vcruntime140_1}.dll "$release/"
+          "$release/bin/syncter.exe" version
+          command -v iscc >/dev/null || [ -d "/c/Program Files (x86)/Inno Setup 6" ] || choco install innosetup -y --no-progress
+          PATH="$PATH:/c/Program Files (x86)/Inno Setup 6"
+          MSYS2_ARG_CONV_EXCL='*' iscc "/DVersion=$version" 'packaging\windows\syncter.iss'
+          (cd "$release" && 7z a -tzip "$(cygpath -w "$GITHUB_WORKSPACE")\\dist\\syncter-$version-windows-x86_64.zip" .)
+
+      # Installs without a question, runs the command, and removes itself again.
+      - name: Try the installer
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-setup.exe
+          Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES',"/DIR=$env:RUNNER_TEMP\Syncter" -Wait
+          & "$env:RUNNER_TEMP\Syncter\bin\syncter.exe" version
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Process "$env:RUNNER_TEMP\Syncter\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
+
+      - name: Keep the packages
+        uses: *upload
+        with:
+          name: windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: *checkout
+        with: *submodules
+
+      # Android accepts an update only with the same key, so a release must never
+      # go out with the debug key.
+      - name: Read the release key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
+            printf '%s\n' "storeFile=$RUNNER_TEMP/release.jks" "storePassword=$PASSWORD" \
+              "keyPassword=$PASSWORD" "keyAlias=syncter" > frontend/android/key.properties
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::The secret ANDROID_KEYSTORE_BASE64 is missing."
+            exit 1
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: *go
+
+      - name: Read the Flutter version
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with: *flutter
+
+      - name: Install Android 37
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null
+          "$sdk/sdkmanager" "platforms;android-37.0" >/dev/null
+          [ -e "$ANDROID_HOME/platforms/android-37" ] || ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+
+      - name: Generate Dart code
+        run: *dart
+
+      - name: Build the APKs
+        run: |
+          ./build_ffi.sh android
+          cd frontend
+          flutter build apk --release --split-per-abi --dart-define=APP_VARIANT=native
+
+      - name: Collect the APKs
+        run: |
+          version="$(tool/version.sh)"
+          version="${version%+*}" # without the build number
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "frontend/build/app/outputs/flutter-apk/app-$abi-release.apk" "dist/syncter-$version-android-$abi.apk"
+          done
+
+      - name: Remove the release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" frontend/android/key.properties
+
+      - name: Keep the packages
+        uses: *upload
+        with:
+          name: android
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: [linux, cli, macos, windows, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Get the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          options=()
+          case "$GITHUB_REF_NAME" in v0.*) options+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${options[@]}" \
+            --title "Syncter ${GITHUB_REF_NAME#v}" --generate-notes -- *

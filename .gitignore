@@ -68,8 +68,6 @@ frontend/ios/Runner/GeneratedPluginRegistrant.m
 # macOS build artifacts
 frontend/macos/Pods/
 frontend/macos/Flutter/GeneratedPluginRegistrant.swift
-frontend/macos/Flutter/Flutter-Debug.xcconfig
-frontend/macos/Flutter/Flutter-Release.xcconfig
 frontend/macos/Flutter/ephemeral/
 
 # ─── IDE & OS artifacts ───────────────────────────────────────────────────────
@@ -159,3 +157,6 @@ frontend/android/*.keystore
 /docs/plans/
 /PRODUCT.md
 /.trail
+
+# Release packages
+/dist/
