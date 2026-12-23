@@ -28,6 +28,12 @@ updates:
       interval: monthly
     commit-message:
       prefix: build(app)
+    ignore:
+      # 0.6.0 is empty and only says to use package:sqlite3 instead.
+      - dependency-name: sqlite3_flutter_libs
+      # Version 3 needs the whole app on material_ui.
+      - dependency-name: animations
+        versions: [">=3"]
     groups:
       app:
         patterns: ["*"]
@@ -39,6 +45,10 @@ updates:
       interval: monthly
     commit-message:
       prefix: build(site)
+    ignore:
+      # typescript-eslint does not work with TypeScript 7 yet.
+      - dependency-name: typescript
+        versions: [">=7"]
     groups:
       site:
         patterns: ["*"]
