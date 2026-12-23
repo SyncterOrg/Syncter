@@ -129,15 +129,13 @@ WebDriver for Android, macOS, and web (Chromium lane). Verified results:
 | Windows | ✅ local `flutter test` (no CI lane) | ⛔ no Appium Windows Flutter driver |
 | Web | ✅ chromedriver | ✅ Chromium lane |
 
-`.github/workflows/self-hosted.yml` runs on the dedicated Linux runner
-(labels `self-hosted, Linux, X64, syncter-linux`).
-It regenerates FFI/codegen, runs analyze, unit/widget tests, Go tests, the Linux
-desktop smoke journey, Android emulator journeys, and builds split release APKs
-on every push to `main`, never for a pull request. macOS, iOS, Windows, and web
-are **not** part of that workflow: run them locally.
+`.github/workflows/main.yml` runs on every push to `main`: analyze, unit/widget
+tests, Go tests, the Linux desktop smoke journey, Android emulator journeys, and
+split release APKs. macOS, iOS, Windows, and web are **not** part of that workflow:
+run them locally.
 
-Pull requests run on GitHub's own machines, without secrets
-(`.github/workflows/pull-request.yml`).
+Pull requests run the checks of the changed parts (`.github/workflows/pull-request.yml`).
+All workflows run on GitHub's own machines; pull requests get no secrets.
 
 `DarwinInitializationSettings` turns off all notification permission requests at
 launch; the app asks when the first backup is queued.

@@ -1,0 +1,314 @@
+name: Main
+
+# Runs after every change on main, on GitHub's own machines: the tests, the
+# journeys on Linux and Android, and then the image of api.syncter.com.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: main-${{ github.ref }}
+  # Never cut off a run of main: it may be publishing the server.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Test the engine, CLI and server
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          # go/go.mod replaces github.com/restic/restic with ../restic-fork.
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Go tests and vet
+        working-directory: go
+        run: |
+          go vet ./cmd/... ./internal/... ./tests/accounts
+          go test -timeout 40m ./cmd/... ./internal/... ./tests/accounts
+
+  linux:
+    name: Test the app and run it on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          # go/go.mod replaces github.com/restic/restic with ../restic-fork.
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install the Linux desktop packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang cmake ninja-build pkg-config \
+            libgtk-3-dev libsecret-1-dev libx11-dev libxi-dev xvfb
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Read the Flutter version
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Generate Dart code
+        working-directory: frontend
+        run: |
+          flutter pub get
+          dart run build_runner build
+
+      - name: Build the engine
+        run: ./build_ffi.sh linux
+
+      - name: Analyze Dart
+        working-directory: frontend
+        run: flutter analyze --no-fatal-infos
+
+      - name: Unit and widget tests
+        working-directory: frontend
+        run: flutter test
+
+      - name: Linux desktop integration smoke
+        working-directory: frontend
+        run: |
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            flutter test integration_test/smoke_test.dart -d linux
+
+  android:
+    name: Run the app on Android and build the APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          # go/go.mod replaces github.com/restic/restic with ../restic-fork.
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Read the Flutter version
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      # The emulator needs /dev/kvm, which only root may use at first.
+      - name: Install the emulator and Android 37
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null
+          "$sdk/sdkmanager" "platform-tools" "emulator" "platforms;android-37.0" \
+            "system-images;android-34;google_apis;x86_64" >/dev/null
+          printf '%s\n' "$ANDROID_HOME/emulator" "$ANDROID_HOME/platform-tools" "$sdk" >> "$GITHUB_PATH"
+
+      - name: Ensure Android 37 platform alias
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk" ]; then
+            echo "ANDROID_HOME is not set" >&2
+            exit 1
+          fi
+          if [ -e "$sdk/platforms/android-37" ]; then
+            echo "android-37 already present"
+            exit 0
+          fi
+          candidate="$(find "$sdk/platforms" -maxdepth 1 -name 'android-37.*' | sort -V | tail -n 1)"
+          if [ -z "$candidate" ]; then
+            echo "No android-37.x platform installed under $sdk/platforms" >&2
+            exit 1
+          fi
+          ln -s "$(basename "$candidate")" "$sdk/platforms/android-37"
+          ls -l "$sdk/platforms/android-37"
+
+      - name: Generate Dart code
+        working-directory: frontend
+        run: |
+          flutter pub get
+          dart run build_runner build
+
+      - name: Build the engine
+        run: ./build_ffi.sh android
+
+      - name: Start Android emulator
+        run: |
+          set -euo pipefail
+          adb kill-server || true
+          adb start-server
+          adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+          sleep 2
+          if ! grep -qx syncter-ci-api34 <<< "$(emulator -list-avds)"; then
+            echo no | avdmanager create avd \
+              -n syncter-ci-api34 \
+              -k "system-images;android-34;google_apis;x86_64" \
+              -d pixel_6 --force
+          fi
+          nohup emulator -avd syncter-ci-api34 \
+            -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot -wipe-data \
+            > "${RUNNER_TEMP}/emulator.log" 2>&1 &
+          adb wait-for-device
+          for _ in $(seq 1 60); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              break
+            fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb devices -l
+
+      - name: Android integration smoke
+        working-directory: frontend
+        run: flutter test integration_test/smoke_test.dart -d emulator-5554
+
+      - name: Android local repository journey
+        working-directory: frontend
+        run: |
+          flutter test integration_test/local_repository_journey_test.dart \
+            -d emulator-5554
+
+      - name: Build release APKs
+        working-directory: frontend
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload APKs
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: syncter-apk-${{ github.sha }}
+          path: frontend/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Stop Android emulator
+        if: always()
+        run: adb -s emulator-5554 emu kill || true
+
+      - name: Emulator log on failure
+        if: failure()
+        run: |
+          cat "${RUNNER_TEMP}/emulator.log" 2>/dev/null || true
+
+  # The host of api.syncter.com fetches this image by itself. See
+  # docs/sync-server.md "Production deployment".
+  server:
+    name: Publish the API server
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [engine, linux, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          # go/go.mod replaces github.com/restic/restic with ../restic-fork.
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Read the Flutter version
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Generate Dart code
+        working-directory: frontend
+        run: |
+          flutter pub get
+          dart run build_runner build
+
+      - name: Build embedded web client
+        run: ./build_variants.sh web-embedded
+
+      - name: Build and publish the image (linux/arm64)
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ghcr.io/syncterorg/syncter-api
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
+          docker buildx build --platform linux/arm64 \
+            -f deploy/api/Dockerfile \
+            --build-arg "VERSION=$(tool/version.sh)-${GITHUB_SHA::12}" \
+            --label "org.opencontainers.image.title=syncter-api" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+            -t "$IMAGE:main" -t "$IMAGE:${GITHUB_SHA::12}" --push .
+
+      # The host looks for a new image every three minutes.
+      - name: Wait until api.syncter.com runs it
+        run: |
+          for _ in $(seq 1 60); do
+            health="$(curl -fsS --max-time 10 https://api.syncter.com/api/v1/health || true)"
+            if grep -qF -- "-${GITHUB_SHA::12}\"" <<< "$health"; then
+              echo "$health"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::api.syncter.com does not run ${GITHUB_SHA::12}. It answers: $health"
+          exit 1

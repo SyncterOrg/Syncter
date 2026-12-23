@@ -1,0 +1,9 @@
+[Unit]
+Description=Start the newest published Syncter API server
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/opt/syncter-api/update.sh

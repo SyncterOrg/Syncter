@@ -200,22 +200,17 @@ vets and tests the Go code, or lints and builds the website.
 `.github/workflows/site.yml` builds this website and deploys it to
 `syncter.com` after a change to `site/` on `main`.
 
-`.github/workflows/self-hosted.yml` runs on a dedicated self-hosted Linux runner
-(labels `self-hosted`, `Linux`, `X64`, `syncter-linux`), on every push to `main`
-and on manual dispatch. Its job `linux-android` runs:
+`.github/workflows/main.yml` runs on every push to `main` and on manual dispatch,
+also on GitHub's own machines. Its jobs run side by side:
 
-1. checkout with `submodules: recursive`
-2. `flutter pub get`
-3. `./regen_all.sh` (Linux FFI, Android FFI, Go Wasm, and `build_runner`)
-4. `flutter analyze`
-5. `flutter test` (unit and widget tests)
-6. `go vet` and `go test` for `./cmd/...`, `./internal/...`, and
-   `./tests/accounts`
-7. Linux desktop `integration_test/smoke_test.dart` under `xvfb-run`
-8. Android emulator (`syncter-ci-api34`) smoke and local-repository journey
-9. `flutter build apk --release --split-per-abi` and upload of the APKs as an
-   artifact
+- **`engine`:** `go vet` and `go test` for `./cmd/...`, `./internal/...`, and
+  `./tests/accounts`.
+- **`linux`:** `flutter analyze`, `flutter test`, and the Linux desktop
+  `integration_test/smoke_test.dart` under `xvfb-run`.
+- **`android`:** the smoke and local-repository journeys on an emulator
+  (`syncter-ci-api34`), then `flutter build apk --release --split-per-abi` and upload
+  of the APKs as an artifact.
 
-On a push to `main`, the job `deploy-api` then builds the embedded web client
-and the API container image, and deploys it. macOS, iOS, Windows, and the web lane
+When all three pass, the job `server` publishes the container image of
+`api.syncter.com`, and the host fetches it. macOS, iOS, Windows, and the web lane
 are run by hand; no workflow covers them.

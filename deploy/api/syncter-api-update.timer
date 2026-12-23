@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for a new Syncter API server
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=3min
+
+[Install]
+WantedBy=timers.target

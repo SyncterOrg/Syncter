@@ -1,7 +1,7 @@
 # api.syncter.com on the Pangolin/Traefik host.
 #
-# CI copies this file to /opt/syncter-api on the host and loads the image it
-# built (see deploy/api/deploy.sh). /opt/syncter-api/.env holds the server
+# deploy/api/deploy.sh copies this file to /opt/syncter-api on the host, and
+# update.sh there starts the image that GitHub published. /opt/syncter-api/.env holds the server
 # secrets (JWT_SECRET, DATA_ENCRYPTION_KEY, managed OAuth credentials) and is
 # never committed. Traefik reaches the container by name on the `pangolin`
 # network; no host port is published.

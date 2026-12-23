@@ -12,13 +12,17 @@ There is no public release yet, and nothing here publishes one by itself.
 ## For each release
 
 1. Wait until every check on `main` is green.
-2. In [CHANGELOG.md](CHANGELOG.md), move the lines under `Unreleased` to a new
+2. Run `tool/version.sh <version>`, for example `0.9.1`. It sets the version of the
+   app, the CLI, the server, the website and the Helm chart, and raises the build
+   number. Before 1.0.0 a release is a public beta. Use plain numbers without
+   `-beta`, because the stores take nothing else.
+3. In [CHANGELOG.md](CHANGELOG.md), move the lines under `Unreleased` to a new
    heading with the version and the date. Keep an empty `Unreleased` on top.
-3. Write an article in `site/content/changelog/` for a change that needs more than
+4. Write an article in `site/content/changelog/` for a change that needs more than
    one line.
-4. Build, sign and check the packages. Try each one on a real device: make a backup
+5. Build, sign and check the packages. Try each one on a real device: make a backup
    and restore it.
-5. Publish the packages with their SHA-256 checksums.
+6. Tag the commit with `v<version>` and publish the packages with their SHA-256 checksums.
 
 Never put a certificate, a key or a password into Git.
 

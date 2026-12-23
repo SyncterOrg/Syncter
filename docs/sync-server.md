@@ -817,7 +817,7 @@ The API runs as a Docker Compose service on the Pangolin/Traefik host
 for `deploy.sh` and `API_IP` for `dns.sh`.
 
 - **Image:** `deploy/api/Dockerfile`, multi-stage. The build stage cross-compiles
-  the CGO binary for arm64 on the amd64 CI runner (no QEMU); the runtime stage is
+  the CGO binary for arm64 on an amd64 machine (no QEMU); the runtime stage is
   `gcr.io/distroless/base-debian12` with only `/usr/local/bin/syncter-server`.
   The embedded Flutter web client is built into `go/cmd/server/embedded_web`
   before the image build.
@@ -835,8 +835,7 @@ for `deploy.sh` and `API_IP` for `dns.sh`.
 - **Data:** `/var/lib/syncter` (holds `sync.db`) is bind-mounted at `/data`; the
   container runs as the host's `syncter` user (`999:987`).
 - **Health:** `syncter-server healthcheck` probes `/api/v1/health` (distroless
-  has no wget/curl). `docker compose up --wait` fails the deploy if it never
-  turns healthy.
+  has no wget/curl). `docker compose up --wait` fails if it never turns healthy.
 - **Reverse proxy:** `~/pangolin/config/traefik/dynamic_config.yml` routers
   `syncter-redirect` (80 → 443) and `syncter-router` (443, Let's Encrypt
   HTTP-01), service `syncter-service → http://syncter-api:8080`.
@@ -844,23 +843,42 @@ for `deploy.sh` and `API_IP` for `dns.sh`.
   Cloudflare `cf` CLI. It stays DNS-only so the HTTP-01 challenge reaches
   Traefik.
 
-### Auto-deploy
+### Updates
 
-Every green push to `main` runs the last steps of `.github/workflows/self-hosted.yml`
-on the self-hosted runner, which reads the host from the `DEPLOY_HOST`
-repository secret: build the embedded web client, `docker buildx build
---platform linux/arm64`, then `deploy/api/deploy.sh <sha>`, which streams the
-image over SSH (`docker save | docker load`), copies the compose file, checks that
-`.env` holds `DATA_ENCRYPTION_KEY`, stops the server, copies the database to
-`/opt/syncter-api/backups/<time>` and runs `docker compose up -d --wait`. The host
-keeps the running image, one previous tag and the 10 newest database copies.
+After a change on `main` passes its tests, `.github/workflows/main.yml` builds the
+embedded web client and publishes the arm64 image as `ghcr.io/syncterorg/syncter-api`.
+GitHub has no access to the host. `syncter-api-update.timer` on the host runs
+`deploy/api/update.sh` every three minutes, which:
 
-Roll back by hand on the host:
+1. checks that `.env` holds `DATA_ENCRYPTION_KEY`,
+2. pulls the `main` image and stops here if this version was tried before,
+3. stops the server and copies the database to `/opt/syncter-api/backups/<time>`,
+4. runs `docker compose up -d --wait`, and starts the previous version again if the
+   new one does not become healthy.
+
+The workflow then waits until `/api/v1/health` reports the new version, and fails
+if it does not. The host keeps the running image, one previous tag and the 10
+newest database copies. `journalctl -u syncter-api-update` shows what happened.
+
+A change to `docker-compose.yml`, `update.sh` or the timer does not reach the host by
+itself. Set it up, or change it, by hand:
+
+```bash
+scp deploy/api/{docker-compose.yml,update.sh,syncter-api-update.service,syncter-api-update.timer} \
+  "$DEPLOY_HOST":/opt/syncter-api/
+ssh "$DEPLOY_HOST" 'sudo install -m 644 /opt/syncter-api/syncter-api-update.* /etc/systemd/system/ &&
+  sudo systemctl daemon-reload && sudo systemctl enable --now syncter-api-update.timer'
+```
+
+`deploy/api/deploy.sh <tag>` puts a locally built image on the host. It stays until
+the next image is published.
+
+Go back by hand on the host:
 
 ```bash
 cd /opt/syncter-api
 docker images syncter-api            # pick the previous tag
-SYNCTER_API_TAG=<tag> docker compose up -d --wait
+./update.sh <tag>
 ```
 
 At start the server adds the tables and columns that are missing and removes none, so
