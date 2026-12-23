@@ -234,7 +234,8 @@ jobs:
           release=frontend/build/windows/x64/runner/Release
           # The app needs the C++ runtime, which not every PC has.
           vs="$(cygpath -u "$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)")"
-          cp "$vs"/VC/Redist/MSVC/14*/x64/Microsoft.VC*.CRT/{msvcp140,vcruntime140,vcruntime140_1}.dll "$release/"
+          crt="$(printf '%s\n' "$vs"/VC/Redist/MSVC/14*/x64/Microsoft.VC*.CRT | sort -V | tail -n 1)"
+          cp "$crt"/{msvcp140,vcruntime140,vcruntime140_1}.dll "$release/"
           "$release/bin/syncter.exe" version
           command -v iscc >/dev/null || [ -d "/c/Program Files (x86)/Inno Setup 6" ] || choco install innosetup -y --no-progress
           PATH="$PATH:/c/Program Files (x86)/Inno Setup 6"
