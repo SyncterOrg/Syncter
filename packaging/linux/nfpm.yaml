@@ -1,0 +1,39 @@
+# Used by package.sh, which sets VERSION and BUNDLE.
+name: syncter
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: none
+section: utils
+maintainer: Syncter <hello@syncter.com>
+vendor: Syncter
+homepage: https://syncter.com
+license: AGPL-3.0-only
+description: |-
+  Encrypted backups and file sync to storage you choose
+  The Syncter desktop app and the syncter command.
+contents:
+  - src: ${BUNDLE}/
+    dst: /usr/lib/syncter
+    type: tree
+  - src: /usr/lib/syncter/syncter
+    dst: /usr/bin/syncter-app
+    type: symlink
+  - src: /usr/lib/syncter/bin/syncter
+    dst: /usr/bin/syncter
+    type: symlink
+  - src: packaging/linux/org.syncter.app.desktop
+    dst: /usr/share/applications/org.syncter.app.desktop
+  - src: packaging/linux/org.syncter.app.metainfo.xml
+    dst: /usr/share/metainfo/org.syncter.app.metainfo.xml
+  - src: frontend/linux/runner/resources/app_icon.png
+    dst: /usr/share/icons/hicolor/256x256/apps/org.syncter.app.png
+  - src: LICENSE
+    dst: /usr/share/licenses/syncter/LICENSE
+overrides:
+  deb:
+    depends: [libgtk-3-0 | libgtk-3-0t64, libsecret-1-0, libx11-6, libxi6]
+  rpm:
+    depends: [gtk3, libsecret, libX11, libXi]
+  archlinux:
+    depends: [gtk3, libsecret, libx11, libxi]

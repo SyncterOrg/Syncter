@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Syncter
+GenericName=Backup
+Comment=Encrypted backups and file sync to storage you choose
+Exec=syncter-app
+Icon=org.syncter.app
+Terminal=false
+Categories=Utility;Archiving;
+Keywords=backup;restore;sync;encryption;cloud;restic;
+StartupWMClass=org.syncter.app

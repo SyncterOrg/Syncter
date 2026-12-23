@@ -159,3 +159,6 @@ frontend/android/*.keystore
 /docs/plans/
 /PRODUCT.md
 /.trail
+
+# Release packages
+/dist/
