@@ -1,0 +1,24 @@
+# Maintainer: Syncter <hello@syncter.com>
+# Packs the program files of the release again. The pacman repository in
+# packaging/README.md is simpler and updates itself.
+pkgname=syncter-bin
+pkgver=0.9.0
+pkgrel=1
+pkgdesc='Encrypted backups and file sync to storage you choose'
+arch=(x86_64)
+url='https://syncter.com'
+license=(AGPL-3.0-only)
+depends=(gtk3 libsecret libx11 libxi libglvnd)
+provides=(syncter)
+conflicts=(syncter)
+options=(!strip !debug)
+# The "linux" release holds only the newest version, together with its signature.
+_file="syncter-$pkgver-linux-x86_64.pkg.tar.zst"
+source=("https://github.com/SyncterOrg/Syncter/releases/download/linux/$_file"{,.sig})
+noextract=("$_file")
+sha256sums=(SKIP SKIP) # the signature is checked instead
+validpgpkeys=(605F2B6AF8C7754E335DDB5913973CE817699E59)
+
+package() {
+  bsdtar -xf "$_file" -C "$pkgdir" usr
+}

@@ -12,6 +12,7 @@ pubspec=frontend/pubspec.yaml
 settings=frontend/lib/src/features/settings/presentation/settings_screen.dart
 site=site/src/lib/download-facts.ts
 chart=deploy/selfhost/helm/syncter/Chart.yaml
+pkgbuild=packaging/arch/PKGBUILD
 
 current="$(sed -n 's/^version: //p' "$pubspec")"
 name="${current%+*}" build="${current#*+}"
@@ -37,6 +38,7 @@ case "${1:-}" in
     replace "$settings" "s/^const _appVersion = .*/const _appVersion = '$name';/"
     replace "$site" "s/^(export const DOWNLOAD_VERSION =).*/\1 '$name';/; s/^(export const DOWNLOAD_BUILD =).*/\1 $build;/"
     replace "$chart" "s/^version: .*/version: $name/; s/^appVersion: .*/appVersion: \"$name\"/"
+    replace "$pkgbuild" "s/^pkgver=.*/pkgver=$name/"
     ;;
 esac
 
@@ -46,6 +48,7 @@ has "$site" "export const DOWNLOAD_VERSION = '$name';"
 has "$site" "export const DOWNLOAD_BUILD = $build;"
 has "$chart" "version: $name"
 has "$chart" "appVersion: \"$name\""
+has "$pkgbuild" "pkgver=$name"
 if [ "${1:-}" = --tag ]; then
   [ "${2:-}" = "v$name" ] || fail "the tag is ${2:-missing}, but the version is v$name"
 fi

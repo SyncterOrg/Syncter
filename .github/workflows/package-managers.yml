@@ -1,0 +1,100 @@
+name: Package managers
+
+# Installs from the Homebrew and Scoop files that packaging/managers.sh writes.
+# SyncterOrg/homebrew-tap and SyncterOrg/scoop-bucket look for a new release every
+# hour and run that script themselves, so they need no key of this repository.
+on:
+  pull_request:
+    paths: ["packaging/managers.sh", ".github/workflows/package-managers.yml"]
+
+concurrency:
+  group: package-managers-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  homebrew:
+    name: Try Homebrew
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # go/go.mod replaces github.com/restic/restic with ../restic-fork.
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache: false
+
+      # The real command for this machine, and empty files for the rest.
+      - name: Make the files of a release
+        run: |
+          version="$(tool/version.sh)"
+          version="${version%+*}"
+          mkdir -p release cli
+          (cd go && CGO_ENABLED=1 go build -ldflags "-s -w -X main.version=$version-test" -o ../cli/syncter ./cmd/syncter)
+          cp LICENSE cli/
+          cd release
+          touch "syncter-$version-macos.dmg" "syncter-cli-$version-macos.tar.gz" \
+            "syncter-cli-$version-linux-aarch64.tar.gz" "syncter-$version-windows-x86_64.zip"
+          tar -C ../cli -czf "syncter-cli-$version-linux-x86_64.tar.gz" .
+          sha256sum -- * > SHA256SUMS
+          cd ..
+          BASE_URL="file://$PWD/release" packaging/managers.sh "$version" release/SHA256SUMS out
+
+      - name: Install with Homebrew
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap-new --no-git syncterorg/tap >/dev/null
+          cp -R out/homebrew/. "$(brew --repository syncterorg/tap)/"
+          brew style syncterorg/tap
+          brew install syncterorg/tap/syncter-cli
+          brew test syncterorg/tap/syncter-cli
+
+  scoop:
+    name: Try Scoop
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A Windows program that exists already stands in for both programs.
+      - name: Make the files of a release
+        shell: bash
+        run: |
+          version="$(tool/version.sh)"
+          version="${version%+*}"
+          mkdir -p release app/bin
+          cp /c/Windows/System32/where.exe app/syncter.exe
+          cp /c/Windows/System32/where.exe app/bin/syncter.exe
+          (cd app && 7z a -tzip "../release/syncter-$version-windows-x86_64.zip" . >/dev/null)
+          cd release
+          touch "syncter-$version-macos.dmg" "syncter-cli-$version-macos.tar.gz" \
+            "syncter-cli-$version-linux-aarch64.tar.gz" "syncter-cli-$version-linux-x86_64.tar.gz"
+          sha256sum -- * | sed 's/ \*/  /' > SHA256SUMS
+          cd ..
+          BASE_URL=http://127.0.0.1:8099 packaging/managers.sh "$version" release/SHA256SUMS out
+
+      - name: Install with Scoop
+        shell: pwsh
+        run: |
+          $server = Start-Process python -ArgumentList '-m','http.server','8099','--directory','release' -PassThru
+          Invoke-RestMethod get.scoop.sh -OutFile "$env:RUNNER_TEMP\scoop.ps1"
+          & "$env:RUNNER_TEMP\scoop.ps1" -RunAsAdmin
+          $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
+          scoop install out\scoop\bucket\syncter.json
+          $found = (Get-Command syncter).Source
+          Stop-Process $server
+          if ($found -notlike '*scoop\shims\syncter*') { Write-Error "syncter is $found"; exit 1 }
+          & syncter /? | Select-Object -First 1
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Scoop Apps\Syncter.lnk")) { Write-Error 'no menu entry'; exit 1 }
