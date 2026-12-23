@@ -1,0 +1,6 @@
+# Text files have LF on every system: a shell script with CRLF does not run.
+* text=auto eol=lf
+
+# Generated: folded in pull requests and left out of the language statistics.
+*.g.dart linguist-generated
+*.freezed.dart linguist-generated
