@@ -7,7 +7,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["packaging/**", ".github/workflows/release.yml", "build_ffi.sh", "build_variants.sh"]
+    paths: ["packaging/**", ".github/workflows/release.yml", "build_ffi.sh", "build_variants.sh", "frontend/*/CMakeLists.txt"]
 
 concurrency:
   group: release-${{ github.ref }}
@@ -38,7 +38,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang cmake ninja-build pkg-config \
-            libgtk-3-dev libsecret-1-dev libx11-dev libxi-dev desktop-file-utils appstream
+            libgtk-3-dev libsecret-1-dev libx11-dev libxi-dev desktop-file-utils
           cd "$RUNNER_TEMP"
           base=https://github.com
           curl -fsSL -o nfpm.deb "$base/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb"
@@ -60,7 +60,9 @@ jobs:
       - name: Check the menu entry
         run: |
           desktop-file-validate packaging/linux/org.syncter.app.desktop
-          appstreamcli validate --no-net packaging/linux/org.syncter.app.metainfo.xml
+          # The checker of Ubuntu 22.04 is too old for the newer tags.
+          docker run --rm -v "$PWD/packaging/linux:/files:ro" ubuntu:24.04 sh -c \
+            'apt-get update -qq && apt-get install -y -qq appstream >/dev/null && appstreamcli validate --no-net /files/*.xml'
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
