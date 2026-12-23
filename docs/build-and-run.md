@@ -114,7 +114,8 @@ a limit:
   tombstone that points to the native assets of `package:sqlite3` 3.x.
 - `custom_lint` 0.8.1 cannot run beside `riverpod_lint`, which uses the analyzer
   plugin API.
-- `build_runner` is capped at 2.15.1 by `drift_dev` (which needs `build` <5).
+- `animations` stays at 2.x. Version 3 uses `material_ui`, and its pages find no
+  `Material` in an app that still uses `package:flutter/material.dart`.
 
 Regenerate all FFI/Wasm/codegen artifacts **before testing or building**:
 

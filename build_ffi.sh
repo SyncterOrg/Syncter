@@ -269,9 +269,9 @@ build_web() {
     87c1869b533ea4b6daa1f4dc6aa7e9cf3dae6e6ea53f8ed57080c08eb5f64303 \
     https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.7.1/sqlite3.wasm \
     sqlite3.wasm
-  fetch_web_database_file drift 2.35.2 \
-    191fc9db018d2bbecb1723e81118fcf2c5c094df8644c2fcba2ed51df061e90a \
-    https://github.com/simolus3/drift/releases/download/drift-2.35.2/drift_worker.js \
+  fetch_web_database_file drift 2.36.0 \
+    cebb509de894b51b0d3afb424a4c7576de42f0b0929a2f9fa83711fc029ff46d \
+    https://github.com/simolus3/drift/releases/download/drift-2.36.0/drift_worker.js \
     drift_worker.dart.js
 }
 
