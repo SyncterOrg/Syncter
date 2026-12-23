@@ -170,33 +170,22 @@ jobs:
           ln -s "$(basename "$candidate")" "$sdk/platforms/android-37"
           ls -l "$sdk/platforms/android-37"
 
-      - name: Generate Dart code
-        working-directory: frontend
-        run: |
-          flutter pub get
-          dart run build_runner build
-
-      - name: Build the engine
-        run: ./build_ffi.sh android
-
+      # avdmanager and the emulator look in different folders on this machine
+      # unless both are told where the device is.
       - name: Start Android emulator
+        env:
+          ANDROID_AVD_HOME: ${{ runner.temp }}/avd
         run: |
           set -euo pipefail
-          adb kill-server || true
-          adb start-server
-          adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
-          sleep 2
-          if ! grep -qx syncter-ci-api34 <<< "$(emulator -list-avds)"; then
-            echo no | avdmanager create avd \
-              -n syncter-ci-api34 \
-              -k "system-images;android-34;google_apis;x86_64" \
-              -d pixel_6 --force
-          fi
+          trap 'tail -n 50 "$RUNNER_TEMP/emulator.log"' ERR
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n syncter-ci-api34 \
+            -k "system-images;android-34;google_apis;x86_64" -d pixel_6
           nohup emulator -avd syncter-ci-api34 \
             -no-window -no-audio -no-boot-anim \
             -gpu swiftshader_indirect -no-snapshot -wipe-data \
             > "${RUNNER_TEMP}/emulator.log" 2>&1 &
-          adb wait-for-device
+          timeout 180 adb wait-for-device
           for _ in $(seq 1 60); do
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
               break
@@ -205,6 +194,15 @@ jobs:
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
           adb devices -l
+
+      - name: Generate Dart code
+        working-directory: frontend
+        run: |
+          flutter pub get
+          dart run build_runner build
+
+      - name: Build the engine
+        run: ./build_ffi.sh android
 
       - name: Android integration smoke
         working-directory: frontend
