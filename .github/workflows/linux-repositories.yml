@@ -1,0 +1,104 @@
+name: Linux repositories
+
+# When a release is published, this puts it into the apt, dnf and pacman
+# repositories: the files into the GitHub release "linux", the key and the dnf
+# lists on GitHub Pages. A pull request only tries it, with a throwaway key.
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths: ["packaging/linux/**", ".github/workflows/linux-repositories.yml"]
+
+concurrency:
+  group: linux-repositories-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    name: Try the repositories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apt-utils createrepo-c pacman-package-manager
+          curl -fsSL -o "$RUNNER_TEMP/nfpm.deb" \
+            https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb
+          echo "e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456  $RUNNER_TEMP/nfpm.deb" | sha256sum -c -
+          sudo dpkg -i "$RUNNER_TEMP/nfpm.deb"
+
+      - name: Install from each repository
+        run: packaging/linux/try-repositories.sh
+
+  publish:
+    name: Publish the repositories
+    if: github.event_name == 'release'
+    needs: try
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apt-utils createrepo-c pacman-package-manager
+
+      - name: Make the repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+          TAG: ${{ github.event.release.tag_name }}
+          RELEASE_URL: https://github.com/SyncterOrg/Syncter/releases/download/linux
+          PAGES_URL: https://syncterorg.github.io/Syncter
+        run: |
+          gh release download "$TAG" -D packages -p '*.deb' -p '*.rpm' -p '*.pkg.tar.zst'
+          gpg --batch --import <<< "$SIGNING_KEY"
+          RPM_URL="https://github.com/SyncterOrg/Syncter/releases/download/$TAG" \
+            packaging/linux/repositories.sh packages out
+
+      # The packages first and the lists last, so a list never names a file that
+      # is not there yet.
+      - name: Publish the apt and pacman files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view linux >/dev/null 2>&1 || gh release create linux --target main \
+            --prerelease --latest=false --title "Linux repositories" \
+            --notes "The files behind the apt and pacman repositories. To download Syncter, take the newest version instead."
+          cd out/release
+          gh release upload linux --clobber -- *.deb *.pkg.tar.zst *.pkg.tar.zst.sig
+          gh release upload linux --clobber -- Packages Packages.gz InRelease syncter.db* syncter.files*
+          gh release view linux --json assets --jq '.assets[].name' | while read -r name; do
+            [ -e "$name" ] || gh release delete-asset linux "$name" --yes
+          done
+
+      - name: Pack the website
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: out/pages
+
+      - name: Publish the website
+        id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
