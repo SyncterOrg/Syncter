@@ -141,7 +141,7 @@ jobs:
           version="$(tool/version.sh)"
           version="${version%+*}" # without the build number
           mkdir -p dist cli
-          (cd go && CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$version" -o ../cli/syncter ./cmd/syncter)
+          (cd go && CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$version-$(git describe --always --exclude '*')" -o ../cli/syncter ./cmd/syncter)
           cli/syncter version
           cp LICENSE cli/
           tar -C cli --owner=0 --group=0 -czf "dist/syncter-cli-$version-linux-$ARCH.tar.gz" .

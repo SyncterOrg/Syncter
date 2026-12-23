@@ -27,8 +27,8 @@ if(NOT EXISTS "${SYNCTER_CLI}")
     "Run ${BUILD_COMMAND} in the repository root first.")
 endif()
 
-# build_ffi.sh gives the CLI this same version.
-execute_process(COMMAND git describe --tags --always --dirty
+# build_ffi.sh gives the CLI a version that ends with this commit.
+execute_process(COMMAND git describe --always --dirty --exclude "*"
   WORKING_DIRECTORY "${SOURCE_DIR}"
   OUTPUT_VARIABLE expected OUTPUT_STRIP_TRAILING_WHITESPACE
   RESULT_VARIABLE failed ERROR_QUIET)
@@ -40,8 +40,9 @@ execute_process(COMMAND "${SYNCTER_CLI}" version
   ERROR_VARIABLE actual_error)
 # The build itself may touch tracked files, so "-dirty" says nothing here.
 string(REGEX REPLACE "-dirty$" "" expected "${expected}")
-string(REGEX REPLACE "-dirty$" "" actual "${actual}")
-if(NOT actual STREQUAL expected)
+string(REGEX REPLACE "-dirty$" "" commit "${actual}")
+string(REGEX REPLACE "^.*-" "" commit "${commit}")
+if(NOT commit STREQUAL expected)
   message(FATAL_ERROR
     "The engine and the syncter CLI are not built from this version of the "
     "source: the CLI is \"${actual}\", the source is \"${expected}\". "

@@ -38,10 +38,11 @@ if [ "${CONFIGURATION:-}" != "Debug" ]; then
     echo "error: missing $cli_src; run ./build_ffi.sh macos from the repo root" >&2
     exit 1
   fi
-  expected="$(git -C "$SRCROOT" describe --tags --always --dirty 2>/dev/null || echo dev)"
+  expected="$(git -C "$SRCROOT" describe --always --dirty --exclude '*' 2>/dev/null || echo dev)"
   actual="$("$cli_src" version || echo "not usable")"
   # The build itself may touch tracked files, so "-dirty" says nothing here.
-  if [ "${actual%-dirty}" != "${expected%-dirty}" ]; then
+  commit="${actual%-dirty}"
+  if [ "${commit##*-}" != "${expected%-dirty}" ]; then
     echo "error: the engine and the syncter CLI are not built from this version of the source (the CLI is \"$actual\", the source is \"$expected\"); run ./build_ffi.sh macos from the repo root" >&2
     exit 1
   fi
