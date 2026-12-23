@@ -30,7 +30,7 @@ jobs:
       - name: Install the tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq apt-utils createrepo-c pacman-package-manager
+          sudo apt-get install -y -qq apt-utils createrepo-c libarchive-tools pacman-package-manager
           curl -fsSL -o "$RUNNER_TEMP/nfpm.deb" \
             https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb
           echo "e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456  $RUNNER_TEMP/nfpm.deb" | sha256sum -c -
@@ -61,7 +61,7 @@ jobs:
       - name: Install the tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq apt-utils createrepo-c pacman-package-manager
+          sudo apt-get install -y -qq apt-utils createrepo-c libarchive-tools pacman-package-manager
 
       - name: Make the repositories
         env:
