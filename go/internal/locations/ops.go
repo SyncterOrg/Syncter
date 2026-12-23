@@ -430,6 +430,16 @@ func sameFolder(a, b Resolved) bool {
 // moves to another folder is copied as a tree and its emptied source removed;
 // within one folder it is renamed in place.
 func moveItem(ctx context.Context, isDir bool, from, to Resolved) error {
+	// rclone does not take a link on this device for an item. The link itself
+	// moves, never what it points to, and never over another item.
+	if from.Remote == "local" && to.Remote == "local" {
+		if fi, err := os.Lstat(from.Path()); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			if _, err := os.Lstat(to.Path()); !errors.Is(err, io_fs.ErrNotExist) && !sameLocalEntry(from.Path(), to.Path()) {
+				return io_fs.ErrExist
+			}
+			return os.Rename(from.Path(), to.Path())
+		}
+	}
 	fromDir, fromBase := from.Split()
 	toDir, toBase := to.Split()
 	srcFs, err := rclone.NewRcloneFS(ctx, from.Remote, fromDir)

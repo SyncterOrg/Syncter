@@ -2038,7 +2038,6 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 		Resync:             plan.firstRun != "",
 		ResyncMode:         resyncMode,
 		CreateEmptySrcDirs: true,
-		MaxDelete:          int(req.MaxDelete),
 		Workdir:            req.Workdir,
 		DryRun:             req.DryRun,
 		Resilient:          req.Resilient,
@@ -2093,13 +2092,17 @@ func (r *rcloneSyncRunner) runBisyncPlan(ctx context.Context, req *syncStartRequ
 	// Recorded before rclone runs: after a failure only a listing that still
 	// matches it may be put back (restoreBisyncListings).
 	plan.listingSnap = snapshotBisyncListings(ctx, plan, opts.Workdir)
-	err := bisync.Bisync(ctx, plan.srcFs, plan.dstFs, opts)
+	// rclone takes the share of files that may go from here and overwrites the
+	// one in opts. Without it the limit is rclone's own 50 percent.
+	bisyncCtx, ci := fs.AddConfig(ctx)
+	ci.MaxDelete = req.MaxDelete
+	err := bisync.Bisync(bisyncCtx, plan.srcFs, plan.dstFs, opts)
 	if isBisyncBulkStop(err) && ctx.Err() == nil {
 		if err := passBulkChange(ctx, req, reporter, plan, base); err != nil {
 			return err
 		}
 		opts.Force = true
-		err = bisync.Bisync(ctx, plan.srcFs, plan.dstFs, opts)
+		err = bisync.Bisync(bisyncCtx, plan.srcFs, plan.dstFs, opts)
 	}
 	if err != nil {
 		if ctx.Err() != nil {

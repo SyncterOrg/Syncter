@@ -113,6 +113,15 @@ func TestRenameAndMoveSymlinkKeepTheTarget(t *testing.T) {
 	if target, err := os.Readlink(filepath.Join(dir, "sub", "link2")); err != nil || target != real {
 		t.Fatalf("moved link points to %q, %v", target, err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "taken"), []byte("other"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Move(ctx, src, localRes(src, "sub/link2"), localRes(src, "taken")); err == nil {
+		t.Fatal("a link moved over another item")
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "taken")); err != nil || string(got) != "other" {
+		t.Fatalf("the other item changed: %q, %v", got, err)
+	}
 	if got, err := os.ReadFile(filepath.Join(real, "f.txt")); err != nil || string(got) != "keep" {
 		t.Fatalf("target changed: %q, %v", got, err)
 	}
