@@ -293,10 +293,18 @@ docker compose ps
   Restore the backup only when the data itself is damaged.
 - `docker compose down` preserves the named volume; only `-v` removes it.
 
+## Published image and chart
+
+Each Syncter release publishes the image `ghcr.io/syncterorg/syncter-server:<version>`
+for x86_64 and arm64, and the chart `oci://ghcr.io/syncterorg/charts/syncter`. There
+is no release yet. Until then build the image yourself, as above.
+
 ## Helm
 
 The chart is a minimal single-replica Deployment + Service + PVC + Secret +
-ConfigMap with health probes and a read-only root filesystem.
+ConfigMap with health probes and a read-only root filesystem. It uses the published
+image of its own version. For an image that you built, add
+`--set image.repository=<your registry>/syncter-server --set image.tag=<tag>`.
 
 ```bash
 kubectl create namespace syncter

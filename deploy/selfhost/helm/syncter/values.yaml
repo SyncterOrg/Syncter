@@ -12,8 +12,9 @@ fullnameOverride: ""
 replicaCount: 1
 
 image:
-  repository: syncter-server
-  tag: selfhost
+  repository: ghcr.io/syncterorg/syncter-server
+  # Empty: the version of the chart.
+  tag: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
