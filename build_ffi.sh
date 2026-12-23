@@ -117,16 +117,17 @@ build_linux() {
 # ── macOS ──────────────────────────────────────────────────────────────────────
 build_macos() {
   info "Building macOS universal .dylib …"
+  # -trimpath as in build_cli: then the CLI reuses what is compiled here.
   local arm64="$GO_DIR/librestic_ffi_arm64.dylib"
   local amd64="$GO_DIR/librestic_ffi_amd64.dylib"
   local out="$GO_DIR/librestic_ffi.dylib"
 
   (cd "$GO_DIR" && \
     GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
-    go build -buildmode=c-shared -o "$arm64" $FFI_PKG)
+    go build -trimpath -buildmode=c-shared -o "$arm64" $FFI_PKG)
   (cd "$GO_DIR" && \
     GOOS=darwin GOARCH=amd64 CGO_ENABLED=1 \
-    go build -buildmode=c-shared -o "$amd64" $FFI_PKG)
+    go build -trimpath -buildmode=c-shared -o "$amd64" $FFI_PKG)
 
   lipo -create -output "$out" "$arm64" "$amd64"
   rm -f "$arm64" "$amd64"
