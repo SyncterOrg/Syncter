@@ -6,9 +6,6 @@ There is no public release yet. A version tag builds a draft release
 ## Before the first public release
 
 - A page in the app with the licences of the bundled Dart and Go libraries.
-- An Android release key in the GitHub secrets `ANDROID_KEYSTORE_BASE64` and
-  `ANDROID_KEYSTORE_PASSWORD`, with the key name `syncter`. Keep a copy in a safe
-  place: Android takes updates only from the same key. A tag fails without it.
 - An Apple Developer ID with notarization. Until then the Mac app is ad-hoc signed,
   and macOS warns about it. See [docs/signing.md](docs/signing.md).
 - The GitHub settings below.
@@ -28,7 +25,10 @@ There is no public release yet. A version tag builds a draft release
    tag names the version, builds every package and makes a draft release with
    `SHA256SUMS`.
 6. Try the packages of the draft on real devices: make a backup and restore it.
-7. Publish the draft.
+7. Publish the draft. This also publishes the self-hosting image, the Helm chart and
+   the Linux repositories ([packaging/README.md](packaging/README.md)). On the first
+   release, set the new packages `syncter-server` and `charts/syncter` to public in
+   their settings on GitHub.
 
 A pull request that changes the packaging builds the same packages. They are under
 "Artifacts" of its `Release` run for 7 days.
