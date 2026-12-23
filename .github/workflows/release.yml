@@ -7,7 +7,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["packaging/**", ".github/workflows/release.yml", "build_ffi.sh", "build_variants.sh", "frontend/*/CMakeLists.txt"]
+    paths: ["packaging/linux/**", "packaging/windows/**", ".github/workflows/release.yml", "build_ffi.sh", "build_variants.sh", "frontend/*/CMakeLists.txt"]
 
 concurrency:
   group: release-${{ github.ref }}
@@ -156,7 +156,8 @@ jobs:
 
   macos:
     name: macOS app
-    runs-on: macos-latest
+    # GitHub often has no free arm64 Mac. The app is built for both processors here too.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -330,6 +331,20 @@ jobs:
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a x86_64; do
             cp "frontend/build/app/outputs/flutter-apk/app-$abi-release.apk" "dist/syncter-$version-android-$abi.apk"
+          done
+          # The fingerprint of the release key (packaging/README.md).
+          fingerprint=cb9d832bc3f6f344fdafa66537734c0977e29e1d48e4943f4a564590d0aba3ba
+          apksigner="$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          for apk in dist/*.apk; do
+            certificates="$("$apksigner" verify --print-certs "$apk")"
+            if grep -qF "$fingerprint" <<< "$certificates"; then
+              echo "$apk: release key"
+            elif [ -f frontend/android/key.properties ]; then
+              echo "::error::$apk is not signed with the release key."
+              exit 1
+            else
+              echo "$apk: debug key"
+            fi
           done
 
       - name: Remove the release key
