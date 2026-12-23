@@ -237,10 +237,7 @@ func (s *SyncServer) registerRoutes(mux *http.ServeMux) {
 	// Auth endpoints
 	mux.HandleFunc("POST /api/v1/oauth/start", s.corsMiddleware(s.optionalAuth(s.handleStartOAuth)))
 	mux.HandleFunc("POST /api/v1/oauth/exchange", s.corsMiddleware(s.optionalAuth(s.handleExchangeOAuth)))
-	mux.HandleFunc("POST /api/v1/oauth/refresh", s.corsMiddleware(s.optionalAuth(s.handleRefreshOAuth)))
-	mux.HandleFunc("GET /api/v1/oauth/providers/{provider}/custom-app", s.corsMiddleware(s.requireAuth(s.handleGetCustomOAuthApp)))
-	mux.HandleFunc("PUT /api/v1/oauth/providers/{provider}/custom-app", s.corsMiddleware(s.requireAuth(s.handlePutCustomOAuthApp)))
-	mux.HandleFunc("DELETE /api/v1/oauth/providers/{provider}/custom-app", s.corsMiddleware(s.requireAuth(s.handleDeleteCustomOAuthApp)))
+	mux.HandleFunc("POST /api/v1/oauth/refresh", s.corsMiddleware(s.handleRefreshOAuth))
 
 	// Account, MFA, email verification/reset, and social sign-in.
 	s.registerAccountRoutes(mux)

@@ -1262,6 +1262,73 @@ class FFIRepository {
     };
   }
 
+  /// The own app saved for a storage [provider], by a shortened client ID that is
+  /// empty without one. With [login] it looks in that login's workspace, and
+  /// `used` says whether the login was made with an own app.
+  Future<({String clientId, String workspaceId, bool used})> ownStorageApp(
+    String provider, {
+    String workspaceId = '',
+    String? login,
+  }) async {
+    final result = await FFIBridge.accountCall('StorageOwnApp', {
+      'provider': provider,
+      'workspaceId': workspaceId,
+      'login': ?login,
+    });
+    _require(result, 'StorageOwnApp');
+    final data = _resultDataMap(result);
+    return (
+      clientId: data['clientId']?.toString() ?? '',
+      workspaceId: data['workspaceId']?.toString() ?? '',
+      used: data['used'] == true,
+    );
+  }
+
+  /// Starts a browser sign-in with an own app, straight at the [provider]. A
+  /// typed [clientId] is kept for next time; without one the saved app is used.
+  Future<({String url, String state, String verifier})> startOwnAppSignIn({
+    required String provider,
+    required String redirectUri,
+    required String workspaceId,
+    String clientId = '',
+    String clientSecret = '',
+  }) async {
+    final result = await FFIBridge.accountCall('StorageOwnAppStart', {
+      'provider': provider,
+      'redirectUri': redirectUri,
+      'workspaceId': workspaceId,
+      'clientId': clientId,
+      'clientSecret': clientSecret,
+    });
+    _require(result, 'StorageOwnAppStart');
+    final data = _resultDataMap(result);
+    return (
+      url: data['authorizationUrl']?.toString() ?? '',
+      state: data['state']?.toString() ?? '',
+      verifier: data['verifier']?.toString() ?? '',
+    );
+  }
+
+  /// The tokens for the [code] that the provider sent back, with the `app`
+  /// fields a login keeps to be renewed.
+  Future<Map<String, dynamic>> finishOwnAppSignIn({
+    required String provider,
+    required String redirectUri,
+    required String workspaceId,
+    required String code,
+    required String verifier,
+  }) async {
+    final result = await FFIBridge.accountCall('StorageOwnAppFinish', {
+      'provider': provider,
+      'redirectUri': redirectUri,
+      'workspaceId': workspaceId,
+      'code': code,
+      'verifier': verifier,
+    });
+    _require(result, 'StorageOwnAppFinish');
+    return _resultDataMap(result);
+  }
+
   /// Sends the changed fields of the login under [token]. A field left out
   /// keeps its stored secret.
   Future<void> updateLogin(String token, Map<String, String> changed) async {

@@ -50,7 +50,7 @@ final class ConnectControllerProvider
   }
 }
 
-String _$connectControllerHash() => r'795093bdc5886d04c1b6178afa50c55309e41b55';
+String _$connectControllerHash() => r'ea900e090edc2f956b4b1e984e74887d00c3194e';
 
 /// Connects a new storage, or signs a backup in to its storage again when a
 /// call names the backup to `reconnect`.

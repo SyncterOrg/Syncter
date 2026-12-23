@@ -44,6 +44,20 @@ class FakeBackupEngine extends Fake implements FFIRepository {
     return storedLoginConfigJson(token: token, display: config);
   }
 
+  /// The logins made with an own app, by token.
+  final ownAppLogins = <String>{};
+
+  @override
+  Future<({String clientId, String workspaceId, bool used})> ownStorageApp(
+    String provider, {
+    String workspaceId = '',
+    String? login,
+  }) async => (
+    clientId: ownAppLogins.isEmpty ? '' : '1234...com',
+    workspaceId: workspaceId,
+    used: ownAppLogins.contains(login),
+  );
+
   @override
   Future<void> registerRemoteFromLogin(
     String remoteName, {

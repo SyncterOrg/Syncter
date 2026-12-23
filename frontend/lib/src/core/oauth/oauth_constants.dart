@@ -1,7 +1,7 @@
 // Shared OAuth-related constants used by the frontend.
 // Provider client IDs and secrets are intentionally not compiled into the app.
-// One-click OAuth is owned by the sync backend, and custom app credentials are
-// supplied by the user after login and then stored locally / mirrored securely.
+// The server holds those of Syncter's app. The engine keeps those of a person's
+// own app, encrypted.
 class OAuthConstants {
   OAuthConstants._();
 

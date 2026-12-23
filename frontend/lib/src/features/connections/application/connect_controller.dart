@@ -97,10 +97,29 @@ class ConnectController extends _$ConnectController {
   // Public API: sign in at the provider, in the browser
   // --------------------------------------------------------------------------
 
+  /// The person's own app saved for [provider], by a shortened client ID that is
+  /// empty without one. `used` says whether [reconnect] signed in with it.
+  Future<({String clientId, String workspaceId, bool used})> ownApp(
+    String provider, {
+    RepositoryConfig? reconnect,
+  }) async {
+    final engine = ref.read(ffiRepositoryProvider);
+    return engine.ownStorageApp(
+      provider,
+      workspaceId: reconnect == null
+          ? ref.read(activeSpaceProvider)
+          : await _workspaceOf(engine, reconnect.id),
+      login: storageLoginTokenOf(reconnect?.rcloneConfig),
+    );
+  }
+
+  /// Signs in with [ownApp], whose empty client ID means the saved one, else with
+  /// Syncter's app. [sameApp] keeps the kind of app [reconnect] signed in with:
+  /// another one may not see the files of the backup.
   Future<void> startOAuth({
     required String provider,
-    bool useCustomProviderCredentials = false,
-    String? clientIdHint,
+    ({String clientId, String clientSecret})? ownApp,
+    bool sameApp = false,
     RepositoryConfig? reconnect,
   }) async {
     _log('startOAuth provider=$provider reconnect=${reconnect != null}');
@@ -126,13 +145,28 @@ class ConnectController extends _$ConnectController {
       final sessions = ref.read(pendingOAuthSessionServiceProvider);
       final loopback = OAuthService.usesLoopbackCallback(provider);
       String? sentState;
+      OwnAppSignIn? own;
       Future<void> onAnswer(Uri answer) => _finishOAuth(
         attempt,
         provider,
         answer,
         sentState: sentState,
+        own: own,
         reconnect: reconnect,
       );
+
+      OwnStorageApp? app;
+      if (ownApp != null || sameApp) {
+        final saved = await this.ownApp(provider, reconnect: reconnect);
+        if (attempt != _attempt) return;
+        if (ownApp != null || saved.used) {
+          app = (
+            clientId: ownApp?.clientId ?? '',
+            clientSecret: ownApp?.clientSecret ?? '',
+            workspaceId: saved.workspaceId,
+          );
+        }
+      }
 
       int? loopbackPort;
       if (loopback) {
@@ -145,9 +179,10 @@ class ConnectController extends _$ConnectController {
             unawaited(onAnswer(answer));
           },
           preferredPorts: OAuthConstants.loopbackPortsForProvider(provider),
-          allowFallbackPort: !OAuthConstants.requiresRegisteredLoopbackPort(
-            provider,
-          ),
+          // Google takes any port from an own app of the type "Desktop app".
+          allowFallbackPort:
+              app != null ||
+              !OAuthConstants.requiresRegisteredLoopbackPort(provider),
         );
         if (attempt != _attempt) {
           unawaited(server.close());
@@ -160,17 +195,18 @@ class ConnectController extends _$ConnectController {
       final auth = await service.buildAuthUrl(
         provider,
         loopbackPort: loopbackPort,
-        useCustomProviderCredentials: useCustomProviderCredentials,
-        clientIdHint: clientIdHint,
+        ownApp: app,
       );
       if (attempt != _attempt) return;
       sentState = auth.state;
+      own = auth.own;
 
       if (kIsWeb) {
         await sessions.save(
           PendingOAuthSession(
             provider: provider,
             reconnectRepositoryId: reconnect?.id,
+            own: own,
           ),
         );
       }
@@ -216,6 +252,8 @@ class ConnectController extends _$ConnectController {
         attempt,
         pending.provider,
         answer,
+        sentState: pending.own?.state,
+        own: pending.own,
         reconnect: reconnect,
       );
     } catch (error, stackTrace) {
@@ -296,8 +334,8 @@ class ConnectController extends _$ConnectController {
     if (server != null) unawaited(server.close());
   }
 
-  /// The code and state in [answer]. The web app has no [sentState] after its
-  /// reload; there the server alone checks the state.
+  /// The code and state in [answer]. After its reload the web app has no
+  /// [sentState] for a sign-in with Syncter's app; there the server checks it.
   ({String code, String state}) _codeFrom(Uri answer, String? sentState) {
     final query = answer.queryParameters;
     final error = query['error'];
@@ -323,6 +361,7 @@ class ConnectController extends _$ConnectController {
     String provider,
     Uri answer, {
     String? sentState,
+    OwnAppSignIn? own,
     RepositoryConfig? reconnect,
   }) async {
     if (attempt != _attempt) return;
@@ -339,6 +378,7 @@ class ConnectController extends _$ConnectController {
         provider: provider,
         code: code,
         state: returnedState,
+        own: own,
       );
       if (attempt != _attempt) return;
 
@@ -371,6 +411,7 @@ class ConnectController extends _$ConnectController {
           rcloneConfig: config,
           displayName: provider == 'onedrive' ? 'Microsoft OneDrive' : name,
           tokenExpiresAt: tokens.expiresAt,
+          workspaceId: own?.workspaceId,
         );
       } else {
         await _reconnect(attempt, reconnect, config);
@@ -393,6 +434,7 @@ class ConnectController extends _$ConnectController {
     required Map<String, String> rcloneConfig,
     required String displayName,
     DateTime? tokenExpiresAt,
+    String? workspaceId,
   }) async {
     final repository = ref.read(ffiRepositoryProvider);
     final folders = ref.read(engineCloudFoldersProvider);
@@ -408,11 +450,12 @@ class ConnectController extends _$ConnectController {
       detail: 'Opening $displayName once before it is saved.',
     );
     // The engine keeps the login; the row keeps its token and display fields
-    // only. A login made while a workspace is shown lives in that workspace.
+    // only. A login made while a workspace is shown lives in that workspace, and
+    // one made with an own app in the space that keeps the app.
     final storedConfig = await repository.registerRemote(
       id,
       rcloneConfig,
-      workspaceId: ref.read(activeSpaceProvider),
+      workspaceId: workspaceId ?? ref.read(activeSpaceProvider),
     );
     var saved = false;
     try {

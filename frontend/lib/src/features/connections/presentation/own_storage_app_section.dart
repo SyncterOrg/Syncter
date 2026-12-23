@@ -20,23 +20,30 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 /// Microsoft takes a public client, which has no secret.
 bool ownStorageAppNeedsSecret(String provider) => provider != 'onedrive';
 
+/// Whether an own app can sign in here. Microsoft refuses one from a web page.
+bool ownStorageAppWorksHere(String provider) =>
+    !kIsWeb || provider != 'onedrive';
+
 /// The addresses a person enters in their own app at the provider, so that the
-/// sign-in comes back to Syncter.
+/// sign-in comes back to Syncter. Google needs none for a "Desktop app", which
+/// only the web app cannot use.
 List<String> ownStorageAppRedirects(String provider) {
-  if (kIsWeb) return [OAuthConstants.webRedirectUriFrom(Uri.base)];
+  if (!kIsWeb && provider == 'google') return const [];
   String local(int? port) => Uri(
     scheme: 'http',
     host: OAuthConstants.localhostCallbackHost,
     port: port,
     path: OAuthConstants.localhostCallbackPath,
   ).toString();
-  return switch (provider) {
-    'onedrive' => [OAuthConstants.nativeRedirectUri, local(null)],
-    _ => [
+  return [
+    if (kIsWeb) OAuthConstants.webRedirectUriFrom(Uri.base),
+    if (provider == 'onedrive') ...[
+      OAuthConstants.nativeRedirectUri,
+      local(null),
+    ] else
       for (final port in OAuthConstants.loopbackPortsForProvider(provider))
         local(port),
-    ],
-  };
+  ];
 }
 
 /// "Sign in with" of Google Drive, OneDrive and Dropbox: Syncter's app, or an
@@ -47,7 +54,7 @@ class OwnStorageAppSection extends StatelessWidget {
     required this.provider,
     required this.ownApp,
     required this.onChanged,
-    required this.signedIn,
+    required this.keptNote,
     required this.savedClientId,
     required this.clientId,
     required this.clientSecret,
@@ -58,10 +65,10 @@ class OwnStorageAppSection extends StatelessWidget {
   final bool ownApp;
   final ValueChanged<bool> onChanged;
 
-  /// Whether this device has a Syncter account, which keeps the own app.
-  final bool signedIn;
+  /// Where Syncter keeps the own app and who can use it, empty until known.
+  final String keptNote;
 
-  /// The shortened client ID the account already keeps, if any.
+  /// The shortened client ID of the app that is already saved, if any.
   final String? savedClientId;
   final TextEditingController clientId;
   final TextEditingController clientSecret;
@@ -94,6 +101,7 @@ class OwnStorageAppSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final redirects = ownStorageAppRedirects(provider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -107,14 +115,7 @@ class OwnStorageAppSection extends StatelessWidget {
           onChanged: enabled ? (value) => onChanged(value ?? false) : null,
         ),
         if (_note.isNotEmpty) ...[const SizedBox(height: 8), ToneNote(_note)],
-        if (ownApp && !signedIn) ...[
-          const SizedBox(height: 8),
-          const ToneNote(
-            'Your Syncter account keeps the app, encrypted, for all your '
-            'devices. Sign in to Syncter first.',
-          ),
-        ],
-        if (ownApp && signedIn) ...[
+        if (ownApp) ...[
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: ToneLink(
@@ -124,25 +125,29 @@ class OwnStorageAppSection extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          const ToneSectionLabel('Redirect addresses to enter there'),
-          ToneCard(
-            child: Column(
-              children: [
-                for (final address in ownStorageAppRedirects(provider))
-                  ToneListRow(
-                    title: address,
-                    titleStyle: context.toneBody.copyWith(fontSize: 13),
-                    minHeight: 48,
-                    trailingChevron: false,
-                    trailing: ToneLink(
-                      label: 'Copy',
-                      semanticLabel: 'Copy $address',
-                      onTap: () => _copy(context, address),
+          if (redirects.isEmpty)
+            const ToneNote('Choose the type “Desktop app” at Google.')
+          else ...[
+            const ToneSectionLabel('Redirect addresses to enter there'),
+            ToneCard(
+              child: Column(
+                children: [
+                  for (final address in redirects)
+                    ToneListRow(
+                      title: address,
+                      titleStyle: context.toneBody.copyWith(fontSize: 13),
+                      minHeight: 48,
+                      trailingChevron: false,
+                      trailing: ToneLink(
+                        label: 'Copy',
+                        semanticLabel: 'Copy $address',
+                        onTap: () => _copy(context, address),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 20),
           ToneField(
             controller: clientId,
@@ -164,6 +169,10 @@ class OwnStorageAppSection extends StatelessWidget {
               obscureText: true,
               enabled: enabled,
             ),
+          ],
+          if (keptNote.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ToneNote(keptNote),
           ],
         ],
       ],

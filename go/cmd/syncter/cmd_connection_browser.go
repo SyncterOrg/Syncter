@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -13,13 +14,14 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/storageauth"
 )
 
 // providerCallbackPath is the path a storage provider returns the browser to.
 const providerCallbackPath = "/oauth/callback"
 
 // providerPorts are the ports registered at a provider for its answer. Google
-// takes no other port. OneDrive takes any.
+// takes no other port from Syncter's app. OneDrive takes any.
 var providerPorts = map[string][]int{
 	"google":  {8080, 18080},
 	"dropbox": {17000, 17001, 17002},
@@ -31,31 +33,32 @@ var oneDriveAPI = "https://graph.microsoft.com/v1.0"
 // providerSignInTimeout is how long the browser may take.
 const providerSignInTimeout = 10 * time.Minute
 
-// listenForProvider opens the port the provider's answer comes to.
-func listenForProvider(provider string) (net.Listener, error) {
+// listenForProvider opens the port the provider's answer comes to. Google takes any
+// port from an own app of the type "Desktop app".
+func listenForProvider(provider string, ownApp bool) (net.Listener, error) {
 	ports := providerPorts[provider]
 	for _, port := range ports {
 		if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
 			return ln, nil
 		}
 	}
-	if provider == "google" {
+	if provider == "google" && !ownApp {
 		return nil, fmt.Errorf("the ports %d and %d of this computer are in use, and Google answers on no other; free one, then try again", ports[0], ports[1])
 	}
 	return net.Listen("tcp", "127.0.0.1:0")
 }
 
 // signInAtProvider signs in at a storage provider in the browser and returns the
-// login to store, with the time its token expires. The Syncter server holds the
-// provider's app, so the code is exchanged there.
-func signInAtProvider(provider string, status io.Writer) (cfg map[string]string, expiresAt int64, err error) {
-	ownApp := connectionClientID != ""
-	if ownApp {
-		if err := saveOwnApp(provider); err != nil {
-			return nil, 0, err
-		}
+// login to store in workspaceID ("" for Personal), with the time its token expires.
+// login is the token of the stored login it replaces, or "".
+// The Syncter server holds the secret of its own app, so it exchanges that app's code.
+// With the person's own app, this computer does it.
+func signInAtProvider(provider, workspaceID, login string, status io.Writer) (cfg map[string]string, expiresAt int64, err error) {
+	own, err := chosenOwnApp(provider, workspaceID, login, status)
+	if err != nil {
+		return nil, 0, err
 	}
-	ln, err := listenForProvider(provider)
+	ln, err := listenForProvider(provider, own != nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -71,15 +74,16 @@ func signInAtProvider(provider string, status io.Writer) (cfg map[string]string,
 	var started struct {
 		AuthorizationURL string `json:"authorizationUrl"`
 		State            string `json:"state"`
+		Verifier         string `json:"verifier"`
 	}
-	start := map[string]any{
-		"provider":    provider,
-		"redirectUri": fmt.Sprintf("http://localhost:%d%s", ln.Addr().(*net.TCPAddr).Port, providerCallbackPath),
+	redirectURI := fmt.Sprintf("http://localhost:%d%s", ln.Addr().(*net.TCPAddr).Port, providerCallbackPath)
+	if own != nil {
+		own["redirectUri"] = redirectURI
+		err = callEngine(engine.StorageOwnAppStart, own, &started)
+	} else {
+		err = postOAuth("/api/v1/oauth/start", map[string]string{"provider": provider, "redirectUri": redirectURI}, &started)
 	}
-	if ownApp {
-		start["useCustomProviderCredentials"] = true
-	}
-	if err := postOAuth(http.MethodPost, "/api/v1/oauth/start", start, &started); err != nil {
+	if err != nil {
 		return nil, 0, err
 	}
 	var pasted <-chan string
@@ -103,14 +107,21 @@ func signInAtProvider(provider string, status io.Writer) (cfg map[string]string,
 	}
 
 	var tokens struct {
-		AccessToken  string `json:"accessToken"`
-		RefreshToken string `json:"refreshToken"`
-		ExpiresAt    int64  `json:"expiresAt"`
-		ClientID     string `json:"clientId"`
+		AccessToken  string            `json:"accessToken"`
+		RefreshToken string            `json:"refreshToken"`
+		ExpiresAt    int64             `json:"expiresAt"`
+		ClientID     string            `json:"clientId"`
+		App          map[string]string `json:"app"`
 	}
-	if err := postOAuth(http.MethodPost, "/api/v1/oauth/exchange", map[string]string{
-		"provider": provider, "state": ans.state, "code": ans.code,
-	}, &tokens); err != nil {
+	if own != nil {
+		own["code"], own["verifier"] = ans.code, started.Verifier
+		err = callEngine(engine.StorageOwnAppFinish, own, &tokens)
+	} else {
+		err = postOAuth("/api/v1/oauth/exchange", map[string]string{
+			"provider": provider, "state": ans.state, "code": ans.code,
+		}, &tokens)
+	}
+	if err != nil {
 		return nil, 0, err
 	}
 	expiry := ""
@@ -127,6 +138,7 @@ func signInAtProvider(provider string, status io.Writer) (cfg map[string]string,
 	if id := strings.TrimSpace(tokens.ClientID); id != "" {
 		cfg["client_id"] = id
 	}
+	maps.Copy(cfg, tokens.App)
 	switch provider {
 	case "google": // rclone calls it drive, see above
 	case "onedrive":
@@ -140,24 +152,48 @@ func signInAtProvider(provider string, status io.Writer) (cfg map[string]string,
 	return cfg, expiresAt, nil
 }
 
-// saveOwnApp keeps the person's own app at the provider on their Syncter
-// account, where the server reads it for this sign-in and later renewals.
-func saveOwnApp(provider string) error {
-	var secret string
+// chosenOwnApp is what the engine needs to sign in with the person's own app, or nil for
+// Syncter's. --client-id names one. Without it a new login takes the app saved for the
+// provider, and signing in again keeps the kind of app the login was made with.
+func chosenOwnApp(provider, workspaceID, login string, status io.Writer) (map[string]string, error) {
+	in := map[string]string{"provider": provider, "workspaceId": workspaceID, "login": login}
+	var saved struct {
+		ClientID    string `json:"clientId"`
+		WorkspaceID string `json:"workspaceId"`
+		Used        bool   `json:"used"`
+	}
+	if err := callEngine(engine.StorageOwnApp, in, &saved); err != nil {
+		return nil, err
+	}
+	in["workspaceId"] = saved.WorkspaceID
+	if connectionClientID == "" {
+		if saved.ClientID == "" || login != "" && !saved.Used {
+			return nil, nil
+		}
+		fmt.Fprintf(status, "Signing in with your own app (%s).\n", saved.ClientID)
+		return in, nil
+	}
+	in["clientId"] = connectionClientID
 	var err error
 	switch {
+	case !storageauth.TakesSecret(provider):
 	case connectionSecretIn:
-		secret, err = readStdinLine(os.Stdin)
+		in["clientSecret"], err = readStdinLine(os.Stdin)
 	case canAsk():
-		secret, err = askSecret("Client secret: ")
+		in["clientSecret"], err = askSecret("Client secret: ")
 	default:
 		err = errors.New("the client secret needs a terminal: run in a terminal, or pass --client-secret-stdin")
 	}
+	return in, err
+}
+
+// callEngine runs an engine function and reads its answer into out.
+func callEngine(fn func(string) string, in, out any) error {
+	data, err := parseEnvelope(fn(mustJSON(in)))
 	if err != nil {
 		return err
 	}
-	return postOAuth(http.MethodPut, "/api/v1/oauth/providers/"+provider+"/custom-app",
-		map[string]string{"clientId": connectionClientID, "clientSecret": secret}, nil)
+	return json.Unmarshal(data, out)
 }
 
 // oneDriveOf reads which drive an account opens. rclone needs its ID.
@@ -177,9 +213,9 @@ func oneDriveOf(accessToken string) (id, kind string, err error) {
 
 // postOAuth calls the Syncter server's sign-in service for storage providers,
 // as the signed-in account when there is one.
-func postOAuth(method, path string, body, out any) error {
+func postOAuth(path string, body, out any) error {
 	server, accessToken := engine.OAuthServer()
-	return callServer(server, accessToken, method, path, body, out)
+	return callServer(server, accessToken, http.MethodPost, path, body, out)
 }
 
 // callServer sends a small JSON request and reads the JSON answer into out.

@@ -115,13 +115,15 @@ It is responsible for:
 - encrypted key copies and the account key bundle, which the devices read and write
 - workspaces, invites, roles, policies, restore requests, and the audit log
 - encrypted file shares, and the public keys they are locked to
-- storage OAuth brokering and custom OAuth app storage
+- storage OAuth brokering with the server's own apps
 - serving the embedded web build
 
 Backup access keys, storage logins, backup settings and app settings travel in
 the account key bundle. It is encrypted on the devices, and the server cannot
 open it. Google Drive, OneDrive and Dropbox sign-ins pass through the server
-when they are made and renewed; it does not store them.
+when they are made and renewed; it does not store them. With a person's own OAuth
+app, the device signs in and renews at the provider itself, and the app's client ID
+and secret are in the same encrypted bundle.
 
 The server is not the execution engine for backups. Repository access still happens through the adapter layer.
 

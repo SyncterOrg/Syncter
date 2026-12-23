@@ -140,6 +140,8 @@ Notes:
   Social sign-in callbacks are `<origin>/api/v1/accounts/social/{provider}/callback`
   for `google`, `apple`, `microsoft` and `github`. Only providers with
   `*_CLIENT_ID` and `*_CLIENT_SECRET` set are offered.
+- The server needs no OAuth app for Google Drive, OneDrive or Dropbox: people can
+  [sign in with their own](https://syncter.com/docs/consumer/own-storage-app/).
 - Sign in with Apple keeps Apple's token encrypted only to revoke it when an account is
   deleted. Renew `APPLE_CLIENT_SECRET` before it expires (at most six months), or the
   revocation stays pending.

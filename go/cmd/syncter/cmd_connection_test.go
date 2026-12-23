@@ -212,8 +212,10 @@ func TestStorageLoginQuestions(t *testing.T) {
 // the state that answer makes of the real one.
 func providerFixture(t *testing.T, answer func(state string) string) *[]string {
 	t.Helper()
-	newSandboxDB(t)
-	useDeviceKeyStore(t)
+	newFilesHome(t)
+	if err := openFiles(); err != nil {
+		t.Fatal(err)
+	}
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -242,10 +244,6 @@ func providerFixture(t *testing.T, answer func(state string) string) *[]string {
 				return
 			}
 			_, _ = io.WriteString(w, `{"id":"drive-1","driveType":"business"}`)
-		case "/api/v1/oauth/providers/onedrive/custom-app":
-			if in["clientId"] != "mine" || in["clientSecret"] != "app-secret" {
-				w.WriteHeader(http.StatusBadRequest)
-			}
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -261,16 +259,11 @@ func providerFixture(t *testing.T, answer func(state string) string) *[]string {
 }
 
 func TestProviderSignInMakesTheLogin(t *testing.T) {
-	calls := providerFixture(t, func(state string) string { return state })
-	stdinFrom(t, "app-secret\n")
-	connectionClientID, connectionSecretIn = "mine", true
+	providerFixture(t, func(state string) string { return state })
 	var status bytes.Buffer
-	cfg, expires, err := signInAtProvider("onedrive", &status)
+	cfg, expires, err := signInAtProvider("onedrive", "", "", &status)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if (*calls)[0] != "PUT /api/v1/oauth/providers/onedrive/custom-app" {
-		t.Errorf("the own app was not saved first: %v", *calls)
 	}
 	var token map[string]string
 	if err := json.Unmarshal([]byte(cfg["token"]), &token); err != nil {
@@ -283,12 +276,70 @@ func TestProviderSignInMakesTheLogin(t *testing.T) {
 	if !strings.Contains(status.String(), "https://provider.invalid/sign-in") {
 		t.Errorf("the address was not printed: %q", status.String())
 	}
-	keepsSecrets(t, status.String(), "access-secret", "refresh-secret", "app-secret", "code-1")
+	keepsSecrets(t, status.String(), "access-secret", "refresh-secret", "code-1")
+}
+
+// answeringTerminal is the terminal of a sign-in whose person finishes at once: it opens the
+// printed address and answers at the redirect address in it.
+type answeringTerminal struct{ bytes.Buffer }
+
+func (b *answeringTerminal) Write(p []byte) (int, error) {
+	if at := bytes.Index(p, []byte("https://provider.invalid/")); at >= 0 {
+		address, _ := url.Parse(strings.Fields(string(p[at:]))[0])
+		query := address.Query()
+		go func() {
+			resp, err := http.Get(query.Get("redirect_uri") + "?code=code-1&state=" + url.QueryEscape(query.Get("state")))
+			if err == nil {
+				resp.Body.Close()
+			}
+		}()
+	}
+	return b.Buffer.Write(p)
+}
+
+// With --client-id this computer signs in at the provider itself. The app is kept for
+// the next storage, and the Syncter server hears of neither.
+func TestProviderSignInWithAnOwnApp(t *testing.T) {
+	calls := providerFixture(t, nil)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("client_id") != "my-own-app-id" || r.FormValue("client_secret") != "app-secret" || r.FormValue("code") != "code-1" || r.FormValue("code_verifier") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"access-secret","refresh_token":"refresh-secret","expires_in":3600}`)
+	}))
+	t.Cleanup(provider.Close)
+	t.Setenv("DROPBOX_OAUTH_AUTH_ENDPOINT", "https://provider.invalid/sign-in")
+	t.Setenv("DROPBOX_OAUTH_TOKEN_ENDPOINT", provider.URL)
+
+	stdinFrom(t, "app-secret\n")
+	connectionClientID, connectionSecretIn = "my-own-app-id", true
+	for _, typed := range []bool{true, false} {
+		if !typed {
+			connectionClientID, connectionSecretIn = "", false
+		}
+		var status answeringTerminal
+		cfg, _, err := signInAtProvider("dropbox", "", "", &status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg["type"] != "dropbox" || cfg["client_id"] != "my-own-app-id" || cfg["client_secret"] != "app-secret" || cfg["ownApp"] == "" {
+			t.Error("the login cannot be renewed with the own app")
+		}
+		if saved := strings.Contains(status.String(), "your own app (my-o...p-id)"); saved == typed {
+			t.Errorf("typed %v, but the terminal says %q", typed, status.String())
+		}
+		keepsSecrets(t, status.String(), "access-secret", "refresh-secret", "app-secret", "code-1")
+	}
+	if len(*calls) != 0 {
+		t.Errorf("the Syncter server was asked: %v", *calls)
+	}
 }
 
 func TestProviderSignInRefusesAnotherAnswer(t *testing.T) {
 	calls := providerFixture(t, func(string) string { return "forged" })
-	if _, _, err := signInAtProvider("onedrive", io.Discard); err == nil || !strings.Contains(err.Error(), "belongs to another sign-in") {
+	if _, _, err := signInAtProvider("onedrive", "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "belongs to another sign-in") {
 		t.Fatalf("a forged answer: %v", err)
 	}
 	if len(*calls) != 1 {

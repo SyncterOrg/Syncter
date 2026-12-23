@@ -367,7 +367,7 @@ are already in your Drive, sign in with your own Google app: add --client-id.`,
 		c := store.Connection{ID: uuid.NewString(), DisplayName: connectionName}
 		var err error
 		if connectionWith != "" {
-			if cfg, c.TokenExpiresAt, err = signInAtProvider(connectionWith, os.Stderr); err != nil {
+			if cfg, c.TokenExpiresAt, err = signInAtProvider(connectionWith, connectionWorkspace, "", os.Stderr); err != nil {
 				return err
 			}
 		}
@@ -546,7 +546,15 @@ func changeLogin(c *store.Connection) error {
 	t, typeErr := findStorageType(c.Provider)
 	switch {
 	case cloud && connectionConfig == "":
-		changes, c.TokenExpiresAt, err = signInAtProvider(c.Provider, os.Stderr)
+		if changes, c.TokenExpiresAt, err = signInAtProvider(c.Provider, "", token, os.Stderr); err != nil {
+			return err
+		}
+		// Nothing of an own app stays when the login now uses Syncter's.
+		for _, field := range []string{logins.OwnAppKey, "client_secret"} {
+			if _, ok := changes[field]; !ok {
+				changes[field] = ""
+			}
+		}
 	case connectionConfig != "" || !canAsk():
 		changes, err = readLoginJSON(connectionConfig)
 	case typeErr != nil:

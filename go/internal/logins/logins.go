@@ -25,7 +25,7 @@ func Section(login map[string]string) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unknown remote type %q", remoteType)
 	}
-	section := keystore.MergeLogin(login, map[string]string{keystore.LoginRemoteName: "", HostKey: ""})
+	section := keystore.MergeLogin(login, map[string]string{keystore.LoginRemoteName: "", HostKey: "", OwnAppKey: ""})
 	for _, option := range remoteInfo.Options {
 		value := section[option.Name]
 		if !option.IsPassword || value == "" {

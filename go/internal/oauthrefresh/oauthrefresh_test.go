@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -213,13 +214,13 @@ func TestRefreshSuccess(t *testing.T) {
 	cfg := map[string]string{
 		"type":      " drive ",
 		"remote":    "gdrive:",
-		"client_id": "hint-client-id",
+		"client_id": "old-client-id",
 		"token": `{"access_token":"old-access","refresh_token":"old-refresh-token",` +
 			`"expiry":"2026-12-13T10:02:00.000Z","extra_key":"kept"}`,
 	}
 	originalToken := cfg["token"]
 
-	out, err := Refresh(context.Background(), server.Client(), server.URL+"/", "", cfg)
+	out, err := Refresh(context.Background(), server.Client(), server.URL+"/", cfg)
 	if err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
@@ -242,14 +243,11 @@ func TestRefreshSuccess(t *testing.T) {
 	if got := body["refreshToken"]; got != "old-refresh-token" {
 		t.Errorf("refreshToken = %v, want old-refresh-token", got)
 	}
-	if got := body["clientIdHint"]; got != "hint-client-id" {
-		t.Errorf("clientIdHint = %v, want hint-client-id", got)
-	}
 
 	if cfg["token"] != originalToken {
 		t.Errorf("input cfg token was modified: %q", cfg["token"])
 	}
-	if cfg["client_id"] != "hint-client-id" {
+	if cfg["client_id"] != "old-client-id" {
 		t.Errorf("input cfg client_id was modified: %q", cfg["client_id"])
 	}
 	if out["type"] != " drive " || out["remote"] != "gdrive:" {
@@ -290,9 +288,6 @@ func TestRefreshKeepsOldRefreshToken(t *testing.T) {
 			t.Errorf("decode request body %q: %v", raw, err)
 			return
 		}
-		if _, ok := body["clientIdHint"]; ok {
-			t.Error("clientIdHint present although cfg has no client_id")
-		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"accessToken":"fresh-access-token"}`)
 	}))
@@ -302,7 +297,7 @@ func TestRefreshKeepsOldRefreshToken(t *testing.T) {
 		"type":  "dropbox",
 		"token": `{"access_token":"old","refresh_token":"keep-me","token_type":"  macaroon  "}`,
 	}
-	out, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
+	out, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
 	if err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
@@ -344,7 +339,7 @@ func TestRefreshInvalidGrant(t *testing.T) {
 		"type":  "drive",
 		"token": encodeTokenFixture(t, map[string]any{"refresh_token": leakedRefresh}),
 	}
-	_, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
+	_, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
 	if err == nil {
 		t.Fatal("Refresh succeeded, want error")
 	}
@@ -374,7 +369,7 @@ func TestRefreshServerError(t *testing.T) {
 		"type":  "onedrive",
 		"token": encodeTokenFixture(t, map[string]any{"refresh_token": "rt"}),
 	}
-	_, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
+	_, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
 	if err == nil {
 		t.Fatal("Refresh succeeded, want error")
 	}
@@ -404,7 +399,7 @@ func TestRefreshUnsupportedTypeMakesNoCall(t *testing.T) {
 		"type":  "s3",
 		"token": encodeTokenFixture(t, map[string]any{"refresh_token": "rt"}),
 	}
-	_, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
+	_, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
 	if err == nil {
 		t.Fatal("Refresh succeeded, want error")
 	}
@@ -429,7 +424,7 @@ func TestRefreshMissingRefreshTokenMakesNoCall(t *testing.T) {
 			"expiry": time.Now().Add(time.Minute).Format(time.RFC3339Nano),
 		}),
 	}
-	_, err := Refresh(context.Background(), server.Client(), server.URL, "", cfg)
+	_, err := Refresh(context.Background(), server.Client(), server.URL, cfg)
 	if err == nil {
 		t.Fatal("Refresh succeeded, want error")
 	}
@@ -448,22 +443,47 @@ func TestRefreshMissingRefreshTokenMakesNoCall(t *testing.T) {
 	}
 }
 
-// Signed in, the server is told whose OAuth app to use. Signed out, no header
-// is sent.
-func TestRefreshSendsTheAccountToken(t *testing.T) {
-	var got string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("Authorization")
-		_, _ = io.WriteString(w, `{"accessToken":"fresh"}`)
+// A login made with the person's own app is renewed at the provider. The Syncter server
+// never sees its keys.
+func TestRefreshWithAnOwnAppGoesToTheProvider(t *testing.T) {
+	var got url.Values
+	status, answer := http.StatusOK, `{"access_token":"fresh","expires_in":3600}`
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		got = r.PostForm
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, answer)
 	}))
-	defer server.Close()
-	cfg := map[string]string{"type": "drive", "token": `{"refresh_token":"r"}`}
-	for accountToken, want := range map[string]string{"account-token": "Bearer account-token", "": ""} {
-		if _, err := Refresh(context.Background(), server.Client(), server.URL, accountToken, cfg); err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("Authorization = %q, want %q", got, want)
-		}
+	defer provider.Close()
+	syncter := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the Syncter server was asked")
+	}))
+	defer syncter.Close()
+	t.Setenv("GOOGLE_OAUTH_TOKEN_ENDPOINT", provider.URL)
+
+	cfg := map[string]string{
+		"type": "drive", "ownApp": "true", "client_id": "own-id", "client_secret": "own-secret",
+		"token": `{"access_token":"old","refresh_token":"keep-me"}`,
+	}
+	out, err := Refresh(context.Background(), nil, syncter.URL, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("client_id") != "own-id" || got.Get("client_secret") != "own-secret" || got.Get("refresh_token") != "keep-me" {
+		t.Errorf("sent %v", got)
+	}
+	token := decodeTokenFixture(t, out["token"])
+	if token["access_token"] != "fresh" || token["refresh_token"] != "keep-me" || token["expiry"] == "" ||
+		out["client_id"] != "own-id" || out["client_secret"] != "own-secret" || out["ownApp"] != "true" {
+		t.Error("the renewed login misses a field")
+	}
+
+	// A refusal that only a new sign-in clears is told apart, without any secret in it.
+	status, answer = http.StatusBadRequest, `{"error":"invalid_grant","error_description":"Token has been revoked."}`
+	_, err = Refresh(context.Background(), nil, syncter.URL, cfg)
+	var refused *Error
+	if !errors.As(err, &refused) || !refused.InteractionRequired || strings.Contains(err.Error(), "own-secret") || strings.Contains(err.Error(), "keep-me") {
+		t.Errorf("a revoked sign-in: %v", err)
 	}
 }

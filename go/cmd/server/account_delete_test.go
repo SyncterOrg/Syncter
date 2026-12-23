@@ -35,12 +35,12 @@ func deviceIDForUser(t *testing.T, s *accountTestServer, userID string) string {
 
 // seedAccountRows writes one row into each model that belongs to the account, so
 // the deletion test can check every one of them is gone afterwards.
-// deleteTestServer is newAccountTestServer with the share and OAuth tables the
+// deleteTestServer is newAccountTestServer with the share tables the
 // deletion touches, which the account test schema leaves out.
 func deleteTestServer(t *testing.T) *accountTestServer {
 	t.Helper()
 	s := newAccountTestServer(t)
-	if err := s.db.AutoMigrate(&Share{}, &DeviceShareKey{}, &OAuthProviderCredential{}); err != nil {
+	if err := s.db.AutoMigrate(&Share{}, &DeviceShareKey{}); err != nil {
 		t.Fatalf("migrate share tables: %v", err)
 	}
 	return s
@@ -67,7 +67,6 @@ func (s *accountTestServer) seedAccountRows(t *testing.T, user *User, deviceID s
 		&AccountSignInFailure{ID: "sf-" + userID, UserID: userID, CreatedAt: now},
 		&SessionChallenge{ID: "sc-" + userID, DeviceID: deviceID, ExpiresAt: later, CreatedAt: now},
 		&DeviceShareKey{DeviceID: "share-key-" + userID, UserID: userID, PublicKey: "pk"},
-		&OAuthProviderCredential{ID: "oa-" + userID, UserID: userID, Provider: "google", ClientID: "c", ClientSecret: "s"},
 		&AccessLog{ID: "log-" + userID, UserID: userID, Action: "login"},
 		&WorkspaceInvite{ID: "wi-" + userID, WorkspaceID: otherWorkspace, Kind: "email", Email: user.Email, Role: workspaceRoleMember, TokenHash: "th-" + userID, Status: "pending", ExpiresAt: later, InvitedBy: "someone-else"},
 		&WorkspaceRestoreRequest{ID: "rr-" + userID, WorkspaceID: otherWorkspace, RequesterID: userID, BackupID: "b", Kind: "restore", Status: "pending"},
@@ -117,7 +116,6 @@ func (s *accountTestServer) accountRowCounts(t *testing.T, user *User, deviceIDs
 	count("AccountAlert", &AccountAlert{}, "user_id = ?", userID)
 	count("AccountSignInFailure", &AccountSignInFailure{}, "user_id = ?", userID)
 	count("DeviceShareKey", &DeviceShareKey{}, "user_id = ?", userID)
-	count("OAuthProviderCredential", &OAuthProviderCredential{}, "user_id = ?", userID)
 	count("AccessLog", &AccessLog{}, "user_id = ?", userID)
 	count("WorkspaceMember", &WorkspaceMember{}, "user_id = ?", userID)
 	count("WorkspaceKeyCopy", &WorkspaceKeyCopy{}, "user_id = ?", userID)

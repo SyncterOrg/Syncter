@@ -90,13 +90,11 @@ func refreshWebLogin(token string, cfg map[string]string) map[string]string {
 	if !oauthrefresh.NeedsRefresh(cfg, time.Now()) {
 		return cfg
 	}
-	server, accountToken := accountServerURL(""), ""
-	if tok, err := browserAccount.AccessToken(); err == nil && tok.ServerURL != "" {
-		server, accountToken = tok.ServerURL, tok.AccessToken
-	} else if st, err := browserAccount.Status(); err == nil && st.ServerURL != "" {
+	server := accountServerURL("")
+	if st, err := browserAccount.Status(); err == nil && st.ServerURL != "" {
 		server = st.ServerURL
 	}
-	fresh, err := oauthrefresh.Refresh(context.Background(), nil, server, accountToken, cfg)
+	fresh, err := oauthrefresh.Refresh(context.Background(), nil, server, cfg)
 	if err != nil {
 		return cfg
 	}
@@ -198,4 +196,30 @@ func browserRegisterRemoteByLogin(payload string) string {
 		return browserKeyFail(err)
 	}
 	return encodeResponseJSON(true, map[string]string{"remote": in.RemoteName}, "", "")
+}
+
+// browserOwnApp, browserOwnAppStart and browserOwnAppFinish are StorageOwnApp,
+// StorageOwnAppStart and StorageOwnAppFinish of the desktop engine.
+func browserOwnApp(payload string) string {
+	out, err := logins.OwnApp(browserKeys, payload)
+	if err != nil {
+		return browserKeyFail(err)
+	}
+	return encodeResponseJSON(true, out, "", "")
+}
+
+func browserOwnAppStart(payload string) string {
+	out, err := logins.StartOwnApp(browserKeys, browserAccount.CheckWorkspaceStorage, payload)
+	if err != nil {
+		return browserKeyFail(err)
+	}
+	return encodeResponseJSON(true, out, "", "")
+}
+
+func browserOwnAppFinish(payload string) string {
+	out, err := logins.FinishOwnApp(context.Background(), browserKeys, payload)
+	if err != nil {
+		return browserKeyFail(err)
+	}
+	return encodeResponseJSON(true, out, "", "")
 }

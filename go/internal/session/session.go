@@ -205,11 +205,7 @@ func FreshConfig(ctx context.Context, st *store.Store, cfg map[string]string) ma
 	if !oauthrefresh.NeedsRefresh(cfg, time.Now()) {
 		return cfg
 	}
-	server, accountToken := ServerURL(st), ""
-	if url, token := engine.OAuthServer(); token != "" && url == server {
-		accountToken = token
-	}
-	fresh, err := oauthrefresh.Refresh(ctx, nil, server, accountToken, cfg)
+	fresh, err := oauthrefresh.Refresh(ctx, nil, ServerURL(st), cfg)
 	if err != nil {
 		Warnf("cloud sign-in could not be refreshed: %v", err)
 		return cfg

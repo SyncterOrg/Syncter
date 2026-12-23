@@ -160,6 +160,12 @@ func invoke(method, payload string) (result string) {
 		return browserKeyOpenBackup(payload)
 	case "keyStoreRegisterLogin":
 		return browserLoginRegister(payload)
+	case "storageOwnApp":
+		return browserOwnApp(payload)
+	case "storageOwnAppStart":
+		return browserOwnAppStart(payload)
+	case "storageOwnAppFinish":
+		return browserOwnAppFinish(payload)
 	case "rcloneRegisterRemoteByLogin":
 		return browserRegisterRemoteByLogin(payload)
 	}

@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image', images: ['/og/security.png'] },
 };
 
-const UPDATED = '22 December 2026';
+const UPDATED = '23 December 2026';
 
 type Section = { id: string; title: string; text?: string[]; list?: string[]; after?: string[] };
 
@@ -36,7 +36,7 @@ const SECTIONS: Section[] = [
     id: 'no-account',
     title: 'Without an account',
     text: [
-      'Syncter keeps everything on your device and in the storage you connect. It talks to our server only when you sign in to Google Drive, OneDrive or Dropbox, and when that sign-in is renewed. The sign-in passes through the server, and the server does not store it.',
+      'Syncter keeps everything on your device and in the storage you connect. It talks to our server only when you sign in to Google Drive, OneDrive or Dropbox, and when that sign-in is renewed. The sign-in passes through the server, and the server does not store it. If you use an app of your own there, the sign-in goes straight from your device to the provider.',
     ],
   },
   {
@@ -48,10 +48,9 @@ const SECTIONS: Section[] = [
       'If you sign in with Google, Microsoft, GitHub, Apple or your company: that provider’s ID for you and the email address it gave us.',
       'Your devices: name, system, public keys, the city of the last sign-in, and when they were last active.',
       'Security alerts, the ways of two-step sign-in you turned on, and the public half of your passkeys.',
-      'Encrypted copies of your keys and settings. Only your devices can open them.',
+      'Encrypted copies of your keys, storage logins and settings. Only your devices can open them.',
       'Workspaces: names, members, roles, policies, invited email addresses, restore requests and the audit log.',
       'Shares: the recipient’s email address, the file’s path and size, and the encrypted content.',
-      'If you use an OAuth app of your own for a storage: its client ID and secret, encrypted by the server.',
     ],
     after: [
       'We use your internet address to find the city and to stop abuse. We do not store it.',
@@ -62,7 +61,7 @@ const SECTIONS: Section[] = [
     title: 'Google user data',
     text: [
       'Sign in with Google gives us your Google account ID and email address. We use them only to sign you in.',
-      'If you connect Google Drive, Syncter asks for access to the files it makes there, and to no others. Your device talks to Google Drive directly. The access passes through our server when you connect and when it is renewed; the server does not store it and never uses it to read your Drive. If you connect with a Google app of your own, Syncter on your device can open your whole Drive.',
+      'If you connect Google Drive, Syncter asks for access to the files it makes there, and to no others. Your device talks to Google Drive directly. The access passes through our server when you connect and when it is renewed; the server does not store it and never uses it to read your Drive. If you connect with a Google app of your own, Syncter on your device can open your whole Drive. That access and the keys of your app never pass through our server in a form it can read.',
       'You can take the access back at any time in your Google Account, under third-party connections.',
       'Syncter’s use and transfer of information received from Google APIs follows the Google API Services User Data Policy, including the Limited Use requirements. We do not use it for advertising, do not sell it, do not let people read it, and do not train AI models with it.',
     ],

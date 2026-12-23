@@ -679,6 +679,22 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.error,
         details: details,
       );
+    case 'OWN_APP_MISSING':
+      return UiErrorCopy(
+        code: code,
+        message: 'Enter the client ID and the client secret of your own app.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
+    case 'OWN_APP_REFUSED':
+      return UiErrorCopy(
+        code: code,
+        message:
+            'Your own app was not accepted. Check its client ID and client '
+            'secret.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
     case 'VAULT_NOT_OPEN':
       return UiErrorCopy(
         code: code,

@@ -17,6 +17,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/devicekey"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
+	"github.com/SyncterOrg/Syncter/go/internal/logins"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"github.com/restic/restic/pkg/client_adapter"
 )
@@ -68,7 +69,10 @@ func keyFail(err error) string {
 	var verr *vault.Error
 	var aerr *account.Error
 	var accessErr *AccessError
+	var appErr *logins.OwnAppError
 	switch {
+	case errors.As(err, &appErr):
+		return encodeResponse(false, nil, appErr.Message, appErr.Code)
 	case errors.As(err, &accessErr):
 		return encodeResponse(false, nil, accessErr.Message, accessErr.Code)
 	case errors.As(err, &verr):

@@ -35,13 +35,31 @@ class _OAuth extends Fake implements OAuthService {
   Completer<void>? hold;
   final codes = <String>[];
 
+  /// The own app each sign-in started with, and the one each code came with.
+  final started = <OwnStorageApp?>[];
+  final finished = <OwnAppSignIn?>[];
+
+  @override
+  Future<({String url, String state, OwnAppSignIn? own})> buildAuthUrl(
+    String provider, {
+    int? loopbackPort,
+    String? redirectUriOverride,
+    OwnStorageApp? ownApp,
+  }) async {
+    started.add(ownApp);
+    // No browser opens in a test: what was started is all it needs.
+    throw const FfiException('stop here');
+  }
+
   @override
   Future<OAuthTokens> exchangeCode({
     required String provider,
     required String code,
     required String state,
+    OwnAppSignIn? own,
   }) async {
     codes.add(code);
+    finished.add(own);
     await hold?.future;
     return OAuthTokens(
       accessToken: 'access',
@@ -207,6 +225,46 @@ void main() {
       expect(await savedConnections(), hasLength(1));
     });
 
+    test(
+      'an own app finishes its own sign-in in the space it is for',
+      () async {
+        const own = OwnAppSignIn(
+          state: 's1',
+          verifier: 'v',
+          redirectUri: 'https://app.example.test/',
+          workspaceId: 'ws-1',
+        );
+        final kept = const PendingOAuthSession(
+          provider: 'google',
+          own: own,
+        ).toJson();
+        sessions.pending = PendingOAuthSession.fromJson(kept);
+
+        await controller().resumeFromWebCallback(answer);
+
+        expect(step(), ConnectStep.done);
+        expect(oauth.finished.single?.verifier, 'v');
+        expect(engine.logins.values.single.workspaceId, 'ws-1');
+      },
+    );
+
+    test('the answer to another own-app sign-in is refused', () async {
+      sessions.pending = const PendingOAuthSession(
+        provider: 'google',
+        own: OwnAppSignIn(
+          state: 'mine',
+          verifier: 'v',
+          redirectUri: '',
+          workspaceId: '',
+        ),
+      );
+
+      await controller().resumeFromWebCallback(answer);
+
+      expect(container.read(connectControllerProvider).hasError, isTrue);
+      expect(oauth.codes, isEmpty);
+    });
+
     test('a refused sign-in is shown and ends', () async {
       sessions.pending = const PendingOAuthSession(provider: 'google');
 
@@ -256,6 +314,36 @@ void main() {
       expect(storageLoginTokenOf(row?.rcloneConfig), 'login-drive-1');
     });
   });
+
+  test(
+    'a backup signs in again with the kind of app it was made with',
+    () async {
+      RepositoryConfig backup(String id) => RepositoryConfig(
+        id: id,
+        name: id,
+        path: 'backups',
+        type: 'rclone',
+        remoteName: id,
+        rcloneConfig: '{"type":"onedrive","loginToken":"login-$id"}',
+      );
+      engine.ownAppLogins.add('login-own');
+      engine.settings['own'] = {'workspaceId': 'ws-1'};
+
+      // OneDrive answers by a link on this platform, so no port is opened.
+      for (final id in ['own', 'syncters']) {
+        await controller().startOAuth(
+          provider: 'onedrive',
+          sameApp: true,
+          reconnect: backup(id),
+        );
+      }
+
+      expect(oauth.started, [
+        (clientId: '', clientSecret: '', workspaceId: 'ws-1'),
+        null,
+      ]);
+    },
+  );
 
   test('a typed login reconnects the backup it was asked for', () async {
     final backups = RepositoryConfigService(db);

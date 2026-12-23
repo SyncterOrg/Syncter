@@ -66,32 +66,6 @@ class BackendOAuthTokenResponse {
   }
 }
 
-class CustomOAuthAppSummary {
-  final String provider;
-  final bool configured;
-  final String? clientIdMask;
-  final bool hasClientSecret;
-  final int? updatedAt;
-
-  const CustomOAuthAppSummary({
-    required this.provider,
-    required this.configured,
-    this.clientIdMask,
-    required this.hasClientSecret,
-    this.updatedAt,
-  });
-
-  factory CustomOAuthAppSummary.fromJson(Map<String, dynamic> json) {
-    return CustomOAuthAppSummary(
-      provider: (json['provider'] as String?)?.trim() ?? '',
-      configured: json['configured'] == true,
-      clientIdMask: (json['clientIdMask'] as String?)?.trim(),
-      hasClientSecret: json['hasClientSecret'] == true,
-      updatedAt: (json['updatedAt'] as num?)?.toInt(),
-    );
-  }
-}
-
 /// The sync server address this device talks to. The session itself is held by
 /// the engine; this row keeps no token and no account id.
 class AuthSessionData {
@@ -277,15 +251,10 @@ class SyncClientService {
   Future<BackendOAuthStartResponse> startOAuth({
     required String provider,
     required String redirectUri,
-    bool useCustomProviderCredentials = false,
-    String? clientIdHint,
   }) async {
     final response = await _postPublic('/api/v1/oauth/start', {
       'provider': provider,
       'redirectUri': redirectUri,
-      'useCustomProviderCredentials': useCustomProviderCredentials,
-      if (clientIdHint != null && clientIdHint.trim().isNotEmpty)
-        'clientIdHint': clientIdHint.trim(),
     });
     return BackendOAuthStartResponse.fromJson(response);
   }
@@ -301,38 +270,6 @@ class SyncClientService {
       'code': code,
     });
     return BackendOAuthTokenResponse.fromJson(response);
-  }
-
-  Future<CustomOAuthAppSummary> getCustomOAuthAppSummary(
-    String provider,
-  ) async {
-    final response = await _getAuthorized(
-      '/api/v1/oauth/providers/${provider.trim()}/custom-app',
-    );
-    return CustomOAuthAppSummary.fromJson(response);
-  }
-
-  Future<CustomOAuthAppSummary> saveCustomOAuthApp({
-    required String provider,
-    required String clientId,
-    String? clientSecret,
-  }) async {
-    final response = await _requestAuthorized(
-      method: 'PUT',
-      path: '/api/v1/oauth/providers/${provider.trim()}/custom-app',
-      body: {
-        'clientId': clientId.trim(),
-        'clientSecret': clientSecret?.trim() ?? '',
-      },
-    );
-    return CustomOAuthAppSummary.fromJson(response);
-  }
-
-  Future<void> deleteCustomOAuthApp(String provider) async {
-    await _requestAuthorized(
-      method: 'DELETE',
-      path: '/api/v1/oauth/providers/${provider.trim()}/custom-app',
-    );
   }
 
   // ============================================================================
@@ -374,33 +311,8 @@ class SyncClientService {
         : session.serverUrl;
   }
 
-  /// Headers with the account's access token, read from the engine for this
-  /// request. Throws when signed out.
-  Future<Map<String, String>> _authorizedHeaders({
-    String? contentType = 'application/json',
-  }) async {
-    final token = _accountServerKnown ? await _accessTokenSource() : null;
-    if (token == null) {
-      throw Exception('You must log in before using the sync backend');
-    }
-
-    return {
-      if (contentType != null) 'Content-Type': contentType,
-      'Authorization': 'Bearer $token',
-    };
-  }
-
-  Future<Map<String, dynamic>> _getAuthorized(String path) async {
-    await _ensureInitialized();
-    final response = await _http.get(
-      Uri.parse('$serverUrl$path'),
-      headers: await _authorizedHeaders(contentType: null),
-    );
-    return _decodeResponse(response);
-  }
-
-  /// Works without an account. A signed-in account is named, so the server can
-  /// use the person's own OAuth app.
+  /// Works without an account. A signed-in account is named, so nobody else can
+  /// finish the sign-in it starts.
   Future<Map<String, dynamic>> _postPublic(
     String path,
     Map<String, dynamic> body,
@@ -415,28 +327,6 @@ class SyncClientService {
       body: jsonEncode(body),
     );
     if (response.statusCode == 204) return const <String, dynamic>{};
-    return _decodeResponse(response);
-  }
-
-  Future<Map<String, dynamic>> _requestAuthorized({
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-  }) async {
-    await _ensureInitialized();
-
-    final request = http.Request(method, Uri.parse('$serverUrl$path'));
-    request.headers.addAll(await _authorizedHeaders());
-    if (body != null) {
-      request.body = jsonEncode(body);
-    }
-
-    final streamed = await _http.send(request);
-    final response = await http.Response.fromStream(streamed);
-    if (response.statusCode == 204) {
-      return const <String, dynamic>{};
-    }
-
     return _decodeResponse(response);
   }
 

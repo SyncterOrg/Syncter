@@ -14,19 +14,23 @@ Make an app of your own when:
 - your company allows only its own apps;
 - you run [your own Syncter server](/docs/developer/self-hosting).
 
-It is free. You need a Syncter account, because the account keeps your app,
-encrypted, for all your devices.
+It is free, and it works without a Syncter account.
+
+Your device then signs in straight at the provider, as rclone does. The Syncter
+server has no part in it. Syncter keeps the keys of your app encrypted. With an
+account they reach all your devices, and the server cannot read them.
 
 ## In Syncter
 
 1. Open the storage (**Google Drive**, **OneDrive** or **Dropbox**) and choose
    **My own app** under **Sign in with**.
-2. Copy the **redirect addresses** it shows. You enter them at the provider, see
-   below. The web app shows a different address: add that one too if you use it.
+2. For OneDrive and Dropbox, copy the **redirect addresses** it shows. You enter
+   them at the provider, see below.
 3. Paste the **client ID** and the **client secret** of your app, and choose
    **Sign in**.
 
-Syncter remembers the app. The next time, it is already chosen.
+Syncter remembers the app. The next time, it is already chosen. A
+[workspace](/docs/consumer/workspaces) has its own apps: its members can use them.
 
 On the command line, use
 `syncter connection add --with google --client-id <ID>`.
@@ -41,12 +45,14 @@ On the command line, use
 4. On the [Audience](https://console.cloud.google.com/auth/audience) page, choose
    **Publish app**. Skip this and Google ends every sign-in after 7 days.
 5. [Create a client](https://console.cloud.google.com/auth/clients/create) of the
-   type **Web application**. Under **Authorized redirect URIs**, add every
-   address Syncter shows.
+   type **Desktop app**. It needs no redirect address.
 6. Copy the client ID and the client secret into Syncter.
 
 When you sign in, Google warns that it has not verified the app. It is your own
 app: choose **Advanced**, then go on.
+
+To sign in from the web app too, choose the type **Web application** instead, and add
+every address the web app shows under **Authorized redirect URIs**.
 
 ## Make an app at Microsoft
 
@@ -56,6 +62,9 @@ app: choose **Advanced**, then go on.
 2. Under **Authentication**, add the platform **Mobile and desktop
    applications** with every address Syncter shows.
 3. Copy the **Application (client) ID** into Syncter. It needs no secret.
+
+Microsoft does not let a web page use such an app. Sign in with it in the Syncter app on
+a computer or a phone.
 
 ## Make an app at Dropbox
 
@@ -71,3 +80,6 @@ app: choose **Advanced**, then go on.
 At Google, files belong to the app that made them. If you go back from your own
 app to Syncter's, Syncter no longer sees the files your own app made. Going from
 Syncter's app to your own is safe: your own app opens the whole Drive.
+
+If you make a new client secret, sign in to the storage again with it. To end all
+access, delete the client at the provider.

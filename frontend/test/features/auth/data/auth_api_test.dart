@@ -54,8 +54,8 @@ void main() {
       accessTokenSource: () async => tokens[reads++],
     );
 
-    await service.deleteCustomOAuthApp('github');
-    await service.deleteCustomOAuthApp('github');
+    await service.startOAuth(provider: 'google', redirectUri: 'app:/back');
+    await service.startOAuth(provider: 'google', redirectUri: 'app:/back');
 
     expect(seen, ['Bearer engine-token-1', 'Bearer engine-token-2']);
     expect(store.data?.serverUrl, authTestServerUrl);
@@ -143,24 +143,14 @@ void main() {
     );
   });
 
-  test('signed out: an authorized call fails before any request', () async {
-    var sent = 0;
-    final client = MockClient((_) async {
-      sent++;
-      return jsonResponse({}, 200);
-    });
+  test('signed out: there is no token', () async {
     final service = authTestService(
       database,
-      client,
+      MockClient((_) async => jsonResponse({}, 200)),
       accessTokenSource: () async => null,
     );
 
     expect(await service.getAuthToken(), isNull);
-    await expectLater(
-      service.deleteCustomOAuthApp('github'),
-      throwsA(isA<Exception>()),
-    );
-    expect(sent, 0);
   });
 
   group('storage sign-in', () {
@@ -211,9 +201,9 @@ void main() {
       accountServerSource: () async => accountServer,
     );
     await service.setServerUrl('https://other.example.test');
-    await service.deleteCustomOAuthApp('github');
+    await service.startOAuth(provider: 'google', redirectUri: 'app:/back');
     accountServer = null;
-    await service.deleteCustomOAuthApp('github');
+    await service.startOAuth(provider: 'google', redirectUri: 'app:/back');
 
     expect(hosts, ['own.example.test', 'other.example.test']);
   });
@@ -223,7 +213,10 @@ void main() {
       parseServerAddress(' syncter.example.com/ '),
       'https://syncter.example.com',
     );
-    expect(parseServerAddress('http://nas.local:8080'), 'http://nas.local:8080');
+    expect(
+      parseServerAddress('http://nas.local:8080'),
+      'http://nas.local:8080',
+    );
     for (final wrong in [
       '',
       'ftp://syncter.example.com',

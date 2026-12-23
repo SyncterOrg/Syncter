@@ -28,9 +28,6 @@ import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/application/account_status_provider.dart';
 import '../../account/application/workspace_providers.dart';
-import '../../account/presentation/account_flow.dart';
-import '../../account/presentation/sign_in_screen.dart';
-import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/storage_kind.dart';
@@ -72,6 +69,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   _ProviderAttempt? _paneAttempt;
   UiErrorCopy? _paneNetworkNotice;
 
+  /// Shows the form of a browser sign-in, to correct the person's own app.
+  bool _correctOwnApp = false;
+
   /// The storage type of the backup to reconnect, null when its row does not
   /// say: the person then picks it from the list.
   late final String? _reconnectProvider = _providerOf(
@@ -104,9 +104,30 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           .read(connectControllerProvider.notifier)
           .startOAuth(
             provider: _reconnectProvider!,
+            sameApp: true,
             reconnect: widget.reconnectRepository,
           ),
     );
+  }
+
+  /// Signs a backup in once more. When the person's own app was refused, the
+  /// form opens, so its keys can be corrected.
+  Future<void> _retryOAuthReconnect() async {
+    var own = false;
+    try {
+      final app = await ref
+          .read(connectControllerProvider.notifier)
+          .ownApp(_reconnectProvider!, reconnect: widget.reconnectRepository);
+      own = app.used;
+    } on Object catch (error) {
+      debugPrint('[ConnectScreen] own app not read: $error');
+    }
+    if (!mounted) return;
+    if (own) {
+      setState(() => _correctOwnApp = true);
+    } else {
+      _startOAuthReconnect();
+    }
   }
 
   void _showProviderSheet(
@@ -176,7 +197,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     ref.read(connectControllerProvider.notifier).cancel();
 
     if (_isOAuthProvider(_reconnectProvider)) {
-      _startOAuthReconnect();
+      unawaited(_retryOAuthReconnect());
       return;
     }
     // Reconnecting with a typed login: the form is back, with what was typed.
@@ -313,7 +334,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   /// connected it. Only its secrets have to be typed.
   Widget _buildReconnectBody(BuildContext context, String provider) {
     // The browser is about to open.
-    if (_isOAuthProvider(provider)) return const SizedBox.expand();
+    if (_isOAuthProvider(provider) && !_correctOwnApp) {
+      return const SizedBox.expand();
+    }
     final backup = widget.reconnectRepository!;
     return QuietPage(
       maxWidth: 560,
@@ -578,7 +601,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 /// everything the user typed except passwords, keys, and tokens.
 class _ProviderAttempt {
   final String provider;
-  final bool useCustomProviderCredentials;
+  final bool ownApp;
 
   /// The person picked the app, instead of getting the saved one.
   final bool appChosen;
@@ -595,7 +618,7 @@ class _ProviderAttempt {
 
   const _ProviderAttempt({
     required this.provider,
-    this.useCustomProviderCredentials = false,
+    this.ownApp = false,
     this.appChosen = false,
     this.account = '',
     this.host = '',
@@ -712,16 +735,12 @@ class _ProviderSheetState extends State<_ProviderSheet> {
 
   bool _isLoading = false;
   UiErrorCopy? get _localNetworkNotice => widget.networkNotice;
-  bool _useCustomProviderCredentials = false;
+  bool _ownApp = false;
 
   /// The person picked an app themselves, so a saved one no longer decides.
   bool _appChosen = false;
-  bool _hasAccount = false;
   String? _savedClientId;
-
-  /// An own app is kept in the Syncter account.
-  bool get _needsAccount =>
-      _signsInInBrowser && _useCustomProviderCredentials && !_hasAccount;
+  String _keptNote = '';
 
   String _s3Provider = 'AWS';
   String _webdavVendor = 'other';
@@ -732,7 +751,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     super.initState();
     final attempt = widget.initialAttempt;
     if (attempt != null) {
-      _useCustomProviderCredentials = attempt.useCustomProviderCredentials;
+      _ownApp = attempt.ownApp;
       _appChosen = attempt.appChosen;
       _accountCtrl.text = attempt.account;
       _hostCtrl.text = attempt.host;
@@ -752,40 +771,34 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       _sftpKeyFileCtrl.text = attempt.sftpKeyFile;
     }
     _applyDefaultPort();
-    if (_signsInInBrowser) unawaited(_loadOwnApp());
+    if (_offersOwnApp) unawaited(_loadOwnApp());
   }
 
-  /// Reads whether the account keeps an own app for this provider. A saved one
-  /// is chosen from the start: signing in again with another app could hide
-  /// files that only the own app opens.
+  /// Reads whether an own app is saved for this provider. A saved one is chosen
+  /// from the start: signing in again with another app could hide files that only
+  /// the own app opens.
   Future<void> _loadOwnApp() async {
     try {
-      final account = await widget.ref.read(engineAccountStatusProvider.future);
-      final hasAccount = account.signedIn && !account.sessionExpired;
-      if (!mounted) return;
-      setState(() => _hasAccount = hasAccount);
-      if (!hasAccount) return;
       final saved = await widget.ref
-          .read(syncClientServiceProvider)
-          .getCustomOAuthAppSummary(widget.provider);
-      if (!mounted || !saved.configured) return;
+          .read(connectControllerProvider.notifier)
+          .ownApp(widget.provider, reconnect: widget.reconnect);
+      final account = await widget.ref.read(engineAccountStatusProvider.future);
+      if (!mounted) return;
       setState(() {
-        _savedClientId = saved.clientIdMask;
-        if (!_appChosen) _useCustomProviderCredentials = true;
+        _keptNote = saved.workspaceId.isNotEmpty
+            ? 'Syncter keeps the app, encrypted, in this workspace. Its members '
+                  'can use it.'
+            : account.signedIn
+            ? 'Syncter keeps the app, encrypted, for all your devices. The '
+                  'Syncter server cannot read it.'
+            : 'Syncter keeps the app, encrypted, on this device.';
+        if (saved.clientId.isEmpty) return;
+        _savedClientId = saved.clientId;
+        if (!_appChosen) _ownApp = true;
       });
     } catch (error) {
       debugPrint('[ConnectSheet] own app not read: $error');
     }
-  }
-
-  Future<void> _signInToSyncter() async {
-    await Navigator.of(
-      context,
-      rootNavigator: true,
-    ).push(accountFlowRoute((_) => const SignInScreen()));
-    if (!mounted) return;
-    widget.ref.invalidate(engineAccountStatusProvider);
-    await _loadOwnApp();
   }
 
   void _applyDefaultPort() {
@@ -818,6 +831,8 @@ class _ProviderSheetState extends State<_ProviderSheet> {
   }
 
   bool get _signsInInBrowser => _isOAuthProvider(widget.provider);
+  bool get _offersOwnApp =>
+      _signsInInBrowser && ownStorageAppWorksHere(widget.provider);
 
   @override
   Widget build(BuildContext context) {
@@ -829,15 +844,15 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_signsInInBrowser) ...[
+          if (_offersOwnApp) ...[
             OwnStorageAppSection(
               provider: widget.provider,
-              ownApp: _useCustomProviderCredentials,
+              ownApp: _ownApp,
               onChanged: (value) => setState(() {
                 _appChosen = true;
-                _useCustomProviderCredentials = value;
+                _ownApp = value;
               }),
-              signedIn: _hasAccount,
+              keptNote: _keptNote,
               savedClientId: _savedClientId,
               clientId: _customClientIdCtrl,
               clientSecret: _customClientSecretCtrl,
@@ -865,8 +880,6 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             key: AppTestKeys.connectionSubmit,
             label: _localNetworkNotice != null
                 ? 'Try again'
-                : _needsAccount
-                ? 'Sign in to Syncter'
                 : _signsInInBrowser
                 ? 'Sign in'
                 : widget.reconnect != null
@@ -875,7 +888,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
             icon: _localNetworkNotice != null ? 'refresh-cw' : null,
             loading: _isLoading,
             expand: true,
-            onPressed: _needsAccount ? _signInToSyncter : _onConnect,
+            onPressed: _onConnect,
           ),
         ],
       ),
@@ -1101,7 +1114,7 @@ class _ProviderSheetState extends State<_ProviderSheet> {
     final customClientId = _customClientIdCtrl.text.trim();
     final customClientSecret = _customClientSecretCtrl.text.trim();
 
-    if (_signsInInBrowser && _useCustomProviderCredentials) {
+    if (_ownApp) {
       final needsSecret = ownStorageAppNeedsSecret(widget.provider);
       final missing = customClientId.isEmpty
           ? customClientSecret.isNotEmpty || _savedClientId == null
@@ -1144,25 +1157,13 @@ class _ProviderSheetState extends State<_ProviderSheet> {
         staticRcloneConfig = staticConfig.toRcloneConfig();
       }
 
-      if (_signsInInBrowser &&
-          _useCustomProviderCredentials &&
-          customClientId.isNotEmpty) {
-        await widget.ref
-            .read(syncClientServiceProvider)
-            .saveCustomOAuthApp(
-              provider: widget.provider,
-              clientId: customClientId,
-              clientSecret: customClientSecret,
-            );
-      }
-
       final notifier = widget.ref.read(connectControllerProvider.notifier);
       if (!mounted) return;
 
       widget.onAttempt?.call(
         _ProviderAttempt(
           provider: widget.provider,
-          useCustomProviderCredentials: _useCustomProviderCredentials,
+          ownApp: _ownApp,
           appChosen: _appChosen,
           account: _accountCtrl.text.trim(),
           host: _hostCtrl.text.trim(),
@@ -1190,8 +1191,9 @@ class _ProviderSheetState extends State<_ProviderSheet> {
       } else {
         await notifier.startOAuth(
           provider: widget.provider,
-          useCustomProviderCredentials: _useCustomProviderCredentials,
-          clientIdHint: customClientId.isNotEmpty ? customClientId : null,
+          ownApp: _ownApp
+              ? (clientId: customClientId, clientSecret: customClientSecret)
+              : null,
           reconnect: widget.reconnect,
         );
       }

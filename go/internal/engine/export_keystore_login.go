@@ -115,25 +115,27 @@ func persistLoginTokens() {
 	}
 }
 
-// OAuthServer returns the server that renews cloud sign-ins and the account's
-// access token for it. Signed in, the server finds the account's own OAuth app
-// by that token. Signed out, or when the account cannot be reached, the token
-// is empty and the server uses its own app.
+// OAuthServer returns the server that signs people in to cloud storages with its own
+// app, and the account's access token for it. Signed out, or when the account cannot be
+// reached, the token is empty: the server needs no account for this.
 func OAuthServer() (serverURL, accessToken string) {
 	if tok, err := accountService().AccessToken(); err == nil && tok.ServerURL != "" {
 		return tok.ServerURL, tok.AccessToken
 	}
-	if st, err := accountService().Status(); err == nil && st.ServerURL != "" {
-		return st.ServerURL, ""
-	}
-	return accountServerURL(""), ""
+	return oauthServerURL(), ""
 }
 
-// refreshLogin asks the server for a new cloud token for cfg and writes it into
-// the login under token.
+// oauthServerURL is the server of OAuthServer, without a call to it.
+func oauthServerURL() string {
+	if st, err := accountService().Status(); err == nil && st.ServerURL != "" {
+		return st.ServerURL
+	}
+	return accountServerURL("")
+}
+
+// refreshLogin gets a new cloud token for cfg and writes it into the login under token.
 func refreshLogin(token string, cfg map[string]string) (map[string]string, error) {
-	serverURL, accessToken := OAuthServer()
-	fresh, err := oauthrefresh.Refresh(context.Background(), nil, serverURL, accessToken, cfg)
+	fresh, err := oauthrefresh.Refresh(context.Background(), nil, oauthServerURL(), cfg)
 	if err != nil {
 		return cfg, err
 	}
@@ -156,9 +158,9 @@ func refreshLogin(token string, cfg map[string]string) (map[string]string, error
 var loginRenewEvery = time.Minute
 
 // keepLoginsFresh renews expiring cloud tokens of the registered logins now and
-// then again and again until stop is called. rclone cannot renew them itself:
-// that takes a client secret, which only the server has. rclone reads the new
-// token from the remote's section when its own runs out.
+// then again and again until stop is called. rclone cannot renew a login of Syncter's
+// app itself: that takes a client secret, which only the server has. rclone reads the
+// new token from the remote's section when its own runs out.
 func keepLoginsFresh() (stop func()) {
 	renewExpiringLogins()
 	done := make(chan struct{})

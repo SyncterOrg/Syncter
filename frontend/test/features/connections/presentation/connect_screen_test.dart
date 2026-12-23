@@ -9,7 +9,6 @@ import 'package:syncter/src/core/widgets/tone/tone_progress.dart';
 import 'package:syncter/src/core/widgets/tone/tone_steps.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
-import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/connections/application/connect_controller.dart';
 import 'package:syncter/src/features/connections/presentation/connect_screen.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
@@ -21,7 +20,23 @@ class _TestConnectController extends ConnectController {
   final staticConfigs = <Map<String, String>>[];
   final reconnects = <RepositoryConfig?>[];
   final webAnswers = <Uri>[];
-  final ownApps = <bool>[];
+
+  /// The own app of each sign-in, null for Syncter's app.
+  final ownApps = <({String clientId, String clientSecret})?>[];
+
+  /// What the engine keeps.
+  ({String clientId, String workspaceId, bool used}) saved = (
+    clientId: '',
+    workspaceId: '',
+    used: false,
+  );
+  var sameApp = 0;
+
+  @override
+  Future<({String clientId, String workspaceId, bool used})> ownApp(
+    String provider, {
+    RepositoryConfig? reconnect,
+  }) async => saved;
 
   @override
   Future<void> startWithStaticConfig({
@@ -78,43 +93,15 @@ class _TestConnectController extends ConnectController {
   @override
   Future<void> startOAuth({
     required String provider,
-    bool useCustomProviderCredentials = false,
-    String? clientIdHint,
+    ({String clientId, String clientSecret})? ownApp,
+    bool sameApp = false,
     RepositoryConfig? reconnect,
   }) async {
     startOAuthCalls++;
-    ownApps.add(useCustomProviderCredentials);
+    ownApps.add(ownApp);
+    if (sameApp) this.sameApp++;
     reconnects.add(reconnect);
     if (startError != null) state = AsyncError(startError!, StackTrace.current);
-  }
-}
-
-/// The server's store of own apps. [saved] is what the account already keeps.
-class _OwnAppClient extends Fake implements SyncClientService {
-  _OwnAppClient({this.saved = false});
-
-  bool saved;
-  final puts = <(String, String?)>[];
-
-  @override
-  Future<CustomOAuthAppSummary> getCustomOAuthAppSummary(
-    String provider,
-  ) async => CustomOAuthAppSummary(
-    provider: provider,
-    configured: saved,
-    clientIdMask: saved ? '1234...com' : null,
-    hasClientSecret: saved,
-  );
-
-  @override
-  Future<CustomOAuthAppSummary> saveCustomOAuthApp({
-    required String provider,
-    required String clientId,
-    String? clientSecret,
-  }) async {
-    puts.add((clientId, clientSecret));
-    saved = true;
-    return getCustomOAuthAppSummary(provider);
   }
 }
 
@@ -134,7 +121,6 @@ Future<ProviderContainer> _pumpConnect(
   _TestConnectController Function() create, {
   ConnectScreen screen = const ConnectScreen(),
   bool signedIn = false,
-  _OwnAppClient? ownApps,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -142,7 +128,6 @@ Future<ProviderContainer> _pumpConnect(
       engineAccountStatusProvider.overrideWith(
         (ref) async => _account(signedIn: signedIn),
       ),
-      syncClientServiceProvider.overrideWithValue(ownApps ?? _OwnAppClient()),
     ],
   );
   addTearDown(container.dispose);
@@ -187,33 +172,21 @@ Future<void> _chooseOwnApp(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('an own app asks for a Syncter account first', (tester) async {
+  testWidgets('an own app needs an ID and a secret, and no Syncter account', (
+    tester,
+  ) async {
     final controller = _TestConnectController();
     await _pumpConnect(tester, () => controller);
     await _openGoogleSheet(tester);
     expect(find.textContaining('only the files it makes'), findsOneWidget);
     await _chooseOwnApp(tester);
-
-    expect(find.text('SIGN IN TO SYNCTER'), findsOneWidget);
-    expect(find.text('SIGN IN'), findsNothing);
-    expect(find.text('Client ID'), findsNothing);
-  });
-
-  testWidgets('an own app shows its addresses and needs an ID and a secret', (
-    tester,
-  ) async {
-    final controller = _TestConnectController();
-    final client = _OwnAppClient();
-    await _pumpConnect(
-      tester,
-      () => controller,
-      signedIn: true,
-      ownApps: client,
+    // Google needs no address from an app of this type.
+    expect(find.textContaining('“Desktop app”'), findsOneWidget);
+    expect(find.textContaining('http://localhost'), findsNothing);
+    expect(
+      find.text('Syncter keeps the app, encrypted, on this device.'),
+      findsOneWidget,
     );
-    await _openGoogleSheet(tester);
-    await _chooseOwnApp(tester);
-    expect(find.text('http://localhost:8080/oauth/callback'), findsOneWidget);
-    expect(find.text('http://localhost:18080/oauth/callback'), findsOneWidget);
 
     // Nothing entered must not quietly sign in with Syncter's app.
     await tester.tap(find.text('SIGN IN'));
@@ -226,33 +199,43 @@ void main() {
     await tester.tap(find.text('SIGN IN'));
     await tester.pump();
     expect(find.text('Enter the client secret of your app'), findsOneWidget);
-    expect(client.puts, isEmpty);
+    expect(controller.startOAuthCalls, 0);
 
     await tester.enterText(find.byType(EditableText).at(1), 'my-secret');
     await tester.pumpAndSettle(const Duration(seconds: 6));
     await tester.tap(find.text('SIGN IN'));
     await tester.pumpAndSettle();
-    expect(client.puts, [('my-id', 'my-secret')]);
-    expect(controller.ownApps, [true]);
+    expect(controller.ownApps, [
+      (clientId: 'my-id', clientSecret: 'my-secret'),
+    ]);
+  });
+
+  testWidgets('Dropbox shows the addresses its app needs', (tester) async {
+    await _pumpConnect(tester, _TestConnectController.new, signedIn: true);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(500, 1200);
+    addTearDown(tester.view.reset);
+    await tester.tap(find.text('Dropbox'));
+    await tester.pumpAndSettle();
+    await _chooseOwnApp(tester);
+
+    expect(find.text('http://localhost:17000/oauth/callback'), findsOneWidget);
+    expect(find.textContaining('for all your devices'), findsOneWidget);
   });
 
   testWidgets('a saved own app is chosen and used without typing it again', (
     tester,
   ) async {
-    final controller = _TestConnectController();
-    final client = _OwnAppClient(saved: true);
-    await _pumpConnect(
-      tester,
-      () => controller,
-      signedIn: true,
-      ownApps: client,
-    );
+    final controller = _TestConnectController()
+      ..saved = (clientId: '1234...com', workspaceId: 'ws-1', used: false);
+    await _pumpConnect(tester, () => controller, signedIn: true);
     await _openGoogleSheet(tester);
     expect(find.text('Saved: 1234...com'), findsOneWidget);
+    // Whoever else can use the app has to be said.
+    expect(find.textContaining('Its members can use it'), findsOneWidget);
     await tester.tap(find.text('SIGN IN'));
     await tester.pumpAndSettle();
-    expect(client.puts, isEmpty);
-    expect(controller.ownApps, [true]);
+    expect(controller.ownApps, [(clientId: '', clientSecret: '')]);
   });
 
   testWidgets('done and the Connected! toast have no Cancel or progress', (
@@ -508,6 +491,46 @@ void main() {
     final controller = _controller(container);
     expect(controller.startOAuthCalls, 1);
     expect(controller.reconnects, [backup]);
+    // Another app may not see the files of the backup.
+    expect(controller.sameApp, 1);
+  });
+
+  testWidgets('a refused own app can be corrected when a backup reconnects', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(500, 1200);
+    addTearDown(tester.view.reset);
+    const backup = RepositoryConfig(
+      id: 'b1',
+      name: 'Photos',
+      path: 'restic-backups',
+      type: 'rclone',
+      remoteName: 'drive-1',
+      rcloneConfig: '{"type":"drive"}',
+    );
+    final test = _TestConnectController()
+      ..saved = (clientId: '1234...com', workspaceId: '', used: true)
+      ..startError = const FfiException('refused', code: 'OWN_APP_REFUSED');
+    await _pumpConnect(
+      tester,
+      () => test,
+      screen: const ConnectScreen(reconnectRepository: backup),
+    );
+    await tester.pump();
+    expect(find.textContaining('Check its client ID'), findsOneWidget);
+
+    test.startError = null;
+    await tester.tap(find.text('TRY AGAIN'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reconnect Google Drive'), findsOneWidget);
+    expect(find.text('Saved: 1234...com'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText).at(0), 'my-id');
+    await tester.enterText(find.byType(EditableText).at(1), 'new-secret');
+    await tester.tap(find.text('SIGN IN'));
+    await tester.pump();
+    expect(test.ownApps.last, (clientId: 'my-id', clientSecret: 'new-secret'));
+    expect(test.reconnects.last, backup);
   });
 
   testWidgets('a web sign-in that came back is finished once', (tester) async {

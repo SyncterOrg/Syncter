@@ -18,7 +18,6 @@ func TestServerMachineNeedsASessionToo(t *testing.T) {
 		"/api/v1/accounts/devices",
 		"/api/v1/workspaces",
 		"/api/v1/shares",
-		"/api/v1/oauth/providers/google/custom-app",
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			request := httptest.NewRequest(method, path, strings.NewReader("{}"))

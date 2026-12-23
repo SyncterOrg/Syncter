@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/config/runtime_config.dart';
+import '../../../core/ffi/repository.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../auth/data/sync_client_service.dart';
 
@@ -19,15 +20,59 @@ class OAuthTokens {
   final String accessToken;
   final String? refreshToken;
   final DateTime? expiresAt;
-  final String? clientIdHint;
+
+  /// The login's fields that name the app the tokens belong to.
+  final Map<String, String> app;
 
   const OAuthTokens({
     required this.accessToken,
     this.refreshToken,
     this.expiresAt,
-    this.clientIdHint,
+    this.app = const {},
   });
 }
+
+/// A sign-in with the person's own app that waits for the browser. The engine
+/// finishes it at the provider; the Syncter server has no part in it.
+class OwnAppSignIn {
+  const OwnAppSignIn({
+    required this.state,
+    required this.verifier,
+    required this.redirectUri,
+    required this.workspaceId,
+  });
+
+  final String state;
+  final String verifier;
+  final String redirectUri;
+
+  /// The workspace whose storage signs in, `''` for Personal.
+  final String workspaceId;
+
+  Map<String, String> toJson() => {
+    'state': state,
+    'verifier': verifier,
+    'redirectUri': redirectUri,
+    'workspaceId': workspaceId,
+  };
+
+  static OwnAppSignIn? fromJson(Object? json) => json is! Map
+      ? null
+      : OwnAppSignIn(
+          state: '${json['state'] ?? ''}',
+          verifier: '${json['verifier'] ?? ''}',
+          redirectUri: '${json['redirectUri'] ?? ''}',
+          workspaceId: '${json['workspaceId'] ?? ''}',
+        );
+}
+
+/// The person's own app for a sign-in: typed now, or the saved one when
+/// [clientId] is empty. [workspaceId] is the space whose storage signs in.
+typedef OwnStorageApp = ({
+  String clientId,
+  String clientSecret,
+  String workspaceId,
+});
 
 class OAuthApiException implements Exception {
   final String message;
@@ -45,8 +90,9 @@ class OAuthApiException implements Exception {
 
 class OAuthService {
   final SyncClientService _syncClient;
+  final FFIRepository _engine;
 
-  OAuthService(this._syncClient);
+  OAuthService(this._syncClient, this._engine);
 
   void _log(String message) {
     debugPrint('[OAuthService] $message');
@@ -141,43 +187,53 @@ class OAuthService {
   // Step 1: Build the browser URL
   // --------------------------------------------------------------------------
 
-  Future<({String url, String state, String pkceVerifier, String redirectUri})>
-  buildAuthUrl(
+  /// The address to open. With [ownApp], [OwnAppSignIn] has to come back to
+  /// [exchangeCode].
+  Future<({String url, String state, OwnAppSignIn? own})> buildAuthUrl(
     String provider, {
     int? loopbackPort,
     String? redirectUriOverride,
-    bool useCustomProviderCredentials = false,
-    String? clientIdHint,
+    OwnStorageApp? ownApp,
   }) async {
     final redirectUri = redirectUriForProvider(
       provider,
       loopbackPort: loopbackPort,
       redirectUriOverride: redirectUriOverride,
     );
-
     _log(
       'Building auth URL for provider=$provider '
-      'redirectUri=$redirectUri custom=$useCustomProviderCredentials '
-      'clientIdHint=${_mask(clientIdHint ?? '')}',
+      'redirectUri=$redirectUri own=${ownApp != null}',
     );
+
+    if (ownApp != null) {
+      final started = await _engine.startOwnAppSignIn(
+        provider: provider,
+        redirectUri: redirectUri,
+        workspaceId: ownApp.workspaceId,
+        clientId: ownApp.clientId,
+        clientSecret: ownApp.clientSecret,
+      );
+      return (
+        url: started.url,
+        state: started.state,
+        own: OwnAppSignIn(
+          state: started.state,
+          verifier: started.verifier,
+          redirectUri: redirectUri,
+          workspaceId: ownApp.workspaceId,
+        ),
+      );
+    }
 
     final response = await _syncClient.startOAuth(
       provider: provider,
       redirectUri: redirectUri,
-      useCustomProviderCredentials: useCustomProviderCredentials,
-      clientIdHint: clientIdHint,
     );
-
     _log(
       'Built backend auth URL for provider=$provider '
       'state=${_mask(response.state)}',
     );
-    return (
-      url: response.authorizationUrl,
-      state: response.state,
-      pkceVerifier: '',
-      redirectUri: response.redirectUri,
-    );
+    return (url: response.authorizationUrl, state: response.state, own: null);
   }
 
   // --------------------------------------------------------------------------
@@ -188,7 +244,26 @@ class OAuthService {
     required String provider,
     required String code,
     required String state,
+    OwnAppSignIn? own,
   }) async {
+    if (own != null) {
+      final tokens = await _engine.finishOwnAppSignIn(
+        provider: provider,
+        redirectUri: own.redirectUri,
+        workspaceId: own.workspaceId,
+        code: code,
+        verifier: own.verifier,
+      );
+      return OAuthTokens(
+        accessToken: tokens['accessToken'] as String,
+        refreshToken: tokens['refreshToken'] as String?,
+        expiresAt: _expiresAtFromUnixSeconds(
+          (tokens['expiresAt'] as num?)?.toInt(),
+        ),
+        app: Map<String, String>.from(tokens['app'] as Map),
+      );
+    }
+
     _log(
       'Exchanging code via backend for provider=$provider '
       'state=${_mask(state)} code=${_mask(code)}',
@@ -211,7 +286,10 @@ class OAuthService {
       accessToken: response.accessToken,
       refreshToken: response.refreshToken,
       expiresAt: expiresAt,
-      clientIdHint: response.clientId,
+      app: {
+        if (response.clientId?.isNotEmpty == true)
+          'client_id': response.clientId!,
+      },
     );
   }
 
@@ -273,19 +351,13 @@ class OAuthService {
     });
 
     if (provider == 'google') {
-      return {
-        'type': 'drive',
-        if (tokens.clientIdHint?.trim().isNotEmpty == true)
-          'client_id': tokens.clientIdHint!.trim(),
-        'token': tokenJson,
-      };
+      return {'type': 'drive', ...tokens.app, 'token': tokenJson};
     }
 
     if (provider == 'onedrive') {
       return {
         'type': 'onedrive',
-        if (tokens.clientIdHint?.trim().isNotEmpty == true)
-          'client_id': tokens.clientIdHint!.trim(),
+        ...tokens.app,
         'token': tokenJson,
         if (driveId != null) 'drive_id': driveId,
         if (driveType != null) 'drive_type': driveType,
@@ -293,12 +365,7 @@ class OAuthService {
     }
 
     if (provider == 'dropbox') {
-      return {
-        'type': 'dropbox',
-        if (tokens.clientIdHint?.trim().isNotEmpty == true)
-          'client_id': tokens.clientIdHint!.trim(),
-        'token': tokenJson,
-      };
+      return {'type': 'dropbox', ...tokens.app, 'token': tokenJson};
     }
 
     throw ArgumentError('Unknown OAuth provider: $provider');
@@ -327,5 +394,7 @@ class OAuthService {
 }
 
 @riverpod
-OAuthService oAuthService(Ref ref) =>
-    OAuthService(ref.watch(syncClientServiceProvider));
+OAuthService oAuthService(Ref ref) => OAuthService(
+  ref.watch(syncClientServiceProvider),
+  ref.watch(ffiRepositoryProvider),
+);

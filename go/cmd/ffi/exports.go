@@ -1059,6 +1059,24 @@ func KeyStoreLoginDisplay(inputJSON *C.char) (out *C.char) {
 	return C.CString(engine.KeyStoreLoginDisplay(C.GoString(inputJSON)))
 }
 
+//export StorageOwnApp
+func StorageOwnApp(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
+	return C.CString(engine.StorageOwnApp(C.GoString(inputJSON)))
+}
+
+//export StorageOwnAppStart
+func StorageOwnAppStart(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
+	return C.CString(engine.StorageOwnAppStart(C.GoString(inputJSON)))
+}
+
+//export StorageOwnAppFinish
+func StorageOwnAppFinish(inputJSON *C.char) (out *C.char) {
+	defer guard(&out)
+	return C.CString(engine.StorageOwnAppFinish(C.GoString(inputJSON)))
+}
+
 //export KeyStoreLoginUpdate
 func KeyStoreLoginUpdate(inputJSON *C.char) (out *C.char) {
 	defer guard(&out)

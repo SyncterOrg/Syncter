@@ -66,7 +66,6 @@ func createTables(db *gorm.DB) error {
 	return db.AutoMigrate(
 		&User{},
 		&AccessLog{},
-		&OAuthProviderCredential{},
 		&Share{},
 		&DeviceShareKey{},
 		&MFAFactor{},

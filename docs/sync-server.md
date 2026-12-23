@@ -12,8 +12,7 @@ It uses:
 
 - account signup, sign-in, and session refresh, bound to each device
 - social sign-in with Google, Apple, Microsoft and GitHub
-- one-click OAuth brokering
-- storage for optional custom OAuth app credentials
+- one-click OAuth brokering with the server's own apps
 - file shares, locked on the sharing device
 - embedded web asset serving
 
@@ -699,16 +698,22 @@ make and receive shares.
 ## Storage sign-in (OAuth)
 
 `/api/v1/oauth/start`, `/exchange` and `/refresh` broker the sign-in at Google,
-OneDrive and Dropbox. They work without a session, because an app without an account
-can connect a storage too. When the request carries a session,
-`useCustomProviderCredentials` picks the person's own app (`true`, or 400
-`own_app_missing` when none is saved) or the server's app (`false`). Without the
-field the server uses the person's own app if they saved one. A start, or a renewal of a login made
-with the person's own app, answers 401 `invalid_token` when the session has ended,
-instead of silently using the server's app. With the server's Google app, Syncter
-asks for `drive.file`: it sees only the files it made itself. Access to the whole
-Drive is a restricted scope that Google allows a public app only after a paid yearly
-audit, so it is asked for only with a person's own Google app. Limits per IP and minute:
+OneDrive and Dropbox with the server's own apps (`GOOGLE_CLIENT_ID` and the like).
+They work without a session, because an app without an account can connect a storage
+too. Another account cannot finish a sign-in that an account started.
+
+With the server's Google app, Syncter asks for `drive.file`: it sees only the files it
+made itself. Access to the whole Drive is a restricted scope that Google allows a public
+app only after a paid yearly audit.
+
+A person's own app never comes to the server. The engine keeps its client ID and secret
+in the account key bundle, or in the vault without an account, and in every login made
+with it (`ownApp`). The device opens the provider's page, exchanges the code and renews
+the token at the provider itself, and so does every other device that has the login. An
+own Google app asks for the whole Drive. A workspace has own apps of its own, because its
+members can read them.
+
+Limits per IP and minute:
 30 starts, 30 exchanges and 120 refreshes. Sign-ins in progress live in memory; when
 too many are open, a start answers 503 `busy`.
 
@@ -754,7 +759,7 @@ from the share storage folder, sends one security mail to the address, and answe
 | `AccountOTP`, `SocialIdentity`, `SocialSignInFlow`, `WorkspaceSSOFlow` | Deleted for the account's user ID or confirmed email. |
 | `SocialIdentity` Apple token | Moved to `AppleRevocation` in the deletion's transaction when Apple sign-in is configured, then revoked at Apple. |
 | `AppleRevocation` (new, names no account) | Created by the deletion. The server tries the revoke at once. A failure is retried by the hourly cleanup with backoff (1 hour, then 2, 4, 8, 16 and 24 hours), and the row is dropped after 7 days. |
-| `DeviceShareKey`, `OAuthProviderCredential`, `AccessLog` | Deleted for the account. |
+| `DeviceShareKey`, `AccessLog` | Deleted for the account. |
 | `Share` | Deleted where the account owns it, is the recipient, or confirmed the recipient's email. Its share file is removed. |
 | `WorkspaceMember` (other workspaces) | Membership ends, with the usual key-change flags. |
 | `Workspace` and its rows (owned alone) | Deleted with all workspace tables: invites, removals, key copies, audit copies and entries, bundles and their archive, policies, roles, members, SSO config, domains, SSO flows, restore requests. |
@@ -778,8 +783,8 @@ there. Team backups are never deleted by the app.
 ## Storage logins
 
 Storage logins and backup settings live in the account key bundle, locked for
-the server. The OAuth start, exchange and refresh proxy stays: it holds only the
-app's own client secret or a custom OAuth app, and no user token.
+the server. The OAuth start, exchange and refresh proxy holds only the secrets of the
+server's own apps, and no user token.
 
 ## Embedded web serving
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
+import 'oauth_service.dart';
 
 final pendingOAuthSessionServiceProvider = Provider<PendingOAuthSessionService>(
   (ref) => PendingOAuthSessionService(ref.watch(appDatabaseProvider)),
@@ -15,15 +16,20 @@ class PendingOAuthSession {
   /// The backup being signed in again; null when a new storage is connected.
   final String? reconnectRepositoryId;
 
+  /// Set when the person's own app signs in. It holds no secret of that app.
+  final OwnAppSignIn? own;
+
   const PendingOAuthSession({
     required this.provider,
     this.reconnectRepositoryId,
+    this.own,
   });
 
   Map<String, dynamic> toJson() {
     return {
       'provider': provider,
       'reconnectRepositoryId': reconnectRepositoryId,
+      'own': ?own?.toJson(),
     };
   }
 
@@ -31,6 +37,7 @@ class PendingOAuthSession {
     return PendingOAuthSession(
       provider: (json['provider'] as String?)?.trim() ?? '',
       reconnectRepositoryId: (json['reconnectRepositoryId'] as String?)?.trim(),
+      own: OwnAppSignIn.fromJson(json['own']),
     );
   }
 }

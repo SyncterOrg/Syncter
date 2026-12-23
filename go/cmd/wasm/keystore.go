@@ -8,6 +8,7 @@ import (
 
 	"github.com/SyncterOrg/Syncter/go/internal/account"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
+	"github.com/SyncterOrg/Syncter/go/internal/logins"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
 
@@ -49,6 +50,10 @@ func browserKeyFail(err error) string {
 	var aerr *account.Error
 	if errors.As(err, &aerr) {
 		return encodeResponseJSON(false, nil, aerr.Message, aerr.Code)
+	}
+	var appErr *logins.OwnAppError
+	if errors.As(err, &appErr) {
+		return encodeResponseJSON(false, nil, appErr.Message, appErr.Code)
 	}
 	return encodeResponseJSON(false, nil, "The key could not be used.", "KEY_ERROR")
 }

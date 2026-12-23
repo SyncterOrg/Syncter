@@ -1,17 +1,21 @@
-// Package oauthrefresh ports the app's silent OAuth refresh
-// (OAuthService in frontend/lib/src/features/setup/data/oauth_service.dart)
-// to Go so the syncter CLI can renew expired cloud remote tokens without
-// the Flutter app.
+// Package oauthrefresh renews the expired cloud token of a storage login: at the Syncter
+// server for a login made with its app, at the provider for one made with the person's
+// own app.
 package oauthrefresh
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/SyncterOrg/Syncter/go/internal/logins"
+	"github.com/SyncterOrg/Syncter/go/internal/storageauth"
 )
 
 // Threshold mirrors the app's OAuthService.silentRefreshThreshold. A token
@@ -83,12 +87,10 @@ func NeedsRefresh(cfg map[string]string, now time.Time) bool {
 	return !expiry.After(now.Add(Threshold))
 }
 
-// Refresh asks the Syncter server to exchange cfg's refresh token for new
-// tokens and returns a copy of cfg with them applied. The input cfg is never
-// modified. accountToken is the access token of the account signed in at that
-// server, or empty; the server uses it to find the account's own OAuth app.
-// Failures are returned as *Error.
-func Refresh(ctx context.Context, client *http.Client, serverURL, accountToken string, cfg map[string]string) (map[string]string, error) {
+// Refresh exchanges cfg's refresh token for new tokens and returns a copy of cfg with
+// them applied. The input cfg is never modified. A login made with the person's own app
+// goes straight to the provider and never to serverURL. Failures are returned as *Error.
+func Refresh(ctx context.Context, client *http.Client, serverURL string, cfg map[string]string) (map[string]string, error) {
 	provider := Provider(cfg)
 	if provider == "" {
 		return nil, &Error{Message: "silent refresh is not supported for this remote"}
@@ -101,99 +103,77 @@ func Refresh(ctx context.Context, client *http.Client, serverURL, accountToken s
 		}
 	}
 
-	request := refreshRequest{Provider: provider, RefreshToken: refreshToken}
-	// The server needs the hint only when the remote pins a client id.
-	if hint := strings.TrimSpace(cfg["client_id"]); hint != "" {
-		request.ClientIDHint = hint
+	var tokens storageauth.Tokens
+	var err error
+	if app, own := logins.AppOf(cfg); own {
+		tokens, err = storageauth.Renew(ctx, provider, app, refreshToken)
+	} else {
+		tokens, err = renewAtServer(ctx, client, serverURL, provider, refreshToken)
 	}
-	payload, err := json.Marshal(request)
+	if err != nil {
+		return nil, &Error{
+			Message:             "token refresh failed: " + err.Error(),
+			InteractionRequired: interactionRequired(err.Error()),
+		}
+	}
+	accessToken := strings.TrimSpace(tokens.AccessToken)
+	if accessToken == "" {
+		return nil, &Error{Message: "token refresh returned no access token"}
+	}
+
+	token := decodeToken(cfg)
+	token["access_token"] = accessToken
+	if token["token_type"] = tokenField(token, "token_type"); token["token_type"] == "" {
+		token["token_type"] = "Bearer"
+	}
+	token["refresh_token"] = refreshToken
+	// Providers may not rotate the refresh token on every exchange.
+	if next := strings.TrimSpace(tokens.RefreshToken); next != "" {
+		token["refresh_token"] = next
+	}
+	token["expiry"] = expiryString(tokens.ExpiresAt)
+
+	encoded, err := json.Marshal(token)
 	if err != nil {
 		return nil, &Error{Message: "token refresh failed: " + err.Error()}
 	}
+	result := maps.Clone(cfg)
+	result["token"] = string(encoded)
+	if id := strings.TrimSpace(tokens.ClientID); id != "" {
+		result["client_id"] = id
+	}
+	return result, nil
+}
 
+// renewAtServer asks the Syncter server, which holds the secret of its own app.
+func renewAtServer(ctx context.Context, client *http.Client, serverURL, provider, refreshToken string) (tokens storageauth.Tokens, err error) {
+	payload, err := json.Marshal(map[string]string{"provider": provider, "refreshToken": refreshToken})
+	if err != nil {
+		return tokens, err
+	}
 	if client == nil {
 		client = &http.Client{Timeout: defaultTimeout}
 	}
 	endpoint := strings.TrimRight(serverURL, "/") + "/api/v1/oauth/refresh"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, &Error{Message: "token refresh failed: " + err.Error()}
+		return tokens, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if accountToken != "" {
-		req.Header.Set("Authorization", "Bearer "+accountToken)
-	}
-
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, &Error{Message: "token refresh failed: " + err.Error()}
+		return tokens, err
 	}
 	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return nil, &Error{Message: "token refresh failed: " + err.Error()}
+		return tokens, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		message := responseError(body, resp)
-		return nil, &Error{
-			Message:             "token refresh failed: " + message,
-			InteractionRequired: interactionRequired(message),
-		}
+		return tokens, errors.New(responseError(body, resp))
 	}
-
-	var refreshed map[string]any
-	_ = json.Unmarshal(body, &refreshed)
-	accessToken, _ := refreshed["accessToken"].(string)
-	accessToken = strings.TrimSpace(accessToken) // the app trims it too
-	if accessToken == "" {
-		return nil, &Error{Message: "token refresh returned no access token"}
-	}
-	nextRefreshToken, _ := refreshed["refreshToken"].(string)
-	// Providers may not rotate the refresh token on every exchange.
-	if trimmed := strings.TrimSpace(nextRefreshToken); trimmed != "" {
-		nextRefreshToken = trimmed
-	} else {
-		nextRefreshToken = refreshToken
-	}
-	nextClientID, _ := refreshed["clientId"].(string)
-
-	token := decodeToken(cfg)
-	if token == nil {
-		token = map[string]any{}
-	}
-	token["access_token"] = accessToken
-	tokenType, _ := token["token_type"].(string)
-	if trimmed := strings.TrimSpace(tokenType); trimmed != "" {
-		token["token_type"] = trimmed
-	} else {
-		token["token_type"] = "Bearer"
-	}
-	token["refresh_token"] = nextRefreshToken
-	token["expiry"] = expiryString(refreshed["expiresAt"])
-
-	encoded, err := json.Marshal(token)
-	if err != nil {
-		return nil, &Error{Message: "token refresh failed: " + err.Error()}
-	}
-
-	result := make(map[string]string, len(cfg)+2)
-	for key, value := range cfg {
-		result[key] = value
-	}
-	result["token"] = string(encoded)
-	if trimmed := strings.TrimSpace(nextClientID); trimmed != "" {
-		result["client_id"] = trimmed
-	}
-	return result, nil
-}
-
-// refreshRequest mirrors the server's oauthRefreshRequest. The hint is
-// omitted entirely when empty so the server falls back to its managed app.
-type refreshRequest struct {
-	Provider     string `json:"provider"`
-	RefreshToken string `json:"refreshToken"`
-	ClientIDHint string `json:"clientIdHint,omitempty"`
+	_ = json.Unmarshal(body, &tokens) // without an access token, Refresh reports it
+	return tokens, nil
 }
 
 // decodeToken parses the rclone "token" JSON. Missing or malformed tokens
@@ -249,10 +229,9 @@ func interactionRequired(message string) bool {
 // expiryString renders unix seconds the way rclone stores expiry: UTC,
 // millisecond precision, "Z" suffix. A missing or non-positive value yields
 // the empty string the app writes for "no expiry".
-func expiryString(raw any) string {
-	seconds, ok := raw.(float64)
-	if !ok || seconds <= 0 {
+func expiryString(seconds int64) string {
+	if seconds <= 0 {
 		return ""
 	}
-	return time.Unix(int64(seconds), 0).UTC().Format("2006-01-02T15:04:05.000Z")
+	return time.Unix(seconds, 0).UTC().Format("2006-01-02T15:04:05.000Z")
 }

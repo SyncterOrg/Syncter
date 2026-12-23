@@ -303,9 +303,6 @@ func (s *SyncServer) deleteAccountRows(user *User) ([]Share, []accountBlockingWo
 		if err := tx.Delete(&DeviceShareKey{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&OAuthProviderCredential{}, "user_id = ?", userID).Error; err != nil {
-			return err
-		}
 		if err := tx.Delete(&AccessLog{}, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
