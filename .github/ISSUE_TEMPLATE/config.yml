@@ -3,6 +3,9 @@ contact_links:
   - name: Security problem
     url: https://github.com/SyncterOrg/Syncter/security/policy
     about: Report it privately, never in a public issue.
+  - name: Question
+    url: https://github.com/SyncterOrg/Syncter/discussions/categories/q-a
+    about: Ask how to set up or use Syncter.
   - name: Help and documentation
     url: https://syncter.com/docs/consumer/
     about: How to set up a backup, get files back and sync folders.

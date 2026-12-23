@@ -17,3 +17,10 @@ body:
     id: today
     attributes:
       label: What do you do today instead?
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the existing issues, and this one is new.
+          required: true

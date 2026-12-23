@@ -62,3 +62,10 @@ body:
       label: Error text or log
       description: Remove names, addresses and keys first.
       render: text
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the existing issues, and this one is new.
+          required: true

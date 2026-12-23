@@ -1,6 +1,11 @@
 # Contributing to Syncter
 
-Thank you for helping. Before you open a pull request:
+Thank you for helping. Questions and ideas go to
+[Discussions](https://github.com/SyncterOrg/Syncter/discussions); see
+[SUPPORT.md](SUPPORT.md). For anything larger than a small fix, open or comment on
+an issue first, so that we agree on the approach before you write code.
+
+Before you open a pull request:
 
 1. Read [AGENTS.md](AGENTS.md). It covers the conventions, the regeneration
    step (`./regen_all.sh`) that must run before analysis, tests and builds,
@@ -12,7 +17,9 @@ Thank you for helping. Before you open a pull request:
    > I have read the Syncter CLA (CLA.md) and agree to its terms for this and
    > all my future contributions to Syncter.
 
-3. Keep each pull request to one change, with tests for new behaviour.
+3. Keep each pull request to one change, with tests for new behaviour. Add a
+   line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) if people notice the
+   change.
 4. Branch from `main` and name the branch after the change: `feat/…`, `fix/…`
    or `docs/…`.
 5. Write commit messages and the pull request title like
@@ -21,12 +28,29 @@ Thank you for helping. Before you open a pull request:
    parentheses, then what changed. `git config commit.template .gitmessage`
    shows the format in your editor. Pull requests are squashed, so the title
    becomes the commit on `main`; a check reads it.
+6. Fill in the pull request template. If an AI tool helped, follow the
+   [AI policy](AI_POLICY.md): you answer for the whole change.
 
-Checks run on GitHub's machines for every pull request. Only the parts you
-changed are tested: the app, the engine with the CLI and server, or the website.
+## Checks
 
-Report bugs and ideas with the issue forms. Report a security problem only by
-mail; see [SECURITY.md](SECURITY.md).
+Run `./regen_all.sh` first, then the checks of each part you changed:
+
+```bash
+(cd frontend && flutter analyze && flutter test)
+(cd go && go vet ./cmd/... ./internal/... ./tests/accounts)
+(cd go && go test -timeout 40m ./cmd/... ./internal/... ./tests/accounts)
+(cd site && bun install && bun run lint && bun run build)
+```
+
+The same checks run on GitHub's machines for every pull request, only for the
+parts you changed. Every pull request is also checked for secrets, mistakes in the
+workflow files, dead links and spelling. `typos.toml` holds the words that only
+look wrong.
+
+## Issues and review
+
+Report bugs and ideas with the issue forms. Report a security problem only in
+private; see [SECURITY.md](SECURITY.md).
 
 One maintainer reviews and approves each pull request before it merges.
 Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -17,6 +17,7 @@ Closes #
 - [ ] New behaviour has a test
 - [ ] `./regen_all.sh` ran before the checks, if generated code is affected
 - [ ] The docs match the change
+- [ ] `CHANGELOG.md` has a line under `Unreleased`, if people notice the change
 - [ ] No secrets, personal data or generated files in the diff
 
 ## Contributor License Agreement

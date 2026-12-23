@@ -1,0 +1,33 @@
+# Changelog
+
+Changes that people notice. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Longer articles are on the
+[website](https://syncter.com/changelog/).
+
+There is no public release yet.
+
+## [Unreleased]
+
+### Added
+
+- **[Syncter as a drive on your computer](https://syncter.com/changelog/2026-12-22-desktop-drive/).** Open Syncter's connections, folder pairs and backups in Finder, Windows Explorer or a Linux file manager.
+- **[Workspaces for teams](https://syncter.com/changelog/2026-12-22-workspaces/).** A workspace has its own backups, storage, members and policies, with roles, restore approval, company sign-in and an audit log.
+- **[Files browser: versions, pins and search](https://syncter.com/changelog/2026-12-22-files-browser/).** Browse versions on a time strip, find every version of a file, keep files on this device, search names, and see sync pairs and refused files.
+- **[Accounts, two-step sign-in and passkeys](https://syncter.com/changelog/2026-12-22-accounts/).** Create an account or use Syncter without one, sign in with a second step, and manage your devices, password and recovery key.
+- **[The syncter CLI signs in to accounts](https://syncter.com/changelog/2026-12-22-cli-accounts/).** New commands for accounts, backups from other devices, Files and workspaces. The local vault opens with this computer's device key.
+- **[Pause, resume and cancel](https://syncter.com/changelog/2026-12-14-pause-resume-cancel/).** Backups, restores and downloads can now be paused, resumed or cancelled. A cancelled backup keeps its uploaded data for the next run.
+- **[Retention, battery rules and file-change triggers](https://syncter.com/changelog/2026-12-14-retention-rules/).** Retention now runs as part of maintenance, backups honour battery and Wi-Fi rules, and the daemon can start a backup when files change.
+- **[The syncter CLI shares the app's vault](https://syncter.com/changelog/2026-12-13-cli-vault/).** Desktop bundles now include the syncter CLI. It reads the app's data directory and encrypted vault, and adds daemon, folder sync and maintenance commands.
+- **[A guided first backup](https://syncter.com/changelog/2026-11-29-guided-first-backup/).** The first-run flow now walks through the first backup, and the Backup tab is simpler. This is still pre-release software.
+- **[Encrypted file sharing, end to end](https://syncter.com/changelog/2026-11-14-encrypted-sharing/).** Share files through the Syncter relay. Files are encrypted on the device before upload, and recipients decrypt them locally.
+- **[Folder sync gets schedules and conflict review](https://syncter.com/changelog/2026-11-10-folder-sync/).** Folder sync pairs support copy, mirror, move and two-way modes, on-change or timed schedules, conflict review and safe trash retention.
+- **[Repository check, repair and prune](https://syncter.com/changelog/2026-11-10-repository-maintenance/).** Repository maintenance covers deep checks, index rebuilds, snapshot repair, prune dry runs and lock removal from the app or CLI.
+- **[Recover a file from any version, safely](https://syncter.com/changelog/2026-11-09-recover-safely/).** Pick a version, inspect the files, choose a destination. Restore now has an explicit overwrite rule, a dry run and guarded delete options.
+- **[Native apps, standalone web and embedded web](https://syncter.com/changelog/2026-08-16-web-runtimes/).** The same engine runs on desktop, mobile and the browser through Wasm. Standalone and embedded web both handle remote repositories.
+
+### Changed
+
+- **[Screen tone: a calmer, sharper interface](https://syncter.com/changelog/2026-12-15-screen-tone/).** Every screen, dialog and toast moves to one quieter visual system, with clearer hierarchy and the same halftone language as the website.
+- **[Repositories use the standard restic layout](https://syncter.com/changelog/2026-11-18-restic-standard-layout/).** Repositories use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key.
+- **[A Files-first three-tab shell](https://syncter.com/changelog/2026-11-18-files-first-shell/).** The app moves to a Files, Backup and Settings shell with per-tab navigation, refreshed repository indexing and browser sync through the platform bridge.

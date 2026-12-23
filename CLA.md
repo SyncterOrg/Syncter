@@ -68,7 +68,9 @@ which may include Your Contributions, You represent that:
 
 ## 5. Original work
 
-You represent that each of Your Contributions is Your original creation.
+You represent that each of Your Contributions is Your original creation. Work
+that You made with an AI tool counts as Your creation if You directed it and
+reviewed it.
 
 You represent that Your Contribution submissions include complete details of
 any third-party licence or other restriction that You know of and that is

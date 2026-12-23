@@ -6,6 +6,25 @@ generating, editing, or reviewing code.
 
 ---
 
+## Every Change
+
+[CONTRIBUTING.md](CONTRIBUTING.md) is the source of truth for commits, pull
+requests and checks, also outside the Flutter app. For an agent, this comes on top:
+
+- Leave uncommitted edits that are not yours as they are, and out of your commits.
+- Make one change per commit. Formatting and dependency updates get their own.
+- Never commit secrets, real mail addresses, personal data or built binaries.
+- `restic-fork/` is a submodule (BSD-2-Clause) and `forks/` holds a patch (MIT).
+  Change them only when the task is about them.
+- Fill in every section of the pull request template. Tick only what you did.
+- Follow the [AI policy](AI_POLICY.md). The person who commits answers for the
+  change: put no "Co-Authored-By" or "Generated with" line for a tool in a commit,
+  a pull request or a release.
+- Say what you did not check. Something works on a device or with a storage
+  service only after you tried it there.
+
+---
+
 ## 0. Regenerate Before Testing (MANDATORY)
 
 Generated artifacts are **not** source of truth. Platform FFI/Wasm outputs are

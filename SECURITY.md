@@ -5,7 +5,10 @@ problem privately, never in a public issue or pull request.
 
 ## Report a problem
 
-Write to **security@syncter.com**.
+Use GitHub's private form: open the **Security** tab of this repository and
+choose **Report a vulnerability**, or go to
+<https://github.com/SyncterOrg/Syncter/security/advisories/new>. If you cannot use
+GitHub, write to **security@syncter.com**.
 
 Tell us what an attacker can do, the steps to see it, and the version or commit.
 Do not send real backups, passwords or keys.
