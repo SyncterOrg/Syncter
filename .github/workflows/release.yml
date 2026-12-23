@@ -134,6 +134,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           version="$(tool/version.sh)"
+          version="${version%+*}" # without the build number
           mkdir -p dist cli
           (cd go && CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$version" -o ../cli/syncter ./cmd/syncter)
           cli/syncter version
@@ -179,6 +180,7 @@ jobs:
       - name: Pack
         run: |
           version="$(tool/version.sh)"
+          version="${version%+*}" # without the build number
           app=frontend/build/macos/Build/Products/Release/Syncter.app
           codesign --verify --deep --strict "$app"
           "$app/Contents/Helpers/syncter" version
@@ -228,6 +230,7 @@ jobs:
       - name: Pack
         run: |
           version="$(tool/version.sh)"
+          version="${version%+*}" # without the build number
           release=frontend/build/windows/x64/runner/Release
           # The app needs the C++ runtime, which not every PC has.
           vs="$(cygpath -u "$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)")"
@@ -317,6 +320,7 @@ jobs:
       - name: Collect the APKs
         run: |
           version="$(tool/version.sh)"
+          version="${version%+*}" # without the build number
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a x86_64; do
             cp "frontend/build/app/outputs/flutter-apk/app-$abi-release.apk" "dist/syncter-$version-android-$abi.apk"

@@ -14,6 +14,7 @@ description: |-
   The Syncter desktop app and the syncter command.
 contents:
   - src: ${BUNDLE}/
+    expand: true
     dst: /usr/lib/syncter
     type: tree
   - src: /usr/lib/syncter/syncter

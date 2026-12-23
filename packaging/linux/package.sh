@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 VERSION="$(tool/version.sh)"
+VERSION="${VERSION%+*}" # without the build number
 BUNDLE=frontend/build/linux/x64/release/bundle
 export VERSION BUNDLE
 for file in syncter bin/syncter lib/librestic_ffi.so; do
