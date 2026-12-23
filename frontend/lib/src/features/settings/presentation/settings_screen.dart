@@ -64,8 +64,8 @@ import 'desktop_background_section.dart';
 import 'security_screen.dart';
 import 'tone_form_widgets.dart';
 
-/// Shown in About. Keep in sync with the `version` in `pubspec.yaml`.
-const _appVersion = '1.0.0';
+/// Shown in About. `tool/version.sh` sets it.
+const _appVersion = '0.9.0';
 
 enum _SettingsSection {
   recovery,

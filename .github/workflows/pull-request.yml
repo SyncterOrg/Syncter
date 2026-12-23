@@ -41,6 +41,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: One version everywhere
+        run: tool/version.sh
+
       - name: No secrets in the new commits
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

@@ -206,6 +206,7 @@ jobs:
         run: |
           docker buildx build --platform linux/arm64 \
             -f deploy/api/Dockerfile \
+            --build-arg "VERSION=$(tool/version.sh)-${GITHUB_SHA::12}" \
             -t "syncter-api:${GITHUB_SHA::12}" --load .
 
       - name: Deploy

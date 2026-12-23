@@ -16,7 +16,7 @@ import { DotGlow } from '@/components/DotGlow';
 import { SiteArt } from '@/components/SiteArt';
 import { SiteButton } from '@/components/SiteButton';
 import { SiteShell } from '@/components/SiteShell';
-import { DOWNLOAD_VERSION_LINE } from '@/lib/download-facts';
+import { DOWNLOAD_BUILD, DOWNLOAD_RELEASE_DATE, DOWNLOAD_VERSION, DOWNLOAD_VERSION_LINE } from '@/lib/download-facts';
 
 type Os = 'macos' | 'windows' | 'linux' | 'ios' | 'android';
 
@@ -279,11 +279,11 @@ export function DownloadContent() {
               <div className="dl-release-meta">
                 <div>
                   <p className="dl-label">VERSION</p>
-                  <p className="dl-value">1.0.0 (pre-release, build 1)</p>
+                  <p className="dl-value">{`${DOWNLOAD_VERSION} (pre-release, build ${DOWNLOAD_BUILD})`}</p>
                 </div>
                 <div>
                   <p className="dl-label">RELEASE DATE</p>
-                  <p className="dl-value">Not released yet</p>
+                  <p className="dl-value">{DOWNLOAD_RELEASE_DATE}</p>
                 </div>
               </div>
               <div className="dl-hairline" aria-hidden />

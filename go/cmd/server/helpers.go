@@ -31,9 +31,13 @@ func (s *SyncServer) logAction(userID, action, details string) {
 // HEALTH CHECK
 // ============================================================================
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func (s *SyncServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]interface{}{
 		"status":    "ok",
+		"version":   version,
 		"timestamp": time.Now(),
 	}
 	json.NewEncoder(w).Encode(resp)

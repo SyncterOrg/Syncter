@@ -35,13 +35,15 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY go /src/go
 COPY restic-fork /src/restic-fork
 
+# The health check answers with it.
+ARG VERSION=dev
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     if [ "$TARGETARCH" = "$(go env GOARCH)" ]; then CC=gcc; else CC=aarch64-linux-gnu-gcc; fi \
     && CC=$CC CGO_ENABLED=1 GOOS=linux GOARCH=$TARGETARCH go build \
       -trimpath \
       -buildvcs=false \
-      -ldflags="-s -w" \
+      -ldflags="-s -w -X main.version=$VERSION" \
       -o /out/syncter-server \
       ./cmd/server
 

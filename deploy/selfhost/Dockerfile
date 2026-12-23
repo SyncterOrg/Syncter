@@ -27,12 +27,14 @@ RUN go mod download
 COPY go /src/go
 COPY restic-fork /src/restic-fork
 
+# The health check answers with it.
+ARG VERSION=dev
 # -buildvcs=false keeps the build working when .git is not in the build context.
 # -trimpath and -s -w keep the runtime image smaller and paths reproducible.
 RUN CGO_ENABLED=1 go build \
       -trimpath \
       -buildvcs=false \
-      -ldflags="-s -w" \
+      -ldflags="-s -w -X main.version=$VERSION" \
       -o /out/syncter-server \
       ./cmd/server
 

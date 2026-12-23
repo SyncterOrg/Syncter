@@ -2,8 +2,8 @@ apiVersion: v2
 name: syncter
 description: Single-container Syncter sync server
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.9.0
+appVersion: "0.9.0"
 kubeVersion: ">=1.25.0-0"
 annotations:
   syncter.io/telemetry: "off"
