@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import localFont from 'next/font/local';
 import { RootProvider } from 'fumadocs-ui/provider/next';
+import { SiteSearch } from '@/components/SiteSearch';
 import { ROLE } from '@/lib/fig';
 import { SITE_URL } from '@/lib/site';
 import './globals.css';
@@ -60,17 +61,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </svg>
         <RootProvider
           theme={{ defaultTheme: 'system', enableSystem: true, attribute: 'class' }}
-          search={{
-            options: {
-              type: 'static',
-              api: '/api/search',
-              tags: [
-                { name: 'Consumer', value: 'consumer' },
-                { name: 'Developer', value: 'developer' },
-              ],
-              allowClear: true,
-            },
-          }}
+          search={{ SearchDialog: SiteSearch }}
         >
           <div id="main-content" tabIndex={-1}>
             {children}

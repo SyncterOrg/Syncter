@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { staticClient } from 'fumadocs-core/search/client/orama-static';
+import { useStaticSearch } from 'fumadocs-core/search/client/orama-static';
 import {
   CornerDownLeft,
   Database,
@@ -21,13 +21,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { DocEntry, DocSet } from '@/lib/source';
-
-interface RawResult {
-  id: string;
-  url: string;
-  type: 'page' | 'heading' | 'text';
-  content: string;
-}
 
 interface Row {
   key: string;
@@ -90,87 +83,41 @@ export function DocsSearch({
   registry: DocEntry[];
 }) {
   const router = useRouter();
-  const [query, setQuery] = useState('');
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { search: query, onSearchChange, isLoading, data, error } = useStaticSearch({ from: '/api/search' });
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
-  const debounceRef = useRef<number | null>(null);
-  const requestRef = useRef(0);
-  const client = useMemo(() => staticClient({ from: '/api/search', tag: undefined, locale: undefined }), []);
   const index = useMemo(() => new Map(registry.map((entry) => [normalize(entry.url), entry])), [registry]);
 
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
-    };
-  }, []);
-
-  const runSearch = useCallback(
-    (text: string) => {
-      const requestId = ++requestRef.current;
-      Promise.resolve(client.search(text))
-        .then((results) => {
-          if (requestId !== requestRef.current) return;
-          const mapped: Row[] = [];
-          const seen = new Set<string>();
-          for (const raw of results as RawResult[]) {
-            const base = normalize(raw.url.split('#')[0]);
-            const entry = index.get(base);
-            if (!entry) continue;
-            const isHeading = raw.type === 'heading';
-            const title = isHeading ? raw.content.trim() : entry.title;
-            if (!title) continue;
-            const key = `${base}|${title}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            const subtitle = isHeading
-              ? `${entry.group} · ${entry.title}`
-              : entry.description
-                ? `${entry.group} · ${entry.description}`
-                : entry.group;
-            mapped.push({
-              key,
-              url: raw.url.startsWith('/') ? raw.url : `/${raw.url}`,
-              title,
-              subtitle,
-              set: entry.set,
-              icon: iconFor(entry),
-            });
-          }
-          setRows(mapped);
-          setActive(0);
-          setLoading(false);
-          setError(null);
-        })
-        .catch(() => {
-          if (requestId !== requestRef.current) return;
-          setRows([]);
-          setLoading(false);
-          setError('Search is unavailable right now.');
-        });
-    },
-    [client, index],
-  );
-
-  const onQueryChange = useCallback(
-    (value: string) => {
-      setQuery(value);
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
-      const text = value.trim();
-      if (!text) {
-        requestRef.current += 1;
-        setRows([]);
-        setLoading(false);
-        setError(null);
-        return;
-      }
-      setLoading(true);
-      debounceRef.current = window.setTimeout(() => runSearch(text), 100);
-    },
-    [runSearch],
-  );
+  const rows = useMemo<Row[]>(() => {
+    if (error || !data) return [];
+    const mapped: Row[] = [];
+    const seen = new Set<string>();
+    for (const raw of data.items.flatMap((item) => (item.type === 'table' ? item.rows : [item]))) {
+      const base = normalize(raw.url.split('#')[0]);
+      const entry = index.get(base);
+      if (!entry) continue;
+      const isHeading = raw.type === 'heading';
+      const title = isHeading ? raw.content.trim() : entry.title;
+      if (!title) continue;
+      const key = `${base}|${title}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const subtitle = isHeading
+        ? `${entry.group} · ${entry.title}`
+        : entry.description
+          ? `${entry.group} · ${entry.description}`
+          : entry.group;
+      mapped.push({
+        key,
+        url: raw.url.startsWith('/') ? raw.url : `/${raw.url}`,
+        title,
+        subtitle,
+        set: entry.set,
+        icon: iconFor(entry),
+      });
+    }
+    return mapped;
+  }, [data, error, index]);
 
   const groups = useMemo<ResultGroup[]>(() => {
     const consumer = rows.filter((row) => row.set === 'consumer').slice(0, 5);
@@ -257,7 +204,10 @@ export function DocsSearch({
           <input
             className="docs-search-input"
             value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
+            onChange={(event) => {
+              onSearchChange(event.target.value);
+              setActive(0);
+            }}
             placeholder="Search docs"
             aria-label="Search Consumer and Developer docs"
             autoComplete="off"
@@ -271,10 +221,10 @@ export function DocsSearch({
         <div className="docs-search-results" ref={listRef} role="listbox" aria-label="Search results">
           {!query.trim() ? (
             <p className="docs-search-hint">Search Consumer and Developer docs.</p>
-          ) : loading && !flat.length ? (
+          ) : isLoading && !flat.length ? (
             <p className="docs-search-hint">Searching…</p>
           ) : error ? (
-            <p className="docs-search-hint">{error}</p>
+            <p className="docs-search-hint">Search is unavailable right now.</p>
           ) : !flat.length ? (
             <p className="docs-search-hint">No results for “{query.trim()}”.</p>
           ) : (
