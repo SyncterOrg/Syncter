@@ -89,9 +89,9 @@ key Syncter needs, kept in the platform's secure storage, on by default.
 
 ### Where this is written for users
 
-[Backups while Syncter is closed](/docs/consumer/background-backups) in the
+[Backups while Syncter is closed](https://syncter.com/docs/consumer/background-backups/) in the
 consumer docs, and the background key section of
-[Security &amp; privacy](/security/).
+[Security &amp; privacy](https://syncter.com/security/).
 
 ## VSS
 

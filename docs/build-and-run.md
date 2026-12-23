@@ -182,7 +182,7 @@ The browser bootstrap script is [`frontend/web/syncter_wasm.js`](../frontend/web
 
 The example server environment file is:
 
-- [`go/.env.server.example`](../go/.env.server.example)
+- [`deploy/selfhost/.env.example`](../deploy/selfhost/.env.example)
 
 Important variables:
 

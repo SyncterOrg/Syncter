@@ -1,5 +1,9 @@
 # Syncter
 
+[![Licence: AGPL-3.0-only](https://img.shields.io/badge/licence-AGPL--3.0--only-1c1e26)](LICENSE)
+[![Status: pre-release](https://img.shields.io/badge/status-pre--release-1c1e26)](CHANGELOG.md)
+[![Sponsor on GitHub](https://img.shields.io/badge/sponsor-Kallz02-1c1e26?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Kallz02)
+
 Syncter is a Flutter + Go backup client built around `restic` and `rclone`.
 Backups are encrypted on your device and go to storage you own.
 
@@ -7,6 +11,10 @@ Backups are encrypted on your device and go to storage you own.
 [Website](https://syncter.com) · [Guides](https://syncter.com/docs/consumer/) ·
 [Developer docs](https://syncter.com/docs/developer/) ·
 [Privacy](https://syncter.com/privacy/)
+
+[Get help](SUPPORT.md) · [Contributing](CONTRIBUTING.md) ·
+[Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) ·
+[AI policy](AI_POLICY.md) · [Changelog](CHANGELOG.md)
 
 It ships as:
 
@@ -71,125 +79,14 @@ git clone --recurse-submodules https://github.com/SyncterOrg/Syncter.git
 The desktop builds ship a `syncter` CLI built from the same Go engine. It uses
 the app's repositories and its encrypted vault.
 
-Where it lives:
-
-- macOS: `Syncter.app/Contents/Helpers/syncter`
-- Linux: `<bundle>/bin/syncter`
-- Windows: `<install dir>\bin\syncter.exe`
-
-Put it on PATH: run `syncter install` (macOS/Linux; symlinks into
-`/usr/local/bin` or `~/.local/bin`). On Windows, add the `bin` folder to PATH.
-
-Build it alone:
-
 ```bash
 cd go && go build -o syncter ./cmd/syncter
+./syncter status
+./syncter -r <repo> backup ~/Documents
 ```
 
-Examples:
-
-```bash
-syncter status
-syncter repo list
-syncter -r <repo> snapshots
-syncter -r <repo> backup ~/Documents
-syncter -r <repo> restore latest --target ~/restore --include ~/Documents/taxes
-syncter -r <repo> export latest all.zip
-syncter -r <repo> copy --to <other-repo>
-syncter call --list
-```
-
-The vault opens with this computer's device key, so scripts need no password.
-
-Settings and vault changes work while the app is open: both sides lock the
-vault file, and the app reloads within a few seconds when the CLI writes.
-
-Accounts, storage, files and shares work without the app too:
-
-```bash
-syncter account create --email <email>
-syncter connection add sftp            # asks for the login
-syncter connection add --with google   # signs in in the browser
-syncter repo add --name Photos --path photos --connection <connection> --init
-syncter files list
-syncter files upload ~/report.pdf <folder-location>
-syncter files transfers list
-syncter share create ~/report.pdf      # prints a link
-```
-
-Folder sync pairs, backup policies and conflicts work without the app:
-
-```bash
-syncter connection list
-syncter pair add Photos --from ~/Pictures --to <connection>:Photos --mode copy
-syncter pair run Photos
-syncter pair conflicts Photos
-syncter pair resolve Photos <conflict> --keep local   # or --dismiss
-syncter -r <repo> policy show
-syncter -r <repo> policy set --trigger scheduled --schedule @daily --source ~/Documents
-syncter -r <repo> policy set --auto-check --auto-cleanup --keep-daily 7
-```
-
-`--auto-cleanup` deletes old versions outside the keep counts on its next
-run, so it asks for confirmation (skip with `--yes`).
-
-Run scheduled backups and folder syncs without the app:
-
-```bash
-syncter daemon          # keeps running until Ctrl-C or SIGTERM
-syncter daemon --once   # run due work once and exit (cron, systemd timers)
-```
-
-The daemon (and the app, when it holds the schedules) also:
-
-- runs the weekly health check and the cleanup of old versions where a
-  backup policy turns them on;
-- backs up or syncs shortly after files change, for policies and pairs set
-  to "File change" / `onChange` (not with `--once`);
-- skips automatic runs on a low battery (below 20%, not charging) when the
-  policy says so. "Wi-Fi only" waits only when the sole connection
-  is cellular. Manual runs are never held back.
-
-Pause, resume and cancel:
-
-- Ctrl-C on `syncter backup` stops reading files, saves what was already
-  uploaded and releases the repository lock. Run the same command again to
-  resume: the uploaded data is reused.
-- Ctrl-C stops every other long command the same way (`check`, `prune`,
-  `restore`, `export`, `copy`, `rewrite`, `dump`, `repair`, `forget`, `diff`,
-  `stats`, `call`): it releases the lock and exits 130. A second Ctrl-C exits at once.
-- A killed or crashed backup cannot save its last uploads. `syncter check`
-  reports the unused pack files it leaves as non-critical; `syncter prune`
-  removes them.
-- Stopping the daemon (Ctrl-C or SIGTERM) interrupts the running backup or
-  sync. It is not counted as a failure, and resumes on the next start. A
-  second Ctrl-C exits at once.
-- `syncter jobs list` shows scheduled jobs.
-- `syncter jobs pause <id>` pauses a queued or running job; `syncter jobs
-  pause --all` pauses every queued or running job. A paused job resumes on
-  the next app or daemon start, or at once with `syncter jobs resume <id>`
-  (which also resumes a failed or dead job).
-- `syncter jobs cancel <id>` drops a queued, running or paused job for good.
-  It stops gracefully, never resumes, and the next backup still reuses the
-  data already uploaded.
-- The app has Pause, Resume and Cancel on its backup queue, and Pause,
-  Resume and Cancel on restores and downloads. Cancel stays on health checks,
-  cleanups, repairs, copies and version removal. A paused backup, restore or
-  download resumes on the next launch; one cut short by quitting or a crash
-  resumes too.
-
-Failures that usually clear up on their own (network drops, sleep and wake,
-a busy repository, an unplugged backup drive) retry with backoff for about
-four hours. Others (wrong password, expired sign-in) stop after three tries.
-A repository lock left by a crashed run is removed when restic can prove it
-stale.
-
-Only one process runs schedules: the daemon or the app, whichever holds
-`scheduler.lock` in the data directory. The other skips scheduled work.
-
-On a machine where the app was never set up, `syncter vault init` creates the
-vault and the CLI creates the database on first use. Cloud sign-ins that are
-about to expire are refreshed through the Syncter server and saved back.
+- [Command-line guide](https://syncter.com/docs/developer/cli-guide/): install, examples, the daemon, pause and resume
+- [CLI reference](https://syncter.com/docs/developer/cli/): every command and flag
 
 ## Canonical paths
 
@@ -203,6 +100,12 @@ about to expire are refreshed through the Syncter server and saved back.
 - [Architecture](docs/architecture.md)
 - [Build And Run](docs/build-and-run.md)
 - [Sync Server](docs/sync-server.md)
+- [Releasing](RELEASING.md)
+
+## Support Syncter
+
+Syncter is free and open source, and it is funded by donations. You can give
+through [GitHub Sponsors](https://github.com/sponsors/Kallz02).
 
 ## Licence
 
@@ -219,7 +122,7 @@ Bundled third-party code keeps its own licence:
 
 Contributions are accepted under the
 [Contributor License Agreement](CLA.md); see [CONTRIBUTING](CONTRIBUTING.md).
-Report a security problem by mail, as [SECURITY](SECURITY.md) says.
+Report a security problem privately, as [SECURITY](SECURITY.md) says.
 
 ## Credits
 

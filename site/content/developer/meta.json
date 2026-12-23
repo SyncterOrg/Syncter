@@ -1,7 +1,8 @@
 {
   "title": "Developer docs",
   "pages": [
-    "---CLI reference---",
+    "---Command line---",
+    "cli-guide",
     "cli",
     "---Sync server---",
     "self-hosting",
