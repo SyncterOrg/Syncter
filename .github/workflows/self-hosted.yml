@@ -59,7 +59,7 @@ jobs:
             echo "android-37 already present"
             exit 0
           fi
-          candidate="$(ls -d "$sdk"/platforms/android-37.* 2>/dev/null | sort -V | tail -n 1)"
+          candidate="$(find "$sdk/platforms" -maxdepth 1 -name 'android-37.*' | sort -V | tail -n 1)"
           if [ -z "$candidate" ]; then
             echo "No android-37.x platform installed under $sdk/platforms" >&2
             exit 1
@@ -111,7 +111,7 @@ jobs:
           adb start-server
           adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
           sleep 2
-          if ! emulator -list-avds | grep -qx syncter-ci-api34; then
+          if ! grep -qx syncter-ci-api34 <<< "$(emulator -list-avds)"; then
             echo no | avdmanager create avd \
               -n syncter-ci-api34 \
               -k "system-images;android-34;google_apis;x86_64" \

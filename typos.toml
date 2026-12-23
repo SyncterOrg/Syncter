@@ -1,0 +1,8 @@
+[default.extend-words]
+# Names of test cases.
+bck = "bck"
+ond = "ond"
+# Samba's own spelling of the setting.
+browseable = "browseable"
+# Apple's identifier of a device.
+udid = "udid"
