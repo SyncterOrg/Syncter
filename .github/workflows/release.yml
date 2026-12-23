@@ -91,14 +91,19 @@ jobs:
           cat > "$RUNNER_TEMP/try.sh" <<'EOF'
           set -eu
           syncter version
-          if ldd /usr/lib/syncter/syncter /usr/lib/syncter/lib/*.so | grep 'not found'; then exit 1; fi
+          if LD_LIBRARY_PATH=/usr/lib/syncter/lib ldd /usr/lib/syncter/syncter /usr/lib/syncter/lib/*.so \
+            | grep 'not found'; then exit 1; fi
+          command -v xvfb-run >/dev/null || exit 0
+          # 124: the app was still running when the time was over.
+          code=0; timeout 20 xvfb-run -a syncter-app || code=$?
+          [ "$code" = 124 ]
           EOF
           try() {
             echo "::group::$1"
             docker run --rm -v "$PWD/dist:/dist:ro" -v "$RUNNER_TEMP/try.sh:/try.sh:ro" "$1" sh -c "$2 && sh /try.sh"
             echo "::endgroup::"
           }
-          try debian:12 'apt-get update -qq && apt-get install -y -qq /dist/*.deb >/dev/null'
+          try debian:12 'apt-get update -qq && apt-get install -y -qq /dist/*.deb xvfb xauth >/dev/null'
           try ubuntu:24.04 'apt-get update -qq && apt-get install -y -qq /dist/*.deb >/dev/null'
           try fedora:latest 'dnf install -y -q /dist/*.rpm >/dev/null'
           try archlinux:latest 'pacman -Syu --noconfirm >/dev/null && pacman -U --noconfirm /dist/*.pkg.tar.zst >/dev/null'

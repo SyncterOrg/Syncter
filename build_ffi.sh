@@ -23,7 +23,12 @@ FRONTEND_DIR="$SCRIPT_DIR/frontend"
 FFI_PKG="./cmd/ffi/"
 WASM_PKG="./cmd/wasm"
 CLI_PKG="./cmd/syncter"
-CLI_VERSION="$(git -C "$SCRIPT_DIR" describe --tags --always --dirty 2>/dev/null || echo dev)"
+CLI_VERSION="$("$SCRIPT_DIR/tool/version.sh")"
+CLI_VERSION="${CLI_VERSION%+*}"
+# Anything but a clean release tag also names its commit.
+if ! git -C "$SCRIPT_DIR" describe --tags --exact-match --dirty 2>/dev/null | grep -qx "v$CLI_VERSION"; then
+  CLI_VERSION="$CLI_VERSION-$(git -C "$SCRIPT_DIR" describe --always --dirty --exclude '*' 2>/dev/null || echo dev)"
+fi
 
 # ── Colour helpers ─────────────────────────────────────────────────────────────
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'

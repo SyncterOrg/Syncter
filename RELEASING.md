@@ -1,12 +1,16 @@
 # Releasing
 
-There is no public release yet, and nothing here publishes one by itself.
+There is no public release yet. A version tag builds a draft release
+(`.github/workflows/release.yml`), and only a person publishes it.
 
 ## Before the first public release
 
 - A page in the app with the licences of the bundled Dart and Go libraries.
-- An Android release key, and an Apple Developer ID with notarization. See
-  [docs/signing.md](docs/signing.md).
+- An Android release key in the GitHub secrets `ANDROID_KEYSTORE_BASE64` and
+  `ANDROID_KEYSTORE_PASSWORD`, with the key name `syncter`. Keep a copy in a safe
+  place: Android takes updates only from the same key. A tag fails without it.
+- An Apple Developer ID with notarization. Until then the Mac app is ad-hoc signed,
+  and macOS warns about it. See [docs/signing.md](docs/signing.md).
 - The GitHub settings below.
 
 ## For each release
@@ -20,9 +24,14 @@ There is no public release yet, and nothing here publishes one by itself.
    heading with the version and the date. Keep an empty `Unreleased` on top.
 4. Write an article in `site/content/changelog/` for a change that needs more than
    one line.
-5. Build, sign and check the packages. Try each one on a real device: make a backup
-   and restore it.
-6. Tag the commit with `v<version>` and publish the packages with their SHA-256 checksums.
+5. Tag the commit with `v<version>` and push the tag. The workflow checks that the
+   tag names the version, builds every package and makes a draft release with
+   `SHA256SUMS`.
+6. Try the packages of the draft on real devices: make a backup and restore it.
+7. Publish the draft.
+
+A pull request that changes the packaging builds the same packages. They are under
+"Artifacts" of its `Release` run for 7 days.
 
 Never put a certificate, a key or a password into Git.
 
