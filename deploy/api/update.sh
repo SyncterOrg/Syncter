@@ -42,14 +42,15 @@ fi
 # --wait returns only once the healthcheck passes.
 start() { SYNCTER_API_TAG="$1" docker compose up -d --wait --wait-timeout 120; }
 
-# Copies hold account data: only the deploy user may read them, and ten are kept.
+# Copies hold account data: only the deploy user may read them.
 if [ -n "$running" ]; then
   copy="backups/$(date -u +%Y%m%dT%H%M%SZ)"
   mkdir -p "$copy"
   echo "Stopping $running and copying its database to $copy"
+  # Whatever goes wrong until the new version starts, the old one comes back.
+  trap 'docker start syncter-api >/dev/null' EXIT
   docker stop -t 30 syncter-api >/dev/null
   if ! docker cp syncter-api:/data/sync.db "$copy/sync.db" >/dev/null; then
-    docker start syncter-api >/dev/null
     echo "The database could not be copied. The old version runs again." >&2
     exit 1
   fi
@@ -57,10 +58,10 @@ if [ -n "$running" ]; then
   for sidecar in -wal -journal; do
     docker cp "syncter-api:/data/sync.db$sidecar" "$copy/sync.db$sidecar" >/dev/null 2>&1 || true
   done
-  ls -1d backups/*/ | head -n -10 | xargs -r rm -rf --
 fi
 
 echo "Starting $tag"
+trap - EXIT
 if ! start "$tag"; then
   docker logs --tail 50 syncter-api >&2 || true
   if [ -n "$running" ] && [ "$running" != "$tag" ]; then
@@ -69,6 +70,11 @@ if ! start "$tag"; then
   fi
   exit 1
 fi
+
+# Keep the ten newest copies that this script made. A folder with a longer name was
+# put there by a person and stays.
+find backups -mindepth 1 -maxdepth 1 -type d -regextype posix-extended \
+  -regex 'backups/[0-9]{8}T[0-9]{6}Z' | sort | head -n -10 | xargs -r rm -rf -- || true
 
 # Keep the running image and the previous one to go back to.
 docker images syncter-api --format '{{.Tag}}' | grep -vx "$tag" | tail -n +2 \
