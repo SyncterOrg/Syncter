@@ -91,7 +91,7 @@ func sameCopyRepository(srcRemote, srcPath, dstRemote, dstPath string) bool {
 }
 
 func openCopyRepository(ctx context.Context, remote, path, password string) (*client_adapter.Repository, error) {
-	be, err := backend.NewRcloneBackend(ctx, strings.TrimSpace(remote), strings.TrimSpace(path))
+	be, err := backend.NewRcloneBackend(ctx, strings.TrimSpace(remote), path)
 	if err != nil {
 		return nil, fmt.Errorf("open backend: %w", err)
 	}

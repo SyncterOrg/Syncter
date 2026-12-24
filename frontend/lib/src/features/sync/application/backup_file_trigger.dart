@@ -80,9 +80,8 @@ class BackupFileTrigger {
       if (policy.trigger != SyncTrigger.onFileChange) continue;
       final debounce = Duration(seconds: policy.debounceSeconds.clamp(2, 3600));
       for (final source in policy.syncSources) {
-        final path = source.trim();
-        if (path.isEmpty) continue;
-        desired[(repositoryId, path)] = debounce;
+        if (source.trim().isEmpty) continue;
+        desired[(repositoryId, source)] = debounce;
       }
     }
 

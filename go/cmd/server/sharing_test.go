@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -380,5 +381,26 @@ func TestCleanUpRemovesEndedShares(t *testing.T) {
 	}
 	if files, _ := filepath.Glob(filepath.Join(shareStorageDir(), "*")); len(files) != len(keep) {
 		t.Fatalf("files left = %v", files)
+	}
+}
+
+// The recipient's list carries the text of every share, so its size has a limit.
+func TestShareTextIsLimited(t *testing.T) {
+	s := newShareAPITestServer(t)
+	owner := s.workspaceTestUser(t, "text-owner@example.com")
+	friend := s.workspaceTestUser(t, "text-friend@example.com")
+	fits := map[string]any{
+		"kind": "account", "recipient_email": friend.email,
+		"file_path": strings.Repeat("n", maxShareNameBytes), "wrapped_key": strings.Repeat("k", maxShareKeyBytes)}
+	s.createShareForTest(t, owner.token, fits)
+	for field, limit := range map[string]int{"file_path": maxShareNameBytes, "recipient_email": maxShareEmailBytes, "wrapped_key": maxShareKeyBytes} {
+		body := maps.Clone(fits)
+		body["kind"] = "public"
+		body[field] = strings.Repeat("x", limit+1)
+		refused := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/shares", body, owner.token)
+		accountTestExpectStatus(t, refused, http.StatusBadRequest)
+		if code := accountTestMap(t, refused)["code"]; code != "invalid_body" {
+			t.Fatalf("%s: code = %v", field, code)
+		}
 	}
 }

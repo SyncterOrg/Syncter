@@ -26,6 +26,8 @@ const (
 
 	maxRestoreBackupIDLen = 64
 	maxRestoreDetailBytes = 16 << 10
+	// restoreRequestsPerHour is for each account.
+	restoreRequestsPerHour = 60
 )
 
 var restoreKinds = map[string]bool{
@@ -129,6 +131,11 @@ func (s *SyncServer) handleCreateRestoreRequest(w http.ResponseWriter, r *http.R
 	}
 	if !access.policy.RestoreApproval.Required {
 		accountWriteError(w, http.StatusConflict, "approval_not_required", "This workspace does not require restore approval")
+		return
+	}
+
+	if !s.accountCheckRateLimit("restore-request:"+access.user.ID, restoreRequestsPerHour, time.Hour) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
 	}
 

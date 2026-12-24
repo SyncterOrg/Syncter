@@ -157,6 +157,43 @@ func TestFolderSyncMirrorSuddenlyEmptySourceNeverDeletes(t *testing.T) {
 	}
 }
 
+// Finder and Windows leave their own files behind in an empty folder.
+func TestFolderSyncSourceWithOnlySystemFilesIsEmpty(t *testing.T) {
+	for _, mode := range []string{syncModeMirror, syncModeTwoWay} {
+		for _, name := range []string{".DS_Store", "._a.txt", "Thumbs.db", "desktop.ini"} {
+			root := t.TempDir()
+			src, dst := filepath.Join(root, "src"), filepath.Join(root, "dst")
+			writeSyncFile(t, filepath.Join(src, name), "system")
+			if err := os.Mkdir(dst, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			resync := mode == syncModeTwoWay
+			run := func() error {
+				req := syncRequestFor(mode, src, dst, "system-files", nil)
+				req.Resync, resync = resync, false
+				return (&rcloneSyncRunner{}).Run(context.Background(), req, syncTestReporter{})
+			}
+			// A folder that had only system files may get its first real file.
+			if err := run(); err != nil {
+				t.Fatalf("%s %s: first run: %v", mode, name, err)
+			}
+			writeSyncFile(t, filepath.Join(src, "a.txt"), "a")
+			if err := run(); err != nil {
+				t.Fatalf("%s %s: run with a file: %v", mode, name, err)
+			}
+			if err := os.Remove(filepath.Join(src, "a.txt")); err != nil {
+				t.Fatal(err)
+			}
+			if err := run(); syncErrorCode(err) != syncCodeSourceEmpty {
+				t.Errorf("%s %s: error = %v, want %s", mode, name, err, syncCodeSourceEmpty)
+			}
+			if _, err := os.Stat(filepath.Join(dst, "a.txt")); err != nil {
+				t.Errorf("%s %s: the file is gone: %v", mode, name, err)
+			}
+		}
+	}
+}
+
 func TestFolderSyncMirrorSuddenlyEmptyDestinationNeverDeletes(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "src")

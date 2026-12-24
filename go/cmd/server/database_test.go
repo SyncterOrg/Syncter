@@ -245,3 +245,67 @@ func TestCleanUpRemovesOldAccessLogs(t *testing.T) {
 		t.Fatalf("entries left = %v", left)
 	}
 }
+
+// Sign-in looks an account up by lower(email). Without an index each try reads the
+// whole table.
+func TestAccountLookupUsesAnIndex(t *testing.T) {
+	db := openTestDatabase(t)
+	// Twice, as at the second start of a server.
+	for range 2 {
+		if err := createTables(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var plan []struct{ Detail string }
+	if err := db.Raw("EXPLAIN QUERY PLAN SELECT * FROM users WHERE lower(email) = 'a@example.com'").Scan(&plan).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 1 || !strings.Contains(plan[0].Detail, "idx_users_lower_email") {
+		t.Fatalf("plan = %v, want the index", plan)
+	}
+}
+
+func TestCleanUpRemovesOldCodesAndAlerts(t *testing.T) {
+	s := newAccountTestServerWithDB(t, openTestDatabase(t))
+	now := time.Now()
+	for id, age := range map[string]time.Duration{"new": 0, "old": 366 * 24 * time.Hour} {
+		at := now.Add(-age)
+		for _, row := range []any{
+			&AccountOTP{ID: id, UserID: "person", Purpose: "p", CodeHash: "h", Salt: "s", ExpiresAt: at, CreatedAt: at},
+			&AccountAlert{ID: id, UserID: "person", Kind: alertNewShare, CreatedAt: at},
+			&AccountAlertRead{AlertID: id, DeviceID: "phone", ReadAt: at},
+		} {
+			if err := s.db.Create(row).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s.cleanUp(now)
+	for table, column := range map[any]string{&AccountOTP{}: "id", &AccountAlert{}: "id", &AccountAlertRead{}: "alert_id"} {
+		var left []string
+		if err := s.db.Model(table).Pluck(column, &left).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(left) != 1 || left[0] != "new" {
+			t.Errorf("%T left = %v", table, left)
+		}
+	}
+}
+
+// Failed sign-ins at the same moment must not count past the fifth without the alert.
+func TestParallelFailedSignInsSendOneAlert(t *testing.T) {
+	s := newAccountTestServerWithDB(t, openTestDatabase(t))
+	user, _ := s.createUser(t, "parallel-failures@example.com")
+	for round := range 20 {
+		s.accountClearFailedSignIns(user.ID)
+		var wg sync.WaitGroup
+		for range 12 {
+			wg.Go(func() { s.accountNoteFailedSignIn(user.ID, "") })
+		}
+		wg.Wait()
+		s.background.Wait()
+		if sent := s.mailer.Count("alert:" + alertFailedSignIns); sent != round+1 {
+			t.Fatalf("alerts after round %d = %d", round+1, sent)
+		}
+	}
+}

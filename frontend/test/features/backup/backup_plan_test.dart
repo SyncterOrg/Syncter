@@ -76,6 +76,7 @@ void main() {
     test('allows unrelated and sibling folders', () {
       expect(check('/data/Photos', '/data/Backups'), isNull);
       expect(check('/data/Backups-old', '/data/Backups'), isNull);
+      expect(check('/data/Backups ', '/data/Backups'), isNull);
     });
 
     test('ignores cloud backups', () {
@@ -133,7 +134,8 @@ void main() {
           context: p.windows,
         ),
         [r'C:\Data\Backups'],
-        reason: 'a slash-form path added again under its Windows form is '
+        reason:
+            'a slash-form path added again under its Windows form is '
             'not appended twice',
       );
     });

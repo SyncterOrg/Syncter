@@ -229,7 +229,7 @@ void main() {
                     context,
                     allowPath: true,
                     canRead: (_) async => true,
-                    pickPath: (_) async => '/picked',
+                    pickPath: (_) async => '/picked ', // a real name
                   );
                 },
                 child: const Text('open'),
@@ -251,7 +251,7 @@ void main() {
     expect(find.text('Choose a folder'), findsOneWidget);
     await tester.tap(find.text('Choose a folder'));
     await tester.pumpAndSettle();
-    expect(added, const ExcludeEntry.path('/picked'));
+    expect(added, const ExcludeEntry.path('/picked '));
   });
 
   testWidgets('Type a pattern adds the trimmed value once not empty', (

@@ -162,44 +162,52 @@ func (m *Matcher) Excluded(rel string, isDir bool) bool {
 	}
 	m.mu.Unlock()
 
+	stRules := dirs[0].stRules
+	stRule := len(stRules) // the .stignore rule that covers the path so far
+	opened := false        // inside a folder that .stignore excludes but may bring parts of back
 	for i := 1; i <= len(parts); i++ {
-		prefix := strings.Join(parts[:i], "/")
+		prefix := normalizeMatchText(strings.Join(parts[:i], "/"))
 		prefixIsDir := i < len(parts) || isDir
-		excluded, matched := m.evaluate(dirs[:i], prefix, prefixIsDir)
-		if i < len(parts) {
-			if matched && excluded {
-				// Git never descends into an excluded directory, so nothing
-				// below it can be re-included.
-				return true
-			}
+		stRule = firstStRule(stRules, stRule, prefix, prefixIsDir)
+		excluded, byStignore := true, true
+		if !opened || stRules[stRule].include {
+			opened = false
+			excluded, byStignore = m.evaluate(dirs[:i], prefix, prefixIsDir, stRule)
+		}
+		if !excluded {
 			continue
 		}
-		return matched && excluded
+		// Git never descends into an excluded directory, so nothing below it can be
+		// re-included. Syncthing does when a "!" rule reaches into it.
+		if !byStignore || !prefixIsDir || !includedBelow(stRules[:stRule], prefix) {
+			return true
+		}
+		opened = true
 	}
 	return false
 }
 
-func (m *Matcher) evaluate(dirs []*dirIgnore, prefix string, isDir bool) (excluded bool, matched bool) {
-	prefix = normalizeMatchText(prefix)
+// evaluate reports whether the rules exclude prefix, the last matching source winning,
+// and whether that source is .stignore. stRule is the .stignore rule that covers prefix.
+func (m *Matcher) evaluate(dirs []*dirIgnore, prefix string, isDir bool, stRule int) (excluded, byStignore bool) {
 	parts := strings.Split(prefix, "/")
 	apply := func(ok, include bool) {
-		if !ok {
-			return
+		if ok {
+			excluded, byStignore = !include, false
 		}
-		excluded, matched = !include, true
 	}
 	for depth, dir := range dirs {
 		if dir == nil {
 			continue
 		}
 		apply(matchGitRules(dir.gitRules, parts, isDir))
-		if depth == 0 {
-			apply(matchStRules(dir.stRules, prefix, isDir))
+		if depth == 0 && stRule < len(dir.stRules) {
+			excluded, byStignore = !dir.stRules[stRule].include, true
 		}
 		apply(matchGitRules(dir.syncterRules, parts, isDir))
 	}
 	apply(matchGitRules(m.typed, parts, isDir))
-	return excluded, matched
+	return excluded, byStignore
 }
 
 // loadDirLocked loads and caches the ignore files of one directory. Caller

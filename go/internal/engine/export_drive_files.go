@@ -289,7 +289,10 @@ func (driveFiles) Open(ctx context.Context, id string, offset int64) (io.ReadClo
 		if err != nil {
 			return nil, err
 		}
-		reader := resticwebdav.OpenNode(driveRepoContext(ctx, r), repo, node)
+		reader, err := resticwebdav.OpenNode(driveRepoContext(ctx, r), repo, node)
+		if err != nil {
+			return nil, err
+		}
 		if _, err := reader.Seek(offset, io.SeekStart); err != nil {
 			reader.Close()
 			return nil, err
@@ -584,9 +587,9 @@ func resolvePairSide(id locations.ID, level bool) (locations.Resolved, error) {
 // pairEndpointPath is the folder of one side as a run reads it.
 func pairEndpointPath(ep drive.PairEndpoint) string {
 	if ep.Kind == "remote" {
-		return strings.TrimSpace(ep.Path)
+		return ep.Path
 	}
-	return strings.TrimSpace(ep.LocalPath)
+	return ep.LocalPath
 }
 
 // pairLocalKey is the Location key of a pair's local side. It is opaque, so

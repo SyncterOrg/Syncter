@@ -34,15 +34,15 @@ func RclonePublicShareLink(inputJSON string) string {
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid rclone link request: %v", err), "INVALID_INPUT")
 	}
-	localPath := strings.TrimSpace(req.LocalPath)
-	if localPath == "" {
+	localPath := req.LocalPath
+	if strings.TrimSpace(localPath) == "" {
 		return encodeResponse(false, nil, "local_path is required", "INVALID_INPUT")
 	}
 	if _, err := os.Stat(localPath); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("local file: %v", err), "INVALID_INPUT")
 	}
-	remotePath := strings.TrimSpace(req.Path)
-	if remotePath == "" {
+	remotePath := req.Path
+	if strings.TrimSpace(remotePath) == "" {
 		return encodeResponse(false, nil, "path is required", "INVALID_INPUT")
 	}
 	ctx := context.Background()

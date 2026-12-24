@@ -149,8 +149,7 @@ class AppIgnoreDetectionService implements IgnoreDetectionService {
     bool recursive = false,
   }) async {
     final folders = paths
-        .map((path) => path.trim())
-        .where((path) => path.isNotEmpty)
+        .where((path) => path.trim().isNotEmpty)
         .toList(growable: false);
     if (folders.isEmpty) return const IgnoreDetectionResult.empty();
     // A browser has no local paths; uploads use [detectUploadedFiles] instead.

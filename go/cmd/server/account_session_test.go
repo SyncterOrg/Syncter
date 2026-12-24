@@ -718,3 +718,32 @@ func TestSignUpCodesAreLimitedPerDay(t *testing.T) {
 		t.Fatalf("code %d of the day = %d, want 429", accountSignUpCodesPerDay+1, last)
 	}
 }
+
+// Deleting the account and signing up again gives a new account ID, but no new codes.
+func TestSignUpCodesStayLimitedAfterDeletingTheAccount(t *testing.T) {
+	s := deleteTestServer(t)
+	for range accountSignUpCodesPerDay + 2 {
+		s.mu.Lock()
+		for key := range s.rateLimiter {
+			if !strings.HasPrefix(key, "signup-code-day:") {
+				delete(s.rateLimiter, key)
+			}
+		}
+		s.mu.Unlock()
+		device := newSessionTestDevice(t, "Phone")
+		session := s.signUpForTest(t, "victim@example.com", device, sessionTestSignInKey(t))
+		accountTestExpectStatus(t, s.deleteAccountSigned(t, sessionString(t, session, "accessToken"), sessionDeviceID(t, session), device), http.StatusOK)
+	}
+	if sent := s.mailer.Count(accountOTPPurposeSignupVerify); sent != accountSignUpCodesPerDay {
+		t.Fatalf("codes sent to one address = %d, want %d", sent, accountSignUpCodesPerDay)
+	}
+}
+
+// A database that does not answer must not look like a wrong password.
+func TestKDFRouteReportsADatabaseError(t *testing.T) {
+	s := newAccountTestServer(t)
+	if err := s.db.Migrator().DropTable(&User{}); err != nil {
+		t.Fatal(err)
+	}
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/kdf", map[string]any{"email": "a@example.com"}, ""), http.StatusInternalServerError)
+}
