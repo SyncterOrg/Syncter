@@ -109,13 +109,15 @@ class _Picker extends FilePickerPlatform {
 }
 
 class _Connections extends ConnectionService {
-  _Connections(super.database);
+  _Connections(super.database, {this.provider = 'r2'});
+
+  final String provider;
 
   @override
   Future<List<Connection>> getAllConnections() async => [
     Connection(
       id: 'work',
-      provider: 'r2',
+      provider: provider,
       displayName: 'Work files',
       rcloneConfig: '{"type":"s3"}',
       createdAt: DateTime(2026),
@@ -360,6 +362,7 @@ void main() {
     ffi.shareGate.complete(const {
       'url': 'https://cdn.workfiles.r2.dev/d/8f3a2b/IMG_2041.HEIC',
       'remote_path': 'shares/IMG_2041 (2).HEIC',
+      'note': 'This link ends after 7 days.',
     });
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -371,6 +374,29 @@ void main() {
     );
     expect(
       find.text('That name was taken. The file is saved as IMG_2041 (2).HEIC.'),
+      findsOneWidget,
+    );
+    expect(find.text('This link ends after 7 days.'), findsOneWidget);
+  });
+
+  testWidgets('Google Drive links are not offered with an end date', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          connectionServiceProvider.overrideWithValue(
+            _Connections(database, provider: 'google'),
+          ),
+        ],
+        child: const MaterialApp(home: RcloneShareScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Expires in days'), findsNothing);
+    expect(
+      find.textContaining('Google Drive links have no end date.'),
       findsOneWidget,
     );
   });

@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -125,12 +127,32 @@ func OAuthServer() (serverURL, accessToken string) {
 	return oauthServerURL(), ""
 }
 
-// oauthServerURL is the server of OAuthServer, without a call to it.
+// oauthServerURL is the server of OAuthServer, without a call to it. Without an account
+// it is the server saved on this device.
 func oauthServerURL() string {
 	if st, err := accountService().Status(); err == nil && st.ServerURL != "" {
 		return st.ServerURL
 	}
+	if strings.TrimSpace(os.Getenv("SYNCTER_SERVER_URL")) == "" {
+		if saved := savedServerURL(); saved != "" {
+			return saved
+		}
+	}
 	return accountServerURL("")
+}
+
+// savedServerURL is the server in the app's database, or "" without one.
+func savedServerURL() string {
+	st, err := openDriveStore()
+	if err != nil {
+		return ""
+	}
+	defer st.Close()
+	saved, err := st.ServerURL()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(saved)
 }
 
 // refreshLogin gets a new cloud token for cfg and writes it into the login under token.
@@ -391,11 +413,22 @@ func connectLoginRemote(token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	remote := cfg[keystore.LoginRemoteName]
-	if remote == "" {
-		return "", keystore.ErrNoLogin
+	remote, err := savedRemoteName(token, cfg)
+	if err != nil {
+		return "", err
 	}
 	return remote, ensureLoginRemote(remote, token, cfg, false)
+}
+
+// savedRemoteName returns the remote name kept with the login cfg under token. The token
+// is made from that name, so a login that names the remote of another one is refused: a
+// workspace's login must not take the place of a person's own.
+func savedRemoteName(token string, cfg map[string]string) (string, error) {
+	remote := cfg[keystore.LoginRemoteName]
+	if remote == "" || locations.ConnectionToken(remote) != token {
+		return "", keystore.ErrNoLogin
+	}
+	return remote, nil
 }
 
 // registered reports whether rclone holds a remote named remote.

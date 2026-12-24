@@ -29,6 +29,14 @@ func (s *Service) SetBackupStorage(open BackupStorage) {
 	s.storage = open
 }
 
+// SetOnWiped sets what runs after the server ordered this device to forget its
+// keys and they are gone. It runs on its own, after the call that got the order.
+func (s *Service) SetOnWiped(fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onWiped = fn
+}
+
 // errAccessKeyChanged means the account now holds another access key for the
 // backup: another device replaced it first.
 var errAccessKeyChanged = errors.New("account: the backup's access key changed")
@@ -285,6 +293,11 @@ func (s *Service) replaceAccessKey(job accessKeyJob) error {
 			_ = client_adapter.RemoveRepositoryKey(ctx, repo, newID)
 		}
 	}
+	// Remembered first: a run that ends before the old key is gone is finished by a later pass.
+	if err := s.markAccessKeyCleanup(job.id); err != nil {
+		undo()
+		return err
+	}
 	if err := s.storeScopedAccessKey(job.scope, job.id, job.password, newPw); err != nil {
 		after, rerr := s.freshScope(job.scope)
 		switch {
@@ -302,9 +315,9 @@ func (s *Service) replaceAccessKey(job accessKeyJob) error {
 		}
 	}
 	if err := keepOnlyAccessKey(ctx, repo, newID); err != nil {
-		s.markAccessKeyCleanup(job.id)
 		return err
 	}
+	s.dropAccessKeyCleanup(job.id)
 	return nil
 }
 
@@ -312,7 +325,7 @@ func (s *Service) replaceAccessKey(job accessKeyJob) error {
 // pass could not remove. The backup must open with the access key the account holds.
 func (s *Service) cleanupAccessKey(id string) error {
 	ctx := context.Background()
-	_, b, err := s.backupScopeOf(id)
+	scope, b, err := s.backupScopeOf(id)
 	if err != nil {
 		return err
 	}
@@ -335,6 +348,10 @@ func (s *Service) cleanupAccessKey(id string) error {
 		return nil
 	}
 	defer unlock()
+	// Another device may have replaced the key since the account was read.
+	if cur, err := s.freshScope(scope); err != nil || accessKeyOf(cur, id) != pw {
+		return err
+	}
 	if err := keepOnlyAccessKey(ctx, repo, repo.KeyID().String()); err != nil {
 		return err
 	}
@@ -397,8 +414,8 @@ func (s *Service) storeScopedAccessKey(scope, id, oldPw, newPw string) error {
 }
 
 // markAccessKeyCleanup records that backup id still has old password keys.
-func (s *Service) markAccessKeyCleanup(id string) {
-	_ = s.locked(func(st *state, _ []byte) error {
+func (s *Service) markAccessKeyCleanup(id string) error {
+	return s.locked(func(st *state, _ []byte) error {
 		if slices.Contains(st.AccessKeyCleanup, id) {
 			return nil
 		}

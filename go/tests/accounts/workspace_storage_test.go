@@ -90,7 +90,7 @@ func TestWorkspaceStorageAndBackupsAgainstRealServer(t *testing.T) {
 	// The admin adds the login to the workspace and makes a workspace backup.
 	const login = "tok-team-storage"
 	adminStore := wsStore(owner)
-	must(t, adminStore.PutLoginIn(login, map[string]string{"type": "local"}, wsID))
+	must(t, adminStore.PutLoginIn(login, map[string]string{"type": "webdav"}, wsID))
 	dir, pw := wsNewBackup(t, adminStore, "team-backup", wsID, login)
 	wsSnapshot(t, dir, pw, "admin")
 
@@ -139,7 +139,7 @@ func TestWorkspaceStorageAndBackupsAgainstRealServer(t *testing.T) {
 	// The login is kept in the workspace bundle, so the member reads it too.
 	cfg, err := memberStore.Login(login)
 	must(t, err)
-	if cfg["type"] != "local" {
+	if cfg["type"] != "webdav" {
 		t.Fatalf("member reads login type %q", cfg["type"])
 	}
 	if space, err := memberStore.LoginSpace(login); err != nil || space != wsID {
@@ -172,7 +172,7 @@ func TestRemovedMemberReplacesWorkspaceKeysOnceAgainstRealServer(t *testing.T) {
 
 	const login = "tok-removal-storage"
 	ownerStore := wsStore(owner)
-	must(t, ownerStore.PutLoginIn(login, map[string]string{"type": "local"}, wsID))
+	must(t, ownerStore.PutLoginIn(login, map[string]string{"type": "webdav"}, wsID))
 	dir, oldPw := wsNewBackup(t, ownerStore, "removal-backup", wsID, login)
 	if got, err := wsStore(gone).Password("removal-backup"); err != nil || got != oldPw {
 		t.Fatalf("the member to be removed does not hold the old key: %v", err)
@@ -278,7 +278,7 @@ func TestRestoreOnlyMemberLeavesWorkspaceKeysAloneAgainstRealServer(t *testing.T
 
 	const login = "tok-readonly-storage"
 	ownerStore := wsStore(owner)
-	must(t, ownerStore.PutLoginIn(login, map[string]string{"type": "local"}, wsID))
+	must(t, ownerStore.PutLoginIn(login, map[string]string{"type": "webdav"}, wsID))
 	dir, oldPw := wsNewBackup(t, ownerStore, "readonly-backup", wsID, login)
 
 	_, err = owner.svc.RemoveMember(wsID, userIDFor(t, owner.svc, wsID, "readonly-gone@example.test"))

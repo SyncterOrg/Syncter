@@ -22,6 +22,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/account"
 	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
+	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -36,7 +37,7 @@ const accountTeamSyncEvery = time.Minute
 
 // defaultAccountServer is the hosted Syncter server. Self-hosters
 // pass --server.
-const defaultAccountServer = "https://api.syncter.com"
+const defaultAccountServer = store.DefaultServerURL
 
 // accountClient is the part of account.Service the account commands use.
 type accountClient interface {

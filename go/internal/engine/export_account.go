@@ -33,6 +33,7 @@ func accountService() *account.Service {
 	if accountSvc == nil {
 		accountSvc = account.NewService(nil)
 		accountSvc.SetBackupStorage(openBackupStorage)
+		accountSvc.SetOnWiped(closeBackupsOfAccount)
 	}
 	return accountSvc
 }
@@ -226,6 +227,7 @@ func AccountSignOutThisDevice(inputJSON string) string {
 	if err != nil {
 		return accountFail(err)
 	}
+	closeBackupsOfAccount()
 	return accountOK(map[string]any{"success": true, "serverSignedOut": serverSignedOut})
 }
 

@@ -40,3 +40,7 @@ There is no public release yet.
 - A folder that holds only files of Finder or Windows, such as `.DS_Store`, counts as empty: a mirror or two-way sync asks before it removes the files on the other side.
 - A `.stignore` list that takes only some folders now takes what is inside them.
 - Repair and cleanup stop when a file of the backup cannot be read. Before, they could take it for a missing one and remove versions.
+- Sign-out, the app lock and workspace storage logins are more reliable.
+- Turning the drive on or off in the app also reaches the Syncter daemon.
+- A public link says when it ends. Google Drive links have no end date, so the app no longer asks for one.
+- Storage sign-in without an account uses the server you chose, else `https://api.syncter.com`.

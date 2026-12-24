@@ -3,6 +3,9 @@ package keystore
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
@@ -89,6 +92,11 @@ func (s *Store) changeLogin(token string, change func(cfg map[string]string) (ma
 			if err != nil {
 				return err
 			}
+			if scope != "" {
+				if err := checkWorkspaceLogin(next); err != nil {
+					return err
+				}
+			}
 			raw, err := json.Marshal(next)
 			if err != nil {
 				return err
@@ -169,6 +177,71 @@ func tokenExpiry(tokenJSON string) (time.Time, bool) {
 	return at, err == nil
 }
 
+// workspaceLoginTypes are the storages a workspace's login may be for: the ones Syncter
+// offers. rclone's wrappers (alias, union, crypt and others) take a whole second login in
+// one field, past every check below.
+var workspaceLoginTypes = map[string]bool{
+	"s3": true, "b2": true, "drive": true, "onedrive": true, "dropbox": true,
+	"sftp": true, "smb": true, "webdav": true,
+}
+
+// ownDeviceFields are login fields that make this device run a program, or use its own
+// files, sockets and sign-ins. That is for the person at the device to choose.
+var ownDeviceFields = map[string]bool{
+	"ssh": true, "bearer_token_command": true, "unix_socket": true, "env_auth": true,
+	"profile": true, "shared_credentials_file": true, "service_account_file": true,
+	"kerberos_ccache": true, "use_kerberos": true,
+}
+
+// ownFileFields may name a file, because a team can keep its key at the same place on every
+// device.
+var ownFileFields = map[string]bool{"key_file": true, "known_hosts_file": true, "pubkey_file": true}
+
+// leavesDevice reports whether opening the file reads from another computer, where Windows
+// would sign in with the person's own account, or puts a variable of this device into the
+// path.
+func leavesDevice(file string) bool {
+	p := strings.ReplaceAll(strings.TrimSpace(file), `\`, "/")
+	return strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/??/") || strings.Contains(p, "$")
+}
+
+// loginName is what a connection may be called: rclone reads settings out of a name that
+// has a colon, a comma, an equals sign or a quote.
+var loginName = regexp.MustCompile(`^[\p{L}\p{N}_.+@ -]+$`)
+
+// WorkspaceLoginError is a storage login that a workspace may not hold, because every
+// member's device would act on it.
+type WorkspaceLoginError struct {
+	// What names the part of the login that is refused.
+	What string
+}
+
+func (e *WorkspaceLoginError) Error() string {
+	return "A workspace's storage login cannot have " + e.What + ". It would act on every member's device."
+}
+
+// checkWorkspaceLogin refuses a login that may not come from a workspace's bundle. Any
+// member who may add storage writes there, and the server cannot look inside.
+func checkWorkspaceLogin(cfg map[string]string) error {
+	if t := strings.TrimSpace(cfg["type"]); t != "" && !workspaceLoginTypes[t] {
+		return &WorkspaceLoginError{What: fmt.Sprintf("the storage type %q", t)}
+	}
+	if name := cfg[LoginRemoteName]; name != "" && (!loginName.MatchString(name) || strings.EqualFold(strings.TrimSpace(name), "local")) {
+		return &WorkspaceLoginError{What: fmt.Sprintf("the name %q", name)}
+	}
+	for field, value := range cfg {
+		name := strings.ToLower(strings.TrimSpace(field))
+		// A field with a dot, such as "global.x", changes a setting of rclone itself.
+		if ownDeviceFields[name] || strings.Contains(field, ".") {
+			return &WorkspaceLoginError{What: fmt.Sprintf("the field %q", field)}
+		}
+		if ownFileFields[name] && leavesDevice(value) {
+			return &WorkspaceLoginError{What: fmt.Sprintf("a network path or a variable in %q", field)}
+		}
+	}
+	return nil
+}
+
 // ErrLoginInUse means a backup in some space still stores its files at this
 // login, so the login must stay.
 var ErrLoginInUse = errors.New("keystore: storage login is in use by a backup")
@@ -189,7 +262,7 @@ func (s *Store) ForgetLogin(token string) error {
 			return ErrLoginInUse
 		}
 	}
-	if _, err := s.Login(token); errors.Is(err, ErrNoLogin) {
+	if _, err := s.LoginSpace(token); errors.Is(err, ErrNoLogin) {
 		return nil
 	} else if err != nil {
 		return err
@@ -273,7 +346,8 @@ func checkLoginSpace(src Source, token, space string) error {
 
 // PutLoginIn stores a login under token in workspaceID's bundle ("" for the
 // personal bundle). A login already stored keeps its place: one stored in
-// another space is refused with ErrLoginOtherSpace. A workspace needs the account.
+// another space is refused with ErrLoginOtherSpace. A workspace needs the account, and
+// refuses some logins with a WorkspaceLoginError.
 func (s *Store) PutLoginIn(token string, config map[string]string, workspaceID string) error {
 	src := s.bundle()
 	if src == nil {
@@ -284,6 +358,11 @@ func (s *Store) PutLoginIn(token string, config map[string]string, workspaceID s
 	}
 	if err := checkLoginSpace(src, token, workspaceID); err != nil {
 		return err
+	}
+	if workspaceID != "" {
+		if err := checkWorkspaceLogin(config); err != nil {
+			return err
+		}
 	}
 	raw, err := json.Marshal(config)
 	if err != nil {

@@ -85,7 +85,28 @@ func RclonePublicShareLink(inputJSON string) string {
 	if strings.TrimSpace(link) == "" {
 		return encodeResponse(false, nil, "backend returned an empty link", "LINK_ERROR")
 	}
-	return encodeResponse(true, map[string]string{"url": link, "remote_path": path.Join(path.Dir(remotePath), base)}, "", "")
+	return encodeResponse(true, map[string]string{
+		"url":         link,
+		"remote_path": path.Join(path.Dir(remotePath), base),
+		"note":        linkEndNote(target.Backend, time.Duration(expire)),
+	}, "", "")
+}
+
+// linkEndNote says when a public link of the storage type backend ends, where
+// that is not the time asked for. It is empty when the storage keeps that time.
+func linkEndNote(backend string, asked time.Duration) string {
+	const week = 7 * 24 * time.Hour
+	switch {
+	case backend == "drive":
+		return "This link has no end date. To end it, stop sharing the file in Google Drive or delete it there."
+	case backend == "dropbox":
+		return "Dropbox sets the end date only on some plans. Look at the link in Dropbox: without a date there, it works until you delete it."
+	case backend == "b2":
+		return "This link ends after 7 days. If the bucket is public, it never ends."
+	case backend == "s3" && asked > week:
+		return "This link ends after 7 days, the longest time this storage allows."
+	}
+	return ""
 }
 
 // freeRemoteName returns name, or "name (2)" and so on when another file has
