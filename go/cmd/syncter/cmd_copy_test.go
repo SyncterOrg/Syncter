@@ -43,8 +43,8 @@ func TestRestoreOnlyTheChosenFolder(t *testing.T) {
 	}
 	acc.required = false
 	mustRunCLI(t, "restore", "latest", "--target", target, "--include", keep)
-	wantFile(t, filepath.Join(target, src, "keep", "a.txt"), "a")
-	wantNoFile(t, filepath.Join(target, src, "drop"))
+	wantFile(t, filepath.Join(target, snapshotPath(src), "keep", "a.txt"), "a")
+	wantNoFile(t, filepath.Join(target, snapshotPath(src), "drop"))
 }
 
 func TestExportWritesTheZip(t *testing.T) {
@@ -120,6 +120,6 @@ func TestRewriteLeavesPathsOut(t *testing.T) {
 	}
 	target := t.TempDir()
 	mustRunCLI(t, "restore", made.ID, "--target", target)
-	wantFile(t, filepath.Join(target, src, "keep", "a.txt"), "a")
-	wantNoFile(t, filepath.Join(target, src, "drop"))
+	wantFile(t, filepath.Join(target, snapshotPath(src), "keep", "a.txt"), "a")
+	wantNoFile(t, filepath.Join(target, snapshotPath(src), "drop"))
 }

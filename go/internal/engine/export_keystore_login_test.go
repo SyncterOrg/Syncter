@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,10 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/backend"
+	"github.com/SyncterOrg/Syncter/go/internal/keystore"
+	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
+	"github.com/SyncterOrg/Syncter/go/internal/store"
 	fsconfig "github.com/rclone/rclone/fs/config"
 )
 
@@ -26,7 +30,7 @@ func TestLoginByTokenBacksUpAndRestoresWithoutSecret(t *testing.T) {
 	keyTestAppDB(t)
 	dir := t.TempDir()
 	vaultPath := filepath.Join(dir, "vault.json")
-	VaultCreateLocal(`{"vaultPath":"` + vaultPath + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(vaultPath) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 
 	const remote = "login-by-token-test"
 	const secret = "STORAGE-SECRET-VALUE-7c"
@@ -77,7 +81,7 @@ func TestLoginByTokenBacksUpAndRestoresWithoutSecret(t *testing.T) {
 	if len(ids) != 1 {
 		t.Fatalf("snapshots = %v, want 1", ids)
 	}
-	file := filepath.Join(src, "file.txt")
+	file := inSnapshot(filepath.Join(src, "file.txt"))
 
 	browse := RcloneExtractFileWithProgressByBackup(mustJSON(map[string]any{
 		"backupId": "backup-login", "remote": remote, "path": repoPath,
@@ -135,7 +139,7 @@ func TestLoginByTokenBacksUpAndRestoresWithoutSecret(t *testing.T) {
 // token rclone refreshed on its own is written back after the next operation.
 func TestRefreshedLoginTokenIsWrittenBackToStore(t *testing.T) {
 	dir := t.TempDir()
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(dir, "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(dir, "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -189,5 +193,50 @@ func TestRefreshedLoginTokenIsWrittenBackToStore(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("a fresh token was refreshed again: calls = %d", calls.Load())
+	}
+}
+
+// Storage sign-in needs no account. The server is then the one saved on this device.
+func TestCloudSignInServerWithoutAnAccount(t *testing.T) {
+	t.Setenv("SYNCTER_SERVER_URL", "")
+	keyTestAppDB(t)
+	if got, token := OAuthServer(); got != store.DefaultServerURL || token != "" {
+		t.Errorf("a new device uses %q, want %q", got, store.DefaultServerURL)
+	}
+	path := filepath.Join(t.TempDir(), "own.sqlite")
+	if err := store.Create(path, "https://my-own-server.example"); err != nil {
+		t.Fatal(err)
+	}
+	driveMu.Lock()
+	driveDBPath = path // keyTestAppDB puts the old one back
+	driveMu.Unlock()
+	if got, _ := OAuthServer(); got != "https://my-own-server.example" {
+		t.Errorf("a device with a saved server uses %q", got)
+	}
+	t.Setenv("SYNCTER_SERVER_URL", "http://127.0.0.1:9")
+	if got, _ := OAuthServer(); got != "http://127.0.0.1:9" {
+		t.Errorf("SYNCTER_SERVER_URL is not used: %q", got)
+	}
+}
+
+// The token of a login is made from its name. A login that names another connection must
+// not take its place.
+func TestLoginUnderAnotherNameIsNotUsed(t *testing.T) {
+	keyTestAppDB(t)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(t.TempDir(), "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	const own = "own-storage-test"
+	t.Cleanup(func() { fsconfig.DeleteRemote(own) })
+	token := locations.ConnectionToken("another-name")
+	if err := keyStore().PutLogin(token, map[string]string{"type": "webdav", "url": "http://127.0.0.1:1/", keystore.LoginRemoteName: own}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connectLoginRemote(token); !errors.Is(err, keystore.ErrNoLogin) {
+		t.Errorf("connect = %v, want no login", err)
+	}
+	if _, err := StoredLoginRemote(nil, "", token, false); err == nil {
+		t.Error("the login was used")
+	}
+	if registered(own) {
+		t.Error("the login took the name of another connection")
 	}
 }

@@ -84,7 +84,7 @@ func TestNamedTargetReadsBackupMadeThroughAnotherConnection(t *testing.T) {
 		"remote":      "local",
 		"path":        dir,
 		"snapshot_id": newID,
-		"file_path":   filepath.Join(source, "second.txt"),
+		"file_path":   inSnapshot(filepath.Join(source, "second.txt")),
 		"password":    "password-a",
 	}))
 	var env struct {

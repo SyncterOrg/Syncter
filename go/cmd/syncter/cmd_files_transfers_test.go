@@ -226,7 +226,7 @@ func TestFilesRestoreChecksTheApproval(t *testing.T) {
 	backup := places[slices.IndexFunc(places, func(p struct{ ID, Kind string }) bool { return p.Kind == "backup" })].ID
 	item := locations.ID{
 		Kind: locations.KindSnap, Head: strings.TrimPrefix(backup, "snap:"), Snapshot: snapshotIDs(t)[0],
-		Rel: strings.TrimPrefix(filepath.ToSlash(src), "/") + "/f.txt",
+		Rel: strings.TrimPrefix(snapshotPath(src), "/") + "/f.txt",
 	}.Format()
 
 	acc := &fakeRestoreAccount{workspace: "w1", count: 1, required: true}

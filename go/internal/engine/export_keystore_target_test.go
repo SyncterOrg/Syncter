@@ -20,7 +20,7 @@ import (
 func TestConnectionResolvesFromTokenAlone(t *testing.T) {
 	keyTestAppDB(t)
 	dir := t.TempDir()
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(dir, "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(dir, "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 
 	davRoot := t.TempDir()
 	dav := httptest.NewServer(&webdav.Handler{FileSystem: webdav.Dir(davRoot), LockSystem: webdav.NewMemLS()})
@@ -58,7 +58,7 @@ func TestConnectionResolvesFromTokenAlone(t *testing.T) {
 func TestOpenBackupRulesForLocalAndLostLogin(t *testing.T) {
 	keyTestAppDB(t)
 	dir := t.TempDir()
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(dir, "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(dir, "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 	set := func(id string, s keystore.BackupSettings) {
 		t.Helper()
 		s.OwnerDeviceID = "other-device"

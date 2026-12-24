@@ -82,6 +82,8 @@ class RestoreScreen extends ConsumerStatefulWidget {
 
 class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   final _formKey = GlobalKey<FormState>();
+
+  /// The folder as the picker gave it. Its name may end in a space.
   final _destController = TextEditingController();
 
   String? _selectedSnapshotId;
@@ -790,7 +792,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return;
     }
 
-    final destinationDir = _destController.text.trim();
+    final destinationDir = _destController.text;
     if (destinationDir.isEmpty) {
       _showValidationMessage('Choose a destination folder first.');
       return;
@@ -894,7 +896,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return;
     }
 
-    final baseDestination = _destController.text.trim();
+    final baseDestination = _destController.text;
     if (baseDestination.isEmpty) {
       _showValidationMessage('Choose a destination folder first.');
       return;
@@ -1300,7 +1302,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       );
     }
 
-    final destPath = _destController.text.trim();
+    final destPath = _destController.text;
     final folderStatuses =
         ref.watch(folderPermissionsControllerProvider).asData?.value ??
         const <String, FolderAccessStatus>{};

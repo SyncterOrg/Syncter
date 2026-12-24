@@ -638,6 +638,16 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.error,
         details: details,
       );
+    case 'LOGIN_NOT_ALLOWED':
+      return UiErrorCopy(
+        code: code,
+        title: "This workspace storage can't be used",
+        message:
+            'Its login has a setting that would act on every member\u2019s '
+            'device. Remove the storage and add it again without that setting.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
     case 'KEY_NOT_FOUND':
       return UiErrorCopy(
         code: code,
@@ -865,6 +875,11 @@ String _messageFromText(Object error, String fallback) {
       text.contains('failed to connect') ||
       text.contains('no such host') ||
       text.contains('no route to host') ||
+      // What the engine says on Windows.
+      text.contains('connectex:') ||
+      text.contains('wsarecv:') ||
+      text.contains('wsasend:') ||
+      text.contains('getaddrinfow:') ||
       text.contains('host unreachable')) {
     return 'Could not reach the service. Check your connection and try again.';
   }

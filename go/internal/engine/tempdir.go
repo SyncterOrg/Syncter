@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -39,7 +40,11 @@ func useTempDir(parent string) error {
 		return err
 	}
 	ownTempDir.Store(&dir)
-	return os.Setenv("TMPDIR", dir)
+	name := "TMPDIR"
+	if runtime.GOOS == "windows" {
+		name = "TMP"
+	}
+	return os.Setenv(name, dir)
 }
 
 // removeLeftovers deletes the temporary files of processes that crashed. In

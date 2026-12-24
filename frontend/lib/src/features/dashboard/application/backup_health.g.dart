@@ -101,3 +101,47 @@ final class BackupRunTimesFamily extends $Family
   @override
   String toString() => r'backupRunTimesProvider';
 }
+
+/// The names of the backups whose newest run failed, for the tray.
+
+@ProviderFor(failingBackups)
+final failingBackupsProvider = FailingBackupsProvider._();
+
+/// The names of the backups whose newest run failed, for the tray.
+
+final class FailingBackupsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<String>>,
+          List<String>,
+          FutureOr<List<String>>
+        >
+    with $FutureModifier<List<String>>, $FutureProvider<List<String>> {
+  /// The names of the backups whose newest run failed, for the tray.
+  FailingBackupsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'failingBackupsProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$failingBackupsHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<List<String>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<String>> create(Ref ref) {
+    return failingBackups(ref);
+  }
+}
+
+String _$failingBackupsHash() => r'585ad1c4597d971f20a78e4bb10f2a45ecdbe3f2';

@@ -14,8 +14,12 @@ import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/application/job_results.dart';
+import '../../app_lock/application/app_lock_controller.dart';
 import '../../files/application/files_providers.dart';
+import '../../settings/application/webdav_server_provider.dart';
 import '../application/account_sign_out.dart';
 import '../application/backup_list_cleaner.dart';
 import '../data/engine_account.dart';
@@ -166,6 +170,10 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
     // The person may go back while this runs; the list is cleaned all the same.
     final cleaner = ref.read(backupListCleanerProvider);
     final files = ref.read(locationsServiceProvider);
+    final webDav = ref.read(webDavServerProvider.notifier);
+    final navigator = Navigator.of(context);
+    final results = ref.read(jobResultsProvider.notifier);
+    final lock = ref.read(appLockControllerProvider.notifier);
     try {
       final deleted = await _account.deleteAccount(
         deleteBackups: _deleteBackups,
@@ -173,8 +181,9 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
       _stopProgressPolling();
       await _forget(cleaner, deleted);
       unawaited(forgetFilesOfAccount(files));
-      if (!mounted) return;
-      await completeAccountFlow(ref, Navigator.of(context));
+      webDav.stop().ignore();
+      unawaited(turnOffLockOfAccount(lock));
+      if (navigator.mounted) await completeAccountFlow(ref, navigator);
     } on BackupsNotDeletedException catch (error) {
       _stopProgressPolling();
       debugPrint(
@@ -182,33 +191,43 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
         'cancelled ${error.cancelled}',
       );
       await _forget(cleaner, error.deletedIds);
-      if (!mounted) return;
+      final text = error.cancelled
+          ? 'Deleting was cancelled. Your account was kept.'
+          : 'These backups could not be deleted at storage: '
+                '${_joinNames(error.names)}. Your account was kept.';
+      if (!mounted) return _tellLater(results, text);
       setState(() => _deleting = false);
       // The reload clears errors, so the message is set after it.
       await _load();
-      if (!mounted) return;
-      setState(() {
-        _error = error.cancelled
-            ? 'Deleting was cancelled. Your account was kept.'
-            : 'These backups could not be deleted at storage: '
-                  '${_joinNames(error.names)}. Your account was kept.';
-      });
+      if (!mounted) return _tellLater(results, text);
+      setState(() => _error = text);
     } on Object catch (error) {
       _stopProgressPolling();
       debugPrint('[DeleteAccountScreen] delete failed: $error');
-      if (!mounted) return;
+      final text = error is FfiException && error.code == 'keys_not_moved'
+          ? "Some backups on this device aren't in your account yet. "
+                'Connect to the internet, then delete your account.'
+          : accountErrorText(
+              error,
+              fallback: "Couldn't delete your account. Try again.",
+            );
+      if (!mounted) return _tellLater(results, text);
       setState(() {
         _deleting = false;
-        _error = error is FfiException && error.code == 'keys_not_moved'
-            ? "Some backups on this device aren't in your account yet. "
-                  'Connect to the internet, then delete your account.'
-            : accountErrorText(
-                error,
-                fallback: "Couldn't delete your account. Try again.",
-              );
+        _error = text;
       });
     }
   }
+
+  /// The person left this page while the deletion ran. They must not believe
+  /// that the account is gone.
+  void _tellLater(JobResults results, String text) => unawaited(
+    results.report(
+      message: 'Your account was not deleted',
+      sub: text,
+      type: ToneToastType.error,
+    ),
+  );
 
   /// Backups the engine deleted leave the app's own list at once, also when
   /// the deletion stopped half way. Files are not touched here.
@@ -216,7 +235,9 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
     try {
       await cleaner.forget(ids);
     } on Object catch (error) {
-      debugPrint('[DeleteAccountScreen] list not cleaned: ${error.runtimeType}');
+      debugPrint(
+        '[DeleteAccountScreen] list not cleaned: ${error.runtimeType}',
+      );
     }
   }
 

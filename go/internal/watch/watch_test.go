@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 const testDebounce = 100 * time.Millisecond
@@ -19,8 +22,22 @@ func newTestWatcher(t *testing.T) (*Watcher, chan string) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	t.Cleanup(func() { _ = w.Close() })
+	t.Cleanup(func() { closeInTime(t, w) })
 	return w, got
+}
+
+func closeInTime(t *testing.T, w *Watcher) {
+	t.Helper()
+	closed := make(chan struct{})
+	go func() {
+		_ = w.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close did not return")
+	}
 }
 
 func waitCallback(t *testing.T, got chan string) string {
@@ -197,6 +214,117 @@ func TestRescheduleWhileCallbackPendingFiresOnce(t *testing.T) {
 	expectNoCallback(t, got, testDebounce+250*time.Millisecond)
 }
 
+// A folder with a log in it is never quiet. It still gets its callback.
+func TestFolderThatKeepsChangingFires(t *testing.T) {
+	w, got := newTestWatcher(t)
+	root := t.TempDir()
+	const debounce = 60 * time.Millisecond
+	if err := w.Set("sync", root, debounce); err != nil {
+		t.Fatal(err)
+	}
+	stop := time.After(20 * debounce)
+	tick := time.NewTicker(debounce / 6)
+	defer tick.Stop()
+	for {
+		select {
+		case <-got:
+			return
+		case <-stop:
+			t.Fatal("no callback in 20 debounces of a folder that keeps changing")
+		case <-tick.C:
+			w.mu.Lock()
+			w.scheduleLocked("sync", w.keys["sync"], Change{Path: filepath.Join(root, "app.log")})
+			w.mu.Unlock()
+		}
+	}
+}
+
+func TestLongestWait(t *testing.T) {
+	for debounce, want := range map[time.Duration]time.Duration{
+		2 * time.Second:  20 * time.Second,
+		time.Minute:      10 * time.Minute,
+		10 * time.Minute: time.Hour,
+		time.Hour:        time.Hour,
+		2 * time.Hour:    2 * time.Hour,
+	} {
+		if got := longestWait(debounce); got != want {
+			t.Errorf("longestWait(%v) = %v, want %v", debounce, got, want)
+		}
+	}
+}
+
+// A chosen folder can be a link. Its changes count, and they are named below
+// the path the owner knows.
+func TestLinkedRootIsWatched(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	got := make(chan []Change, 4)
+	w, err := NewWithChanges(func(_ string, changes []Change) { got <- changes }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
+	if err := w.Set("sync", link, testDebounce); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "a.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case changes := <-got:
+		if len(changes) != 1 || changes[0].Path != filepath.Join(link, "a.txt") {
+			t.Fatalf("changes = %v, want %s", changes, filepath.Join(link, "a.txt"))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a change in a linked folder was not noticed")
+	}
+}
+
+// After lost events nobody knows what was missed, so the owner must set the
+// keys again. Other errors keep them.
+func TestLostEventsDropTheKeys(t *testing.T) {
+	w, _ := newTestWatcher(t)
+	if err := w.Set("sync", t.TempDir(), testDebounce); err != nil {
+		t.Fatal(err)
+	}
+	w.failed(errors.New("other"))
+	if keys := w.Keys(); len(keys) != 1 {
+		t.Fatalf("keys after another error = %v, want the one", keys)
+	}
+	w.failed(fsnotify.ErrEventOverflow)
+	if keys := w.Keys(); len(keys) != 0 {
+		t.Fatalf("keys after lost events = %v, want none", keys)
+	}
+}
+
+// A new folder that cannot be watched must not pass for a watched one.
+func TestNewFolderThatCannotBeWatched(t *testing.T) {
+	for _, onlyDir := range []bool{true, false} {
+		w, _ := newTestWatcher(t)
+		root := t.TempDir()
+		dir := filepath.Join(root, "new")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Set("sync", root, testDebounce); err != nil {
+			t.Fatal(err)
+		}
+		w.mu.Lock()
+		w.leaveOutLocked(dir, onlyDir)
+		_, counted := w.refs[dir]
+		w.mu.Unlock()
+		if counted {
+			t.Error("the folder still counts as watched")
+		}
+		if kept := len(w.Keys()) == 1; kept != onlyDir {
+			t.Errorf("only this folder = %v: key kept = %v", onlyDir, kept)
+		}
+	}
+}
+
 // Renaming the watched root drops the key; the path is no longer watched by a
 // dead directory handle, and Set watches a replacement folder again.
 func TestRenamedRootDropsKeyAndNewRootCanBeWatched(t *testing.T) {
@@ -328,4 +456,53 @@ func TestPanicInTheCallbackKeepsWatching(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestCloseReturnsWhileFilesChange(t *testing.T) {
+	root := t.TempDir()
+	for i := range 30 {
+		w, err := New(nil, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Set("sync", root, testDebounce); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("f%d.txt", i)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		closeInTime(t, w)
+	}
+}
+
+// While the watcher is busy, more events wait than fsnotify's channel holds. The
+// first of them needs a new watch.
+func TestManyFoldersWhileTheWatcherIsBusy(t *testing.T) {
+	w, got := newTestWatcher(t)
+	root := t.TempDir()
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatal(err)
+	}
+	last := ""
+	w.mu.Lock()
+	for i := range 200 {
+		last = filepath.Join(root, fmt.Sprintf("d%03d", i))
+		if err := os.Mkdir(last, 0o755); err != nil {
+			t.Error(err)
+		}
+	}
+	time.Sleep(testDebounce)
+	w.mu.Unlock()
+	waitCallback(t, got)
+	for quiet := false; !quiet; {
+		select {
+		case <-got:
+		case <-time.After(5 * testDebounce):
+			quiet = true
+		}
+	}
+	if err := os.WriteFile(filepath.Join(last, "late.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitCallback(t, got)
 }

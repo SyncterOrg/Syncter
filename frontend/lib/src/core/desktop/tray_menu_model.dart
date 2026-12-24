@@ -8,6 +8,7 @@ enum TrayStateKind {
   paused,
   queued,
   stopped,
+  failed,
   folderSync,
   maintenance,
   locked,
@@ -106,8 +107,13 @@ final _tailEntries = <TrayMenuEntry>[
 ];
 
 /// Builds the tray menu for [state]. A null state means the scheduler has not
-/// started yet, which reads as idle.
-TrayMenuModel buildTrayMenu(SchedulerState? state, {required bool hasBackups}) {
+/// started yet, which reads as idle. [failing] names the backups whose last run
+/// failed.
+TrayMenuModel buildTrayMenu(
+  SchedulerState? state, {
+  required bool hasBackups,
+  List<String> failing = const [],
+}) {
   final active = state?.active;
   final paused = state?.paused ?? const <SchedulerJobSummary>[];
   final queued = state?.queued ?? const <SchedulerJobSummary>[];
@@ -232,6 +238,21 @@ TrayMenuModel buildTrayMenu(SchedulerState? state, {required bool hasBackups}) {
       'Nothing is protected',
       'Syncter',
       [TrayMenuEntry.action(TrayActionKind.createBackup, 'Create a backup…')],
+    );
+  }
+  if (failing.isNotEmpty) {
+    return _model(
+      TrayStateKind.failed,
+      failing.length == 1
+          ? 'A backup needs attention'
+          : '${failing.length} backups need attention',
+      'Last backup failed: ${failing.first}',
+      'Syncter — A backup failed',
+      [
+        TrayMenuEntry.action(TrayActionKind.openActivity, 'See what happened'),
+        TrayMenuEntry.action(TrayActionKind.backUpNow, 'Back up now'),
+        TrayMenuEntry.action(TrayActionKind.pauseAll, 'Pause backups'),
+      ],
     );
   }
   return _model(

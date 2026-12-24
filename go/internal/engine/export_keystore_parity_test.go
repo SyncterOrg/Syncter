@@ -215,10 +215,10 @@ func parityCases() []parityCase {
 			}},
 		{"RcloneRewriteSnapshot",
 			func(f *parityFixture) string {
-				return RcloneRewriteSnapshot(f.pJSON(map[string]any{"snapshot_id": f.snapshot, "exclude_paths": []string{"*.tmp"}}))
+				return RcloneRewriteSnapshot(f.pJSON(map[string]any{"snapshot_id": f.snapshot, "exclude_paths": []string{filepath.Join(f.src, "a.txt")}}))
 			},
 			func(f *parityFixture) string {
-				return RcloneRewriteSnapshotByBackup(f.tJSON(map[string]any{"snapshot_id": f.snapshot, "exclude_paths": []string{"*.tmp"}}))
+				return RcloneRewriteSnapshotByBackup(f.tJSON(map[string]any{"snapshot_id": f.snapshot, "exclude_paths": []string{filepath.Join(f.src, "a.txt")}}))
 			}},
 		{"RcloneForgetSnapshots",
 			func(f *parityFixture) string {
@@ -372,7 +372,7 @@ func withoutPaths(v any) any {
 // the access key.
 func TestEveryTwinMatchesItsPasswordExport(t *testing.T) {
 	vaultPath := filepath.Join(t.TempDir(), "vault.json")
-	mustEnvelope(t, VaultCreateLocal(`{"vaultPath":"`+vaultPath+`","vaultKeyB64":"`+keyTestKey()+`"}`))
+	mustEnvelope(t, VaultCreateLocal(`{"vaultPath":"`+filepath.ToSlash(vaultPath)+`","vaultKeyB64":"`+keyTestKey()+`"}`))
 
 	cases := parityCases()
 	if len(cases) != 28 {

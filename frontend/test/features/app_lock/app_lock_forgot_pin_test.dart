@@ -9,7 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
@@ -44,6 +46,7 @@ class _MemoryLockStore implements AppLockStore {
   @override
   Future<void> writeSecret(AppLockMode mode, String value) async {
     secret = value;
+    this.mode = mode;
   }
 
   @override
@@ -145,15 +148,39 @@ class _FakeAccount {
 class _FakeVaultGate extends VaultGateController {
   static final reopened = <String>[];
 
+  /// The code with which the engine refuses each recovery key.
+  static String? refusal;
+
   @override
   VaultGateState build() => VaultGateState.unlocked;
 
   @override
   Future<void> reopenWithRecoveryKey(String recoveryKey) async {
+    if (refusal != null) throw FfiException('refused', code: refusal);
     if (recoveryKey != 'recovery-key-1') {
       throw StateError('wrong recovery key');
     }
     reopened.add(recoveryKey);
+  }
+}
+
+/// A gate that still waits for the engine at the start of the app.
+class _StartingVaultGate extends VaultGateController {
+  EngineVaultStatus? _answer;
+
+  @override
+  VaultGateState build() => VaultGateState.checking;
+
+  @override
+  EngineVaultStatus? get status => _answer;
+
+  void answer(VaultGateState next, {required bool exists}) {
+    _answer = EngineVaultStatus(
+      exists: exists,
+      open: false,
+      deviceKeyPresent: false,
+    );
+    state = next;
   }
 }
 
@@ -172,6 +199,7 @@ Future<void> _pump(
   required _FakeAccount account,
   AppLockBiometrics biometrics = const _NoBiometrics(),
   Size size = const Size(390, 844),
+  VaultGateController Function() gate = _FakeVaultGate.new,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -184,7 +212,7 @@ Future<void> _pump(
     appLockBiometricsProvider.overrideWithValue(biometrics),
     engineAccountProvider.overrideWithValue(account.account()),
     engineAccountStatusProvider.overrideWith((ref) async => account.status()),
-    vaultGateControllerProvider.overrideWith(_FakeVaultGate.new),
+    vaultGateControllerProvider.overrideWith(gate),
   ];
   await tester.pumpWidget(
     ProviderScope(
@@ -202,7 +230,10 @@ Future<void> _pump(
 }
 
 void main() {
-  setUp(_FakeVaultGate.reopened.clear);
+  setUp(() {
+    _FakeVaultGate.reopened.clear();
+    _FakeVaultGate.refusal = null;
+  });
 
   testWidgets('forgot PIN with the account password turns the lock off', (
     tester,
@@ -308,6 +339,34 @@ void main() {
     expect(account.passwordsTried, isEmpty);
     expect(store.mode, AppLockMode.off);
     expect(_lockState(tester).locked, isFalse);
+  });
+
+  testWidgets('a recovery key that cannot be checked is not called wrong', (
+    tester,
+  ) async {
+    final store = _MemoryLockStore()
+      ..mode = AppLockMode.pin
+      ..secret = '123456';
+    await _pump(
+      tester,
+      home: const AppLockScreen(),
+      store: store,
+      account: _FakeAccount(signedIn: false),
+    );
+    await tester.tap(find.byKey(AppLockKeys.forgot));
+    await _settle(tester);
+    for (final (code, text) in [
+      ('session_ended', 'Your session ended'),
+      ('UNSUPPORTED_PLATFORM', 'Nobody is signed in here'),
+      ('vault_bad_credentials', "That recovery key isn't right"),
+    ]) {
+      _FakeVaultGate.refusal = code;
+      await tester.enterText(find.byKey(AppLockKeys.forgotField), 'any key');
+      await tester.tap(find.byKey(AppLockKeys.forgotContinue));
+      await _settle(tester);
+      expect(find.textContaining(text), findsOneWidget, reason: code);
+      expect(store.mode, AppLockMode.pin);
+    }
   });
 
   testWidgets('a wrong account password keeps the lock on', (tester) async {
@@ -454,6 +513,64 @@ void main() {
       controller.onPaused(start.add(const Duration(minutes: 4)));
       controller.onResumed(start.add(const Duration(minutes: 5)));
       expect(_lockState(tester).locked, isTrue);
+    });
+
+    testWidgets('a clock that was set back meanwhile locks', (tester) async {
+      final store = _MemoryLockStore()
+        ..mode = AppLockMode.pin
+        ..autoLock = AppLockAutoLock.fiveMinutes
+        ..secret = '123456';
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await _pump(
+        tester,
+        home: app(focus),
+        store: store,
+        account: _FakeAccount(signedIn: true),
+      );
+      final controller = _controller(tester);
+      await controller.unlockWithSecret('123456');
+      final start = DateTime(2026, 12, 22, 9);
+      controller.onPaused(start);
+      controller.onResumed(start.subtract(const Duration(days: 1)));
+      expect(_lockState(tester).locked, isTrue);
+    });
+
+    testWidgets('a lock without a vault behind it goes away', (tester) async {
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      for (final (state, exists, stays) in [
+        // A new installation on an iPhone, whose Keychain kept the lock.
+        (VaultGateState.uninitialized, false, false),
+        // A vault that is there but does not open never removes the lock.
+        (VaultGateState.locked, true, true),
+        (VaultGateState.uninitialized, true, true),
+        (VaultGateState.unlocked, true, true),
+      ]) {
+        final store = _MemoryLockStore()
+          ..mode = AppLockMode.pin
+          ..secret = '123456';
+        await tester.pumpWidget(const SizedBox());
+        await _pump(
+          tester,
+          home: app(focus),
+          store: store,
+          account: _FakeAccount(signedIn: false),
+          gate: _StartingVaultGate.new,
+        );
+        expect(_lockState(tester).locked, isTrue);
+
+        final gate = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        ).read(vaultGateControllerProvider.notifier) as _StartingVaultGate;
+        gate.answer(state, exists: exists);
+        await _settle(tester);
+
+        final reason = '$state, vault exists: $exists';
+        expect(_lockState(tester).locked, stays, reason: reason);
+        expect(store.mode == AppLockMode.pin, stays, reason: reason);
+      }
     });
 
     testWidgets('nothing of the app shows until the settings are read', (

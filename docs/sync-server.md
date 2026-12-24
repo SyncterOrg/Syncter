@@ -624,7 +624,9 @@ and SCIM are not supported.
   covers storage alone; the server checks the same on the bundle write. A login
   stored in one space cannot serve a backup in another: a workspace backup with a
   personal login (or a personal backup with a workspace login) fails with
-  `LOGIN_OTHER_SPACE`.
+  `LOGIN_OTHER_SPACE`. It can be S3, Backblaze B2, Google Drive, OneDrive,
+  Dropbox, SFTP, SMB or WebDAV, without options that point to a program, a file or
+  an account of one computer. A device refuses any other with `LOGIN_NOT_ALLOWED`.
 - **Workspace backups.** The app saves settings with `workspaceId`, then creates
   the backup. Its access key lands in that workspace's bundle, and any member
   device with the team key can open, back up and restore it.
@@ -828,6 +830,11 @@ Settings shows the address: sign out to change it. An `http://` address shows a
 warning and works only for this device or a private network. The app sends its
 account token only to the server of the account. The web app that a server
 delivers itself has no such choice.
+
+An app you build yourself uses `https://api.syncter.com` too. To develop against a
+server on your computer, pass its address to the build:
+`flutter run --dart-define=SYNC_SERVER_URL=http://localhost:8080`. For the CLI and
+the daemon, set the `SYNCTER_SERVER_URL` environment variable.
 
 ## Production deployment (api.syncter.com)
 

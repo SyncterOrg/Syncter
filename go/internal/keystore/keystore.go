@@ -269,6 +269,11 @@ func (s *Store) PutLogin(token string, config map[string]string) error {
 		if err != nil {
 			return err
 		}
+		if scope != "" {
+			if err := checkWorkspaceLogin(config); err != nil {
+				return err
+			}
+		}
 		raw, err := json.Marshal(config)
 		if err != nil {
 			return err
@@ -293,13 +298,18 @@ func (s *Store) PutLogin(token string, config map[string]string) error {
 // Login returns a connection's storage login for the engine's own use.
 func (s *Store) Login(token string) (map[string]string, error) {
 	if src := s.bundle(); src != nil {
-		_, keys, found, err := loginSpace(src, token)
+		scope, keys, found, err := loginSpace(src, token)
 		if err != nil {
 			return nil, err
 		}
 		cfg, ok := loginIn(keys, token)
 		if !found || !ok {
 			return nil, ErrNoLogin
+		}
+		if scope != "" {
+			if err := checkWorkspaceLogin(cfg); err != nil {
+				return nil, err
+			}
 		}
 		return cfg, nil
 	}

@@ -93,7 +93,7 @@ class PairPlaceHeader extends ConsumerWidget {
           .addSync(pair: pairId, dryRun: dryRun);
     } catch (error) {
       debugPrint('[FilesSync] failed: ${error.runtimeType}');
-      if (context.mounted) showFilesError(context, error);
+      showFilesError(context.mounted ? context : null, error);
     }
     await queue.refresh();
   }
@@ -107,7 +107,7 @@ class PairPlaceHeader extends ConsumerWidget {
       await ref.read(transferQueueProvider.notifier).cancel(jobId);
     } catch (error) {
       debugPrint('[FilesSync] cancel failed: ${error.runtimeType}');
-      if (context.mounted) showFilesError(context, error);
+      showFilesError(context.mounted ? context : null, error);
     }
   }
 }

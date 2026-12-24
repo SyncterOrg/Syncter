@@ -10,7 +10,6 @@ import '../../../core/ffi/scheduler_state_controller.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/ffi/transfer_journal.dart';
 import '../../../core/platform/folder_display.dart';
-import '../../../core/platform_detection.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../backup/application/backup_queue_controller.dart';
@@ -298,11 +297,11 @@ class MaintenanceActivity extends _$MaintenanceActivity {
   }
 }
 
-/// Desktop reads waiting cleanups from the Go scheduler state: the scheduler
-/// holds scheduler.lock there, so the Dart MaintenanceRunner never runs. Phones
-/// keep the runner. One source per platform.
+/// Computers and phones read waiting cleanups from the Go scheduler state: the
+/// scheduler holds scheduler.lock there, so the Dart MaintenanceRunner never
+/// runs. The browser keeps the runner. One source per platform.
 final waitingCleanupsFromSchedulerProvider = Provider<bool>(
-  (ref) => !kIsWeb && isDesktopPlatform(),
+  (ref) => !kIsWeb,
 );
 
 /// Cleanups waiting for a backup or sync of their storage, shown in the Backup

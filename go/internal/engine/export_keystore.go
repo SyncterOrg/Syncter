@@ -27,7 +27,22 @@ import (
 var (
 	keyVaultMu sync.Mutex
 	keyVault   *vault.Vault
+	onKeyVault func(*vault.Vault)
 )
+
+// OnKeyVault calls f with the vault that is open now, if one is, and again each
+// time the app opens another one. f gets nil when the vault is put aside. The
+// scheduler takes its vault from here, so work runs without the app handing it
+// over a second time.
+func OnKeyVault(f func(*vault.Vault)) {
+	keyVaultMu.Lock()
+	onKeyVault = f
+	v := keyVault
+	keyVaultMu.Unlock()
+	if v != nil {
+		f(v)
+	}
+}
 
 // ErrRecoveryKeyWrong means the recovery key does not open the vault.
 var ErrRecoveryKeyWrong = &vault.Error{
@@ -39,11 +54,16 @@ var ErrRecoveryKeyWrong = &vault.Error{
 // The account service needs the vault to find the signed-in account's bundle.
 func setKeyVault(v *vault.Vault) {
 	keyVaultMu.Lock()
-	defer keyVaultMu.Unlock()
-	if v != keyVault {
+	changed := v != keyVault
+	if changed {
 		accountService().SetVault(v)
 	}
 	keyVault = v
+	tell := onKeyVault
+	keyVaultMu.Unlock()
+	if changed && tell != nil {
+		tell(v)
+	}
 }
 
 func currentKeyVault() *vault.Vault {
@@ -70,7 +90,10 @@ func keyFail(err error) string {
 	var aerr *account.Error
 	var accessErr *AccessError
 	var appErr *logins.OwnAppError
+	var loginErr *keystore.WorkspaceLoginError
 	switch {
+	case errors.As(err, &loginErr):
+		return encodeResponse(false, nil, loginErr.Error(), "LOGIN_NOT_ALLOWED")
 	case errors.As(err, &appErr):
 		return encodeResponse(false, nil, appErr.Message, appErr.Code)
 	case errors.As(err, &accessErr):
@@ -387,7 +410,8 @@ func VaultStatus(inputJSON string) string {
 		"recoveryKeyUnconfirmed": nil,
 		"pendingRemovals":        nil,
 	}
-	if _, err := os.Stat(path); err == nil {
+	// A vault that cannot be read still exists: the app would make a new one.
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		out["exists"] = true
 	}
 	if key, err := devicekey.Read(filepath.Dir(path)); err == nil {

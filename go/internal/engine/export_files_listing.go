@@ -298,11 +298,13 @@ type pinView struct {
 func pinsOfConnection(token string) []pinView {
 	st, err := openDriveStore()
 	if err != nil {
+		debuglog.Printf("[Files] kept items not read: %v", err)
 		return nil
 	}
 	defer st.Close()
 	pins, err := st.Pins()
 	if err != nil {
+		debuglog.Printf("[Files] kept items not read: %v", err)
 		return nil
 	}
 	var out []pinView

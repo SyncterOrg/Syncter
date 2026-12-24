@@ -107,7 +107,8 @@ var retryableFragments = []string{
 	"too many requests", "rate limit", "service unavailable", "bad gateway",
 	"gateway timeout", "internal server error", "429", "502", "503", "504",
 	"device not configured", "input/output error", "source path not found",
-	"context canceled", // the repository lock could not be refreshed (sleep)
+	"context canceled",                                    // the repository lock could not be refreshed (sleep)
+	"connectex:", "wsarecv:", "wsasend:", "getaddrinfow:", // the same drops on Windows
 }
 
 // Retryable reports whether a failed operation is worth retrying on its own

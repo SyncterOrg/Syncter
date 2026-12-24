@@ -444,8 +444,8 @@ class PendingIgnoreAskController extends _$PendingIgnoreAskController {
     final folders = <String>[];
     for (final endpoint in pair.sources) {
       if (!endpoint.isLocal) continue;
-      final path = (endpoint.localPath ?? endpoint.path).trim();
-      if (path.isNotEmpty) folders.add(path);
+      final path = endpoint.localPath ?? endpoint.path;
+      if (path.trim().isNotEmpty) folders.add(path);
     }
     return folders;
   }

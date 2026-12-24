@@ -91,6 +91,7 @@ func TestSharedExtractionWaitHonoursContext(t *testing.T) {
 func TestSharedExtractionThatPanicsIsAnError(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CACHE_HOME", home)
 	t.Setenv("LocalAppData", home)
 	// A file with content and no repository to read it from.

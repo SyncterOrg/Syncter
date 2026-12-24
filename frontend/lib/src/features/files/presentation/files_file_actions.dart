@@ -132,7 +132,7 @@ Future<void> downloadFlow(
         );
   } catch (error) {
     debugPrint('[FilesDownload] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
   }
 }
 
@@ -198,7 +198,7 @@ Future<void> uploadPaths(
         );
   } catch (error) {
     debugPrint('[FilesUpload] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
   }
 }
 
@@ -248,23 +248,20 @@ Future<String?> _fetchLocalPath(
       context,
       title: entry.name,
       barrierDismissible: false,
-      builder: (_) => _FetchBody(
+      builder: (sheetContext) => _FetchBody(
         name: entry.name,
-        onCancel: () {
-          cancelled = true;
-          // The engine can only stop every read from a backup at once, also
-          // one of another screen. This one ends in the engine's own cache.
-          if (!inBackup) {
-            unawaited(
-              service
-                  .cancelLocalCopy(requestId)
-                  .catchError((Object _) => Future<void>.value()),
-            );
-          }
-          closeSheet();
-        },
+        onCancel: () => Navigator.of(sheetContext).pop(),
       ),
-    ),
+    ).then((_) {
+      if (closed) return;
+      // Closed by the person: with Cancel, the X, Back or Escape.
+      closed = true;
+      cancelled = true;
+      // The engine can only stop every read from a backup at once, also
+      // one of another screen. This one ends in the engine's own cache.
+      if (inBackup) return;
+      service.cancelLocalCopy(requestId).ignore();
+    }),
   );
 
   try {

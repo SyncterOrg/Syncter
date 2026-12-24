@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -64,10 +63,10 @@ class MainActivity : FlutterFragmentActivity() {
         val state: String
         val allFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
         if (allFiles) {
-            granted = Environment.isExternalStorageManager()
+            granted = fileAccessAllowed(this)
             state = if (granted) "granted" else "denied"
         } else {
-            granted = legacyGranted()
+            granted = fileAccessAllowed(this)
             state = when {
                 granted -> "granted"
                 wasAsked() && !shouldShowRequestPermissionRationale(Manifest.permission.READ_EXTERNAL_STORAGE) ->
@@ -80,15 +79,6 @@ class MainActivity : FlutterFragmentActivity() {
             "allFiles" to allFiles,
             "apiLevel" to Build.VERSION.SDK_INT,
         )
-    }
-
-    private fun legacyGranted(): Boolean {
-        val read = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return read
-        val write = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
-        return read && write
     }
 
     private fun legacyPermissions(): Array<String> {
@@ -134,7 +124,7 @@ class MainActivity : FlutterFragmentActivity() {
             // The caller gets the refreshed state when the user returns here.
             return
         }
-        if (legacyGranted()) {
+        if (fileAccessAllowed(this)) {
             result.success(statusMap())
             return
         }
@@ -161,6 +151,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        publishFileAccess(this)
         val result = pendingSettingsResult ?: return
         pendingSettingsResult = null
         result.success(statusMap())

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
 // Two shares of the same file the app made, for a throwaway device: one with a
@@ -290,5 +292,16 @@ func TestShareCloudLink(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "docs", "a.txt")); err != nil {
 		t.Errorf("the file did not go to the named folder: %v", err)
+	}
+	st, err := openStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SaveConnection(store.Connection{ID: "gdrive-1", Provider: "google", DisplayName: "Drive", RcloneConfig: `{"type":"drive"}`}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runCLICapture(t, "share", "cloud-link", file, "Drive:docs/", "--days", "3"); err == nil || !strings.Contains(err.Error(), "no end date") {
+		t.Errorf("--days for a Google Drive link: %v", err)
 	}
 }

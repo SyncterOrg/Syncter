@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -171,6 +172,9 @@ func TestDryRunKeepsOldTrash(t *testing.T) {
 
 // The folder beside a mounted disk belongs to the system.
 func TestTrashInsideARootWithoutWritableParent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a mode does not make a folder read-only on Windows")
+	}
 	root := t.TempDir()
 	volumes := filepath.Join(root, "Volumes")
 	src, disk := filepath.Join(root, "src"), filepath.Join(volumes, "Disk")
@@ -574,8 +578,8 @@ func TestTwoWayRunWaitsForTheLockOfAKilledRun(t *testing.T) {
 // rclone joins both paths into one file name.
 func TestTwoWayLongPaths(t *testing.T) {
 	root, _, _, _, _, newReq := newTwoWayPair(t)
-	left := filepath.Join(root, strings.Repeat("a long folder name ", 4), strings.Repeat("and one more below ", 4), "left")
-	right := filepath.Join(root, strings.Repeat("Проекты и документы ", 3), "right")
+	left := filepath.Join(root, strings.Repeat("a long folder name ", 4)+"x", strings.Repeat("and one more below ", 4)+"x", "left")
+	right := filepath.Join(root, strings.Repeat("Проекты и документы ", 3)+"x", "right") // Windows drops a space at the end of a name
 	emptySyncDir(t, right)
 	writeSyncFiles(t, left, "a.txt", "b.txt")
 	request := func(id string) *syncStartRequest {

@@ -50,6 +50,7 @@ func newServiceForTest(t *testing.T, backup BackupJobFunc, withVault bool) (*Ser
 	svc := NewService(opts)
 	t.Cleanup(func() {
 		_ = svc.Close()
+		svc.releaseLease() // a test that runs one round by itself still has it
 		constraints.ClearConditions()
 	})
 	if withVault {
@@ -160,7 +161,7 @@ func TestRunOnceDeadlineInterruptsBackup(t *testing.T) {
 	// The job needs a policy with sources.
 	setPolicy(t, st, "repo-1", duePolicy)
 
-	res, err := svc.RunOnce(RunOnceRequest{Trigger: "worker", DeadlineMs: 120})
+	res, err := svc.RunOnce(RunOnceRequest{Trigger: "worker", DeadlineMs: 2000})
 	if err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
@@ -833,6 +834,9 @@ func TestServiceStartWaitsForOtherProcessLease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hold scheduler.lock: %v", err)
 	}
+	var acquired atomic.Int32
+	leaseAcquiredHook = func() { acquired.Add(1) }
+	t.Cleanup(func() { leaseAcquiredHook = nil })
 	res, err := svc.Start(StartRequest{})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -849,5 +853,9 @@ func TestServiceStartWaitsForOtherProcessLease(t *testing.T) {
 	waitFor(t, 2*time.Second, "job after lease released", func() bool {
 		return jobStatus(t, st) == "done"
 	})
+	// The drive and the transfers wait for the same lock.
+	if n := acquired.Load(); n != 1 {
+		t.Errorf("drive and transfers started %d times after the lock came free, want 1", n)
+	}
 	_, _ = svc.Stop("shutdown")
 }

@@ -286,3 +286,33 @@ func TestForgetByPolicyCountsUnreadableVersions(t *testing.T) {
 		t.Fatalf("result = %+v, %v; want one unreadable version and none removed", result, err)
 	}
 }
+
+// Index files that cannot be looked at for a moment are not gone. "Repair versions"
+// would remove every version that needs them.
+func TestRepairWithAnUnreadableIndexKeepsTheVersions(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder whose files this user may not look at")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	if _, err := InitRepository(ctx, newBackend(t, root), testPassword); err != nil {
+		t.Fatal(err)
+	}
+	id := lockedBackup(t, openRepository(t, root), writeSource(t))
+	repo := openRepository(t, root)
+	index := filepath.Join(root, "index")
+	if err := os.Chmod(index, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(index, 0o700) })
+	if results, err := client_adapter.RepairSnapshots(ctx, repo, []client_adapter.ID{id}, false, true); err == nil {
+		t.Fatalf("repair = %+v without an error", results)
+	}
+	if err := os.Chmod(index, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client_adapter.LoadSnapshot(ctx, openRepository(t, root), id); err != nil {
+		t.Fatalf("the version is gone: %v", err)
+	}
+	openAndCheck(t, root)
+}

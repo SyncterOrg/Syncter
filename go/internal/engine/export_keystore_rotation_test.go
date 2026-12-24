@@ -34,7 +34,7 @@ func newRotationEnv(t *testing.T) *rotationEnv {
 	t.Helper()
 	dbPath := keyTestAppDB(t)
 	vaultPath := filepath.Join(t.TempDir(), "vault.json")
-	created := VaultCreateLocal(`{"vaultPath":"` + vaultPath + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	created := VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(vaultPath) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 	recovery := keyTestDataString(t, created, "recoveryKey")
 	normalized, err := keystore.ParseRecoveryKey(recovery)
 	if err != nil {

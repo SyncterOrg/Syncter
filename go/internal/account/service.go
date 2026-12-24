@@ -48,6 +48,8 @@ type Service struct {
 	// storage opens a backup's repository for a pass (access_keys.go). Nil means
 	// a pass replaces no access keys.
 	storage BackupStorage
+	// onWiped runs after the server ordered this device to forget its keys.
+	onWiped func()
 	// passkey is the passkey ceremony in progress, if any (passkey.go).
 	passkey *pendingPasskey
 }
@@ -197,6 +199,9 @@ func (s *Service) obey(st *state, err error) error {
 	switch {
 	case wiped(err):
 		_ = s.clearLocal()
+		if s.onWiped != nil {
+			go s.onWiped() // s.mu is held here
+		}
 	case sessionOver(err):
 		s.endSession(st)
 	}

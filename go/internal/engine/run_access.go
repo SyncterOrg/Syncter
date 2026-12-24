@@ -7,7 +7,6 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
@@ -112,7 +111,9 @@ func StoredLoginRemote(v *vault.Vault, remote, token string, renew bool) (string
 		return "", accessError(err)
 	}
 	if remote == "" {
-		remote = cfg[keystore.LoginRemoteName]
+		if remote, err = savedRemoteName(token, cfg); err != nil {
+			return "", accessError(err)
+		}
 	}
 	if err := ensureLoginRemote(remote, token, cfg, renew); err != nil {
 		return "", err

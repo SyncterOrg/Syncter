@@ -1,6 +1,7 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,6 +45,20 @@ func TestCreateFresh(t *testing.T) {
 	// The full schema exists: preferences read must succeed.
 	if _, err := s.Preferences(); err != nil {
 		t.Errorf("Preferences on fresh DB: %v", err)
+	}
+}
+
+// The app and the engine must agree on the server of a device that names none.
+func TestDefaultServerIsTheOneOfTheApp(t *testing.T) {
+	app, err := os.ReadFile("../../../frontend/lib/src/core/config/runtime_config.dart")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(app), "defaultValue: '"+DefaultServerURL+"'") {
+		t.Errorf("runtime_config.dart does not name %s", DefaultServerURL)
+	}
+	if !strings.HasPrefix(DefaultServerURL, "https://") {
+		t.Errorf("cloud sign-ins would go to %s without encryption", DefaultServerURL)
 	}
 }
 

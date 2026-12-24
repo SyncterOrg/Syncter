@@ -51,6 +51,50 @@ class _FakeConnectivity implements Connectivity {
 }
 
 void main() {
+  group('what the engine hears about a phone', () {
+    test('the charge counts only without a charger', () async {
+      Future<({int batteryPercent, bool charging, String network})> read(
+        BatteryState state,
+      ) => DeviceConditions(
+        battery: _FakeBattery(state: state, level: 12),
+        connectivity: _FakeConnectivity([ConnectivityResult.mobile]),
+      ).read();
+
+      expect(await read(BatteryState.discharging), (
+        batteryPercent: 12,
+        charging: false,
+        network: 'cellular',
+      ));
+      expect(await read(BatteryState.charging), (
+        batteryPercent: 100,
+        charging: true,
+        network: 'cellular',
+      ));
+    });
+
+    test('Wi-Fi beside mobile data counts as Wi-Fi, none as offline', () async {
+      Future<String> network(List<ConnectivityResult> results) async =>
+          (await DeviceConditions(
+            battery: _FakeBattery(),
+            connectivity: _FakeConnectivity(results),
+          ).read()).network;
+
+      expect(
+        await network([ConnectivityResult.mobile, ConnectivityResult.wifi]),
+        'wifi',
+      );
+      expect(await network([ConnectivityResult.none]), 'offline');
+    });
+
+    test('what cannot be read blocks nothing', () async {
+      final read = await DeviceConditions(
+        battery: _FakeBattery()..throwOnRead = true,
+        connectivity: _FakeConnectivity()..throwOnRead = true,
+      ).read();
+      expect(read, (batteryPercent: 100, charging: true, network: 'wifi'));
+    });
+  });
+
   group('battery rules', () {
     test('an unknown battery state blocks nothing', () async {
       final battery = _FakeBattery(state: BatteryState.unknown, level: 5);

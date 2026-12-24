@@ -55,4 +55,4 @@ final class LocalPlaceRootsProvider
   }
 }
 
-String _$localPlaceRootsHash() => r'e8f0fb2443baff9a3224b80f06738a58eeba47e4';
+String _$localPlaceRootsHash() => r'bdc628e311ed52f53d35b7edf6e08d47ade7716a';

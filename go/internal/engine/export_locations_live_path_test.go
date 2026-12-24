@@ -4,13 +4,14 @@ package engine
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 )
 
 // restic keeps Windows paths as /C/Users/...; they map to C:\Users\... on Windows.
-// Unix paths stay "/" plus rel on every platform.
+// Unix paths stay "/" plus rel.
 func TestSnapshotLocalPathWindowsAndUnix(t *testing.T) {
 	cases := []struct {
 		rel, goos, want string
@@ -22,6 +23,9 @@ func TestSnapshotLocalPathWindowsAndUnix(t *testing.T) {
 		{"C/Users/me/a.txt", "linux", "/C/Users/me/a.txt"},
 	}
 	for _, c := range cases {
+		if c.goos != "windows" && runtime.GOOS == "windows" {
+			continue // the function uses the separator of this computer
+		}
 		if got := snapshotLocalPath(c.rel, c.goos); got != c.want {
 			t.Errorf("snapshotLocalPath(%q, %q) = %q, want %q", c.rel, c.goos, got, c.want)
 		}

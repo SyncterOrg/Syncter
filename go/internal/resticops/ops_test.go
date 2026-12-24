@@ -2,6 +2,8 @@ package resticops
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/restic/restic/pkg/client_adapter"
@@ -65,12 +67,46 @@ func TestForgetByPolicyAndPrune(t *testing.T) {
 }
 
 func TestRewriteRejectsMissingInput(t *testing.T) {
-	repo, ids := newRepoWithSnapshots(t, 1)
-	if _, err := Rewrite(context.Background(), repo, ids[0].String(), nil, nil); Code(err, "") != "INVALID_INPUT" {
+	ctx := context.Background()
+	dir, src := t.TempDir(), writeSource(t)
+	repo, err := InitRepository(ctx, newBackend(t, dir), testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := backup(t, repo, src).String()
+	src = versionPath(src)
+	if _, err := Rewrite(ctx, repo, id, nil, nil); Code(err, "") != "INVALID_INPUT" {
 		t.Fatalf("err = %v, want INVALID_INPUT", err)
 	}
-	result, err := Rewrite(context.Background(), repo, ids[0].String(), []string{"/nonexistent"}, nil)
-	if err != nil || result.NewSnapshotID == "" {
-		t.Fatalf("rewrite = %+v, %v", result, err)
+	for _, missing := range []string{"/nonexistent", "/", src + "/a.tx", src + "/a.txt/b", src + "/dir/c/e"} {
+		_, err := Rewrite(ctx, repo, id, []string{src + "/a.txt", missing}, nil)
+		if Code(err, "") != "PATH_NOT_FOUND" || err.Error() != "Not in this version: "+missing {
+			t.Fatalf("rewrite without %q: %v", missing, err)
+		}
+	}
+	saved, err := os.ReadDir(filepath.Join(dir, "snapshots"))
+	if err != nil || len(saved) != 1 {
+		t.Fatalf("%d versions, %v, want only the original", len(saved), err)
+	}
+	// A folder with a slash at the end, and a file in it.
+	result, err := Rewrite(ctx, repo, id, []string{src + "/dir/", src + "/dir/b.txt"}, nil)
+	if err != nil || result.FileCount != 1 {
+		t.Fatalf("rewrite = %+v, %v, want one file left", result, err)
+	}
+}
+
+func TestVersionPath(t *testing.T) {
+	for typed, stored := range map[string]string{
+		`c:\Users\me\.cache\`: "/C/Users/me/.cache",
+		`C:/Users/me`:         "/C/Users/me",
+		`C:\`:                 "/C",
+		"/home/me/tmp/":       "/home/me/tmp",
+		"home/me":             "/home/me",
+		`/home/a\b`:           `/home/a\b`,
+		"/":                   "/",
+	} {
+		if got := versionPath(typed); got != stored {
+			t.Errorf("versionPath(%q) = %q, want %q", typed, got, stored)
+		}
 	}
 }

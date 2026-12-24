@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/notifications/root_navigator_key.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../application/file_actions_controller.dart';
 import '../application/files_providers.dart';
@@ -45,15 +46,18 @@ Future<List<T>> runForEach<T>(
           error is LocationsException && _nothingWorks.contains(error.code);
     }
   }
-  if (reason == null || !context.mounted) return failed;
+  if (reason == null) return failed;
+  // The person may be in another folder by now. They still have to know.
+  final place = context.mounted ? context : rootToastAnchorKey.currentContext;
+  if (place == null || !place.mounted) return failed;
   if (items.length == 1) {
-    showFilesError(context, reason);
+    showFilesError(place, reason);
     return failed;
   }
   final names = failed.take(3).map(nameOf).join(', ');
   final more = failed.length > 3 ? ' and ${failed.length - 3} more' : '';
   showToneToast(
-    context,
+    place,
     message:
         '${items.length - failed.length} of ${items.length} $done. '
         '${filesErrorMessage(reason)}',
@@ -86,7 +90,7 @@ Future<List<FileEntry>> startTransfers(
         move: move,
       );
     } catch (error) {
-      if (context.mounted) showFilesError(context, error);
+      showFilesError(context.mounted ? context : null, error);
       return entries;
     }
     if (!context.mounted) return entries;

@@ -47,7 +47,7 @@ Future<bool> approveCopyOut(
     );
   } catch (error) {
     debugPrint('[FilesApproval] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
     return false;
   }
 }

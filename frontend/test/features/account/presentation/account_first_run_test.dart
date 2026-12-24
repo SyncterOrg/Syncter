@@ -7,11 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
+import 'package:syncter/src/features/account/application/account_pass_runner.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/account_flow.dart';
 import 'package:syncter/src/features/account/presentation/add_device_screen.dart';
-import 'package:syncter/src/features/account/presentation/gate_ui.dart';
 import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
+import 'package:syncter/src/features/account/presentation/forgot_password_screen.dart';
+import 'package:syncter/src/features/account/presentation/gate_ui.dart';
 import 'package:syncter/src/features/account/presentation/recovery_key_screen.dart';
 import 'package:syncter/src/features/account/presentation/second_step_screen.dart';
 import 'package:syncter/src/features/account/presentation/sign_in_screen.dart';
@@ -56,6 +58,14 @@ class _FakeEngine {
   /// How many requests to another device fail before one works.
   int approvalFailures = 0;
 
+  /// The engine works on one account call at a time: while a sign-in waits
+  /// here, `AccountStatus` waits too.
+  Completer<void>? signInGate;
+
+  /// This device's own backups are not in the account yet, so the engine
+  /// refuses to remove their keys.
+  bool keysNotMoved = false;
+
   bool vaultExists;
   bool vaultOpen = false;
   bool signedIn = false;
@@ -82,6 +92,9 @@ class _FakeEngine {
     Map<String, dynamic> input,
   ) async {
     calls.add((export, Map<String, dynamic>.of(input)));
+    if (export == 'AccountSignIn' || export == 'AccountStatus') {
+      await signInGate?.future;
+    }
     switch (export) {
       case 'VaultStatus':
         return _ok({
@@ -105,6 +118,7 @@ class _FakeEngine {
       case 'AccountStatus':
         return _ok({
           'vaultOpen': vaultOpen,
+          'hasPassword': true,
           'signedIn': signedIn,
           'emailVerified': emailVerified,
           'bundleOpen': bundleOpen,
@@ -126,6 +140,8 @@ class _FakeEngine {
           'setupDone': true,
           'recoveryKey': _accountKey,
         });
+      case 'AccountResetPassword':
+        return _ok({'success': true});
       case 'AccountResendCode':
         return _ok({'emailCodeSent': true, 'expiresIn': 600});
       case 'AccountSignIn':
@@ -190,6 +206,7 @@ class _FakeEngine {
       case 'AccountConfirmRecoveryKeySaved':
         return _ok({'recoveryKeyUnconfirmed': false});
       case 'AccountSignOutThisDevice':
+        if (keysNotMoved) return _fail('keys_not_moved');
         signedIn = false;
         return _ok({'success': true, 'serverSignedOut': true});
     }
@@ -539,6 +556,78 @@ void main() {
     });
   });
 
+  group('a sign-in that the person leaves', () {
+    testWidgets('opens the app once the engine is done with it', (
+      tester,
+    ) async {
+      final engine = _FakeEngine()..signInGate = Completer<void>();
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      await _tapLabel(tester, 'Sign in');
+      await _enter(tester, SignInKeys.email, _email);
+      await _enter(tester, SignInKeys.password, _password);
+      await _tapKey(tester, SignInKeys.continueButton);
+      expect(engine.called('AccountSignIn'), isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(SignInScreen), findsNothing);
+      expect(find.text('Welcome to Syncter'), findsOneWidget);
+
+      engine.signInGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('app content'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('stays on the first page when it is refused', (tester) async {
+      final engine = _FakeEngine()..signInGate = Completer<void>();
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      await _tapLabel(tester, 'Sign in');
+      await _enter(tester, SignInKeys.email, _email);
+      await _enter(tester, SignInKeys.password, _badPassword);
+      await _tapKey(tester, SignInKeys.continueButton);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      engine.signInGate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Welcome to Syncter'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('after a new password, while the keys are on their way', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(bundleOpenAfterSignIn: false);
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      await _tapLabel(tester, 'Sign in');
+      await _tapLabel(tester, 'Forgot password?');
+      await tester.pumpAndSettle();
+      await _enter(tester, ForgotPasswordKeys.email, _email);
+      await _enter(tester, ForgotPasswordKeys.code, _emailCode);
+      await _enter(tester, ForgotPasswordKeys.password, _password);
+      await _tapKey(tester, ForgotPasswordKeys.reset);
+      expect(engine.signedIn, isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SignInScreen), findsNothing);
+      expect(find.text('app content'), findsOneWidget);
+      expect(container.read(accountKeysMissingProvider), isTrue);
+    });
+  });
+
   testWidgets('a sign-in goes back to the page that opened it', (tester) async {
     final engine = _FakeEngine(vaultExists: true);
     final container = _container(engine);
@@ -811,6 +900,57 @@ void main() {
       expect(engine.called('AccountSignOutThisDevice'), isTrue);
       expect(find.byType(AddDeviceScreen), findsNothing);
       expect(find.text('app content'), findsNothing);
+    });
+
+    testWidgets('cancel opens the app when a sign-out would lose keys', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(bundleOpenAfterSignIn: false)
+        ..keysNotMoved = true;
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      await _tapLabel(tester, 'Sign in');
+      await _enter(tester, SignInKeys.email, _email);
+      await _enter(tester, SignInKeys.password, _password);
+      await _tapKey(tester, SignInKeys.continueButton);
+
+      tester
+          .widget<ToneGateBackButton>(
+            find.descendant(
+              of: find.byType(AddDeviceScreen),
+              matching: find.byType(ToneGateBackButton),
+            ),
+          )
+          .onBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AddDeviceScreen), findsNothing);
+      expect(find.text('app content'), findsOneWidget);
+      expect(container.read(accountKeysMissingProvider), isTrue);
+    });
+
+    testWidgets('a password counts as typed, also with a space at its end', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(bundleOpenAfterSignIn: false);
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      await _tapLabel(tester, 'Sign in');
+      await _enter(tester, SignInKeys.email, _email);
+      await _enter(tester, SignInKeys.password, _password);
+      await _tapKey(tester, SignInKeys.continueButton);
+
+      await _tapLabel(tester, 'Use another way');
+      await _tapLabel(tester, 'Use password');
+      await _enter(tester, AddDeviceKeys.secret, '$_password ');
+      await _tapKey(tester, AddDeviceKeys.open);
+
+      final sent = engine.calls.lastWhere(
+        (c) => c.$1 == 'AccountUnlockWithPassword',
+      );
+      expect(sent.$2['accountPassword'], '$_password ');
     });
   });
 

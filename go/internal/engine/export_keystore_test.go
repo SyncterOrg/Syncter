@@ -64,7 +64,7 @@ func keyTestKey() string {
 func TestBackupTwinMatchesPasswordExport(t *testing.T) {
 	dir := t.TempDir()
 	vaultPath := filepath.Join(dir, "vault.json")
-	created := VaultCreateLocal(`{"vaultPath":"` + vaultPath + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	created := VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(vaultPath) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 	if keyTestDataString(t, created, "recoveryKey") == "" {
 		t.Fatal("no recovery key on create")
 	}
@@ -123,7 +123,7 @@ func TestRecoveryRenewInvalidatesOldKey(t *testing.T) {
 	keyTestAppDB(t)
 	dir := t.TempDir()
 	vaultPath := filepath.Join(dir, "vault.json")
-	oldKey := VaultCreateLocal(`{"vaultPath":"` + vaultPath + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	oldKey := VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(vaultPath) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 	old := keyTestDataString(t, oldKey, "recoveryKey")
 
 	renewed := VaultRenewRecoveryKey(`{}`)
@@ -136,11 +136,11 @@ func TestRecoveryRenewInvalidatesOldKey(t *testing.T) {
 	}
 
 	newDeviceKey := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("n", 32)))
-	reject := VaultReopenWithRecoveryKey(`{"vaultPath":"` + vaultPath + `","recoveryKey":"` + old + `","newVaultKeyB64":"` + newDeviceKey + `"}`)
+	reject := VaultReopenWithRecoveryKey(`{"vaultPath":"` + filepath.ToSlash(vaultPath) + `","recoveryKey":"` + old + `","newVaultKeyB64":"` + newDeviceKey + `"}`)
 	if keyTestEnvelope(t, reject)["code"] != "recovery_key_wrong" {
 		t.Fatalf("old recovery key still opened the vault: %s", reject)
 	}
-	accept := VaultReopenWithRecoveryKey(`{"vaultPath":"` + vaultPath + `","recoveryKey":"` + fresh + `","newVaultKeyB64":"` + newDeviceKey + `"}`)
+	accept := VaultReopenWithRecoveryKey(`{"vaultPath":"` + filepath.ToSlash(vaultPath) + `","recoveryKey":"` + fresh + `","newVaultKeyB64":"` + newDeviceKey + `"}`)
 	if keyTestEnvelope(t, accept)["success"] != true {
 		t.Fatalf("new recovery key refused: %s", accept)
 	}
@@ -152,7 +152,7 @@ func TestRecoveryKeyOpensBackupsAndRenewMovesIt(t *testing.T) {
 	dbPath := keyTestAppDB(t)
 	dir := t.TempDir()
 
-	first := keyTestDataString(t, VaultCreateLocal(`{"vaultPath":"`+filepath.Join(dir, "vault.json")+`","vaultKeyB64":"`+keyTestKey()+`"}`), "recoveryKey")
+	first := keyTestDataString(t, VaultCreateLocal(`{"vaultPath":"`+filepath.ToSlash(filepath.Join(dir, "vault.json"))+`","vaultKeyB64":"`+keyTestKey()+`"}`), "recoveryKey")
 	repoPath := filepath.Join(dir, "repo")
 	if out := RcloneInitForBackup("", repoPath, "backup-r"); !envelopeOK(out) {
 		t.Fatalf("init: %s", out)
@@ -208,7 +208,7 @@ func parseFor(display string) (string, []byte, error) {
 func TestConnectBackupWithRecoveryKey(t *testing.T) {
 	dbPath := keyTestAppDB(t)
 	dir := t.TempDir()
-	first := keyTestDataString(t, VaultCreateLocal(`{"vaultPath":"`+filepath.Join(dir, "vault.json")+`","vaultKeyB64":"`+keyTestKey()+`"}`), "recoveryKey")
+	first := keyTestDataString(t, VaultCreateLocal(`{"vaultPath":"`+filepath.ToSlash(filepath.Join(dir, "vault.json"))+`","vaultKeyB64":"`+keyTestKey()+`"}`), "recoveryKey")
 	repoPath := filepath.Join(dir, "repo")
 	if out := RcloneInitForBackup("", repoPath, "backup-c"); !envelopeOK(out) {
 		t.Fatalf("init: %s", out)
@@ -227,12 +227,12 @@ func TestConnectBackupWithRecoveryKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stale := KeyStoreConnectWithRecoveryKey(`{"backupId":"backup-c","recoveryKey":"` + first + `","path":"` + repoPath + `"}`)
+	stale := KeyStoreConnectWithRecoveryKey(`{"backupId":"backup-c","recoveryKey":"` + first + `","path":"` + filepath.ToSlash(repoPath) + `"}`)
 	if keyTestEnvelope(t, stale)["code"] != "recovery_key_wrong" {
 		t.Fatalf("stale recovery key accepted: %s", stale)
 	}
 	// A place without the backup says nothing about the key.
-	away := KeyStoreConnectWithRecoveryKey(`{"backupId":"backup-c","recoveryKey":"` + second + `","path":"` + filepath.Join(dir, "unplugged") + `"}`)
+	away := KeyStoreConnectWithRecoveryKey(`{"backupId":"backup-c","recoveryKey":"` + second + `","path":"` + filepath.ToSlash(filepath.Join(dir, "unplugged")) + `"}`)
 	if env := keyTestEnvelope(t, away); env["success"] == true || env["code"] == "recovery_key_wrong" {
 		t.Fatalf("a backup that is not there = %s, want another code", away)
 	}
@@ -240,7 +240,7 @@ func TestConnectBackupWithRecoveryKey(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repoPath, "snapshots", strings.Repeat("a", 64)), []byte("damaged"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ok := KeyStoreConnectWithRecoveryKey(`{"backupId":"backup-c","recoveryKey":"` + second + `","path":"` + repoPath + `"}`)
+	ok := KeyStoreConnectWithRecoveryKey(`{"backupId":"backup-c","recoveryKey":"` + second + `","path":"` + filepath.ToSlash(repoPath) + `"}`)
 	if keyTestEnvelope(t, ok)["success"] != true {
 		t.Fatalf("connect with recovery key: %s", ok)
 	}

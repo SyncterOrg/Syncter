@@ -71,6 +71,8 @@ import 'features/settings/data/sync_preferences_service.dart';
 import 'features/settings/presentation/repository_settings_screen.dart';
 import 'features/setup/data/pending_oauth_session_service.dart';
 import 'features/sharing/data/sharing_service.dart';
+import 'features/sync/application/background_worker.dart';
+import 'features/sync/application/phone_scheduler.dart';
 import 'features/sync/application/sync_job_queue.dart';
 import 'features/sync/data/synced_settings_sync_service.dart';
 import 'features/sync/presentation/sync_conflicts_screen.dart';
@@ -831,6 +833,10 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused) {
       if (kIsWeb) ref.read(folderSyncSchedulerProvider).stop();
       unawaited(ref.read(engineVaultProvider).writePhoneCopy());
+      // A schedule may be new or gone since the app opened.
+      if (isPhonePlatform()) {
+        unawaited(scheduleBackgroundWork(ref.read(phoneSchedulerProvider)));
+      }
       return;
     }
     if (state == AppLifecycleState.resumed) {
@@ -843,6 +849,9 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       }
       if (_servicesStarted) {
         unawaited(ref.read(accountPassRunnerProvider).run());
+        if (isPhonePlatform()) {
+          unawaited(ref.read(phoneSchedulerProvider).refresh());
+        }
       }
       unawaited(_runSyncOnResumeIfNeeded());
     }
@@ -947,6 +956,11 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       if (kIsWeb) {
         ref.read(folderSyncSchedulerProvider).start();
         ref.read(syncJobQueueProvider).startPeriodicEvaluation();
+      }
+      if (isPhonePlatform()) {
+        final phone = ref.read(phoneSchedulerProvider);
+        unawaited(phone.start());
+        unawaited(scheduleBackgroundWork(phone));
       }
       // Backups cut short when the app last quit or crashed carry on.
       unawaited(

@@ -49,6 +49,9 @@ class _FakeEngine {
   final int keysNotMoved;
   final bool mfa;
   final List<String> approvalStates;
+
+  /// The code with which the server refuses an answer to a request.
+  String? approvalError;
   int _approvalIndex = 0;
   bool passDelayed = false;
   int signInFailures = 0;
@@ -76,11 +79,7 @@ class _FakeEngine {
     calls.add((export, Map<String, dynamic>.of(input)));
     switch (export) {
       case 'VaultStatus':
-        return _ok({
-          'exists': true,
-          'open': true,
-          'deviceKeyPresent': true,
-        });
+        return _ok({'exists': true, 'open': true, 'deviceKeyPresent': true});
       case 'AccountStatus':
         return _ok({
           'vaultOpen': true,
@@ -223,6 +222,7 @@ class _FakeEngine {
           ],
         });
       case 'AccountApprovalRespond':
+        if (approvalError != null) return _fail(approvalError!);
         final index = _approvalIndex < approvalStates.length
             ? _approvalIndex
             : approvalStates.length - 1;
@@ -235,6 +235,9 @@ class _FakeEngine {
 
 class _MemorySecureStorage extends FlutterSecureStorage {
   final Map<String, String> values = {};
+
+  /// A write to this key fails, as in a locked keyring.
+  String? refuses;
 
   @override
   Future<String?> read({
@@ -258,6 +261,7 @@ class _MemorySecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    if (key == refuses) throw StateError('key store');
     if (value == null) {
       values.remove(key);
     } else {
@@ -271,21 +275,36 @@ class _MemoryLockStore implements AppLockStore {
   AppLockAutoLock autoLock = AppLockAutoLock.oneMinute;
   String? secret;
 
+  /// The key store refuses every change.
+  bool broken = false;
+
+  void _check() {
+    if (broken) throw StateError('key store');
+  }
+
   @override
   Future<AppLockMode> readMode() async => mode;
 
   @override
-  Future<void> writeMode(AppLockMode value) async => mode = value;
+  Future<void> writeMode(AppLockMode value) async {
+    _check();
+    mode = value;
+  }
 
   @override
   Future<AppLockAutoLock> readAutoLock() async => autoLock;
 
   @override
-  Future<void> writeAutoLock(AppLockAutoLock value) async => autoLock = value;
+  Future<void> writeAutoLock(AppLockAutoLock value) async {
+    _check();
+    autoLock = value;
+  }
 
   @override
   Future<void> writeSecret(AppLockMode mode, String value) async {
+    _check();
     secret = value;
+    this.mode = mode;
   }
 
   @override
@@ -738,6 +757,50 @@ void main() {
       expect(engine.exports(), contains('AccountSignOutThisDevice'));
     });
 
+    testWidgets('a sign-out turns the app lock off, and says so before', (
+      tester,
+    ) async {
+      final engine = _FakeEngine();
+      final store = _MemoryLockStore()
+        ..mode = AppLockMode.pin
+        ..secret = '123456';
+      final container = _container(engine, lockStore: store);
+      addTearDown(container.dispose);
+      // As the gate of the app does.
+      container.listen(appLockControllerProvider, (_, _) {});
+      await container.read(appLockControllerProvider.notifier).ready;
+      await _pumpScreen(tester, container, const DevicesScreen());
+
+      await _tapKey(tester, DeviceKeys.signOutThis);
+      expect(find.textContaining('The app lock turns off.'), findsOneWidget);
+      expect(store.mode, AppLockMode.pin);
+      await _tapKey(tester, SignOutKeys.confirm);
+      await tester.pumpAndSettle();
+
+      expect(store.mode, AppLockMode.off);
+      expect(container.read(appLockControllerProvider).covered, isFalse);
+    });
+
+    testWidgets('a refused sign-out keeps the app lock', (tester) async {
+      final engine = _FakeEngine(keysNotMoved: 3);
+      final store = _MemoryLockStore()
+        ..mode = AppLockMode.pin
+        ..secret = '123456';
+      final container = _container(engine, lockStore: store);
+      addTearDown(container.dispose);
+      // As the gate of the app does.
+      container.listen(appLockControllerProvider, (_, _) {});
+      await container.read(appLockControllerProvider.notifier).ready;
+      await _pumpScreen(tester, container, const DevicesScreen());
+
+      await _tapKey(tester, DeviceKeys.signOutThis);
+      await _tapKey(tester, SignOutKeys.confirm);
+      await tester.pumpAndSettle();
+
+      expect(engine.signedIn, isTrue);
+      expect(store.mode, AppLockMode.pin);
+    });
+
     testWidgets('keys only on this device refuse the sign-out and keep it on', (
       tester,
     ) async {
@@ -871,6 +934,59 @@ void main() {
       );
       expect(respond.$2['notMe'], isTrue);
       expect(respond.$2.containsKey('number'), isFalse);
+    });
+
+    for (final (code, text) in [
+      ('approval_not_found', 'This request is no longer open.'),
+      ('approval_resolved', 'This request was already answered.'),
+      ('approval_expired', 'This request expired.'),
+    ]) {
+      testWidgets('a request that is over closes the sheet ($code)', (
+        tester,
+      ) async {
+        final engine = _FakeEngine(bundleOpen: true)..approvalError = code;
+        final container = _container(engine);
+        addTearDown(container.dispose);
+        await _pumpScreen(
+          tester,
+          container,
+          AccountApprovalWatcher(
+            pollEvery: const Duration(hours: 1),
+            child: Scaffold(key: rootToastAnchorKey, body: const Text('app')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ApprovalKeys.number('47')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+
+        expect(find.text('New sign-in'), findsNothing);
+        expect(find.text(text), findsOneWidget);
+        await tester.pumpAndSettle();
+      });
+    }
+
+    testWidgets('an answer that did not arrive leaves the sheet, with Close', (
+      tester,
+    ) async {
+      final engine = _FakeEngine(bundleOpen: true)
+        ..approvalError = 'network_error';
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(
+        tester,
+        container,
+        const AccountApprovalWatcher(
+          pollEvery: Duration(hours: 1),
+          child: Scaffold(body: Text('app')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tapKey(tester, ApprovalKeys.notMe);
+      expect(find.text('New sign-in'), findsOneWidget);
+
+      await _tapLabel(tester, 'Close');
+      expect(find.text('New sign-in'), findsNothing);
     });
   });
 
@@ -1054,6 +1170,47 @@ void main() {
       expect(find.text("The PINs don't match. Start again."), findsOneWidget);
       expect(store.mode, AppLockMode.off);
       expect(store.secret, isNull);
+    });
+
+    testWidgets('a PIN that the key store refuses says so and can be saved', (
+      tester,
+    ) async {
+      final store = _MemoryLockStore()..broken = true;
+      final container = _container(_FakeEngine(), lockStore: store);
+      addTearDown(container.dispose);
+      await container.read(appLockControllerProvider.notifier).ready;
+      await _pumpScreen(tester, container, const AppLockSettingsScreen());
+
+      await _tapKey(tester, AppLockKeys.pinOption);
+      await _enter(tester, AppLockKeys.pin, '123456');
+      await _tapLabel(tester, 'Continue');
+      await _enter(tester, AppLockKeys.pin, '123456');
+      await _tapLabel(tester, 'Save PIN');
+      expect(
+        find.text("Couldn't save the app lock. Try again."),
+        findsOneWidget,
+      );
+      expect(container.read(appLockControllerProvider).mode, AppLockMode.off);
+
+      store.broken = false;
+      await _tapLabel(tester, 'Save PIN');
+      expect(store.mode, AppLockMode.pin);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('a change that stops half way keeps the lock from before', () async {
+      final storage = _MemorySecureStorage();
+      final store = SecureAppLockStore(storage: storage, iterations: 1000);
+      await store.writeSecret(AppLockMode.pin, '424242');
+      storage.refuses = 'syncter.app-lock.mode';
+
+      await expectLater(
+        store.writeSecret(AppLockMode.password, 'a new password'),
+        throwsStateError,
+      );
+      expect(await store.readMode(), AppLockMode.pin);
+      expect(await store.matchesSecret('424242'), isTrue);
+      expect(await store.matchesSecret('a new password'), isFalse);
     });
 
     test('the store keeps only a salted hash of the PIN', () async {

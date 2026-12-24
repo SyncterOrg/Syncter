@@ -181,8 +181,9 @@ class SyncPair {
     'status': status.wireValue,
     'needsResync': needsResync,
     'lastRunId': lastRunId,
-    'createdAt': createdAt.toIso8601String(),
-    'updatedAt': updatedAt.toIso8601String(),
+    // With the zone: without it, a device in another time zone reads another time.
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
   };
 
   factory SyncPair.fromJson(Map<String, dynamic> json) {

@@ -35,6 +35,10 @@ var errUserCancelled = errors.New("cancelled by the user")
 // runOnceSetupHook, when set by tests, widens the RunOnce setup window.
 var runOnceSetupHook func()
 
+// leaseAcquiredHook, when set by tests, counts the starts of the drive and the
+// transfers.
+var leaseAcquiredHook func()
+
 // Error is a scheduler operation failure with a stable machine code.
 type Error struct {
 	Code    string
@@ -221,8 +225,11 @@ type Service struct {
 	pausedResumePending bool
 
 	runOnceRunning bool
-	runOnceCancel  context.CancelCauseFunc
-	runOnceDone    chan struct{}
+	// startNext is a Start that came during a single run: a phone's worker runs
+	// when the person opens the app. It happens when the run ends.
+	startNext     *StartRequest
+	runOnceCancel context.CancelCauseFunc
+	runOnceDone   chan struct{}
 
 	slot   *Slot
 	active *activeEntry // the running backup or maintenance
@@ -420,6 +427,9 @@ func (s *Service) Start(req StartRequest) (StartResult, error) {
 	}
 	s.mu.Lock()
 	if s.running || s.runOnceRunning {
+		if !s.running {
+			s.startNext = &req
+		}
 		lease := "waiting"
 		if s.leaseHeld {
 			lease = "held"
@@ -574,6 +584,9 @@ func (s *Service) loop(ctx context.Context, done chan struct{}) {
 // leaseAcquired starts the drive and the transfers, which run in one process.
 func (s *Service) leaseAcquired() {
 	defer crash.Guard("scheduler lease")
+	if leaseAcquiredHook != nil {
+		leaseAcquiredHook()
+	}
 	engine.DriveLeaseAcquired(s.opts.DataDir, s.opts.DatabasePath, s.currentVault)
 	engine.TransfersLeaseAcquired()
 }
@@ -967,10 +980,18 @@ func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSy
 	if !hasStore {
 		return 0, newError("NOT_CONFIGURED", "service is not configured")
 	}
+	s.mu.Lock()
+	had := s.leaseHeld
+	s.mu.Unlock()
 	if s.acquireLease() != "held" {
 		// A process waiting for scheduler.lock runs no watchers.
 		s.closeWatchers()
 		return 0, nil
+	}
+	if !had && s.loopRunning() {
+		// The lock came free between two tries of the loop. A single run has no
+		// drive and no transfers.
+		s.leaseAcquired()
 	}
 	if s.loopRunning() && ctx.Err() == nil {
 		s.ensureWatchers()
@@ -1384,6 +1405,7 @@ func (s *Service) Stop(reason string) (StopResult, error) {
 	loopDone := s.loopDone
 	runCancel := s.runOnceCancel
 	runDone := s.runOnceDone
+	s.startNext = nil
 	s.mu.Unlock()
 
 	if loopCancel != nil {
@@ -1530,6 +1552,11 @@ func (s *Service) RunOnce(req RunOnceRequest) (RunOnceResult, error) {
 	s.runOnceRunning = true
 	s.runOnceCancel = cancelCause
 	s.runOnceDone = done
+	if req.Trigger == "worker" {
+		// A job the person paused goes on when they open the app, not because
+		// the phone woke a worker.
+		s.pausedResumePending = false
+	}
 	s.mu.Unlock()
 	// A running evaluation does not hold lifecycleMu so Stop can cancel it.
 	s.lifecycleMu.Unlock()
@@ -1576,11 +1603,19 @@ func (s *Service) finishRunOnce(done chan struct{}) {
 			s.retiredVaults = nil
 		}
 	}
+	next := s.startNext
+	s.startNext = nil
 	s.mu.Unlock()
 	for _, old := range retired {
 		old.Lock()
 	}
 	close(done)
+	if next != nil {
+		if _, err := s.Start(*next); err != nil {
+			s.logf("start after a single run: %v", err)
+			s.setLastError(err)
+		}
+	}
 }
 
 // SetVault loads and validates the vault with its 32-byte key under the vault
@@ -1642,6 +1677,28 @@ func (s *Service) SetVault(path string, key []byte) error {
 	}
 	s.wake()
 	return nil
+}
+
+// FollowEngineVault gives the service the vault the app has open, now and each
+// time the app opens another one. The service keeps its own handle, so locking
+// it never locks the app's vault. Without this an app's service has no vault and
+// runs nothing.
+func (s *Service) FollowEngineVault() {
+	engine.OnKeyVault(func(v *vault.Vault) {
+		if v == nil {
+			s.ClearVault()
+			return
+		}
+		key := v.KeyCopy()
+		if key == nil {
+			return
+		}
+		defer clear(key)
+		if err := s.SetVault(v.Path, key); err != nil {
+			s.setLastError(err)
+			s.logf("take the open vault: %v", err)
+		}
+	})
 }
 
 // ClearVault waits for a running backup/folder-sync/maintenance

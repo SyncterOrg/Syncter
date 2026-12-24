@@ -21,6 +21,8 @@ func filesEnv(t *testing.T) (home, dataDir string) {
 	t.Helper()
 	home = t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("LocalAppData", t.TempDir()) // the cache on Windows
 	dataDir = t.TempDir()
 	dbPath := filepath.Join(t.TempDir(), "app.sqlite")
 	if err := store.Create(dbPath, ""); err != nil {
