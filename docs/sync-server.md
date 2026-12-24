@@ -247,7 +247,9 @@ losing their keys.
   is recorded. The device wipes itself on its next request. The device that
   answered gets the one-time password change grant described above. It works while
   the handover is open and for 7 days after the keys were sent; after that it
-  answers 409 `handover_resolved`.
+  answers 409 `handover_resolved`. The device that holds an unused grant may ask
+  again and gets the same answer, so its app can open the page for the new password
+  once more.
 
 ## Security alerts
 

@@ -508,6 +508,33 @@ func TestStartOverPutsAnAuditReaderBackOnTheWaitingList(t *testing.T) {
 	}
 }
 
+// The person may leave the page for the new password: until the 15 minutes are over, or the
+// password is set, the same answer opens it again.
+func TestWasntMeCanBeAskedAgainForTheNewPassword(t *testing.T) {
+	h := newHandoverTestAccount(t, "again-not-me@example.com")
+	h.signInTablet(t)
+	handoverID := h.listHandovers(t, h.phoneToken)[0]["id"].(string)
+	accountTestExpectStatus(t, h.notMe(t, h.phoneToken, handoverID), http.StatusOK)
+	cancelled := func() (n int64) {
+		h.s.db.Model(&AccountAlert{}).Where("kind = ?", alertRecoveryCancelled).Count(&n)
+		return n
+	}
+	first := cancelled()
+
+	accountTestExpectStatus(t, h.notMe(t, h.phoneToken, handoverID), http.StatusOK)
+	if got := cancelled(); got != first {
+		t.Fatalf("alerts after the second answer = %d, want %d", got, first)
+	}
+	// Another device did not answer, so it may not set a password.
+	accountTestExpectStatus(t, h.notMe(t, h.laptopToken, handoverID), http.StatusConflict)
+
+	if err := h.s.db.Model(&PasswordChangeGrant{}).Where("device_id = ?", h.phoneID).
+		Update("expires_at", time.Now().Add(-time.Second)).Error; err != nil {
+		t.Fatal(err)
+	}
+	accountTestExpectStatus(t, h.notMe(t, h.phoneToken, handoverID), http.StatusConflict)
+}
+
 // "This wasn't me" stays open for a week after a finished handover.
 func TestWasntMeEndsAWeekAfterTheHandover(t *testing.T) {
 	h := newHandoverTestAccount(t, "late-not-me@example.com")
