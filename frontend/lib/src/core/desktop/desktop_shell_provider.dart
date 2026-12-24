@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../features/activity/application/activity_jobs.dart';
 import '../../features/app_lock/application/app_lock_controller.dart';
 import '../../features/backup/application/backup_queue_controller.dart';
+import '../../features/dashboard/application/backup_health.dart';
 import '../../features/dashboard/application/repository_browser_controller.dart';
 import '../../features/files/application/transfer_activity.dart';
 import '../database/app_database.dart';
@@ -71,6 +72,12 @@ DesktopShell desktopShell(Ref ref) {
     final repositories = next.asData?.value;
     if (repositories != null) shell.setHasBackups(repositories.isNotEmpty);
   }, fireImmediately: true);
+  if (desktop) {
+    ref.listen(failingBackupsProvider, (_, next) {
+      final names = next.asData?.value;
+      if (names != null) shell.setFailing(names);
+    }, fireImmediately: true);
+  }
   return shell;
 }
 

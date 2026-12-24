@@ -223,6 +223,30 @@ func TestReadSysfs(t *testing.T) {
 		}
 	})
 
+	t.Run("the battery of a mouse does not count", func(t *testing.T) {
+		dir := t.TempDir()
+		writeSysfsFile(t, filepath.Join(dir, "hidpp_battery_0", "type"), "Battery\n")
+		writeSysfsFile(t, filepath.Join(dir, "hidpp_battery_0", "scope"), "Device\n")
+		writeSysfsFile(t, filepath.Join(dir, "hidpp_battery_0", "capacity"), "10\n")
+		writeSysfsFile(t, filepath.Join(dir, "hidpp_battery_0", "status"), "Discharging\n")
+
+		got, err := readSysfs(dir)
+		if err != nil {
+			t.Fatalf("readSysfs: %v", err)
+		}
+		if got != (Power{}) {
+			t.Errorf("desktop with an empty mouse = %+v, want no battery", got)
+		}
+
+		writeSysfsFile(t, filepath.Join(dir, "BAT0", "type"), "Battery\n")
+		writeSysfsFile(t, filepath.Join(dir, "BAT0", "scope"), "System\n")
+		writeSysfsFile(t, filepath.Join(dir, "BAT0", "capacity"), "70\n")
+		writeSysfsFile(t, filepath.Join(dir, "BAT0", "status"), "Discharging\n")
+		if got, err = readSysfs(dir); err != nil || got != (Power{HasBattery: true, Percent: 70}) {
+			t.Errorf("laptop with an empty mouse = %+v %v, want its own 70%%", got, err)
+		}
+	})
+
 	t.Run("missing directory", func(t *testing.T) {
 		got, err := readSysfs(filepath.Join(t.TempDir(), "absent"))
 		if err != nil {

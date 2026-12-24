@@ -153,11 +153,12 @@ func (p *accountTestOIDCProvider) handle(w http.ResponseWriter, r *http.Request)
 type accountTestGitHubProvider struct {
 	server        *httptest.Server
 	verifiedEmail bool
+	userID        int64
 }
 
 func newAccountTestGitHubProvider(t *testing.T) *accountTestGitHubProvider {
 	t.Helper()
-	provider := &accountTestGitHubProvider{verifiedEmail: true}
+	provider := &accountTestGitHubProvider{verifiedEmail: true, userID: 12345}
 	provider.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/login/oauth/access_token":
@@ -181,7 +182,7 @@ func newAccountTestGitHubProvider(t *testing.T) *accountTestGitHubProvider {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
-			accountTestWriteJSON(w, http.StatusOK, map[string]any{"id": 12345, "login": "octocat"})
+			accountTestWriteJSON(w, http.StatusOK, map[string]any{"id": provider.userID, "login": "octocat"})
 		case "/user/emails":
 			if r.Header.Get("Authorization") != "Bearer github-access-token" {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -508,6 +509,20 @@ func TestSocialGitHubSignsUpAndSignsInAgain(t *testing.T) {
 	accountTestExpectStatus(t, again, http.StatusOK)
 	if accountTestMap(t, again)["session"].(map[string]any)["userId"] != userID {
 		t.Fatal("GitHub sign-in made a second account")
+	}
+}
+
+// A login name can be given up and taken by somebody else, so it never stands in for the ID.
+func TestSocialGitHubWithoutAnIDIsRefused(t *testing.T) {
+	ts := newAccountTestServer(t)
+	fake := newAccountTestGitHubProvider(t)
+	fake.userID = 0
+	socialTestUseGitHub(t, fake)
+
+	state, _ := socialStartForTest(t, ts, "github")
+	socialExpectCallback(t, ts, "github", url.Values{"code": {"test-code"}, "state": {state}}, "provider_error")
+	if n := socialCountAccounts(t, ts, "octo@example.com"); n != 0 {
+		t.Fatalf("accounts = %d, want none", n)
 	}
 }
 

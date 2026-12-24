@@ -16,6 +16,14 @@ var (
 	errStartOverNoBundle = errors.New("no key bundle to start over from")
 )
 
+const (
+	// startOversPerDay keeps the previous bundles, which are never removed, from
+	// filling the database.
+	startOversPerDay = 5
+	// maxStartOverCopies is far above one copy for each kind and passkey.
+	maxStartOverCopies = 100
+)
+
 // archivedKeyCopy is one key copy kept in a KeyBundleArchive.
 type archivedKeyCopy struct {
 	Kind       string `json:"kind"`
@@ -126,6 +134,10 @@ func (s *SyncServer) handleStartOver(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(req.Copies) > maxStartOverCopies {
+		accountWriteError(w, http.StatusBadRequest, "copies_invalid", "Too many key copies")
+		return
+	}
 	copies := []KeyCopy{{Kind: keyCopyRecovery, WrappedKey: recoveryWrapped}}
 	ownDeviceCopy := false
 	for _, copyRequest := range req.Copies {
@@ -148,6 +160,18 @@ func (s *SyncServer) handleStartOver(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ownDeviceCopy {
 		accountWriteError(w, http.StatusBadRequest, "device_copy_required", "Send a device copy for this device")
+		return
+	}
+
+	// Checked before the code, so a refused request does not spend it.
+	var today int64
+	if err := s.db.Model(&KeyBundleArchive{}).Where("user_id = ? AND archived_at > ?", user.ID, time.Now().Add(-24*time.Hour)).
+		Count(&today).Error; err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "bundle_read_failed", "Failed to read previous keys")
+		return
+	}
+	if today >= startOversPerDay {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "You started over too many times today. Try again tomorrow.")
 		return
 	}
 
@@ -309,6 +333,10 @@ func archiveKeyBundle(tx *gorm.DB, userID string, bundle KeyBundle) error {
 // handleListPreviousKeys returns the bundles kept by Start over, newest first, with
 // their copies. A previous copy such as the recovery copy opens its bundle.
 func (s *SyncServer) handleListPreviousKeys(w http.ResponseWriter, r *http.Request) {
+	if !s.accountCheckRateLimit("previous-keys:ip:"+accountRateKey(r), 10, time.Minute) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
+		return
+	}
 	user, ok := s.keysAccount(w, r)
 	if !ok {
 		return

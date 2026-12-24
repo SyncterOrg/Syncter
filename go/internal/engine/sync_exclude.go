@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	stdmutex "sync"
 
@@ -338,7 +340,9 @@ func prewalkLocalSyncTree(
 		result.files = map[string]int64{}
 		result.mtimes = map[string]int64{}
 	}
-	rootInfo, err := os.Lstat(root)
+	// The folder the person chose may itself be a link, which rclone follows. Links inside
+	// it are left out.
+	rootInfo, err := os.Stat(root)
 	if err != nil {
 		if allowMissing && os.IsNotExist(err) {
 			return result, nil
@@ -415,6 +419,9 @@ func prewalkLocalSyncTree(
 				if baseFilter != nil && !baseFilter.IncludeRemote(childRel) {
 					continue
 				}
+				if real, ok := cloudPlaceholder(name); ok && !matcher.Excluded(path.Join(rel, real), false) {
+					return fmt.Errorf("%q is only in iCloud: download the folder first, then sync again", real)
+				}
 				if probe != nil {
 					if reason := probe(childAbs, childRel); reason != "" {
 						result.exclusions = append(result.exclusions, syncExclusion{rel: childRel, isDir: false})
@@ -444,6 +451,20 @@ func prewalkLocalSyncTree(
 		return result, err
 	}
 	return result, nil
+}
+
+// cloudPlaceholder returns the name of the file that name stands for. Up to iOS 16
+// and macOS 13, a file that is only in iCloud is ".name.icloud" on the device: to a
+// sync the file itself looks deleted.
+func cloudPlaceholder(name string) (real string, ok bool) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "ios" {
+		return "", false
+	}
+	real, ok = strings.CutSuffix(name, ".icloud")
+	if !ok || len(real) < 2 || real[0] != '.' {
+		return "", false
+	}
+	return real[1:], true
 }
 
 // prewalkRemoteSyncTree is the remote-endpoint counterpart, listing through

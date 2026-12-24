@@ -515,6 +515,27 @@ void main() {
       expect(_lockState(tester).locked, isTrue);
     });
 
+    testWidgets('a clock that was set back meanwhile locks', (tester) async {
+      final store = _MemoryLockStore()
+        ..mode = AppLockMode.pin
+        ..autoLock = AppLockAutoLock.fiveMinutes
+        ..secret = '123456';
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await _pump(
+        tester,
+        home: app(focus),
+        store: store,
+        account: _FakeAccount(signedIn: true),
+      );
+      final controller = _controller(tester);
+      await controller.unlockWithSecret('123456');
+      final start = DateTime(2026, 12, 22, 9);
+      controller.onPaused(start);
+      controller.onResumed(start.subtract(const Duration(days: 1)));
+      expect(_lockState(tester).locked, isTrue);
+    });
+
     testWidgets('a lock without a vault behind it goes away', (tester) async {
       final focus = FocusNode();
       addTearDown(focus.dispose);

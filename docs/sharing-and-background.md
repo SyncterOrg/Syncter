@@ -55,9 +55,9 @@ revoked_at.
 ### Constraint
 
 Folder sync encrypts destinations with rclone crypt keys stored in the vault.
-A background worker cannot read the user's unlocked vault, so it cannot decrypt
-a destination on its own. This is why the background key exists: a copy of the
-key Syncter needs, kept in the platform's secure storage, on by default.
+A background worker starts with a closed vault. It opens the vault with the device
+key, which the platform's secure storage keeps. On an iPhone that key is readable
+from the first unlock after a restart, so a locked phone can back up.
 
 ### What was decided
 
@@ -72,25 +72,26 @@ key Syncter needs, kept in the platform's secure storage, on by default.
   **Quit Syncter** stops everything and asks first while any job runs, with
   the job's name. Windows and Linux get system notifications from an
   existing library.
-- **Phones** take the short-run path: short background runs always, a
-  longer run on Android only after **Allow background use**, with a progress
-  notification, and on iOS 26 a backup the user started continues after
-  they leave the app. iPhone files that live only in iCloud are downloaded first
-  and a failed download is listed as skipped. Notification permission is
-  asked after the first finished backup and again before the first long
-  background run.
-- **The background key** is on for everyone with no opt-in; turning it off
-  lets the running backup finish, then wipes the key.
+- **Phones** run the same scheduler while the app is open. While it is closed, the
+  phone wakes a worker (`background_worker.dart`): on Android at most every 15
+  minutes with a network, for up to nine minutes; on an iPhone as a processing task
+  when iOS finds the phone idle. The worker opens the folders and the vault, tells
+  the engine about the battery, the network and the file permission, and does what
+  is due. Work that is cut off goes on at the next run. iPhone files that live only
+  in iCloud are downloaded first. A scheduled backup that failed is named in a
+  notification, at most once a day.
+- **Not built:** a foreground service on Android for long runs, and on iOS 26 a
+  backup that continues after the user leaves the app.
+- **The device key** needs no opt-in. Signing out of the account removes it.
   On Linux, Syncter never uses the system keyring: every value it would keep in
-  secure storage (the background key, the sharing identity, the app lock) lives
+  secure storage (the device key, the sharing identity, the app lock) lives
   in a private 0600 file in Syncter's data folder,
-  written atomically and never logged. There is no notice; the Background sync
-  key row reads "Kept in a private file on this device."
+  written atomically and never logged.
 
 ### Where this is written for users
 
 [Backups while Syncter is closed](https://syncter.com/docs/consumer/background-backups/) in the
-consumer docs, and the background key section of
+consumer docs, and the device key section of
 [Security &amp; privacy](https://syncter.com/security/).
 
 ## VSS

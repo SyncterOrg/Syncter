@@ -44,6 +44,45 @@ class DeviceConditions {
     return null;
   }
 
+  /// What the engine needs to know about a phone. Anything that cannot be read
+  /// counts as a value that blocks nothing.
+  Future<({int batteryPercent, bool charging, String network})> read() async {
+    var percent = 100;
+    var charging = true;
+    try {
+      final state = await _battery.batteryState;
+      if (state == BatteryState.discharging) {
+        charging = false;
+        percent = (await _battery.batteryLevel).clamp(0, 100);
+      }
+    } on Object {
+      percent = 100;
+      charging = true;
+    }
+    var network = 'wifi';
+    try {
+      final results = await _connectivity.checkConnectivity();
+      if (results.contains(ConnectivityResult.wifi)) {
+        network = 'wifi';
+      } else if (results.contains(ConnectivityResult.ethernet)) {
+        network = 'ethernet';
+      } else if (results.contains(ConnectivityResult.mobile)) {
+        network = 'cellular';
+      } else if (results.every((r) => r == ConnectivityResult.none)) {
+        network = 'offline';
+      }
+    } on Object {
+      network = 'wifi';
+    }
+    return (batteryPercent: percent, charging: charging, network: network);
+  }
+
+  /// Fire when the charger or the network changed.
+  List<Stream<Object?>> get changes => [
+    _battery.onBatteryStateChanged,
+    _connectivity.onConnectivityChanged,
+  ];
+
   Future<String?> _batteryBlockedReason() async {
     try {
       final state = await _battery.batteryState;

@@ -207,7 +207,7 @@ func (fs *fileSystem) OpenFile(ctx context.Context, name string, flag int, _ os.
 	if resolved.node == nil {
 		return nil, os.ErrNotExist
 	}
-	return newFileReader(fs.ctx, fs.repo, resolved.node), nil
+	return newFileReader(fs.ctx, fs.repo, resolved.node)
 }
 
 func (fs *fileSystem) readDir(name string) ([]os.FileInfo, error) {
@@ -332,18 +332,27 @@ type fileReader struct {
 	cacheData  []byte
 }
 
-func newFileReader(ctx context.Context, repo *client_adapter.Repository, node *client_adapter.Node) *fileReader {
+// newFileReader fails when a piece of the file is not in the repository: without the
+// piece everything after it would move forward and read as another file's bytes.
+func newFileReader(ctx context.Context, repo *client_adapter.Repository, node *client_adapter.Node) (*fileReader, error) {
 	reader := &fileReader{ctx: ctx, repo: repo, node: node, cacheChunk: -1}
-	var start int64
-	for _, id := range node.Content {
-		size, found := repo.LookupBlobSize(client_adapter.BlobHandle{ID: id, Type: client_adapter.DataBlob})
-		if !found {
-			continue
+	err := resticops.WithIndexReload(ctx, repo, func() error {
+		reader.chunks = make([]chunk, 0, len(node.Content))
+		var start int64
+		for _, id := range node.Content {
+			size, found := repo.LookupBlobSize(client_adapter.BlobHandle{ID: id, Type: client_adapter.DataBlob})
+			if !found {
+				return fmt.Errorf("load blob %s: not found in repository", id)
+			}
+			reader.chunks = append(reader.chunks, chunk{id: id, start: start, size: int64(size)})
+			start += int64(size)
 		}
-		reader.chunks = append(reader.chunks, chunk{id: id, start: start, size: int64(size)})
-		start += int64(size)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return reader
+	return reader, nil
 }
 
 func (f *fileReader) Close() error { return nil }
@@ -409,6 +418,6 @@ func (f *fileReader) Read(p []byte) (int, error) {
 
 // OpenNode returns the content of a file node of a snapshot tree. The reader
 // seeks, so ranged reads work.
-func OpenNode(ctx context.Context, repo *client_adapter.Repository, node *client_adapter.Node) io.ReadSeekCloser {
+func OpenNode(ctx context.Context, repo *client_adapter.Repository, node *client_adapter.Node) (io.ReadSeekCloser, error) {
 	return newFileReader(ctx, repo, node)
 }

@@ -81,7 +81,7 @@ String? sourceOverlapProblem(
   required String backupType,
 }) {
   if (backupType != 'local' || backupPath.trim().isEmpty) return null;
-  final a = p.normalize(source.trim());
+  final a = p.normalize(source);
   final b = p.normalize(backupPath.trim());
   if (p.equals(a, b) || p.isWithin(a, b)) {
     return 'This folder holds the backup itself. Choose a folder that '

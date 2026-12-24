@@ -205,7 +205,7 @@ final class ContinueTransfersProvider
   }
 }
 
-String _$continueTransfersHash() => r'efb612b156a4688c957cf6d9a9ee5c6db93072d0';
+String _$continueTransfersHash() => r'a935bc40bad7fc91552f390378f5a6c36c16c409';
 
 @ProviderFor(pinsService)
 final pinsServiceProvider = PinsServiceProvider._();

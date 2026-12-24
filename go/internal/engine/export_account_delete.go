@@ -125,6 +125,7 @@ func AccountDelete(inputJSON string) (out string) {
 	if err := svc.DeleteAccount(); err != nil {
 		return accountFail(err)
 	}
+	closeBackupsOfAccount()
 	return accountOK(map[string]any{"deleted": true, "deletedIds": deletedIDs(targets)})
 }
 

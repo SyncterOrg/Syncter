@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
@@ -86,6 +89,20 @@ class _Quiet implements LocalNotificationService, ActivityLedgerService {
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
 }
 
+/// Fails the first progress notification with an error nobody expected.
+class _FailsOnce extends _Quiet {
+  bool failed = false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName == #showProgress && !failed) {
+      failed = true;
+      return Future<void>.error(StateError('unexpected'));
+    }
+    return Future<void>.value();
+  }
+}
+
 class _Repositories implements RepositoryConfigService {
 
   @override
@@ -111,6 +128,7 @@ void main() {
   late Duration previousRetryInterval;
   late bool slotBusy;
   late String? busyOwnerJobId;
+  late LocalNotificationService notifications;
 
   setUp(() {
     previousRetryInterval = backupSlotRetryInterval;
@@ -157,6 +175,7 @@ void main() {
         return schedulerOk({'cancelled': true});
       });
     final quiet = _Quiet();
+    notifications = quiet;
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
@@ -164,7 +183,7 @@ void main() {
         schedulerTransportProvider.overrideWithValue(
           SchedulerTransport(schedulerFfi),
         ),
-        localNotificationServiceProvider.overrideWithValue(quiet),
+        localNotificationServiceProvider.overrideWith((_) => notifications),
         activityLedgerServiceProvider.overrideWithValue(quiet),
         repositoryConfigServiceProvider.overrideWithValue(_Repositories()),
       ],
@@ -188,6 +207,56 @@ void main() {
     sources: ['/Users/me/Documents'],
     backupId: 'pw',
   );
+
+  test('a system that refuses notifications does not stop backups', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('dexterous.com/flutter/local_notifications');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var refused = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'show') return true;
+      refused++;
+      throw PlatformException(code: 'invalid_icon');
+    });
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    MacOSFlutterLocalNotificationsPlugin.registerWith();
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    notifications = LocalNotificationService();
+    repo.onBackup = (_) async => {'snapshot_id': '', 'tree_by_path': {}};
+
+    final first = await controller().enqueue(request, repository: _repo);
+    await _until(() => job(first).isTerminal);
+    expect(job(first).status, BackupQueueJobStatus.succeeded);
+    final second = await controller().enqueue(
+      const BackupRequest(sources: ['/Users/me/Pictures'], backupId: 'pw'),
+      repository: _repo,
+    );
+    await _until(() => job(second).isTerminal);
+    expect(job(second).status, BackupQueueJobStatus.succeeded);
+    expect(refused, greaterThan(0));
+  });
+
+  test('an unexpected error in one backup leaves the queue usable', () async {
+    final failing = _FailsOnce();
+    notifications = failing;
+    repo.onBackup = (_) async => {'snapshot_id': '', 'tree_by_path': {}};
+    final errors = <Object>[];
+    late String second;
+    await runZonedGuarded(() async {
+      await controller().enqueue(request, repository: _repo);
+      await _until(() => failing.failed && errors.isNotEmpty);
+      second = await controller().enqueue(
+        const BackupRequest(sources: ['/Users/me/Pictures'], backupId: 'pw'),
+        repository: _repo,
+      );
+      await _until(() => job(second).isTerminal);
+    }, (error, _) => errors.add(error));
+    expect(job(second).status, BackupQueueJobStatus.succeeded);
+  });
 
   test('acquires before the engine call, passes job_id, releases on success', () async {
     repo.onBackup = (_) async => {'snapshot_id': '', 'tree_by_path': {}};

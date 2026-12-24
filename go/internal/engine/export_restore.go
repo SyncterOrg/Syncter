@@ -70,7 +70,7 @@ func validateRestoreRequest(req restoreRequest) error {
 		if !req.ConfirmDelete {
 			return &restoreValidationError{"CONFIRM_DELETE_REQUIRED", "delete requires confirm_delete"}
 		}
-		cleaned := filepath.Clean(strings.TrimSpace(req.Destination))
+		cleaned := filepath.Clean(req.Destination)
 		// A Windows drive (C:\) or share (\\server\share) is a root too.
 		root := filepath.VolumeName(cleaned) + string(filepath.Separator)
 		if cleaned == "." || cleaned == "" || cleaned == root || cleaned == filepath.VolumeName(cleaned) {
@@ -94,7 +94,7 @@ func restoreValidationCode(err error) string {
 
 func runRestore(req restoreRequest) (out string) {
 	sID := strings.TrimSpace(req.SnapshotID)
-	dst := strings.TrimSpace(req.Destination)
+	dst := req.Destination // a name may end in a space
 	pwd := req.Password
 	ctx, done := operation(opcancel.Restore)
 	defer func() { out = done(out) }()
@@ -158,7 +158,7 @@ func runRestore(req restoreRequest) (out string) {
 	if len(req.IncludePaths) > 0 {
 		paths := make([]string, 0, len(req.IncludePaths))
 		for _, p := range req.IncludePaths {
-			if p = strings.TrimSpace(p); p != "" {
+			if strings.TrimSpace(p) != "" {
 				paths = append(paths, p)
 			}
 		}

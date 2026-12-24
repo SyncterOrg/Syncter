@@ -17,7 +17,7 @@ import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
 
 /// Lets a test decide when automatic maintenance is blocked.
-class _AllowConditions implements DeviceConditions {
+class _AllowConditions extends DeviceConditions {
   String? reason;
 
   @override

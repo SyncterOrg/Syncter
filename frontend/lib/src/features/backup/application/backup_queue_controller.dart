@@ -585,28 +585,32 @@ class BackupQueueController extends Notifier<BackupQueueState> {
   }
 
   Future<void> _processQueue() async {
-    while (true) {
-      if (!ref.mounted) return;
-      final now = DateTime.now();
-      BackupQueueJob? nextJob;
-      for (final job in state.jobs) {
-        if (job.isQueued ||
-            (job.status == BackupQueueJobStatus.waitingToRetry &&
-                !job.retryAt!.isAfter(now))) {
-          nextJob = job;
-          break;
+    try {
+      while (true) {
+        if (!ref.mounted) return;
+        final now = DateTime.now();
+        BackupQueueJob? nextJob;
+        for (final job in state.jobs) {
+          if (job.isQueued ||
+              (job.status == BackupQueueJobStatus.waitingToRetry &&
+                  !job.retryAt!.isAfter(now))) {
+            nextJob = job;
+            break;
+          }
         }
+
+        if (nextJob == null) break;
+        // Only a queued job may take the backup slot. A due retry left as it is
+        // would be picked again at once, forever.
+        _updateJob(nextJob.id, status: BackupQueueJobStatus.queued);
+        await _runJob(nextJob.id);
       }
-
-      if (nextJob == null) break;
-      // Only a queued job may take the backup slot. A due retry left as it is
-      // would be picked again at once, forever.
-      _updateJob(nextJob.id, status: BackupQueueJobStatus.queued);
-      await _runJob(nextJob.id);
+    } finally {
+      // Also after an error nobody expected: left set, no backup would start
+      // again until the app restarts.
+      _processing = false;
+      if (ref.mounted) _scheduleRetryWakeup();
     }
-
-    _processing = false;
-    if (ref.mounted) _scheduleRetryWakeup();
   }
 
   /// One timer for the earliest waiting retry; no polling.

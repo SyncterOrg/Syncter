@@ -102,8 +102,7 @@ func (s *SkippedList) Add(path, reason string) {
 	if s == nil {
 		return
 	}
-	path = strings.TrimSpace(path)
-	if path == "" {
+	if strings.TrimSpace(path) == "" {
 		return
 	}
 	if reason == "" {
@@ -476,8 +475,7 @@ func DescribeUnreadable(issues []SourceIssue) string {
 // ProbeLocalReadable checks a local path with the OS directly, avoiding
 // backends that turn permission errors into empty listings.
 func ProbeLocalReadable(path string) *SourceIssue {
-	path = strings.TrimSpace(path)
-	if path == "" {
+	if strings.TrimSpace(path) == "" {
 		return &SourceIssue{Path: path, Reason: SourceReasonMissing}
 	}
 	info, err := os.Lstat(path)
@@ -508,12 +506,11 @@ func ProbeLocalReadable(path string) *SourceIssue {
 // creating and removing a temporary probe file. A missing destination probes
 // its nearest existing parent.
 func ProbeLocalWritable(path string) error {
-	path = strings.TrimSpace(path)
-	if path == "" {
+	if strings.TrimSpace(path) == "" {
 		return os.ErrInvalid
 	}
 	dir := filepath.Clean(path)
-	info, err := os.Lstat(dir)
+	info, err := os.Stat(dir)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			return err
@@ -526,7 +523,7 @@ func ProbeLocalWritable(path string) error {
 				break
 			}
 			dir = parent
-			info, err = os.Lstat(dir)
+			info, err = os.Stat(dir)
 			if err == nil {
 				break
 			}

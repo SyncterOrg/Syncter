@@ -23,6 +23,7 @@ type targetView struct {
 	sources  locations.Sources
 	folders  map[string]*targetFolder // by path in the Location
 	blocked  map[string]bool          // folders below the item, by where they are placed, that take nothing
+	other    map[string]bool          // target folders that are not the folder their files come from
 	anyCase  bool                     // the storage ignores letter case
 	caseRead bool
 }
@@ -34,7 +35,7 @@ type targetFolder struct {
 }
 
 func newTargetView(sources locations.Sources) *targetView {
-	return &targetView{sources: sources, folders: map[string]*targetFolder{}, blocked: map[string]bool{}}
+	return &targetView{sources: sources, folders: map[string]*targetFolder{}, blocked: map[string]bool{}, other: map[string]bool{}}
 }
 
 func (v *targetView) key(name string) string {
@@ -119,6 +120,16 @@ func (v *targetView) add(to locations.Resolved, isDir bool) {
 	if isDir {
 		v.folders[to.ID.Rel] = &targetFolder{names: map[string]bool{}, listed: time.Now()}
 	}
+}
+
+// checkOtherFolder is locations.CheckOtherFolder, asked once for each target folder.
+func (v *targetView) checkOtherFolder(ctx context.Context, from, to locations.Resolved) error {
+	if v.other[to.ID.Rel] {
+		return nil
+	}
+	err := locations.CheckOtherFolder(ctx, from, to)
+	v.other[to.ID.Rel] = err == nil
+	return err
 }
 
 // guardMerge refuses to copy into the folder to, which was there already, when

@@ -13,6 +13,7 @@ import 'src/core/observers/riverpod_observer.dart';
 import 'src/core/vault/vault_providers.dart';
 import 'src/features/folder_sync/application/folder_sync_stop_watcher.dart';
 import 'src/features/folder_sync/presentation/folder_sync_pair_detail_screen.dart';
+import 'src/features/sync/application/background_worker.dart';
 
 /// Whether the app is running on a native desktop platform.
 ///
@@ -69,6 +70,7 @@ Future<void> main([List<String> args = const <String>[]]) async {
     observers: [if (kDebugMode) SyncterRiverpodObserver()],
   );
   await container.read(schedulerLifecycleProvider).initialize();
+  await initializeBackgroundWork();
   // Tray, login item and close behaviour. Native platforms only.
   if (!await startDesktopShell(container, args)) {
     // Without the tray nothing else could bring a hidden window up.

@@ -179,6 +179,9 @@ func readSysfs(dir string) (Power, error) {
 		if err != nil {
 			continue // an entry without a readable type is not classifiable
 		}
+		if scope, err := readTrimmedFile(filepath.Join(base, "scope")); err == nil && scope == "Device" {
+			continue // the battery of a mouse, keyboard or headset
+		}
 		switch kind {
 		case "Battery":
 			if !power.HasBattery {

@@ -8,6 +8,7 @@ import '../../app_lock/application/app_lock_controller.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../files/application/files_providers.dart';
 import '../../files/data/locations_service.dart';
+import '../../settings/application/webdav_server_provider.dart';
 import '../data/engine_account.dart';
 import 'account_status_provider.dart';
 import 'workspace_providers.dart';
@@ -50,6 +51,8 @@ class AccountSignOut extends _$AccountSignOut {
     state = true;
     try {
       await ref.read(engineAccountProvider).signOutThisDevice();
+      // The engine stopped the server; this drops its address from the app.
+      ref.read(webDavServerProvider.notifier).stop().ignore();
       try {
         await ref.read(activeSpaceProvider.notifier).select('');
       } on Object catch (error) {

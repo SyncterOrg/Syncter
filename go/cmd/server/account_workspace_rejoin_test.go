@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func (s *accountTestServer) inviteLinkForTest(t *testing.T, actor workspaceTestUser, workspaceID, role string) string {
@@ -215,5 +216,23 @@ func TestNamesWithControlCharactersAreRefused(t *testing.T) {
 	for _, name := range []string{"Hi\r\nContent-Type: text/html\r\n\r\nPay now", "tab\there", "\u0000"} {
 		accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/workspaces", map[string]any{"name": name}, owner.token), http.StatusBadRequest)
 		accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPatch, "/api/v1/workspaces/"+id, map[string]any{"name": name}, owner.token), http.StatusBadRequest)
+	}
+}
+
+// The member entry of an email invite that ended keeps its role. A link gives its own.
+func TestLinkDoesNotBringBackTheRoleOfAnExpiredInvite(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "expired-owner@example.com")
+	bob := s.workspaceTestUser(t, "expired-bob@example.com")
+	id := s.createWorkspaceForTest(t, owner, "Expired")
+	s.inviteByEmailForTest(t, owner, id, bob.email, workspaceRoleAdmin)
+	if err := s.db.Model(&WorkspaceInvite{}).Where("workspace_id = ?", id).Update("expires_at", time.Now().Add(-time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	link := s.inviteLinkForTest(t, owner, id, workspaceRoleMember)
+	accountTestExpectStatus(t, s.acceptInviteForTest(t, bob, link), http.StatusOK)
+	if role := s.workspaceForTest(t, bob, id)["role"]; role != workspaceRoleMember {
+		t.Fatalf("role after a Member link = %v", role)
 	}
 }

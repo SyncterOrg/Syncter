@@ -19,6 +19,7 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../activity/application/job_results.dart';
 import '../../app_lock/application/app_lock_controller.dart';
 import '../../files/application/files_providers.dart';
+import '../../settings/application/webdav_server_provider.dart';
 import '../application/account_sign_out.dart';
 import '../application/backup_list_cleaner.dart';
 import '../data/engine_account.dart';
@@ -169,6 +170,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
     // The person may go back while this runs; the list is cleaned all the same.
     final cleaner = ref.read(backupListCleanerProvider);
     final files = ref.read(locationsServiceProvider);
+    final webDav = ref.read(webDavServerProvider.notifier);
     final navigator = Navigator.of(context);
     final results = ref.read(jobResultsProvider.notifier);
     final lock = ref.read(appLockControllerProvider.notifier);
@@ -179,6 +181,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
       _stopProgressPolling();
       await _forget(cleaner, deleted);
       unawaited(forgetFilesOfAccount(files));
+      webDav.stop().ignore();
       unawaited(turnOffLockOfAccount(lock));
       if (navigator.mounted) await completeAccountFlow(ref, navigator);
     } on BackupsNotDeletedException catch (error) {

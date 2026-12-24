@@ -412,7 +412,11 @@ void main() {
       'its Cancel drops only that cleanup', (tester) async {
     final maintenance = _FakeMaintenance();
     final container = ProviderContainer(
-      overrides: [maintenanceRunnerProvider.overrideWithValue(maintenance)],
+      overrides: [
+        maintenanceRunnerProvider.overrideWithValue(maintenance),
+        // The browser's way. Elsewhere the engine's scheduler answers.
+        waitingCleanupsFromSchedulerProvider.overrideWithValue(false),
+      ],
     );
     addTearDown(container.dispose);
     const repository = RepositoryConfig(

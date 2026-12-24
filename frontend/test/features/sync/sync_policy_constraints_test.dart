@@ -9,7 +9,7 @@ import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
 import 'package:syncter/src/features/sync/presentation/sync_policy_screen.dart';
 
-class _FixedConditions implements DeviceConditions {
+class _FixedConditions extends DeviceConditions {
   _FixedConditions(this.reason);
 
   final String? reason;

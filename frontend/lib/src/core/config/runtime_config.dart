@@ -1,9 +1,10 @@
 abstract final class RuntimeConfig {
-  /// Compile-time override used by packaged variants and target-backed tests.
-  /// The production default is unchanged when no dart-define is supplied.
+  /// The server for a device that names no other one: the hosted server, unless
+  /// a build says otherwise. Pass `--dart-define=SYNC_SERVER_URL=...` to develop
+  /// against a server of your own.
   static const syncServerUrl = String.fromEnvironment(
     'SYNC_SERVER_URL',
-    defaultValue: 'http://localhost:8080',
+    defaultValue: 'https://api.syncter.com',
   );
 
   static const googleDriveApiBase = String.fromEnvironment(

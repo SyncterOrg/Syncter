@@ -48,6 +48,15 @@ void main() {
     await database.close();
   });
 
+  test('the times of a pair keep their zone for other devices', () {
+    final instant = DateTime.fromMillisecondsSinceEpoch(1798096800000);
+    final json = _pair().copyWith(createdAt: instant, updatedAt: instant).toJson();
+    for (final field in ['createdAt', 'updatedAt']) {
+      expect(json[field], endsWith('Z'));
+    }
+    expect(SyncPair.fromJson(json).updatedAt.isAtSameMomentAs(instant), isTrue);
+  });
+
   test('save/get round-trips endpoints, filters and every field', () async {
     final pair = _pair(
       id: 'pair-1',

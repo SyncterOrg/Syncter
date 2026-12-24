@@ -5,7 +5,6 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/locations_bridge.dart';
 import '../../../core/ffi/scheduler_transport.dart';
-import '../../../core/platform_detection.dart';
 import '../data/file_actions_service.dart';
 import '../data/files_preferences_store.dart';
 import '../data/locations_service.dart';
@@ -33,10 +32,7 @@ TransfersService transfersService(Ref ref) => TransfersService(invokeLocations);
 Future<void> Function() continueTransfers(Ref ref) => () async {
   if (kIsWeb) return;
   try {
-    if (isDesktopPlatform() &&
-        !ref.read(schedulerTransportProvider).state().leaseHeld) {
-      return;
-    }
+    if (!ref.read(schedulerTransportProvider).state().leaseHeld) return;
     await ref.read(transfersServiceProvider).start();
   } on Object catch (error) {
     debugPrint('[Transfers] not started: ${error.runtimeType}');

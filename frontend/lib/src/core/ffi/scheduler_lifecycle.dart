@@ -11,8 +11,8 @@ import 'scheduler_transport.dart';
 
 part 'scheduler_lifecycle.g.dart';
 
-/// Owns the app-side Go scheduler service: starts it on desktop and stops it
-/// on quit. The scheduler opens the vault with the device key itself.
+/// Owns the app-side Go scheduler service: starts it with the app and stops it
+/// on quit. The scheduler gets the vault from the engine when the app opens it.
 class SchedulerLifecycle {
   SchedulerLifecycle({
     required SchedulerTransport transport,
@@ -46,15 +46,25 @@ class SchedulerLifecycle {
   Future<void> _initialize() async {
     try {
       final paths = await _resolvePaths();
-      if (_isDesktop) {
-        // The Go service opens the shared SQLite file and refuses to start
-        // before it exists, so let the app create it first.
-        await _ensureReady?.call();
-        final result = _transport.start(paths);
-        debugPrint(
-          '[SchedulerLifecycle] started: ${result.status} lease ${result.lease}',
+      // The Go service opens the shared SQLite file and refuses to start
+      // before it exists, so let the app create it first.
+      await _ensureReady?.call();
+      if (!_isDesktop) {
+        // On a phone no work may start before the app knows that it can read
+        // the folders: a half-readable folder looks as if files were deleted.
+        _transport.setConditions(
+          const SchedulerConditionValues(
+            batteryPercent: 100,
+            charging: false,
+            network: 'offline',
+            permissionBlocked: true,
+          ),
         );
       }
+      final result = _transport.start(paths);
+      debugPrint(
+        '[SchedulerLifecycle] started: ${result.status} lease ${result.lease}',
+      );
     } on SchedulerException catch (error) {
       debugPrint('[SchedulerLifecycle] start failed: ${error.code}');
     } on Object catch (error) {
@@ -62,6 +72,7 @@ class SchedulerLifecycle {
     }
   }
 
+  /// Does the work that is due now, for a phone that woke the app for it.
   Future<SchedulerRunOnceResult> runOnce({
     required String trigger,
     SchedulerConditionValues? conditions,
@@ -100,11 +111,9 @@ SchedulerLifecycle schedulerLifecycle(Ref ref) {
     resolvePaths: ref.watch(schedulerPathsResolverProvider),
     isNative: !kIsWeb,
     isDesktop: isDesktop,
-    ensureReady: isDesktop
-        ? () async {
-            // Opens or creates the app database the Go service reads.
-            await ref.read(appDatabaseProvider).customSelect('SELECT 1').get();
-          }
-        : null,
+    ensureReady: () async {
+      // Opens or creates the app database the Go service reads.
+      await ref.read(appDatabaseProvider).customSelect('SELECT 1').get();
+    },
   );
 }

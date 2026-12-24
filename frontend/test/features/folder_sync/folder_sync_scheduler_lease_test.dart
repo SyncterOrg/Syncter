@@ -14,7 +14,7 @@ import 'package:syncter/src/features/sync/domain/sync_types.dart'
     show NetworkConstraint;
 
 /// Never blocks: these tests are about leases and due checks.
-class _AllowConditions implements DeviceConditions {
+class _AllowConditions extends DeviceConditions {
   @override
   Future<String?> blockedReason({
     required bool batteryAware,

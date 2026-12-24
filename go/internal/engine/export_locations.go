@@ -458,6 +458,11 @@ func connectionRemote(token string) (string, error) {
 	if errors.As(err, &refused) {
 		return "", &locations.Error{Code: refused.Code, Message: refused.Message}
 	}
+	// No login any more, for example after a sign-out: what this process still
+	// holds for the connection is not used either.
+	if errors.Is(err, keystore.ErrNoLogin) {
+		return "", err
+	}
 	for _, remote := range (engineSources{}).Remotes() {
 		if locations.ConnectionToken(remote) == token {
 			return remote, nil

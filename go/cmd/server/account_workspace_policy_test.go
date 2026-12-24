@@ -193,3 +193,27 @@ func TestSignInLengthEndsDeviceSession(t *testing.T) {
 		t.Fatalf("sign-in length passed: %s", ended.Body.String())
 	}
 }
+
+// The list of approvers is checked in the only write transaction SQLite allows, so its
+// length must not decide how long everybody else waits.
+func TestLongApproverListIsReadOnceAndCleaned(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "long-list-owner@example.com")
+	id := s.createWorkspaceForTest(t, owner, "Long list")
+	approvers := []string{owner.userID, "nobody", owner.userID}
+	for range 200_000 {
+		approvers = append(approvers, "a")
+	}
+	start := time.Now()
+	s.setPolicyForTest(t, owner, id, func(policy map[string]any) {
+		policy["restoreApproval"] = map[string]any{"required": true, "lifetime": "24h", "approverIds": approvers}
+	})
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("saving a long list took %v", took)
+	}
+	read := accountTestMap(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/workspaces/"+id+"/policies", nil, owner.token))
+	stored := read["policies"].(map[string]any)["restoreApproval"].(map[string]any)["approverIds"]
+	if got := stringsJoinAny(stored); got != owner.userID {
+		t.Fatalf("stored approvers = %.100s, want only the active member, once", got)
+	}
+}

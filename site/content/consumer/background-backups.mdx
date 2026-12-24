@@ -13,13 +13,14 @@ notification area (Windows and Linux). Click the icon for the menu.
 
 ### The icon and its menu
 
-The menu shows a status line first — **All backups are up to date**, **Backing
-up `<name>` · 62%**, **Backup paused** — then the actions for
-that state:
+The menu shows a status line first — **Syncter is running**, **Backing up
+`<name>` · 62%**, **Backups are paused**, **A backup needs attention** — then the
+actions for that state:
 
 - **Back up now** and **Pause backups** when idle.
 - **Pause** and **Cancel backup** while a backup runs.
-- **Resume backups** and **Cancel backup** while a backup is paused.
+- **Resume backups** while a backup is paused.
+- **See what happened** after a backup failed. This stays until it works again.
 - **Open Syncter**, **Settings…**, and **Quit Syncter** in every state.
 
 macOS shows the percentage next to the icon while backing up. Windows and Linux
@@ -92,38 +93,40 @@ it", that is the whole rule.
 
 ### Android
 
-- **Short runs always.** Scheduled backups run in short windows. Android may
-  pause them; a backup that stops continues next time from where it stopped.
-  Nothing partial is saved.
-- **Allow background use.** In **Settings → Background use**, the switch mirrors
-  Android's own battery setting and opens Android's battery page. With it on, a
-  long backup runs to the end while Syncter is closed, with a progress
-  notification (**Backing up `<name>`**, then the file count and percentage).
-- **Android's limits still apply.** The system can stop the run: daily quotas,
-  battery savers, and Doze all count. When that happens Syncter says so —
-  **Backup paused by Android** — and the run goes on by itself next time. If a
-  background backup cannot start at all, you get **Background backup couldn't
-  start** with a way into battery settings.
-- **Notifications.** Syncter asks for notification permission after your first
-  finished backup, and again before the first long background backup if that
-  backup would otherwise show no progress. Without permission the backup still
-  runs; the progress line may be hidden by Android.
+- **Short runs, every 15 minutes or later.** Android wakes Syncter while the
+  phone has a network. Syncter then does the backups and folder syncs that are
+  due. One run may take nine minutes.
+- **A long backup continues.** A backup that Android stops, or that needs more
+  time, goes on at the next run with what it has uploaded. Nothing partial is
+  saved as a version. To finish a long first backup sooner, keep Syncter open.
+- **Android's limits still apply.** Battery savers and Doze can delay a run. If
+  backups come late, open Android's settings for Syncter and set its battery use
+  to **Unrestricted**.
+- **File access.** Without **All files access**, Syncter runs nothing in the
+  background: Android would show it only a part of your folders.
 
 ### iPhone
 
-- Scheduled backups run when the phone is idle. iOS decides when that is; expect
-  runs **when your phone allows it**.
-- A backup you start yourself goes on after you leave the app (iOS 26). Leave
-  Syncter mid-backup and it finishes, with the progress on the lock screen.
-- If iOS is not allowing background work (**Background activity is off**), or
-  Low Power Mode blocks it, scheduled backups run when you next open Syncter.
-- Notifications show progress and results. iOS asks for permission in the app,
-  never in the background; without it, results stay inside Syncter.
+- **When the phone is idle.** iOS decides when a closed app may run. That is often
+  while the phone charges and nobody uses it, and it can take a day.
+- **A long backup continues.** iOS can stop a run at any time. The next run goes on
+  with what is uploaded.
+- **Off means off.** iOS starts nothing while **Background App Refresh** is off for
+  Syncter, in Low Power Mode, or after you swipe Syncter away in the app switcher.
+  Open Syncter once, and it does what is due.
+- **After a restart**, unlock the iPhone once. Before that, Syncter cannot read its
+  key.
 
-<Callout kind="note" title="The background key.">
-Backups while Syncter is closed need the background key, which is on for
-everyone. See [Security &amp; privacy](/security/) for what it is, where it
-lives, and how to turn it off.
+### Notifications
+
+When a scheduled backup fails, Syncter names it in a notification, at most once a
+day for each backup. A failed try that Syncter repeats by itself is not named.
+Without the permission for notifications, you see the failure when you open
+Syncter.
+
+<Callout kind="note" title="The key on your device.">
+Backups while Syncter is closed use the device key, which stays in your device's
+secure storage. See [Security &amp; privacy](/security/#background-key).
 </Callout>
 
 ## In the browser

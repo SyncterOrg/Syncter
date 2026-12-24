@@ -27,6 +27,7 @@ func getSchedulerSvc() *scheduler.Service {
 	defer schedulerSvcMu.Unlock()
 	if schedulerSvc == nil {
 		schedulerSvc = scheduler.NewService(scheduler.Options{})
+		schedulerSvc.FollowEngineVault()
 	}
 	return schedulerSvc
 }
