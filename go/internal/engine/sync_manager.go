@@ -1735,7 +1735,7 @@ func (r *rcloneSyncRunner) preflight(ctx context.Context, req *syncStartRequest,
 			// nothing, so an empty side needs no review.
 			if needsTreeCounts && plan.firstRun == "" && (!req.AllowEmptySide || req.Mode == syncModeTwoWay) {
 				prevDst := guard[syncSideKey(destination.Remote, destPath)]
-				srcCount, dstCount := int64(len(sourceFiles)), int64(len(destFiles))
+				srcCount, dstCount := ownFileCount(sourceFiles), ownFileCount(destFiles)
 				rawDst := dstRes.rawHasFiles
 				// A source whose files are all skipped is not an empty
 				// folder: nothing can be read, so the run stops before it
@@ -2008,6 +2008,19 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 	return nil
 }
 
+// ownFileCount counts files for the empty-side guard, without those that Finder
+// and Windows write into a folder by themselves. A folder with nothing else is
+// empty to the person.
+func ownFileCount(files map[string]int64) (count int64) {
+	for rel := range files {
+		name := strings.ToLower(path.Base(rel))
+		if name != ".ds_store" && name != "thumbs.db" && name != "desktop.ini" && !strings.HasPrefix(name, "._") {
+			count++
+		}
+	}
+	return count
+}
+
 // saveSyncPairGuard records the post-run side counts that the empty-side
 // guard compares against on the next run.
 func saveSyncPairGuard(req *syncStartRequest, plans []syncPairPlan) {
@@ -2023,7 +2036,7 @@ func saveSyncPairGuard(req *syncStartRequest, plans []syncPairPlan) {
 		}
 		srcKey := syncSideKey(plan.source.Remote, plan.source.Path)
 		dstKey := syncSideKey(plan.destRemote, plan.destPath)
-		srcCount, dstCount := int64(len(plan.sourceFiles)), int64(len(plan.destFiles))
+		srcCount, dstCount := ownFileCount(plan.sourceFiles), ownFileCount(plan.destFiles)
 		bigger := func(a, b int64) int64 {
 			if a > b {
 				return a

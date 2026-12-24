@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
 type restoreTestResult struct {
@@ -211,6 +213,25 @@ func TestNamesEndingInASpace(t *testing.T) {
 	restore(id, dst, nil)
 	if got := dirEntriesNamed(t, dst, "w.txt"); len(got) != 1 || len(dirEntriesNamed(t, dst, "other.txt")) != 0 {
 		t.Errorf("the backup of %q holds %v", "Work ", dirEntries(t, dst))
+	}
+
+	// An excluded folder and one that the app could not read stay out, and only they.
+	private := sourceDir(t)
+	for _, name := range []string{"Private /secret.txt", "Private/a.txt", "Locked /b.txt", "Locked/c.txt"} {
+		writeSyncFiles(t, private, name)
+	}
+	res := runSafetyBackup(t, backupRequest{
+		Sources: []string{private}, Password: "pw",
+		ExcludePaths: []string{filepath.Join(private, "Private ")},
+		PreSkipped:   []resticops.SourceIssue{{Path: filepath.Join(private, "Locked "), Reason: "permission_denied"}},
+	})
+	id, _ = res.Data["snapshot_id"].(string)
+	dst = t.TempDir()
+	restore(id, dst, nil)
+	for name, want := range map[string]int{"secret.txt": 0, "a.txt": 1, "b.txt": 0, "c.txt": 1} {
+		if got := dirEntriesNamed(t, dst, name); len(got) != want {
+			t.Errorf("%s is %d times in the backup, want %d", name, len(got), want)
+		}
 	}
 
 	id = backUp(src)

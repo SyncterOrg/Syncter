@@ -126,25 +126,6 @@ func trimUniqueStrings(values []string) []string {
 	return out
 }
 
-// normalizePaths keeps every name as it is: one may end in a space, and the folder of the
-// same name without the space is another folder.
-func normalizePaths(values []string) ([]string, error) {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if strings.TrimSpace(value) == "" {
-			continue
-		}
-		absPath, err := filepath.Abs(value)
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Contains(out, absPath) {
-			out = append(out, absPath)
-		}
-	}
-	return out, nil
-}
-
 func runBackup(parent context.Context, req backupRequest) (result string) {
 	// Only one backup can update the shared repository and progress state.
 	if !backupMu.TryLock() {
@@ -199,7 +180,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 		hostname = ""
 	}
 
-	targets, err := normalizePaths(req.Sources)
+	targets, err := resticops.NormalizeLocalPaths(req.Sources)
 	if err != nil {
 		finishBackupProgress("failed", nil)
 		return encodeResponse(false, nil, fmt.Sprintf("invalid source path: %v", err), "INVALID_PATH")
@@ -335,7 +316,7 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	if len(preSkippedPaths) > 0 {
 		// Pre-skipped entries are never backed up; every other item keeps the
 		// selection the filters produced.
-		reject := resticops.RejectLocalPaths(resticops.TrimUniqueStrings(preSkippedPaths))
+		reject := resticops.RejectLocalPaths(preSkippedPaths)
 		keep := client_adapter.SelectByNameFunc(func(item string) bool { return !reject(item) })
 		selectByName = resticops.CombineSelectByNames([]client_adapter.SelectByNameFunc{selectByName, keep})
 	}
