@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart' show FfiException;
+import '../../../core/platform/secret_clipboard.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_button.dart';
@@ -736,13 +737,13 @@ class _RecoveryCodesView extends StatefulWidget {
 }
 
 class _RecoveryCodesViewState extends State<_RecoveryCodesView> {
-  bool _copied = false;
+  String _copied = 'Copy codes';
 
   Future<void> _copy() async {
     try {
-      await Clipboard.setData(ClipboardData(text: widget.codes.join('\n')));
+      final cleared = await copySecret(widget.codes.join('\n'));
       if (!mounted) return;
-      setState(() => _copied = true);
+      setState(() => _copied = cleared ? 'Copied for 1 minute' : 'Codes copied');
     } on Object {
       if (!mounted) return;
       showToneToast(
@@ -794,7 +795,7 @@ class _RecoveryCodesViewState extends State<_RecoveryCodesView> {
           fontSize: 14,
           fontWeight: FontWeight.w600,
           padding: const EdgeInsets.only(bottom: 8),
-          label: _copied ? 'Codes copied' : 'Copy codes',
+          label: _copied,
           onTap: _copy,
         ),
       ],

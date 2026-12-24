@@ -50,6 +50,7 @@ const _strArgSymbols = <String, String>{
   'indexRebuild': 'FilesIndexRebuild',
   'indexCancel': 'FilesIndexCancel',
   'forget': 'FilesForget',
+  'copySecret': 'ClipboardCopySecret',
 };
 
 /// Exports that take no argument, by short name.

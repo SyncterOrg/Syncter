@@ -252,6 +252,12 @@ func TransfersCancel(id *C.char) (out *C.char) {
 	return C.CString(engine.TransfersCancel(C.GoString(id)))
 }
 
+//export ClipboardCopySecret
+func ClipboardCopySecret(text *C.char) (out *C.char) {
+	defer guard(&out)
+	return C.CString(engine.ClipboardCopySecret(C.GoString(text)))
+}
+
 //export TransfersPauseAll
 func TransfersPauseAll() (out *C.char) {
 	defer guard(&out)

@@ -17,6 +17,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     FolderAccessChannel.register(with: flutterViewController.engine.binaryMessenger)
     DeviceNameChannel.register(with: flutterViewController.engine.binaryMessenger)
+    ClipboardChannel.register(with: flutterViewController.engine.binaryMessenger)
 
     // tool/perf/app_perf.sh sets this for a run: Flutter draws no frames for
     // a covered window, and a UI test waits on frames, so the window stays
@@ -43,6 +44,44 @@ enum DeviceNameChannel {
         return
       }
       result(Host.current().localizedName ?? "")
+    }
+  }
+}
+
+/// Copies a recovery key or code: only on this Mac, marked as a secret for
+/// clipboard managers (nspasteboard.org), and gone after the given time unless
+/// something else was copied since.
+enum ClipboardChannel {
+  static func register(with messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "org.syncter/clipboard",
+      binaryMessenger: messenger
+    )
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "copySecret",
+        let arguments = call.arguments as? [String: Any],
+        let text = arguments["text"] as? String,
+        let milliseconds = arguments["milliseconds"] as? Int
+      else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let board = NSPasteboard.general
+      let item = NSPasteboardItem()
+      item.setString(text, forType: .string)
+      for type in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
+        item.setString("", forType: NSPasteboard.PasteboardType(type))
+      }
+      board.prepareForNewContents(with: .currentHostOnly)
+      guard board.writeObjects([item]) else {
+        result(FlutterError(code: "CLIPBOARD_ERROR", message: nil, details: nil))
+        return
+      }
+      let ours = board.changeCount
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(milliseconds)) {
+        if board.changeCount == ours { board.clearContents() }
+      }
+      result(nil)
     }
   }
 }
