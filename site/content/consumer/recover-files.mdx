@@ -9,30 +9,62 @@ keep **Recover into a new subfolder** on in the confirmation sheet.
 
 ## Recover a version
 
-1. Open **Backup** and choose the backup you want to recover from.
-2. Choose **Recover** (or open a version in **Files**).
-3. Under **Choose a version**, pick a version from the newest-first list. Times
-   are shown in your local time zone.
-4. Under **Recover into**, choose a destination folder with the picker
-   (**Choose**, then **Change**). On the web build with a direct browser
-   restore, the row is **Recovery folder** with **Choose**, **Change**, and
-   **Clear selection**.
-5. Open **Advanced options** to pick **If a file already exists** behaviour:
-   - **Overwrite if changed** (default)
-   - **Overwrite if newer**
-   - **Always overwrite**
-   - **Never overwrite**
-6. Other advanced options:
-   - **Dry run** — report what would change without writing files.
-   - **Preserve sparse files** — restore sparse files efficiently.
-   - **Delete files not in this version** — removes extra files in the
-     destination. Use only inside a dedicated recovery folder; this cannot be
-     undone.
-7. Choose **Review recovery**. The **Recover this backup?** sheet shows the
-   destination and a **Recover into a new subfolder** toggle (on by default),
-   then choose **Recover** (or **Recover anyway** / **Recover and delete** when
-   the destination can overwrite or remove files). Choose **Not now** to go
-   back.
+<Steps>
+<Step title="Open the backup" image="choose-backup">
+
+Open **Backup** and choose the backup you want to recover from.
+
+</Step>
+<Step title="Choose Recover">
+
+Choose **Recover** (or open a version in **Files**).
+
+</Step>
+<Step title="Pick a version" image="pick-version">
+
+Under **Choose a version**, pick a version from the newest-first list. Times
+are shown in your local time zone.
+
+</Step>
+<Step title="Choose where files go" image="recover-into">
+
+Under **Recover into**, choose a destination folder with the picker
+(**Choose**, then **Change**). On the web build with a direct browser
+restore, the row is **Recovery folder** with **Choose**, **Change**, and
+**Clear selection**.
+
+</Step>
+<Step title="Decide about files that exist">
+
+Open **Advanced options** to pick **If a file already exists** behaviour:
+
+- **Overwrite if changed** (default)
+- **Overwrite if newer**
+- **Always overwrite**
+- **Never overwrite**
+
+</Step>
+<Step title="Other options">
+
+Other advanced options:
+
+- **Dry run** — report what would change without writing files.
+- **Preserve sparse files** — restore sparse files efficiently.
+- **Delete files not in this version** — removes extra files in the
+  destination. Use only inside a dedicated recovery folder; this cannot be
+  undone.
+
+</Step>
+<Step title="Review and recover" image="review">
+
+Choose **Review recovery**. The **Recover this backup?** sheet shows the
+destination and a **Recover into a new subfolder** toggle (on by default),
+then choose **Recover** (or **Recover anyway** / **Recover and delete** when
+the destination can overwrite or remove files). Choose **Not now** to go
+back.
+
+</Step>
+</Steps>
 
 While a restore runs you can pause and resume it. A paused restore keeps the
 files already written and continues with the rest; a paused job also resumes

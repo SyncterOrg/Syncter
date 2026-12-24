@@ -25,6 +25,10 @@
   .landing-responsive-wrap { display: none; }
 }
 
+.landing-desktop-wrap { overflow-x: clip; }
+/* The hero picture reaches past the 1440 frame on wide windows. */
+.landing-desktop-frame, #d-top { overflow: visible; }
+
 .landing-desktop-outer {
   width: 100%;
   max-width: 1440px;
@@ -1344,7 +1348,18 @@ button:focus-visible,
 .rl-hero-art { position: relative; min-height: 340px; display: flex; align-items: center; justify-content: center; }
 .rl-mark { display: block; position: relative; }
 .rl-mark img { width: 100%; height: auto; }
-.rl-mark-hero { width: min(100%, 380px); }
+.hero-stage { width: 100%; aspect-ratio: 750 / 840; container-type: inline-size; }
+.hero-view { --s: calc(100cqw / 750); height: 100%; perspective: calc(1900 * var(--s)); perspective-origin: 50% calc(450 * var(--s)); }
+.hero-plane {
+  position: relative;
+  height: calc(900 * var(--s));
+  transform: rotateX(9deg) rotateY(-24deg) rotateZ(3deg);
+  transform-style: preserve-3d;
+}
+.hero-plane > * { position: absolute; }
+.hero-mark { left: calc(-140 * var(--s)); top: calc(-151 * var(--s)); width: calc(1084 * var(--s)); transform: translateZ(calc(-160 * var(--s))); }
+.hero-plane .app-desktop { left: calc(60 * var(--s)); top: calc(400 * var(--s)); width: calc(620 * var(--s)); transform: translateZ(calc(20 * var(--s))); }
+.hero-plane .app-phone { left: calc(-10 * var(--s)); top: calc(410 * var(--s)); width: calc(180 * var(--s)); transform: translateZ(calc(150 * var(--s))); }
 .rl-pill {
   display: flex;
   align-items: center;
@@ -1358,9 +1373,6 @@ button:focus-visible,
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
 }
-.rl-hero-art .rl-pill { position: absolute; right: 0; }
-.rl-pill-top { top: 22%; }
-.rl-pill-bottom { bottom: 14%; left: 0; right: auto !important; }
 .rl-pill-tile {
   display: inline-flex;
   align-items: center;
@@ -1737,9 +1749,6 @@ button:focus-visible,
   .rl-lede { font-size: 15px; }
   .rl-hero-art { min-height: 290px; }
   .rl-pill { min-width: 0; max-width: 260px; }
-  .rl-hero-art .rl-pill { right: 0; left: auto; }
-  .rl-pill-top { top: 12%; }
-  .rl-pill-bottom { bottom: 8%; left: 0; right: auto !important; }
   .rl-section { padding-top: 42px; }
   .rl-h2 { font-size: 28px; letter-spacing: -1.1px; }
   .rl-lanes, .rl-steps, .rl-platforms { grid-template-columns: minmax(0, 1fr); gap: 14px; }
