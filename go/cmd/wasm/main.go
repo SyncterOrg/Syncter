@@ -38,11 +38,21 @@ var jsFunctions []js.Func
 
 const wasmConnectTimeout = 45 * time.Second
 
-// connectContext limits a short question to the storage. Work on an open
+// connectWithin runs open and gives up after limit. The context stays alive once
+// open succeeded: rclone keeps it to renew the login later. Work on an open
 // repository takes no limit: a large file, index or check would never finish,
 // and every new try would start from the beginning.
-func connectContext() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), wasmConnectTimeout)
+func connectWithin(limit time.Duration, open func(context.Context) error) error {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	timer := time.AfterFunc(limit, func() { cancel(context.DeadlineExceeded) })
+	err := open(ctx)
+	if !timer.Stop() {
+		return context.DeadlineExceeded
+	}
+	if err != nil {
+		cancel(err)
+	}
+	return err
 }
 
 // cancellable registers an operation under kind so "cancelOperation" can stop
@@ -184,6 +194,13 @@ func invoke(method, payload string) (result string) {
 	payload = filled
 
 	switch method {
+	case "cancelOperation", "configure", "disconnect", "getBackupProgress", "getExtractProgress":
+		// These do not reach the storage and must answer at once.
+	default:
+		defer keepWebLoginsFresh()()
+	}
+
+	switch method {
 	case "connect":
 		return connectFromJSON(payload)
 	case "pruneAdvanced":
@@ -278,8 +295,6 @@ func connectFromJSON(payload string) string {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("invalid connect request: %v", err), "INVALID_INPUT")
 	}
 
-	ctx, cancel := connectContext()
-	defer cancel()
 	repoPath := strings.TrimSpace(req.Path)
 	if repoPath == "" {
 		return encodeResponseJSON(false, nil, "path is required", "INVALID_INPUT")
@@ -298,7 +313,11 @@ func connectFromJSON(payload string) string {
 		return encodeResponseJSON(true, map[string]string{"status": "connected", "remote": effectiveRemote, "path": repoPath}, "", "")
 	}
 
-	b, err := backend.NewRcloneBackend(ctx, effectiveRemote, repoPath)
+	var b *backend.RcloneBackend
+	err = connectWithin(wasmConnectTimeout, func(ctx context.Context) (err error) {
+		b, err = backend.NewRcloneBackend(ctx, effectiveRemote, repoPath)
+		return err
+	})
 	if err != nil {
 		if isRemoteAuthExpiredError(err) {
 			return encodeResponseJSON(false, nil, remoteAuthExpiredMessage(effectiveRemote), "REMOTE_AUTH_EXPIRED")

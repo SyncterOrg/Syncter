@@ -176,6 +176,7 @@ The vault opens with this device's key.`,
 			}
 		}
 
+		recovered := false
 		var lastSync time.Time
 		var lastAccountRefresh time.Time
 		var lastTeamSync time.Time
@@ -204,15 +205,7 @@ The vault opens with this device's key.`,
 				}
 				trig.Drain(ctx)
 			}
-			// The daemon's own jobs are never 'active' between rounds, so an
-			// active job left while the app is closed was orphaned by a crash.
-			if !instance.Held(dir) {
-				if n, err := st.RecoverOrphanedSyncJobs(); err != nil {
-					logger.Printf("recover orphaned jobs: %v", err)
-				} else if n > 0 {
-					logger.Printf("re-queued %d interrupted jobs", n)
-				}
-			}
+			recoverOrphans(dir, st, &recovered, logger.Printf)
 			// Keys the app added since the last round must be visible.
 			if err := v.Refresh(); err != nil {
 				if daemonOnce {
@@ -344,4 +337,24 @@ func init() {
 	daemonCmd.Flags().BoolVar(&daemonOnce, "once", false, "run due work once and exit (for cron or systemd timers)")
 	daemonCmd.Flags().DurationVar(&daemonBackupInterval, "interval", time.Minute, "how often to check for due work")
 	daemonCmd.Flags().DurationVar(&daemonSyncInterval, "sync-interval", 15*time.Minute, "how often to check folder pairs that sync when files change")
+}
+
+// recoverOrphans queues jobs again that a crash left 'active'; they would hold
+// back every later backup of their location. The daemon's own jobs are never
+// active between rounds. While the app is open one may be the app's, so then
+// only the first round after a start recovers, and only when no process holds
+// the backup slot. done remembers that.
+func recoverOrphans(dir string, st *store.Store, done *bool, logf func(format string, args ...any)) {
+	if instance.Held(dir) && (*done || instance.HeldFile(dir, instance.BackupLockFile)) {
+		return
+	}
+	n, err := st.RecoverOrphanedSyncJobs()
+	if err != nil {
+		logf("recover orphaned jobs: %v", err)
+		return
+	}
+	*done = true
+	if n > 0 {
+		logf("re-queued %d interrupted jobs", n)
+	}
 }

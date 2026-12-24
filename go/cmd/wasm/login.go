@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/logins"
@@ -83,6 +84,9 @@ func persistWebLoginTokens() {
 	}
 }
 
+// refreshCloudToken is oauthrefresh.Refresh; tests replace it.
+var refreshCloudToken = oauthrefresh.Refresh
+
 // refreshWebLogin renews an expiring OAuth token of cfg and writes the new
 // token into the login under token. A failed refresh is not fatal: the stored
 // token is used as it is.
@@ -94,7 +98,7 @@ func refreshWebLogin(token string, cfg map[string]string) map[string]string {
 	if st, err := browserAccount.Status(); err == nil && st.ServerURL != "" {
 		server = st.ServerURL
 	}
-	fresh, err := oauthrefresh.Refresh(context.Background(), nil, server, cfg)
+	fresh, err := refreshCloudToken(context.Background(), nil, server, cfg)
 	if err != nil {
 		return cfg
 	}
@@ -105,6 +109,68 @@ func refreshWebLogin(token string, cfg map[string]string) map[string]string {
 		_ = browserKeys.UpdateLogin(token, map[string]string{"client_id": fresh["client_id"]})
 	}
 	return fresh
+}
+
+// webLoginRenewEvery is how often a running call looks for cloud tokens that are
+// about to expire. It is well inside oauthrefresh.Threshold.
+const webLoginRenewEvery = time.Minute
+
+// webLoginRenewMu lets one call renew while the others wait for the new token.
+var webLoginRenewMu sync.Mutex
+
+// keepWebLoginsFresh renews expiring cloud tokens of the registered logins now and
+// then again and again until stop is called, as the desktop engine does. The app
+// registers a login once, and a tab stays open for longer than a token lives.
+func keepWebLoginsFresh() (stop func()) {
+	renewWebLogins()
+	done := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(webLoginRenewEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				renewWebLogins()
+			}
+		}
+	}()
+	return sync.OnceFunc(func() { close(done) })
+}
+
+// renewWebLogins writes only the token: calls that run now read the section too.
+// Signed out, the key store gives no login and nothing is renewed.
+func renewWebLogins() {
+	defer crash.Guard("web login renewal")
+	webLoginRenewMu.Lock()
+	defer webLoginRenewMu.Unlock()
+	webLoginRemotesMu.Lock()
+	tokens := make(map[string]string, len(webLoginRemotes))
+	for name, r := range webLoginRemotes {
+		tokens[name] = r.token
+	}
+	webLoginRemotesMu.Unlock()
+	for name, token := range tokens {
+		live := fsconfig.GetValue(name, "token")
+		if !oauthrefresh.NeedsRefresh(map[string]string{"type": fsconfig.GetValue(name, "type"), "token": live}, time.Now()) {
+			continue
+		}
+		cfg, err := browserKeys.Login(token)
+		if err != nil {
+			continue
+		}
+		fresh := refreshWebLogin(token, cfg)["token"]
+		if fresh == "" || fresh == live {
+			continue
+		}
+		webLoginRemotesMu.Lock()
+		if cur, ok := webLoginRemotes[name]; ok && cur.token == token {
+			fsconfig.FileSetValue(name, "token", fresh)
+			cur.lastToken = fresh
+		}
+		webLoginRemotesMu.Unlock()
+	}
 }
 
 // registerWebLoginRemote registers remote from the login the key store holds for

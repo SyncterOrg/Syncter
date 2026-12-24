@@ -3,9 +3,17 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
+	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	fsconfig "github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/fs/config/obscure"
 )
@@ -29,5 +37,68 @@ func TestTypedLoginBecomesAnRcloneSection(t *testing.T) {
 		if fsconfig.GetValue(remote, key) != "" {
 			t.Errorf("the section holds %s", key)
 		}
+	}
+}
+
+// A tab stays open for longer than a cloud token lives, and the app registers a
+// login only once: the next call must bring the new token to rclone.
+func TestCallRenewsAnExpiringCloudLogin(t *testing.T) {
+	const remote = "cloud"
+	token := locations.ConnectionToken(remote)
+	cloudToken := func(access string, left time.Duration) string {
+		return fmt.Sprintf(`{"access_token":%q,"refresh_token":"r","expiry":%q}`, access, time.Now().Add(left).UTC().Format(time.RFC3339))
+	}
+	oldKeys, oldRefresh := browserKeys, refreshCloudToken
+	t.Cleanup(func() { browserKeys, refreshCloudToken = oldKeys, oldRefresh })
+	browserKeys = keystore.NewMemory()
+	renewals := 0
+	refreshCloudToken = func(_ context.Context, _ *http.Client, _ string, cfg map[string]string) (map[string]string, error) {
+		renewals++
+		fresh := maps.Clone(cfg)
+		fresh["token"] = cloudToken("new", time.Hour)
+		return fresh, nil
+	}
+
+	login := map[string]string{"type": "drive", "scope": "drive.file", "token": cloudToken("old", 2*time.Minute), keystore.LoginRemoteName: remote}
+	if err := browserKeys.PutLogin(token, login); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeWebLoginRemote(remote, token, login); err != nil {
+		t.Fatal(err)
+	}
+	invoke("getBackupProgress", "")
+	if renewals != 0 {
+		t.Error("a question that does not reach the storage renewed the login")
+	}
+	for range 2 {
+		invoke("listSnapshots", "")
+	}
+	if renewals != 1 {
+		t.Errorf("%d renewals, want 1", renewals)
+	}
+	if got := fsconfig.GetValue(remote, "token"); !strings.Contains(got, `"new"`) {
+		t.Errorf("rclone still has the token %s", got)
+	}
+	if fsconfig.GetValue(remote, "scope") != "drive.file" {
+		t.Error("the renewal lost other fields of the section")
+	}
+	if stored, err := browserKeys.Login(token); err != nil || !strings.Contains(stored["token"], `"new"`) {
+		t.Errorf("the key store has %q, %v", stored["token"], err)
+	}
+}
+
+// rclone keeps the context it connected with to renew a login later.
+func TestConnectionOutlivesTheConnectLimit(t *testing.T) {
+	var kept context.Context
+	if err := connectWithin(20*time.Millisecond, func(ctx context.Context) error { kept = ctx; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if kept.Err() != nil {
+		t.Error("the context of an open connection ended")
+	}
+	err := connectWithin(20*time.Millisecond, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a storage that does not answer gives %v", err)
 	}
 }

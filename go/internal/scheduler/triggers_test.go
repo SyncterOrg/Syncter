@@ -720,6 +720,93 @@ func TestFirstWatchOfABackupRunsItOnce(t *testing.T) {
 	}
 }
 
+// A chosen file, or a folder beyond what the system can watch, is still backed
+// up: once now and then once an hour. A folder that is not there waits.
+func TestUnwatchableFolderIsBackedUpEveryHour(t *testing.T) {
+	st := newTriggerStore(t)
+	addTriggerRepo(t, st, "repo-1")
+	file := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	policy := func(sources ...string) {
+		raw, _ := json.Marshal(map[string]any{"trigger": "onFileChange", "syncSources": sources})
+		setTriggerPolicy(t, st, "repo-1", string(raw))
+	}
+	policy(file)
+	backups := 0
+	trig, fake, _ := newTestTriggers(t, st, &Queue{
+		Store: st,
+		Backup: func(context.Context, store.Repository, []string) (BackupResult, error) {
+			backups++
+			return BackupResult{SnapshotID: "snap"}, nil
+		},
+	})
+	fake.setErr = errors.New("too many open files")
+	round := func(times int) {
+		t.Helper()
+		for range times {
+			if err := trig.Reconcile(); err == nil {
+				t.Fatal("Reconcile did not report the folder it cannot watch")
+			}
+			drainAll(trig)
+		}
+	}
+	round(5)
+	if backups != 1 {
+		t.Fatalf("backups after 5 rounds = %d, want 1", backups)
+	}
+	trig.unwatched["backup:repo-1:0"] = time.Now().Add(-unwatchedInterval - time.Minute)
+	round(3)
+	if backups != 2 {
+		t.Fatalf("backups an hour later = %d, want 2", backups)
+	}
+	ledger, err := st.Preference("activity_ledger_v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := strings.Count(ledger, "Folder can't be watched for changes")
+	if notes != 1 {
+		t.Errorf("the person was told %d times, want once", notes)
+	}
+
+	policy(filepath.Join(t.TempDir(), "unplugged"))
+	round(2)
+	if backups != 2 {
+		t.Errorf("a missing folder started a backup")
+	}
+}
+
+// A change waits for the battery. It must not get lost because another folder
+// of the same backup is unplugged meanwhile.
+func TestWaitingChangeOutlivesAnUnpluggedFolder(t *testing.T) {
+	st := newTriggerStore(t)
+	addTriggerRepo(t, st, "repo-1")
+	setTriggerPolicy(t, st, "repo-1",
+		`{"trigger":"onFileChange","batteryAware":true,"syncSources":["/no/such/drive","/data/b"]}`)
+	backups := 0
+	trig, fake, _ := newTestTriggers(t, st, &Queue{
+		Store: st,
+		Backup: func(context.Context, store.Repository, []string) (BackupResult, error) {
+			backups++
+			return BackupResult{SnapshotID: "snap"}, nil
+		},
+	})
+	fake.setErr = errors.New("no such folder")
+	stubPower(t, constraints.Power{HasBattery: true, Percent: 5})
+	trig.OnChange("backup:repo-1:1", []watch.Change{{Path: "/data/b/x"}})
+	drainAll(trig)
+	_ = trig.Reconcile()
+	if backups != 0 {
+		t.Fatal("ran on an empty battery")
+	}
+	stubPower(t, constraints.Power{HasBattery: true, OnAC: true, Percent: 5})
+	drainAll(trig)
+	if backups != 1 {
+		t.Errorf("backups after charging = %d, want 1", backups)
+	}
+}
+
 // drainAll handles every pending change, as one round does.
 func drainAll(trig *Triggers) {
 	trig.Drain(context.Background())

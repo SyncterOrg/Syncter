@@ -35,6 +35,10 @@ var errUserCancelled = errors.New("cancelled by the user")
 // runOnceSetupHook, when set by tests, widens the RunOnce setup window.
 var runOnceSetupHook func()
 
+// leaseAcquiredHook, when set by tests, counts the starts of the drive and the
+// transfers.
+var leaseAcquiredHook func()
+
 // Error is a scheduler operation failure with a stable machine code.
 type Error struct {
 	Code    string
@@ -574,6 +578,9 @@ func (s *Service) loop(ctx context.Context, done chan struct{}) {
 // leaseAcquired starts the drive and the transfers, which run in one process.
 func (s *Service) leaseAcquired() {
 	defer crash.Guard("scheduler lease")
+	if leaseAcquiredHook != nil {
+		leaseAcquiredHook()
+	}
 	engine.DriveLeaseAcquired(s.opts.DataDir, s.opts.DatabasePath, s.currentVault)
 	engine.TransfersLeaseAcquired()
 }
@@ -967,10 +974,18 @@ func (s *Service) evaluate(ctx context.Context, allowAppOpen bool, forceFolderSy
 	if !hasStore {
 		return 0, newError("NOT_CONFIGURED", "service is not configured")
 	}
+	s.mu.Lock()
+	had := s.leaseHeld
+	s.mu.Unlock()
 	if s.acquireLease() != "held" {
 		// A process waiting for scheduler.lock runs no watchers.
 		s.closeWatchers()
 		return 0, nil
+	}
+	if !had && s.loopRunning() {
+		// The lock came free between two tries of the loop. A single run has no
+		// drive and no transfers.
+		s.leaseAcquired()
 	}
 	if s.loopRunning() && ctx.Err() == nil {
 		s.ensureWatchers()
@@ -1530,6 +1545,11 @@ func (s *Service) RunOnce(req RunOnceRequest) (RunOnceResult, error) {
 	s.runOnceRunning = true
 	s.runOnceCancel = cancelCause
 	s.runOnceDone = done
+	if req.Trigger == "worker" {
+		// A job the person paused goes on when they open the app, not because
+		// the phone woke a worker.
+		s.pausedResumePending = false
+	}
 	s.mu.Unlock()
 	// A running evaluation does not hold lifecycleMu so Stop can cancel it.
 	s.lifecycleMu.Unlock()
@@ -1642,6 +1662,28 @@ func (s *Service) SetVault(path string, key []byte) error {
 	}
 	s.wake()
 	return nil
+}
+
+// FollowEngineVault gives the service the vault the app has open, now and each
+// time the app opens another one. The service keeps its own handle, so locking
+// it never locks the app's vault. Without this an app's service has no vault and
+// runs nothing.
+func (s *Service) FollowEngineVault() {
+	engine.OnKeyVault(func(v *vault.Vault) {
+		if v == nil {
+			s.ClearVault()
+			return
+		}
+		key := v.KeyCopy()
+		if key == nil {
+			return
+		}
+		defer clear(key)
+		if err := s.SetVault(v.Path, key); err != nil {
+			s.setLastError(err)
+			s.logf("take the open vault: %v", err)
+		}
+	})
 }
 
 // ClearVault waits for a running backup/folder-sync/maintenance

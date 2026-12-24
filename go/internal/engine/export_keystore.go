@@ -27,7 +27,22 @@ import (
 var (
 	keyVaultMu sync.Mutex
 	keyVault   *vault.Vault
+	onKeyVault func(*vault.Vault)
 )
+
+// OnKeyVault calls f with the vault that is open now, if one is, and again each
+// time the app opens another one. f gets nil when the vault is put aside. The
+// scheduler takes its vault from here, so work runs without the app handing it
+// over a second time.
+func OnKeyVault(f func(*vault.Vault)) {
+	keyVaultMu.Lock()
+	onKeyVault = f
+	v := keyVault
+	keyVaultMu.Unlock()
+	if v != nil {
+		f(v)
+	}
+}
 
 // ErrRecoveryKeyWrong means the recovery key does not open the vault.
 var ErrRecoveryKeyWrong = &vault.Error{
@@ -39,11 +54,16 @@ var ErrRecoveryKeyWrong = &vault.Error{
 // The account service needs the vault to find the signed-in account's bundle.
 func setKeyVault(v *vault.Vault) {
 	keyVaultMu.Lock()
-	defer keyVaultMu.Unlock()
-	if v != keyVault {
+	changed := v != keyVault
+	if changed {
 		accountService().SetVault(v)
 	}
 	keyVault = v
+	tell := onKeyVault
+	keyVaultMu.Unlock()
+	if changed && tell != nil {
+		tell(v)
+	}
 }
 
 func currentKeyVault() *vault.Vault {
