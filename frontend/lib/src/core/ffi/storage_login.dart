@@ -15,6 +15,9 @@ const storageLoginDisplayKeys = <String>{
   'bucket',
   'path',
   'provider',
+  'vendor',
+  'domain',
+  'key_file',
 };
 
 /// Key of the login token inside a stored connection or backup config. The

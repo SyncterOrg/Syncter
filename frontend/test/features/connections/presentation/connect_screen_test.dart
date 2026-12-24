@@ -10,6 +10,8 @@ import 'package:syncter/src/core/widgets/tone/tone_steps.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/connections/application/connect_controller.dart';
+import 'package:syncter/src/features/connections/data/connection_service.dart';
+import 'package:syncter/src/features/connections/domain/connection.dart';
 import 'package:syncter/src/features/connections/presentation/connect_screen.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 
@@ -105,6 +107,13 @@ class _TestConnectController extends ConnectController {
   }
 }
 
+/// Stands for a database that cannot be read.
+class _NoConnections extends Fake implements ConnectionService {
+  @override
+  Future<Connection?> getConnection(String id) async =>
+      throw StateError('database is locked');
+}
+
 EngineAccountStatus _account({required bool signedIn}) => EngineAccountStatus(
   vaultOpen: true,
   signedIn: signedIn,
@@ -125,6 +134,7 @@ Future<ProviderContainer> _pumpConnect(
   final container = ProviderContainer(
     overrides: [
       connectControllerProvider.overrideWith(create),
+      connectionServiceProvider.overrideWithValue(_NoConnections()),
       engineAccountStatusProvider.overrideWith(
         (ref) async => _account(signedIn: signedIn),
       ),
@@ -469,6 +479,67 @@ void main() {
     expect(controller.staticConfigs.single['pass'], 'new password');
     expect(controller.startOAuthCalls, 0);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a stored connection that cannot be read is told', (
+    tester,
+  ) async {
+    final container = await _pumpConnect(tester, _TestConnectController.new);
+    _controller(container).setDone();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(
+      find.text('The storage is connected, but the next page did not open'),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
+  testWidgets('a reconnect keeps the WebDAV vendor and the SMB domain', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(500, 1200);
+    addTearDown(tester.view.reset);
+    for (final (login, field, value) in [
+      (
+        '{"type":"webdav","url":"https://cloud.test/dav/","user":"alex",'
+            '"vendor":"nextcloud"}',
+        'vendor',
+        'nextcloud',
+      ),
+      (
+        '{"type":"smb","host":"files.test","user":"alex","domain":"ACME"}',
+        'domain',
+        'ACME',
+      ),
+    ]) {
+      final container = await _pumpConnect(
+        tester,
+        _TestConnectController.new,
+        screen: ConnectScreen(
+          key: ValueKey(field),
+          reconnectRepository: RepositoryConfig(
+            id: 'b1',
+            name: 'Work',
+            path: 'backups',
+            type: 'rclone',
+            remoteName: 'nas-1',
+            rcloneConfig: login,
+          ),
+        ),
+      );
+      await _type(tester, 'password', 'new password');
+      await tester.ensureVisible(find.text('RECONNECT'));
+      await tester.tap(find.text('RECONNECT'));
+      await tester.pump();
+
+      final sent = _controller(container).staticConfigs.single;
+      expect(sent[field], value);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets('a backup on a cloud drive reconnects in the browser at once', (

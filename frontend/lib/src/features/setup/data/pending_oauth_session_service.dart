@@ -19,17 +19,34 @@ class PendingOAuthSession {
   /// Set when the person's own app signs in. It holds no secret of that app.
   final OwnAppSignIn? own;
 
+  /// What the provider must send back with its answer. An answer without it
+  /// belongs to somebody else's sign-in.
+  final String? state;
+  final DateTime? startedAt;
+
   const PendingOAuthSession({
     required this.provider,
     this.reconnectRepositoryId,
     this.own,
+    this.state,
+    this.startedAt,
   });
+
+  /// The server takes an answer for 15 minutes.
+  bool get expired {
+    final started = startedAt;
+    return state == null ||
+        started == null ||
+        DateTime.now().difference(started).abs() > const Duration(minutes: 15);
+  }
 
   Map<String, dynamic> toJson() {
     return {
       'provider': provider,
       'reconnectRepositoryId': reconnectRepositoryId,
       'own': ?own?.toJson(),
+      'state': state,
+      'startedAt': startedAt?.toIso8601String(),
     };
   }
 
@@ -38,6 +55,8 @@ class PendingOAuthSession {
       provider: (json['provider'] as String?)?.trim() ?? '',
       reconnectRepositoryId: (json['reconnectRepositoryId'] as String?)?.trim(),
       own: OwnAppSignIn.fromJson(json['own']),
+      state: json['state'] as String?,
+      startedAt: DateTime.tryParse('${json['startedAt']}'),
     );
   }
 }

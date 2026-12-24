@@ -317,14 +317,16 @@ class SyncClientService {
     Map<String, dynamic> body,
   ) async {
     final token = await getAuthToken();
-    final response = await _http.post(
-      Uri.parse('$serverUrl$path'),
-      headers: {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode(body),
-    );
+    final response = await _http
+        .post(
+          Uri.parse('$serverUrl$path'),
+          headers: {
+            'Content-Type': 'application/json',
+            if (token != null) 'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 30));
     if (response.statusCode == 204) return const <String, dynamic>{};
     return _decodeResponse(response);
   }

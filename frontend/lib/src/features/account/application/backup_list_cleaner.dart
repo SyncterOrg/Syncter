@@ -27,6 +27,19 @@ class BackupListCleaner {
     _ref.invalidate(repositoriesProvider);
   }
 
+  /// Every backup on the list that this device holds no key for any more.
+  Future<void> forgetWithoutKeys() async {
+    final settings = await _ref.read(ffiRepositoryProvider).listBackupSettings();
+    final kept = {for (final row in settings) '${row['id']}'};
+    final rows = await _ref
+        .read(repositoryConfigServiceProvider)
+        .getRepositories();
+    await forget([
+      for (final row in rows)
+        if (!kept.contains(row.id)) row.id,
+    ]);
+  }
+
   /// The backups of one workspace. Read them before the workspace goes: after
   /// it nothing says which backups were in it.
   Future<List<String>> backupsOf(String workspaceId) async {

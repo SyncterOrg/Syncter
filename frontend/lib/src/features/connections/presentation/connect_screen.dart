@@ -37,6 +37,7 @@ import '../../setup/presentation/repository_create_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../application/connect_controller.dart';
 import '../data/connection_service.dart';
+import '../domain/connection.dart';
 import '../domain/static_connection_config.dart';
 import 'own_storage_app_section.dart';
 
@@ -208,6 +209,50 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     });
   }
 
+  /// Closes this page with the backup as it is stored now.
+  Future<void> _backTo(NavigatorState navigator, RepositoryConfig backup) async {
+    RepositoryConfig? saved;
+    try {
+      saved = await ref
+          .read(repositoryConfigServiceProvider)
+          .getRepository(backup.id);
+    } on Object catch (error) {
+      debugPrint('[ConnectScreen] backup not read: $error');
+    }
+    if (mounted) navigator.pop(saved ?? backup);
+  }
+
+  /// Opens the next page of the setup for the new storage.
+  Future<void> _goOnWith(NavigatorState navigator, String connectionId) async {
+    Connection? connection;
+    try {
+      connection = await ref
+          .read(connectionServiceProvider)
+          .getConnection(connectionId);
+    } on Object catch (error) {
+      debugPrint('[ConnectScreen] connection not read: $error');
+    }
+    if (!mounted) return;
+    if (connection == null) {
+      showToneToast(
+        context,
+        message: 'The storage is connected, but the next page did not open',
+        sub: 'Go back and choose it from the list.',
+        type: ToneToastType.warning,
+      );
+      return;
+    }
+    final next = connection;
+    await navigator.pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => RepositoryCreateScreen(
+          connection: next,
+          connectExisting: widget.connectExisting,
+        ),
+      ),
+    );
+  }
+
   void _closeError() {
     ref.read(connectControllerProvider.notifier).cancel();
     if (_isOAuthProvider(_reconnectProvider)) {
@@ -270,30 +315,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           ref.read(connectControllerProvider.notifier).cancel();
 
           if (reconnected != null) {
-            ref
-                .read(repositoryConfigServiceProvider)
-                .getRepository(reconnected.id)
-                .then((saved) {
-                  if (mounted) navigator.pop(saved ?? reconnected);
-                });
-            return;
-          }
-
-          if (connectionId != null) {
-            ref
-                .read(connectionServiceProvider)
-                .getConnection(connectionId)
-                .then((connection) {
-                  if (!mounted || connection == null) return;
-                  navigator.pushReplacement(
-                    MaterialPageRoute(
-                      builder: (_) => RepositoryCreateScreen(
-                        connection: connection,
-                        connectExisting: widget.connectExisting,
-                      ),
-                    ),
-                  );
-                });
+            unawaited(_backTo(navigator, reconnected));
+          } else if (connectionId != null) {
+            unawaited(_goOnWith(navigator, connectionId));
           }
         },
       );
@@ -655,6 +679,9 @@ _ProviderAttempt _attemptFrom(String provider, RepositoryConfig backup) {
     url: display['url'] ?? display['endpoint'] ?? '',
     s3Provider: display['provider'] ?? 'AWS',
     region: display['region'] ?? '',
+    webdavVendor: display['vendor'] ?? 'other',
+    domain: display['domain'] ?? '',
+    sftpKeyFile: display['key_file'] ?? '',
   );
 }
 

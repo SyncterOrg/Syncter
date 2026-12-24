@@ -210,8 +210,21 @@ void main() {
       rcloneConfig: '{"type":"drive","loginToken":"login-drive-1"}',
     );
 
+    PendingOAuthSession pending({
+      String state = 's1',
+      Duration age = Duration.zero,
+      String? reconnectRepositoryId,
+      OwnAppSignIn? own,
+    }) => PendingOAuthSession(
+      provider: 'google',
+      reconnectRepositoryId: reconnectRepositoryId,
+      own: own,
+      state: state,
+      startedAt: DateTime.now().subtract(age),
+    );
+
     test('a new storage is connected and its code used once', () async {
-      sessions.pending = const PendingOAuthSession(provider: 'google');
+      sessions.pending = pending();
 
       await controller().resumeFromWebCallback(answer);
 
@@ -234,10 +247,7 @@ void main() {
           redirectUri: 'https://app.example.test/',
           workspaceId: 'ws-1',
         );
-        final kept = const PendingOAuthSession(
-          provider: 'google',
-          own: own,
-        ).toJson();
+        final kept = pending(own: own).toJson();
         sessions.pending = PendingOAuthSession.fromJson(kept);
 
         await controller().resumeFromWebCallback(answer);
@@ -248,16 +258,8 @@ void main() {
       },
     );
 
-    test('the answer to another own-app sign-in is refused', () async {
-      sessions.pending = const PendingOAuthSession(
-        provider: 'google',
-        own: OwnAppSignIn(
-          state: 'mine',
-          verifier: 'v',
-          redirectUri: '',
-          workspaceId: '',
-        ),
-      );
+    test('the answer to another sign-in is refused', () async {
+      sessions.pending = pending(state: 'mine');
 
       await controller().resumeFromWebCallback(answer);
 
@@ -265,8 +267,24 @@ void main() {
       expect(oauth.codes, isEmpty);
     });
 
+    test('a sign-in left open for too long takes no answer', () async {
+      for (final old in [
+        pending(age: const Duration(minutes: 16)),
+        // Saved by an earlier version of the app.
+        const PendingOAuthSession(provider: 'google'),
+      ]) {
+        sessions.pending = old;
+
+        await controller().resumeFromWebCallback(answer);
+
+        expect(container.read(connectControllerProvider).hasError, isTrue);
+      }
+      expect(oauth.codes, isEmpty);
+      expect(sessions.pending, isNull);
+    });
+
     test('a refused sign-in is shown and ends', () async {
-      sessions.pending = const PendingOAuthSession(provider: 'google');
+      sessions.pending = pending();
 
       await controller().resumeFromWebCallback(
         Uri.parse('https://app.example.test/?error=access_denied&state=s1'),
@@ -278,7 +296,7 @@ void main() {
     });
 
     test('Cancel while the code is exchanged connects nothing', () async {
-      sessions.pending = const PendingOAuthSession(provider: 'google');
+      sessions.pending = pending();
       oauth.hold = Completer();
       final resuming = controller().resumeFromWebCallback(answer);
       await pumpEventQueue();
@@ -297,10 +315,7 @@ void main() {
       final backups = RepositoryConfigService(db);
       await backups.addRepository(backup);
       engine.settings['b1'] = {'workspaceId': 'ws-1'};
-      sessions.pending = const PendingOAuthSession(
-        provider: 'google',
-        reconnectRepositoryId: 'b1',
-      );
+      sessions.pending = pending(reconnectRepositoryId: 'b1');
 
       await controller().resumeFromWebCallback(answer, reconnect: backup);
 
@@ -344,6 +359,56 @@ void main() {
       ]);
     },
   );
+
+  group('a new login for a backup', () {
+    const backup = RepositoryConfig(
+      id: 'b1',
+      name: 'Work',
+      path: 'backups',
+      type: 'rclone',
+      remoteName: 'nas-1',
+      rcloneConfig: '{"type":"sftp","loginToken":"login-nas-1"}',
+    );
+    Future<void> reconnect() async {
+      await RepositoryConfigService(db).addRepository(backup);
+      await engine.registerRemote('nas-1', {'type': 'sftp', 'user': 'old'});
+      await controller().startWithStaticConfig(
+        provider: 'sftp',
+        rcloneConfig: _sftp,
+        displayName: 'SFTP — nas.local',
+        reconnect: backup,
+      );
+    }
+
+    void expectOldLogin() {
+      expect(engine.logins.keys, ['login-nas-1']);
+      expect(engine.logins['login-nas-1']?.config['user'], 'old');
+      expect(engine.reconnected, isEmpty);
+    }
+
+    test('that does not open it leaves the stored one', () async {
+      engine.checkError = const FfiException('no such file or directory');
+
+      await reconnect();
+
+      expect(container.read(connectControllerProvider).hasError, isTrue);
+      expectOldLogin();
+    });
+
+    test('that was cancelled leaves the stored one', () async {
+      engine.holdCheck = Completer();
+      final reconnecting = reconnect();
+      await pumpEventQueue();
+      expect(step(), ConnectStep.verifyingAccess);
+
+      controller().cancel();
+      engine.holdCheck!.complete();
+      await reconnecting;
+
+      expect(step(), ConnectStep.idle);
+      expectOldLogin();
+    });
+  });
 
   test('a typed login reconnects the backup it was asked for', () async {
     final backups = RepositoryConfigService(db);

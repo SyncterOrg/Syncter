@@ -124,12 +124,15 @@ class _FakeFolderPermissions extends FolderPermissionService {
 
   @override
   Future<bool> beginAccess(String path) async {
+    // The system answers later, as a platform channel does.
+    await Future<void>.delayed(const Duration(milliseconds: 1));
     beginCalls.add(path);
     return true;
   }
 
   @override
   Future<void> endAccess(String path) async {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
     endCalls.add(path);
   }
 
@@ -836,6 +839,24 @@ void main() {
       await _until(() => folderPermissions.endCalls.length == 2);
     },
   );
+
+  test('iOS holds every folder of a backup, and lets go of each', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const sources = ['/Users/me/Documents', '/Users/me/Photos'];
+    repo.onBackup = (_) async => {
+      'snapshot_id': '',
+      'snapshot_skipped': true,
+      'tree_by_path': {},
+    };
+    final finished = await controller().runAndWait(
+      request.copyWith(sources: sources),
+      repository: _repo,
+    );
+    expect(finished.status, BackupQueueJobStatus.succeeded);
+    expect(folderPermissions.beginCalls, sources);
+    expect(folderPermissions.endCalls, sources);
+  });
 
   test('iOS iCloud download failures are sent as pre_skipped paths', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;

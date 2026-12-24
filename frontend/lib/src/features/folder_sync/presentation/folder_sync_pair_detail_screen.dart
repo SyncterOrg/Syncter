@@ -175,6 +175,8 @@ class _FolderSyncPairDetailScreenState
     // tap can land before the first call sets it.
     if (_busy) return;
     setState(() => _busy = true);
+    // The page may be closed before the sync has started.
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
       var resync = false;
       var resyncMode = 'newer';
@@ -207,7 +209,7 @@ class _FolderSyncPairDetailScreenState
         ),
       );
     } finally {
-      ref.invalidate(latestSyncPairRunProvider(_pair.id));
+      container.invalidate(latestSyncPairRunProvider(_pair.id));
       if (mounted) setState(() => _busy = false);
     }
   }

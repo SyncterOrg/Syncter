@@ -21,6 +21,7 @@ import '../../app_lock/application/app_lock_controller.dart';
 import '../../files/application/files_providers.dart';
 import '../../settings/application/webdav_server_provider.dart';
 import '../application/account_sign_out.dart';
+import '../application/workspace_providers.dart';
 import '../application/backup_list_cleaner.dart';
 import '../data/engine_account.dart';
 import 'account_flow.dart';
@@ -174,6 +175,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
     final navigator = Navigator.of(context);
     final results = ref.read(jobResultsProvider.notifier);
     final lock = ref.read(appLockControllerProvider.notifier);
+    final space = ref.read(activeSpaceProvider.notifier);
     try {
       final deleted = await _account.deleteAccount(
         deleteBackups: _deleteBackups,
@@ -183,6 +185,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
       unawaited(forgetFilesOfAccount(files));
       webDav.stop().ignore();
       unawaited(turnOffLockOfAccount(lock));
+      await leaveSpaceOfAccount(space);
       if (navigator.mounted) await completeAccountFlow(ref, navigator);
     } on BackupsNotDeletedException catch (error) {
       _stopProgressPolling();

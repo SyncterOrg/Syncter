@@ -78,14 +78,6 @@ class FolderPermissionsController extends _$FolderPermissionsController {
       _picking = false;
     }
   }
-
-  /// Holds access for the folder before a job reads or writes it.
-  Future<bool> beginAccess(String path) =>
-      ref.read(folderPermissionServiceProvider).beginAccess(path);
-
-  /// Releases access after a job.
-  Future<void> endAccess(String path) =>
-      ref.read(folderPermissionServiceProvider).endAccess(path);
 }
 
 /// Current status for one saved folder, following the map controller.

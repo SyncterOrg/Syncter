@@ -18,7 +18,7 @@ import '../../dashboard/data/activity_ledger_service.dart';
 import '../../dashboard/application/other_device_backups.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../../permissions/application/folder_permissions_controller.dart';
+import '../../permissions/data/folder_permission_service.dart';
 import '../domain/incomplete_restore.dart';
 
 part 'restore_controller.g.dart';
@@ -413,9 +413,7 @@ class RestoreController extends _$RestoreController {
   }) async {
     final heldAccess = <String>[];
     try {
-      final permissions = ref.read(
-        folderPermissionsControllerProvider.notifier,
-      );
+      final permissions = ref.read(folderPermissionServiceProvider);
       for (final path in _chosenFolderPaths(entry)) {
         if (await permissions.beginAccess(path)) {
           heldAccess.add(path);
@@ -517,9 +515,7 @@ class RestoreController extends _$RestoreController {
       rethrow;
     } finally {
       if (heldAccess.isNotEmpty && ref.mounted) {
-        final permissions = ref.read(
-          folderPermissionsControllerProvider.notifier,
-        );
+        final permissions = ref.read(folderPermissionServiceProvider);
         for (final path in heldAccess) {
           await permissions.endAccess(path);
         }

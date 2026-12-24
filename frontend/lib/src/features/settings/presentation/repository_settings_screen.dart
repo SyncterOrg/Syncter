@@ -1652,6 +1652,7 @@ class _RepositorySettingsScreenState
     RepositoryConfig repository,
     PendingRepositoryRemoval pendingRemoval,
   ) async {
+    var settingsStay = false;
     try {
       final configService = container.read(repositoryConfigServiceProvider);
       final syncPolicyService = container.read(syncPolicyServiceProvider);
@@ -1664,11 +1665,21 @@ class _RepositorySettingsScreenState
             .deleteBackupSettings(repository.id, forgetKey: false);
       } on Object catch (error) {
         debugPrint('[RepositorySettings] backup settings not removed: $error');
+        settingsStay = true;
       }
       await configService.removeRepository(repository.id);
       // Its schedule would keep queueing backups.
       await syncPolicyService.deletePolicy(repository.id);
       container.invalidate(repositoriesProvider);
+      if (settingsStay) {
+        await container
+            .read(jobResultsProvider.notifier)
+            .report(
+              message: '${repository.name} was removed from this device only',
+              sub: 'Your other devices may still list it.',
+              type: ToneToastType.warning,
+            );
+      }
     } on Object catch (error) {
       debugPrint('[RepositorySettings] remove backup failed: $error');
       await container

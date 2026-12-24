@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/ffi/repository.dart' show FfiException;
 import '../../account/data/engine_account.dart';
 import '../../connections/data/connection_service.dart';
 import '../../connections/domain/connection.dart';
@@ -54,7 +56,8 @@ class FolderSyncMetadataSyncService {
     Map<String, dynamic>? payload;
     try {
       payload = await _account.documentGet(folderSyncMetadataKind);
-    } on Object {
+    } on Object catch (error) {
+      debugPrint('[FolderSyncMetadata] not read: ${_reason(error)}');
       return const FolderSyncMetadataSyncResult(cloudUnavailable: true);
     }
 
@@ -258,7 +261,8 @@ class FolderSyncMetadataSyncService {
 
     try {
       await _account.documentSet(folderSyncMetadataKind, envelope);
-    } on Object {
+    } on Object catch (error) {
+      debugPrint('[FolderSyncMetadata] not written: ${_reason(error)}');
       return FolderSyncMetadataSyncResult(
         imported: imported,
         skipped: skipped,
@@ -273,6 +277,9 @@ class FolderSyncMetadataSyncService {
       pushed: true,
     );
   }
+
+  static Object _reason(Object error) =>
+      error is FfiException ? '${error.code}' : error.runtimeType;
 
   /// Whether the pair is on, and how a run left it, on one device; it says
   /// nothing about another.

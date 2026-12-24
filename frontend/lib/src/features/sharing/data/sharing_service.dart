@@ -453,13 +453,20 @@ class SharingService {
     return _send(request);
   }
 
+  /// How long a silent connection is waited for.
+  static const _silence = Duration(seconds: 30);
+
   Future<http.Response> _send(http.Request request) async {
     final client = http.Client();
     try {
-      final response = await client.send(request);
+      // The answer comes after the whole upload, so that gets time by its size:
+      // a second for every 20 kB.
+      final response = await client
+          .send(request)
+          .timeout(_silence + Duration(seconds: request.contentLength ~/ 20000));
       _checkPayloadSize(response.contentLength);
       final body = BytesBuilder(copy: false);
-      await for (final part in response.stream) {
+      await for (final part in response.stream.timeout(_silence)) {
         body.add(part);
         _checkPayloadSize(body.length);
       }

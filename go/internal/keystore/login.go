@@ -27,6 +27,9 @@ var loginDisplayKeys = map[string]bool{
 	"bucket":   true,
 	"path":     true,
 	"provider": true,
+	"vendor":   true,
+	"domain":   true,
+	"key_file": true,
 }
 
 // DisplayFields returns the non-secret keys of a login config.

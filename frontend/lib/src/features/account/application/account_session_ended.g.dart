@@ -72,7 +72,7 @@ final class AccountSessionEndedProvider
 }
 
 String _$accountSessionEndedHash() =>
-    r'bd0ab942592f4812656b38657d8e526a087014c7';
+    r'7606942e7df5cf228a5cdb0dcdee803620d25114';
 
 /// Follows the engine's word that this device's session is over.
 ///

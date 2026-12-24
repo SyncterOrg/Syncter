@@ -256,6 +256,9 @@ class _RecordingCleaner implements BackupListCleaner {
   @override
   Future<void> forget(Iterable<String> backupIds) async =>
       forgotten.addAll(backupIds);
+
+  @override
+  Future<void> forgetWithoutKeys() async {}
 }
 
 EngineAccountStatus _status({bool signedIn = true}) => EngineAccountStatus(

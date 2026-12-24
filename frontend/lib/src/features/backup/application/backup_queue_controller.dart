@@ -821,9 +821,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         ),
       );
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-        final permissions = ref.read(
-          folderPermissionsControllerProvider.notifier,
-        );
+        final permissions = ref.read(folderPermissionServiceProvider);
         for (final source in job.request.sources) {
           if (await permissions.beginAccess(source)) {
             grantedAccess.add(source);
@@ -1100,9 +1098,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         await connectedRepository.disconnect();
       }
       if (grantedAccess.isNotEmpty && ref.mounted) {
-        final permissions = ref.read(
-          folderPermissionsControllerProvider.notifier,
-        );
+        final permissions = ref.read(folderPermissionServiceProvider);
         for (final path in grantedAccess) {
           await permissions.endAccess(path);
         }

@@ -25,7 +25,8 @@ String accountErrorText(Object error, {required String fallback}) {
       'A way to open your keys is still on this device. Use it instead.',
     'other_device_signed_in' =>
       'Another device still has your keys. Sign it out first.',
-    'grant_expired' => 'This took too long. Tap "This wasn\'t me" again.',
+    'grant_expired' =>
+      'This took too long. Sign out and use "Forgot password" to set a new one.',
     'grant_used' => 'This was already used. Sign in again.',
     'approval_expired' => 'This request expired.',
     'approval_not_found' => 'This request is no longer open.',
@@ -51,7 +52,8 @@ String accountErrorText(Object error, {required String fallback}) {
     'key_generation_conflict' ||
     'generation_conflict' => 'The team key just changed. Try again.',
     'handover_resolved' =>
-      "This can't be taken back any more. Change your password instead.",
+      "This can't be taken back any more. Change your password. If it doesn't "
+          'work, sign out and use "Forgot password".',
     'session_check_failed' ||
     'sign_in_failed' ||
     'workspace_read_failed' => fallback,
