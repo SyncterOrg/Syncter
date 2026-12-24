@@ -923,9 +923,9 @@ function FlowArt({ subject, className = '' }: { subject: string; className?: str
   return (
     <span className={`rl-art${className ? ` ${className}` : ''}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/${subject}-light.svg`} alt="" aria-hidden className="art-light" />
+      <img src={`/art/${subject}-light.svg`} alt="" aria-hidden className="art-light" loading="lazy" />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/${subject}-dark.svg`} alt="" aria-hidden className="art-dark" />
+      <img src={`/art/${subject}-dark.svg`} alt="" aria-hidden className="art-dark" loading="lazy" />
     </span>
   );
 }
@@ -934,9 +934,9 @@ function FlowMark({ variant, className = '' }: { variant: string; className?: st
   return (
     <span className={`rl-mark${className ? ` ${className}` : ''}`} aria-hidden>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/mark-${variant}-light.svg`} alt="" className="art-light" />
+      <img src={`/art/mark-${variant}-light.svg`} alt="" className="art-light" loading="lazy" />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/mark-${variant}-dark.svg`} alt="" className="art-dark" />
+      <img src={`/art/mark-${variant}-dark.svg`} alt="" className="art-dark" loading="lazy" />
     </span>
   );
 }

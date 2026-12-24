@@ -8,8 +8,9 @@ import {
   RotateCcw,
   type LucideIcon,
 } from 'lucide-react';
-import { dottedLine, halo, highlight, progressP1, rr, type Role } from '@/lib/fig';
+import { dottedLine, progressP1, rr, type Role } from '@/lib/fig';
 import { DotGlow } from './DotGlow';
+import { LateDots } from './LateDots';
 
 export const u = (px: number) => `calc(${px} * var(--u))`;
 
@@ -70,9 +71,9 @@ export function Art({ subject, x, y, w, alt = '' }: { subject: string; x: number
   return (
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/${subject}-light.svg`} alt={alt} className="art-light" style={style} />
+      <img src={`/art/${subject}-light.svg`} alt={alt} className="art-light" loading="lazy" style={style} />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/${subject}-dark.svg`} alt={alt} className="art-dark" style={style} />
+      <img src={`/art/${subject}-dark.svg`} alt={alt} className="art-dark" loading="lazy" style={style} />
     </>
   );
 }
@@ -101,9 +102,9 @@ export function Mark({
   return (
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/mark-${variant}-light.svg`} alt="" aria-hidden className="art-light" style={style} />
+      <img src={`/art/mark-${variant}-light.svg`} alt="" aria-hidden className="art-light" loading="lazy" style={style} />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/mark-${variant}-dark.svg`} alt="" aria-hidden className="art-dark" style={style} />
+      <img src={`/art/mark-${variant}-dark.svg`} alt="" aria-hidden className="art-dark" loading="lazy" style={style} />
     </>
   );
 }
@@ -162,12 +163,11 @@ export function Tile({
     );
   }
   const roleName = role ?? 'device';
-  const hl = highlight(size, size, r, 0.5);
   return (
     <div style={{ position: 'absolute', left: u(x), top: u(y), width: u(size), height: u(size) }}>
       <svg width={u(size)} height={u(size)} viewBox={`0 0 ${size} ${size}`} style={{ display: 'block' }}>
         <path d={rr(0, 0, size, size, r)} fill={`url(#tone-grad-${roleName})`} />
-        <g dangerouslySetInnerHTML={{ __html: hl }} />
+        <LateDots kind="highlight" w={size} h={size} r={r} opacity={0.5} />
       </svg>
       {icon ? (
         <div
@@ -207,16 +207,6 @@ export function Button({
   const P = 22;
   const r = Math.min(12, h / 2);
   const glow = kind === 'primary' ? 'var(--tone-role-device)' : 'var(--tone-faint)';
-  const body: string[] = [];
-  body.push(`<path d="${halo(w, h, r, P, 'e')}" fill="${glow}" opacity="0.7"/>`);
-  if (kind === 'primary') {
-    body.push(`<path d="${rr(0, 0, w, h, r)}" fill="url(#tone-grad-device)"/>`);
-    body.push(highlight(w, h, r, 0.35));
-  } else {
-    body.push(
-      `<path d="${rr(0.5, 0.5, w - 1, h - 1, r)}" fill="var(--tone-canvas)" stroke="var(--tone-line)" strokeWidth="1"/>`,
-    );
-  }
   const ink = kind === 'primary' ? '#FFFFFF' : 'var(--tone-ink)';
   const external = /^https?:\/\//.test(href);
   return (
@@ -233,7 +223,17 @@ export function Button({
         viewBox={`0 0 ${w + 2 * P} ${h + 2 * P}`}
         style={{ position: 'absolute', left: u(-P), top: u(-P), display: 'block', pointerEvents: 'none' }}
       >
-        <g transform={`translate(${P} ${P})`} dangerouslySetInnerHTML={{ __html: body.join('') }} />
+        <g transform={`translate(${P} ${P})`}>
+          <LateDots kind="halo" w={w} h={h} r={r} fill={glow} opacity={0.7} />
+          {kind === 'primary' ? (
+            <>
+              <path d={rr(0, 0, w, h, r)} fill="url(#tone-grad-device)" />
+              <LateDots kind="highlight" w={w} h={h} r={r} opacity={0.35} />
+            </>
+          ) : (
+            <path d={rr(0.5, 0.5, w - 1, h - 1, r)} fill="var(--tone-canvas)" stroke="var(--tone-line)" />
+          )}
+        </g>
       </svg>
       <span
         className="tone-cap tone-button-label"

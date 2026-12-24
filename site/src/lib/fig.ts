@@ -91,9 +91,9 @@ export function halo(w: number, h: number, r: number, P: number, variant: string
   return screen(-P, -P, W, H, 0, variant === 'c' ? 2.6 : 3.0, rad);
 }
 
-export function highlight(w: number, h: number, r: number, op: number, step = 3.0): string {
+export function highlight(w: number, h: number, r: number): string {
   const rad = (u: number, v: number) => (h / 30) * Math.max(0, 1 - Math.hypot(u * w, v * h) / (h * 0.95));
-  return `<path d="${screen(0, 0, w, h, r, step, rad)}" fill="#FFFFFF" opacity="${op}"/>`;
+  return screen(0, 0, w, h, r, 3.0, rad);
 }
 
 export function glowRad(style: string, w: number, h: number, cx: number, cy: number, R: number) {
