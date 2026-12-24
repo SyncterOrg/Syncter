@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/drive"
 	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -277,8 +276,6 @@ func TestStartRemovesCopiesWithoutAPin(t *testing.T) {
 // Without the storage, kept items open and list from their copies, in Files and
 // on the drive. Other items report an error.
 func TestKeptItemsWorkOffline(t *testing.T) {
-	debuglog.Enable(true) // TEMP: why does the listing fail on Windows
-	defer debuglog.Enable(false)
 	filesEnv(t)
 	b7FakeSyncRunner(t)
 	base, root, off := webdavConnection(t, "syncter-pin-offline")

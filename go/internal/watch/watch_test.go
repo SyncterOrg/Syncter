@@ -361,25 +361,24 @@ func TestCloseReturnsWhileFilesChange(t *testing.T) {
 	}
 }
 
-// Each new folder gets its own watch while the events of the others arrive.
-func TestLargeTreeCopiedInIsWatched(t *testing.T) {
+// While the watcher is busy, more events wait than fsnotify's channel holds. The
+// first of them needs a new watch.
+func TestManyFoldersWhileTheWatcherIsBusy(t *testing.T) {
 	w, got := newTestWatcher(t)
 	root := t.TempDir()
 	if err := w.Set("sync", root, testDebounce); err != nil {
 		t.Fatal(err)
 	}
 	last := ""
+	w.mu.Lock()
 	for i := range 200 {
 		last = filepath.Join(root, fmt.Sprintf("d%03d", i))
 		if err := os.Mkdir(last, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
-			if err := os.WriteFile(filepath.Join(last, name), []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			t.Error(err)
 		}
 	}
+	time.Sleep(testDebounce)
+	w.mu.Unlock()
 	waitCallback(t, got)
 	for quiet := false; !quiet; {
 		select {
