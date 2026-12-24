@@ -158,3 +158,10 @@ func refreshBackupProgressLocked() {
 // CurrentBackupProgress returns a lock-protected copy of the engine's backup
 // progress for the scheduler and other in-process callers.
 func CurrentBackupProgress() BackupProgress { return snapshotBackupProgress() }
+
+// connectedBackend returns the current connection, or nil.
+func connectedBackend() *backend.RcloneBackend {
+	repoStateMu.RLock()
+	defer repoStateMu.RUnlock()
+	return currentRcloneBackend
+}

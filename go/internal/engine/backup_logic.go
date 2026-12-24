@@ -557,11 +557,12 @@ func runBackupWith(ctx context.Context, req backupRequest) string {
 	close(snapshotDone)
 	close(checkDone)
 	checkWG.Wait()
-	if cancelCtx.Err() != nil {
+	snapshotSaved := err == nil && sn != nil
+	// A cancel that lands after the version was saved changes nothing any more.
+	if cancelCtx.Err() != nil && !snapshotSaved {
 		debuglog.Printf("[DEBUG RcloneBackup] cancelled: %v", err)
 		return backupCancelled()
 	}
-	snapshotSaved := err == nil && sn != nil
 	if !snapshotSaved && (len(currentRootIssues()) > 0 || errors.Is(err, resticops.ErrSourceUnreadable)) {
 		finishBackupProgress("failed", nil)
 		issues := resticops.MergeSourceIssues(

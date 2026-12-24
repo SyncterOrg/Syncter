@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/adapter"
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
 	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
@@ -120,6 +121,15 @@ func repoError(step string, err error) error {
 	return &locations.Error{Code: "REPO_ERROR", Message: "the backup could not be read"}
 }
 
+// versionLoadError tells a version that was removed from storage that cannot be
+// read now.
+func versionLoadError(err error) error {
+	if adapter.IsNotFound(err) {
+		return &locations.Error{Code: "NOT_FOUND", Message: "the backup version is not there any more"}
+	}
+	return repoError("load snapshot", err)
+}
+
 // diskTree returns the tree with ID id from the device cache. A tree that
 // cannot be read again is a miss, and the repository is asked.
 func diskTree(ctx context.Context, id client_adapter.ID) (*client_adapter.Tree, bool) {
@@ -181,16 +191,11 @@ type snapshotInfo struct {
 }
 
 // repositorySnapshots lists every snapshot of the open repository, newest
-// first, and counts those that cannot be read. shortcut: reads each snapshot file on every call; upgrade: keep the
+// first, and counts those that are damaged. shortcut: reads each snapshot file on every call; upgrade: keep the
 // newest snapshot per repository generation.
 func repositorySnapshots(ctx context.Context, repo *client_adapter.Repository) (out []snapshotInfo, unreadable int, err error) {
-	err = client_adapter.ForAllSnapshots(ctx, repo, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
-		if err != nil || sn == nil {
-			debuglog.Printf("[Files] a backup version cannot be read: %v", err)
-			unreadable++
-			return nil
-		}
-		out = append(out, snapshotInfo{id: id, sn: sn, time: sn.Time})
+	unreadable, err = forReadableSnapshots(ctx, repo, func(sn *client_adapter.Snapshot) error {
+		out = append(out, snapshotInfo{id: *sn.ID(), sn: sn, time: sn.Time})
 		return nil
 	})
 	if err != nil {
@@ -507,7 +512,7 @@ func stageRestore(ctx context.Context, j store.TransferJob, dst locations.Resolv
 	}
 	sn, err := getOrLoadSnapshot(rctx, repo, src.ID.Snapshot, parsed)
 	if err != nil {
-		return fail(&locations.Error{Code: "NOT_FOUND", Message: "load snapshot"})
+		return fail(versionLoadError(err))
 	}
 	restorer := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{
 		Overwrite: 1,
@@ -670,7 +675,7 @@ func checkRestore(ctx context.Context, src, dst locations.Resolved) error {
 	}
 	sn, err := getOrLoadSnapshot(ctx, repo, src.ID.Snapshot, parsed)
 	if err != nil {
-		return &locations.Error{Code: "NOT_FOUND", Message: "the backup version is not there any more"}
+		return versionLoadError(err)
 	}
 	tree, err := snapshotTree(ctx, repo, sn, path.Dir("/"+src.ID.Rel))
 	if err != nil && !errors.Is(err, errNotInSnapshot) {

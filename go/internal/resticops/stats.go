@@ -33,6 +33,10 @@ type RepositoryStats struct {
 func Stats(ctx context.Context, repo *client_adapter.Repository) (*RepositoryStats, error) {
 	stats := &RepositoryStats{}
 
+	// The sizes come from the index, which a kept-open repository read when it opened.
+	if err := reloadIndex(ctx, repo); err != nil {
+		return nil, fmt.Errorf("load index: %w", err)
+	}
 	packs, err := client_adapter.PackSizes(ctx, repo)
 	if err != nil {
 		return nil, fmt.Errorf("compute pack sizes: %w", err)
@@ -45,8 +49,11 @@ func Stats(ctx context.Context, repo *client_adapter.Repository) (*RepositorySta
 	var latest *client_adapter.Snapshot
 	err = client_adapter.ForAllSnapshots(ctx, repo, nil, func(_ client_adapter.ID, sn *client_adapter.Snapshot, loadErr error) error {
 		stats.SnapshotsCount++
-		if loadErr != nil || sn == nil {
-			return nil
+		if client_adapter.IsInvalidData(loadErr) {
+			return nil // a damaged version still counts as one
+		}
+		if loadErr != nil {
+			return loadErr
 		}
 		if sn.Summary != nil {
 			stats.TotalUncompressedSize += sn.Summary.DataAdded

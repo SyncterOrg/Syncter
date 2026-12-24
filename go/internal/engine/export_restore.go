@@ -104,7 +104,7 @@ func runRestore(req restoreRequest) (out string) {
 		return encodeResponse(false, nil, err.Error(), restoreValidationCode(err))
 	}
 
-	debuglog.Printf("[DEBUG RcloneRestore] snapshotID=%q dest=%q pwd_len=%d has_backend=%v", sID, dst, len(pwd), currentRcloneBackend != nil)
+	debuglog.Printf("[DEBUG RcloneRestore] snapshotID=%q dest=%q pwd_len=%d has_backend=%v", sID, dst, len(pwd), connectedBackend() != nil)
 
 	repo, err := initRepo(ctx, pwd)
 	if err != nil {
