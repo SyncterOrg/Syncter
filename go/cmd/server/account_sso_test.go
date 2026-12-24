@@ -1025,3 +1025,32 @@ func TestOnlyTheOwnerChangesCompanySignIn(t *testing.T) {
 		t.Fatalf("mails about a change and a removal = %d, want 2", got)
 	}
 }
+
+// Company sign-in is the Owner's decision, so its domain is too while it is required.
+func TestOnlyTheOwnerRemovesADomainOfRequiredSignIn(t *testing.T) {
+	s, resolver := ssoTestServer(t)
+	idp := newSSOFakeIdP(t)
+	owner := s.workspaceTestUser(t, "boss@acme.test")
+	id := s.ssoSetupForTest(t, resolver, owner, idp, "Acme", "acme.test")
+	admin := s.workspaceTestUser(t, "admin@else.test")
+	s.joinWorkspaceForTest(t, owner, admin, id, workspaceRoleAdmin)
+	remove := func(actor workspaceTestUser) *httptest.ResponseRecorder {
+		return accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/workspaces/"+id+"/domains/acme.test", nil, actor.token)
+	}
+	require := func(on bool) {
+		t.Helper()
+		s.putSSOForTest(t, owner, id, map[string]any{"issuer": idp.server.URL, "clientId": idp.clientID, "requireSignIn": on}, http.StatusOK)
+	}
+
+	require(true)
+	refused := remove(admin)
+	accountTestExpectStatus(t, refused, http.StatusForbidden)
+	if accountTestMap(t, refused)["code"] != "owner_required" {
+		t.Fatalf("removal by an Admin: %s", refused.Body.String())
+	}
+	accountTestExpectStatus(t, remove(owner), http.StatusOK)
+
+	accountTestExpectStatus(t, s.verifyDomainForTest(t, resolver, owner, id, "acme.test"), http.StatusOK)
+	require(false)
+	accountTestExpectStatus(t, remove(admin), http.StatusOK)
+}

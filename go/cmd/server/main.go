@@ -28,7 +28,6 @@ type User struct {
 	EmailVerifiedAt *time.Time `json:"email_verified_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
-	LastSyncAt      *time.Time `json:"last_sync_at"`
 	// KDFSalt, KDFParams and SignInKeyHash belong to the device-derived sign-in
 	// key flow. Accounts made by social or company sign-in leave them empty.
 	KDFSalt       string `json:"-"`
@@ -270,7 +269,7 @@ func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
 
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Restic-Device-ID")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 

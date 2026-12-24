@@ -315,7 +315,7 @@ func TestPasswordResetWithEmailAsTheOnlySecondFactorNeedsNoMethod(t *testing.T) 
 	if err := a.s.db.First(&user, "email = ?", a.email).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := a.s.accountSaveMFAFactor(&MFAFactor{UserID: user.ID, EmailEnabled: true}); err != nil {
+	if err := a.s.accountSaveMFAFactor(&MFAFactor{UserID: user.ID, EmailEnabled: true}, mfaEmailColumns); err != nil {
 		t.Fatal(err)
 	}
 

@@ -576,6 +576,8 @@ String sharingErrorMessage(
       'Share content is not ready',
       'Not authorized',
       'Not the share owner',
+      'You have too many active shares with this person. '
+          'Revoke one you no longer need, then try again.',
       'File is empty.',
     };
     if (known.contains(error.message)) return error.message;
