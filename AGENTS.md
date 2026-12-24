@@ -74,6 +74,7 @@ Quick full verification after regeneration:
 
 ```bash
 cd frontend
+dart format .
 flutter analyze
 flutter test
 
