@@ -183,6 +183,10 @@ func (s *SyncServer) handleAccountKDF(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user, err := s.accountFindUserByEmail(email)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		accountWriteError(w, http.StatusInternalServerError, "kdf_read_failed", "Failed to read sign-in settings")
+		return
+	}
 	if err != nil || user.KDFSalt == "" {
 		accountWriteJSON(w, http.StatusOK, map[string]any{"kdf": defaultKDFObject(s.kdfFakeSalt(email))})
 		return
@@ -295,6 +299,10 @@ func (s *SyncServer) handleAccountSignUp(w http.ResponseWriter, r *http.Request)
 // undo the account; the client can request the code again.
 func (s *SyncServer) accountSendSignUpCode(user *User) bool {
 	s.accountCheckCooldown("signup-code:"+user.ID, accountOTPSendCooldown)
+	// Counted by address: deleting the account and signing up again gives a new ID.
+	if !s.accountCheckRateLimit("signup-code-day:"+normalizeAccountEmail(user.Email), accountSignUpCodesPerDay, 24*time.Hour) {
+		return false
+	}
 	code, err := s.accountCreateOTPDigits(user.ID, accountOTPPurposeSignupVerify, accountSignUpCodeDigits)
 	if err != nil {
 		log.Printf("sign-up code create failed: %v", err)
@@ -456,6 +464,14 @@ func (s *SyncServer) handleAccountLoginMFA(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	method = accountDefaultMFAMethod(challenge.Methods, req.Method)
+	// Every sign-in with the password gives a new challenge with new tries, so the
+	// codes also count for each account. The emailed code and the tap stay open: they
+	// have their own limits and are the owner's way back in.
+	if (method == "totp" || method == "recovery_code") &&
+		!s.accountCheckRateLimit("login-second-step:"+challenge.UserID, mfaSettingsCodeLimit, mfaSettingsCodeWindow) {
+		accountWriteError(w, http.StatusTooManyRequests, "too_many_attempts", "Too many codes. Try again later.")
+		return
+	}
 	var status int
 	var code string
 	if method == "device" {
@@ -580,7 +596,7 @@ func (s *SyncServer) handleAccountEmailCode(w http.ResponseWriter, r *http.Reque
 	}
 	// Somebody who signed up with another person's address must not get enough codes
 	// to guess one.
-	if !s.accountCheckRateLimit("signup-code-day:"+userID, accountSignUpCodesPerDay, 24*time.Hour) {
+	if !s.accountCheckRateLimit("signup-code-day:"+normalizeAccountEmail(user.Email), accountSignUpCodesPerDay, 24*time.Hour) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many codes. Try again tomorrow.")
 		return
 	}

@@ -63,7 +63,7 @@ func databaseLogger(out io.Writer) logger.Interface {
 // createTables makes every table that is not there yet, the same on SQLite and
 // PostgreSQL.
 func createTables(db *gorm.DB) error {
-	return db.AutoMigrate(
+	if err := db.AutoMigrate(
 		&User{},
 		&AccessLog{},
 		&Share{},
@@ -105,7 +105,12 @@ func createTables(db *gorm.DB) error {
 		&AccountSignInFailure{},
 		&PasskeyCredential{},
 		&PasskeyCeremony{},
-	)
+	); err != nil {
+		return err
+	}
+	// Accounts are looked up by lower(email), which the index on email cannot serve. It
+	// comes after AutoMigrate, because a table that SQLite rebuilds loses it.
+	return db.Exec("CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users (lower(email))").Error
 }
 
 func isPostgresURL(raw string) bool {

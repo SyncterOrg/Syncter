@@ -6,12 +6,18 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 const (
 	cleanupEvery = time.Hour
 	// accessLogMaxAge is how long access_logs keeps an entry.
 	accessLogMaxAge = 90 * 24 * time.Hour
+	// codeMaxAge is how long an emailed code stays after it expired.
+	codeMaxAge = 24 * time.Hour
+	// alertMaxAge is how long an alert stays. The list shows only the newest ones.
+	alertMaxAge = 365 * 24 * time.Hour
 	// shareUploadMaxAge is how long a share may wait for its content. A share whose
 	// upload never finished goes after that.
 	shareUploadMaxAge = 24 * time.Hour
@@ -46,6 +52,7 @@ func (s *SyncServer) cleanUp(now time.Time) {
 	s.pruneOAuthSessions(now)
 	s.sweepAppleRevocations()
 	s.sweepAccessLogs(now)
+	s.sweepCodesAndAlerts(now)
 	s.sweepDeletedDevices(now)
 	s.sweepShares(now)
 }
@@ -54,6 +61,24 @@ func (s *SyncServer) cleanUp(now time.Time) {
 func (s *SyncServer) sweepAccessLogs(now time.Time) {
 	if err := s.db.Where("created_at < ?", now.Add(-accessLogMaxAge)).Delete(&AccessLog{}).Error; err != nil {
 		log.Printf("[cleanup] remove old access log entries failed: %v", err)
+	}
+}
+
+// sweepCodesAndAlerts removes emailed codes that no longer work and old alerts with
+// their read marks.
+func (s *SyncServer) sweepCodesAndAlerts(now time.Time) {
+	if err := s.db.Where("expires_at < ?", now.Add(-codeMaxAge)).Delete(&AccountOTP{}).Error; err != nil {
+		log.Printf("[cleanup] remove old codes failed: %v", err)
+	}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		old := tx.Model(&AccountAlert{}).Select("id").Where("created_at < ?", now.Add(-alertMaxAge))
+		if err := tx.Where("alert_id IN (?)", old).Delete(&AccountAlertRead{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("created_at < ?", now.Add(-alertMaxAge)).Delete(&AccountAlert{}).Error
+	})
+	if err != nil {
+		log.Printf("[cleanup] remove old alerts failed: %v", err)
 	}
 }
 

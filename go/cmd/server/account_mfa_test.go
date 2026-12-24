@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -666,4 +668,50 @@ func TestSignInStopsWhenTheSecondStepCannotBeRead(t *testing.T) {
 	login := accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/login",
 		map[string]any{"email": a.email, "signInKey": a.key, "device": newSessionTestDevice(t, "New").reg}, "")
 	accountTestExpectStatus(t, login, http.StatusInternalServerError)
+}
+
+// Each sign-in with the password gives a new challenge with new tries, from any address.
+// The codes count for the account too. The emailed code stays the owner's way in.
+func TestSecondStepAtSignInIsLimitedPerAccount(t *testing.T) {
+	ts := newAccountTestServer(t)
+	user, token := ts.createUser(t, "guess-sign-in@example.com")
+	ts.markVerifiedForTest(t, user.Email)
+	secret := enableTestTOTP(t, ts, token)
+	device := newSessionTestDevice(t, "Laptop").reg
+	answer := func(network int, method, code string) *httptest.ResponseRecorder {
+		t.Helper()
+		from := func(path string, body map[string]any) *httptest.ResponseRecorder {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+			request.RemoteAddr = fmt.Sprintf("[2001:db8:1:%x::1]:4000", network)
+			recorder := httptest.NewRecorder()
+			ts.mux.ServeHTTP(recorder, request)
+			return recorder
+		}
+		login := from("/api/v1/accounts/login", map[string]any{"email": user.Email, "signInKey": ts.keyFor(t, user.Email), "device": device})
+		accountTestExpectStatus(t, login, http.StatusOK)
+		challenge := accountTestMap(t, login)["challengeToken"].(string)
+		if method == "email" {
+			accountTestExpectStatus(t, from("/api/v1/auth/mfa/email/send", map[string]any{"challengeToken": challenge}), http.StatusOK)
+			code = ts.mailer.LastCode(accountOTPPurposeMFAEmail)
+		}
+		return from("/api/v1/accounts/login/mfa", map[string]any{"challengeToken": challenge, "method": method, "code": code, "device": device})
+	}
+
+	for i := range mfaSettingsCodeLimit {
+		accountTestExpectStatus(t, answer(i, "totp", "000000"), http.StatusUnauthorized)
+	}
+	code, err := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := answer(100, "totp", code)
+	accountTestExpectStatus(t, blocked, http.StatusTooManyRequests)
+	if got := accountTestMap(t, blocked)["code"]; got != "too_many_attempts" {
+		t.Fatalf("code = %v, want too_many_attempts", got)
+	}
+	accountTestExpectStatus(t, answer(101, "email", ""), http.StatusOK)
 }
