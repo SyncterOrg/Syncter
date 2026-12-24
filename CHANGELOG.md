@@ -31,3 +31,10 @@ There is no public release yet.
 - **[Screen tone: a calmer, sharper interface](https://syncter.com/changelog/2026-12-15-screen-tone/).** Every screen, dialog and toast moves to one quieter visual system, with clearer hierarchy and the same halftone language as the website.
 - **[Repositories use the standard restic layout](https://syncter.com/changelog/2026-11-18-restic-standard-layout/).** Repositories use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key.
 - **[A Files-first three-tab shell](https://syncter.com/changelog/2026-11-18-files-first-shell/).** The app moves to a Files, Backup and Settings shell with per-tab navigation, refreshed repository indexing and browser sync through the platform bridge.
+
+### Fixed
+
+- A folder sync that moves files, and Replace in Files, refuse to run when both sides are the same folder. Before, the file could be deleted.
+- Names that end in a space are backed up and restored as they are. Before, the file or folder of the same name without the space was used.
+- A `.stignore` list that takes only some folders now takes what is inside them.
+- Repair and cleanup stop when a file of the backup cannot be read. Before, they could take it for a missing one and remove versions.

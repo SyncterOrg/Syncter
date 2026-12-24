@@ -853,7 +853,11 @@ func syncEndpointsSame(a, b syncEndpoint) bool {
 	if normalizeSyncRemote(a.Remote) != normalizeSyncRemote(b.Remote) {
 		return false
 	}
-	return normalizeSyncPath(a.Path) == normalizeSyncPath(b.Path)
+	if normalizeSyncPath(a.Path) == normalizeSyncPath(b.Path) {
+		return true
+	}
+	return normalizeSyncRemote(a.Remote) == "local" &&
+		localFolderInside(a.Path, b.Path) && localFolderInside(b.Path, a.Path)
 }
 
 // syncEndpointsNested reports whether one root is inside the other. Paths on
@@ -862,7 +866,43 @@ func syncEndpointsNested(a, b syncEndpoint) bool {
 	if normalizeSyncRemote(a.Remote) != normalizeSyncRemote(b.Remote) {
 		return false
 	}
-	return syncPathNested(a.Path, b.Path) || syncPathNested(b.Path, a.Path)
+	if syncPathNested(a.Path, b.Path) || syncPathNested(b.Path, a.Path) {
+		return true
+	}
+	return normalizeSyncRemote(a.Remote) == "local" &&
+		(localFolderInside(a.Path, b.Path) || localFolderInside(b.Path, a.Path))
+}
+
+// localFolderInside reports whether child is the folder parent or below it on this
+// device, also when links or a second mount make the paths look unrelated. A child that
+// does not exist yet counts by the folder it will be made in.
+func localFolderInside(parent, child string) bool {
+	parentInfo, err := os.Stat(parent)
+	if err != nil {
+		return false
+	}
+	dir := filepath.Clean(child)
+	for {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+			break
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
+	for {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, parentInfo) {
+			return true
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
 }
 
 func syncPathNested(parent, child string) bool {
@@ -878,6 +918,17 @@ func syncPathNested(parent, child string) bool {
 		parent += "/"
 	}
 	return strings.HasPrefix(child, parent)
+}
+
+// anyFileOnBothSides reports whether a file has the same name and size on both sides. When
+// the sides are one folder, every file has.
+func anyFileOnBothSides(sourceFiles, destinationFiles map[string]int64) bool {
+	for remote, size := range sourceFiles {
+		if other, found := destinationFiles[remote]; found && other == size {
+			return true
+		}
+	}
+	return false
 }
 
 // countDestinationOnly counts files that exist on the destination but not on
@@ -1842,6 +1893,20 @@ func (r *rcloneSyncRunner) executePlans(ctx context.Context, req *syncStartReque
 		}
 		reporter.reportPhase(phase)
 
+		if req.Mode == syncModeMove && !req.DryRun && anyFileOnBothSides(plan.sourceFiles, plan.destFiles) {
+			same, err := syncterrclone.SameFolder(ctx, plan.srcFs, plan.dstFs)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return syncPlanFailure(err, req, plan)
+			}
+			if same {
+				return newSyncError(syncCodeSourceDestSame,
+					"source and destination are the same folder: %q and %q; nothing was moved", plan.source.Path, plan.destPath)
+			}
+		}
+
 		for attempt := 0; ; attempt++ {
 			planCtx := ctx
 			if strings.TrimSpace(req.TrashPath) != "" {
@@ -2236,7 +2301,7 @@ func syncTrashDir(destPath, trashPath, destRemote string) (string, error) {
 		return "", fmt.Errorf("trash path must not contain '..'")
 	}
 	local := strings.TrimSpace(destRemote) == "" || strings.EqualFold(destRemote, "local")
-	cleanDest := strings.TrimSpace(destPath)
+	cleanDest := destPath
 	if local {
 		cleanDest = filepath.Clean(cleanDest)
 		trashRoot := filepath.Clean(filepath.Join(filepath.Dir(cleanDest), trashPath))

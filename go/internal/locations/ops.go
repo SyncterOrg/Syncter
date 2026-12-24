@@ -452,6 +452,10 @@ func moveItem(ctx context.Context, isDir bool, from, to Resolved) error {
 	}
 	opCtx := srcFs.OpContext(ctx)
 	if !isDir {
+		// rclone takes a file of the same size and time for the same file: it would leave
+		// the old one and delete the one to move.
+		opCtx, ci := fsx.AddConfig(opCtx)
+		ci.IgnoreTimes = true
 		return operations.MoveFile(opCtx, dstFs.Fs, srcFs.Fs, toBase, fromBase)
 	}
 	// An object store has no folder to rename: the folder's objects and markers

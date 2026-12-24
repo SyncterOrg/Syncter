@@ -225,8 +225,8 @@ func ensureBrowserRestoreDirectoryHandle(root js.Value, relativePath string) (js
 }
 
 func createBrowserRestoreDirectory(root js.Value, relativePath string) error {
-	trimmed := strings.TrimSuffix(strings.TrimSpace(relativePath), "/")
-	if trimmed == "" {
+	trimmed := strings.TrimSuffix(relativePath, "/")
+	if strings.TrimSpace(trimmed) == "" {
 		return nil
 	}
 	_, err := ensureBrowserRestoreDirectoryHandle(root, trimmed)
@@ -268,7 +268,7 @@ func openBrowserRestoreFileWriter(root js.Value, relativePath string) (*browserD
 }
 
 func normalizedSnapshotFilePath(filePath string) string {
-	cleaned := filepath.Clean(strings.TrimSpace(filePath))
+	cleaned := filepath.Clean(filePath)
 	if cleaned == "." || cleaned == string(filepath.Separator) {
 		return ""
 	}

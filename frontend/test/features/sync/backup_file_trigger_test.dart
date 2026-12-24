@@ -99,6 +99,14 @@ void main() {
     expect(created.single.path, '/docs');
   });
 
+  test('a folder name may end in a space', () async {
+    await trigger.reconcile([
+      ('repo-1', _policy(sources: ['/Work '])),
+    ]);
+
+    expect(created.single.path, '/Work ');
+  });
+
   test('scheduled and manual policies start no watchers', () async {
     await trigger.reconcile([
       ('repo-1', _policy(trigger: SyncTrigger.scheduled)),

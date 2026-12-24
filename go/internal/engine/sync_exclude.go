@@ -338,7 +338,9 @@ func prewalkLocalSyncTree(
 		result.files = map[string]int64{}
 		result.mtimes = map[string]int64{}
 	}
-	rootInfo, err := os.Lstat(root)
+	// The folder the person chose may itself be a link, which rclone follows. Links inside
+	// it are left out.
+	rootInfo, err := os.Stat(root)
 	if err != nil {
 		if allowMissing && os.IsNotExist(err) {
 			return result, nil
