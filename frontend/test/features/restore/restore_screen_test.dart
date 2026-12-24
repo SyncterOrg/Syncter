@@ -318,6 +318,8 @@ void main() {
   late List<SnapshotSummary> theirSnapshots;
   late int approvalChecks;
   FfiException? approvalError;
+  var approvalRequired = true;
+  Completer<void>? approvalGate;
   final stats = const DashboardStats(
     totalSnapshots: 2,
     totalSizeBytes: 4402341478,
@@ -338,6 +340,8 @@ void main() {
     theirSnapshots = _snapshots;
     approvalChecks = 0;
     approvalError = null;
+    approvalRequired = true;
+    approvalGate = null;
     folderStatuses = <String, FolderAccessStatus>{};
     folderPermissions = _FakeFolderPermissions(database, folderStatuses);
     container = ProviderContainer(
@@ -357,11 +361,12 @@ void main() {
               if (export == 'AccountRestoreApprovers') {
                 approvalChecks++;
                 if (approvalError case final error?) throw error;
+                await approvalGate?.future;
               }
               return {
                 'success': true,
                 'data': {
-                  'required': true,
+                  'required': approvalRequired,
                   'approvers': [
                     {'userId': 'u-1', 'email': 'approver@example.test'},
                   ],
@@ -849,6 +854,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RestoreApprovalScreen), findsOneWidget);
       expect(repo.calls, isEmpty);
+    });
+
+    testWidgets('options changed while the approval is checked do not count', (
+      tester,
+    ) async {
+      approvalRequired = false;
+      approvalGate = Completer<void>();
+      await openReview(tester);
+      await tester.tap(find.text('RECOVER'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(approvalChecks, 1);
+
+      final delete = find.text('Delete files not in this version');
+      await tester.ensureVisible(find.text('Advanced options'));
+      await tester.tap(find.text('Advanced options'));
+      await tester.pump();
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
+      await tester.ensureVisible(find.text('Dry run'));
+      await tester.tap(find.text('Dry run'));
+      await tester.pump();
+      expect(repo.calls, isEmpty);
+
+      approvalGate!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(repo.calls.single, endsWith(':if-changed:false:false:false'));
+      await tester.pump(const Duration(seconds: 7));
     });
 
     testWidgets('a running restore is said before the approval', (

@@ -36,10 +36,14 @@ class VersionHistoryScreen extends ConsumerStatefulWidget {
   final RepositoryConfig repository;
   final SnapshotGroup group;
 
+  /// The grouping that made [group], to find it again in a newer list.
+  final SnapshotGroupBy groupBy;
+
   const VersionHistoryScreen({
     super.key,
     required this.repository,
     required this.group,
+    this.groupBy = SnapshotGroupBy.hostPath,
   });
 
   @override
@@ -65,12 +69,11 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
     var group = widget.group;
     final loadedSnapshots = snapshotsAsync.asData?.value;
     if (loadedSnapshots != null) {
-      for (final candidate in SnapshotGroup.groupSnapshots(loadedSnapshots)) {
-        if (candidate.groupKey == widget.group.groupKey) {
-          group = candidate;
-          break;
-        }
-      }
+      group =
+          SnapshotGroup.groupSnapshots(loadedSnapshots, groupBy: widget.groupBy)
+              .where((found) => found.groupKey == widget.group.groupKey)
+              .firstOrNull ??
+          widget.group.copyWith(versions: const []);
     }
     final unreadable = ref.watch(
       storageCheckProvider(repository.id).select((check) => check.unreadable),

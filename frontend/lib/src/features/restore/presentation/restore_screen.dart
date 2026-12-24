@@ -902,6 +902,13 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return;
     }
 
+    // Read once: the switches can change while the start waits for an approval.
+    final options = (
+      overwrite: _overwrite,
+      dryRun: _dryRun,
+      delete: _deleteNotInVersion,
+      sparse: _sparse,
+    );
     final confirmation = await _confirmRestore(
       repository: repository,
       snapshot: snapshot,
@@ -917,6 +924,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       repository: repository,
       snapshot: snapshot,
       confirmation: confirmation,
+      options: options,
     );
   }
 
@@ -945,6 +953,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     required RepositoryConfig repository,
     required SnapshotSummary snapshot,
     required _RestoreConfirmation confirmation,
+    required ({String overwrite, bool dryRun, bool delete, bool sparse})
+    options,
   }) async {
     final progressController = ref.read(
       extractProgressControllerProvider.notifier,
@@ -956,11 +966,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           .performRestore(
             snapshot.id,
             confirmation.destinationPath,
-            overwrite: _overwrite,
-            dryRun: _dryRun,
-            delete: _deleteNotInVersion,
-            confirmDelete: _deleteNotInVersion,
-            sparse: _sparse,
+            overwrite: options.overwrite,
+            dryRun: options.dryRun,
+            delete: options.delete,
+            confirmDelete: options.delete,
+            sparse: options.sparse,
             repository: repository,
           );
       _showCompleted();

@@ -199,7 +199,12 @@ final repositorySnapshotsProvider = FutureProvider.family<List<SnapshotSummary>,
       snapshotIds,
       summaries,
     );
-    await store.pruneSnapshotDirectoryEntries(repository.id, snapshotIds);
+    try {
+      await store.pruneSnapshotDirectoryEntries(repository.id, snapshotIds);
+    } on Exception catch (error) {
+      // Only stored folder lists are left over; the version list is good.
+      debugPrint('[RepositorySnapshots] folder lists not pruned: $error');
+    }
     debugPrint(
       '[RepositorySnapshots] done repo=${repository.name} ids=${snapshotIds.length} summaries=${summaries.length} elapsed=${stopwatch.elapsedMilliseconds}ms',
     );

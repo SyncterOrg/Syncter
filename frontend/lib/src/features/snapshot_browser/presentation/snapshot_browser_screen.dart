@@ -735,6 +735,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final progressController = ref.read(
       extractProgressControllerProvider.notifier,
     );
+    // The engine stops all of them at once, so only one runs.
+    if (progressController.isBusy) {
+      _downloadNotStarted(uiErrorMessage(transferBusy));
+      return;
+    }
     final progressWatch = ref.listenManual(
       extractProgressControllerProvider,
       (_, _) {},
@@ -2976,6 +2981,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final progressController = ref.read(
       extractProgressControllerProvider.notifier,
     );
+    // The engine stops all of them at once, so only one runs.
+    if (progressController.isBusy) {
+      _downloadNotStarted(uiErrorMessage(transferBusy));
+      return;
+    }
     final progressWatch = ref.listenManual(
       extractProgressControllerProvider,
       (_, _) {},

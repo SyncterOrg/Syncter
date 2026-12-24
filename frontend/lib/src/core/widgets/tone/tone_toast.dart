@@ -448,6 +448,9 @@ class _ToneToastOverlay with WidgetsBindingObserver {
   /// Oldest first; only the newest toast is kept.
   final List<_ToneToastJob> jobs = <_ToneToastJob>[];
 
+  /// The newest message that came while an undo toast shows. It takes its place then.
+  (_ToneToastJob, ValueListenable<_ToastPlacement>?)? _next;
+
   /// Commits that have started and not finished yet.
   final Set<Future<void>> running = {};
 
@@ -520,8 +523,14 @@ class _ToneToastOverlay with WidgetsBindingObserver {
       _entry = OverlayEntry(builder: _build);
       overlay.insert(_entry!);
     }
-    // Only the newest toast shows. Replacing a toast commits a pending undo:
-    // the user has lost the way to take the action back.
+    // A message the person may not have caused must not end their time to undo.
+    if (job.onCommit == null && jobs.any((job) => job.onCommit != null)) {
+      _dropNext();
+      _next = (job, placement);
+      return;
+    }
+    // Only the newest toast shows. A second undo toast commits the first: the user
+    // has lost the way to take that action back.
     for (final existing in jobs) {
       _resolve(existing, commit: true);
     }
@@ -531,6 +540,12 @@ class _ToneToastOverlay with WidgetsBindingObserver {
       ..add(job);
     _attachPlacement(placement);
     _entry?.markNeedsBuild();
+  }
+
+  void _dropNext() {
+    final next = _next;
+    _next = null;
+    if (next != null) _resolve(next.$1, commit: true);
   }
 
   /// Decides the job's outcome exactly once, then completes its future.
@@ -587,7 +602,14 @@ class _ToneToastOverlay with WidgetsBindingObserver {
   void _finish(_ToneToastJob job, {required bool commit}) {
     _resolve(job, commit: commit);
     if (jobs.remove(job)) {
-      _leaving = job;
+      final next = _next;
+      _next = null;
+      if (next == null) {
+        _leaving = job;
+      } else {
+        jobs.add(next.$1);
+        _attachPlacement(next.$2);
+      }
       _refresh();
     }
   }
@@ -621,6 +643,7 @@ class _ToneToastOverlay with WidgetsBindingObserver {
   /// Drops resolved leftovers and a dead overlay entry before the next show.
   void _prune() {
     if (_entry != null && !_entry!.mounted) {
+      _dropNext();
       _entry = null;
       _detachPlacement();
     }

@@ -805,7 +805,11 @@ class _SnapshotExplorerState extends State<_SnapshotExplorer> {
           ToneGroupCard(
             children: [
               for (final group in groups)
-                _SnapshotGroupRow(repository: widget.repository, group: group),
+                _SnapshotGroupRow(
+                  repository: widget.repository,
+                  group: group,
+                  groupBy: _groupBy,
+                ),
             ],
           ),
       ],
@@ -888,8 +892,13 @@ class _FilterChip extends StatelessWidget {
 class _SnapshotGroupRow extends StatelessWidget {
   final RepositoryConfig repository;
   final SnapshotGroup group;
+  final SnapshotGroupBy groupBy;
 
-  const _SnapshotGroupRow({required this.repository, required this.group});
+  const _SnapshotGroupRow({
+    required this.repository,
+    required this.group,
+    required this.groupBy,
+  });
 
   void _openLatestSnapshot(BuildContext context) {
     final latest = group.latest;
@@ -908,8 +917,11 @@ class _SnapshotGroupRow extends StatelessWidget {
   void _openVersionHistory(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            VersionHistoryScreen(repository: repository, group: group),
+        builder: (_) => VersionHistoryScreen(
+          repository: repository,
+          group: group,
+          groupBy: groupBy,
+        ),
       ),
     );
   }

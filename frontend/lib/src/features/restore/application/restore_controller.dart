@@ -945,19 +945,3 @@ class RestoreController extends _$RestoreController {
     }
   }
 }
-
-/// Snapshot ids for the selected repository.
-///
-/// This is the cheap list used by callers that only need ids. Screens that show
-/// restore points should watch `repositorySnapshotsProvider` instead, which
-/// carries the local timestamp and tags needed for a human-readable picker.
-@riverpod
-Future<List<String>> availableSnapshots(Ref ref) async {
-  final session = await ref
-      .watch(selectedRepositorySessionFacadeProvider)
-      .maybeConnectSelectedRepository();
-  if (session == null) {
-    return [];
-  }
-  return session.ffiRepository.listSnapshots();
-}

@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ffi/transfer_journal.dart';
+import 'package:syncter/src/core/utils/user_facing_errors.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/application/workspace_admin_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
@@ -365,6 +367,27 @@ void main() {
     container.read(extractProgressControllerProvider.notifier).stopPolling();
     await end(tester);
   }, variant: _mac);
+
+  // Cancel stops every one of them in the engine, so a second one does not start.
+  testWidgets('a file is not opened or shared while a download runs', (
+    tester,
+  ) async {
+    final container = await pump(tester);
+    final progress = container.read(extractProgressControllerProvider.notifier)
+      ..startPolling();
+    await tester.tap(find.text('Taxes.pdf'));
+    await settle(tester);
+    expect(engine.extracted, isEmpty);
+    expect(opened, isEmpty);
+    expect(progress.isBusy, isTrue, reason: 'the download goes on');
+    expect(find.text(uiErrorMessage(transferBusy)), findsOneWidget);
+
+    progress.stopPolling();
+    await tester.tap(find.text('Taxes.pdf'));
+    await settle(tester);
+    expect(opened, hasLength(1));
+    await end(tester);
+  });
 
   testWidgets('a phone refuses a download too large for its dialog', (
     tester,
