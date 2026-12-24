@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Info, TriangleAlert } from 'lucide-react';
 import { iconGlow } from '@/lib/fig';
 import { DocsCodeBlock } from './DocsCodeBlock';
+import { Tutorial } from './Tutorial';
 
 const ICON_GLOW = iconGlow(20);
 
@@ -55,9 +56,32 @@ function MdxTable({ children, ...props }: { children?: ReactNode } & React.Table
   );
 }
 
+/** Numbered steps, each with a picture of the app beside it when there is one. */
+function Steps({ children }: { children?: ReactNode }) {
+  return <ol className="docs-steps">{children}</ol>;
+}
+
+function Step({ title, image, children }: { title: string; image?: string; children?: ReactNode }) {
+  return (
+    <li className="docs-step">
+      <div>
+        <strong className="docs-step-title">{title}</strong>
+        {children}
+      </div>
+      {image ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`/screens/step-${image}.webp`} alt="" width={716} height={392} loading="lazy" decoding="async" />
+      ) : null}
+    </li>
+  );
+}
+
 export const docsMdxComponents = {
   pre: DocsCodeBlock,
   Callout,
+  Steps,
+  Step,
+  Tutorial,
   a: MdxLink,
   table: MdxTable,
 };

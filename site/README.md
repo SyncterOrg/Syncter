@@ -45,8 +45,11 @@ site/
 │   ├── art/               H3 halftone SVGs + halftone marks (dark/light)
 │   ├── icons/providers/   Provider marks
 │   ├── og/                Static Open Graph images per page type
+│   ├── screens/           Pictures of the app: hero and guide steps
+│   ├── tutorials/         Walkthrough GIFs and their still pictures
 │   └── logo-black.svg, logo-white.svg, favicon.svg
 ├── scripts/
+│   ├── build_media.sh       Draws screens/ and tutorials/ from the real app
 │   ├── generate_cli_docs.sh
 │   └── generate_headers.py  Post-build per-page CSP and _headers
 ├── src/

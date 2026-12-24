@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Role } from '@/lib/fig';
 import { FOOTER_COLS, FOOTER_LINE, NAV_LINKS, EARLY_ACCESS_URL, type FooterLink as FooterEntry } from '@/lib/site';
+import { AppScreen } from './AppScreen';
 import { DotGlow } from './DotGlow';
 import { HashAnchors } from './HashAnchors';
 import { MobileMenu } from './MobileMenu';
@@ -334,16 +335,14 @@ function DesktopLanding() {
             <header className="tone-group">
               <DesktopNav />
             </header>
-            <Mark variant="hero" x={770} y={150} size={640} />
-            <Cap text="→ Back up" x={1000.4} y={315.6} color="var(--tone-role-device)" size={11} />
-            <Pill x={1102.8} y={337.6} w={330} job={JOBS[1]} />
-            <Cap text="← Recover" x={1000.4} y={597.6} color="var(--tone-role-teal)" size={11} />
-            <Pill x={650} y={529.6} w={330} job={JOBS[0]} />
+            <div style={{ position: 'absolute', left: u(740), top: u(6), width: u(750) }}>
+              <HeroStage />
+            </div>
             <Cap text="Private backup · your storage" x={72} y={210} color="var(--tone-muted)" size={11} />
             <Txt x={70} y={244} size={72} weight={650} tracking={-3.6} line={0.98}>
               {HEAD}
             </Txt>
-            <Txt x={72} y={430} w={520} size={17} color="var(--tone-muted)" line={1.55}>
+            <Txt x={72} y={430} w={440} size={17} color="var(--tone-muted)" line={1.55}>
               {SUB}
             </Txt>
             <Button label="Get early access" href={EARLY_ACCESS_URL} x={72} y={540} w={220} h={54} />
@@ -681,9 +680,9 @@ function MobileLanding() {
             <header className="tone-group">
               <MobileNav />
             </header>
-            <Mark variant="phone" x={120} y={70} size={330} />
-            <Pill x={24} y={172} w={280} job={JOBS[1]} />
-            <Pill x={86} y={272} w={280} job={JOBS[0]} />
+            <div style={{ position: 'absolute', left: u(28), top: u(34), width: u(350) }}>
+              <HeroStage />
+            </div>
             <Txt x={24} y={420} size={44} weight={650} tracking={-2} line={0.98}>
               {'Back up what\nmatters.\nKeep it yours.'}
             </Txt>
@@ -942,6 +941,21 @@ function FlowMark({ variant, className = '' }: { variant: string; className?: st
   );
 }
 
+/** The logo with the app in front of it, on a computer and on a phone. */
+function HeroStage() {
+  return (
+    <div className="hero-stage" role="img" aria-label="Syncter on a computer and on a phone">
+      <div className="hero-view">
+        <div className="hero-plane">
+          <FlowMark variant="hero" className="hero-mark" />
+          <AppScreen device="desktop" name="backup" />
+          <AppScreen device="phone" name="running" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function FlowPill({ job, className = '' }: { job: Job; className?: string }) {
   const pct = job.frac != null ? ` · ${Math.round(job.frac * 100)}%` : '';
   return (
@@ -997,9 +1011,7 @@ function ResponsiveLanding() {
             <p className="rl-note">Local backups need no account.</p>
           </div>
           <div className="rl-hero-art">
-            <FlowMark variant="hero" className="rl-mark-hero" />
-            <FlowPill job={JOBS[1]} className="rl-pill-top" />
-            <FlowPill job={JOBS[0]} className="rl-pill-bottom" />
+            <HeroStage />
           </div>
         </div>
         <div className="rl-wrap rl-provider-strip">

@@ -4,9 +4,9 @@ import path from 'node:path';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReturnTypeOfSource } from '@/lib/source-types';
-import { DOC_ART, DOC_TAGS, docEntries, findDocEntry, pageSet, normalizeUrl } from '@/lib/source';
+import { DOC_TAGS, docEntries, findDocEntry, pageSet, normalizeUrl } from '@/lib/source';
 import { docsMdxComponents } from './docs/DocsMdx';
-import { DocsHero } from './docs/DocsHero';
+import { DocsHome } from './docs/DocsHome';
 import { DocsToc, type TocItem } from './docs/DocsToc';
 
 function formatMonthYear(iso: string): string {
@@ -56,16 +56,28 @@ export async function DocsPageView({
   const entry = findDocEntry(set, page.url);
   if (!entry) notFound();
 
+  if (entry.slug === 'index') {
+    return (
+      <DocsHome set={set}>
+        {set === 'developer' ? (
+          <div className="docs-prose docs-home-prose">
+            <MDX components={docsMdxComponents} />
+          </div>
+        ) : null}
+      </DocsHome>
+    );
+  }
+
   const entries = docEntries(set);
   const position = entries.findIndex((item) => normalizeUrl(item.url) === normalizeUrl(entry.url));
   const prev = position > 0 ? entries[position - 1] : null;
   const next = position >= 0 && position < entries.length - 1 ? entries[position + 1] : null;
 
-  const relativePath = `site/content/${set}/${entry.slug === 'index' ? 'index' : entry.slug}.mdx`;
+  const relativePath = `site/content/${set}/${entry.slug}.mdx`;
   const updated = formatMonthYear(gitDate(relativePath));
   let readTime = 1;
   try {
-    const filePath = path.join(process.cwd(), 'content', set, entry.slug === 'index' ? 'index.mdx' : `${entry.slug}.mdx`);
+    const filePath = path.join(process.cwd(), 'content', set, `${entry.slug}.mdx`);
     readTime = readTimeMinutes(fs.readFileSync(filePath, 'utf8'));
   } catch {
     readTime = 1;
@@ -75,7 +87,6 @@ export async function DocsPageView({
     (item: TocItem) => item.depth === 2,
   );
   const shownToc = tocItems.length ? tocItems : ((data.toc ?? []) as TocItem[]);
-  const art = set === 'consumer' ? DOC_ART[entry.slug] : undefined;
   const tags = DOC_TAGS[entry.slug] ?? [];
   const setLabel = set === 'consumer' ? 'Consumer' : 'Developer';
 
@@ -97,9 +108,9 @@ export async function DocsPageView({
           </div>
         ) : null}
         <p className="docs-updated">
-          Updated {updated} · {readTime} min read
+          <span>Updated {updated}</span>
+          <span>{readTime} min read</span>
         </p>
-        {art ? <DocsHero subject={art} /> : null}
         <div className="docs-prose">
           <MDX components={docsMdxComponents} />
         </div>

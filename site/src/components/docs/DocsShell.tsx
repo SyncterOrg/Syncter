@@ -51,6 +51,7 @@ function DocsTree({
               aria-controls={panelId}
               onClick={() => setClosed((state) => ({ ...state, [group.name]: !state[group.name] }))}
             >
+              <span>{group.name}</span>
               <ChevronDown
                 aria-hidden
                 width={14}
@@ -58,7 +59,6 @@ function DocsTree({
                 strokeWidth={2}
                 className={`docs-tree-chevron${isClosed ? ' is-closed' : ''}`}
               />
-              <span>{group.name}</span>
             </button>
             <ul className="docs-tree-list" id={panelId} hidden={isClosed}>
               {group.pages.map((page) => {

@@ -3,6 +3,14 @@ title: Getting started
 description: First launch, accounts, and the main screens.
 ---
 
+Syncter is an encrypted backup client for storage you already trust. You choose
+where the backups live — a folder on this device, a network share, or cloud
+storage you already use — and Syncter keeps encrypted, deduplicated versions
+there. Backup execution stays on your device. The optional Syncter account lets your
+other devices, your team, and the web app open your backups, and the Syncter sync
+service handles sign-in and keeps your account's settings and backup locations in
+step. It does not run backups or store your backed-up files.
+
 ## First launch
 
 On a new install, Syncter opens **Welcome to Syncter**. Choose one of these:
@@ -29,12 +37,26 @@ folder** or choose **Skip for now**.
 
 Syncter uses three tabs:
 
-- **Files**: browse the files inside your backups and folders. See
-  [Files browser](/docs/consumer/files-browser).
-- **Backup**: your backup locations, backups, recovery, activity, and sync.
-- **Settings**: your space, recovery, account security, devices, app lock, files,
-  appearance, notifications, advanced options, and the desktop drive. See
-  [Settings](/docs/consumer/settings).
+<Steps>
+<Step title="Files" image="tab-files">
+
+Browse the files inside your backups and folders. See
+[Files browser](/docs/consumer/files-browser).
+
+</Step>
+<Step title="Backup" image="tab-backup">
+
+Your backup locations, backups, recovery, activity, and sync.
+
+</Step>
+<Step title="Settings" image="tab-settings">
+
+Your space, recovery, account security, devices, app lock, files, appearance,
+notifications, advanced options, and the desktop drive. See
+[Settings](/docs/consumer/settings).
+
+</Step>
+</Steps>
 
 The Backup tab's **⋯** menu holds **Add location**. If you have no backups yet,
 the tab shows **No backups yet** with **New backup**.
@@ -54,6 +76,14 @@ with Google**, **Continue with Apple**, **Continue with Microsoft**, and **Conti
 with GitHub** when the server offers them, and **Company sign-in (SSO)** when your
 workspace uses it. **Forgot password?** starts a reset by email code. See
 [Accounts](/docs/consumer/accounts#sign-in).
+
+## Where Syncter runs
+
+| Build | What you can do |
+|---|---|
+| Native desktop and mobile (macOS, Windows, Linux, iOS, Android) | Local folders and remote backup locations, filesystem backup and restore, folder sync pairs, and sharing. Store notifications are available on Android, iOS, and macOS. |
+| Standalone web | Remote backup locations only: browser-upload backups, browser-safe recovery and downloads, snapshot management, and remote maintenance. No local folders, folder sync, or notifications. Share actions show a warning that sharing works in the desktop and mobile apps. |
+| Embedded web | The same browser workflow, delivered by your own sync server. It cannot open files or backups on the server's own disk; use the desktop app or the CLI on that machine. |
 
 ## Web builds
 

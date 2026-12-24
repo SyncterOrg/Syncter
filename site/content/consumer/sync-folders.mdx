@@ -11,31 +11,50 @@ needs a direct FFI backend connection.
 
 ## Create a sync pair
 
-1. Open **Backup** → **Sync** → **Folder sync** (or **Sync** in the Backup
-   tab).
-2. Choose **New pair**. The editor is **New sync pair**.
-3. Fill in:
-   - **Name** — a label for the pair.
-   - **Source type** — **Local folder** with **Choose**, or **Backend path**
-     with a **Source connection** and **Source path**.
-   - **Connection** and **Destination path** — where the files go. The note
-     says **A prefix in backup storage. Never the backup storage path.** A
-     destination inside a backup, or a folder that holds one, is rejected.
-   - **Run when** — **On change + 15-minute check**, **Every N minutes** with
-     **Interval (minutes)**, or **Manual only**.
-   - **Mode** — **Copy**, **Mirror**, **Move**, or **Two-way**; see below.
-   - **Include source folder name** — keeps the source folder's name inside the
-     destination.
-   - **Keep a trash copy** — required for modes that can replace files.
-   - **Max deletes** — a safety guard for mirror; 0 means unlimited.
-   - **Never sync** — exact files or folders, or gitignore-style patterns, to
-     skip. Add entries with **Add path**, and choose whether to **Follow
-     .gitignore rules** or **Follow .stignore rules** when those files exist.
-     `.syncterignore` files are always followed; see
-     [What Syncter skips](/docs/consumer/ignore-rules).
-   - **Filters (one rclone rule per line)** — optional rclone rules.
-4. Choose **Save pair**. The pair's destination is encrypted with rclone crypt.
-   Its key is kept in this device's encrypted vault.
+<Steps>
+<Step title="Open Folder sync" image="pairs">
+
+Open **Backup** → **Sync** → **Folder sync** (or **Sync** in the Backup
+tab).
+
+</Step>
+<Step title="Start a new pair" image="pair-form">
+
+Choose **New pair**. The editor is **New sync pair**.
+
+</Step>
+<Step title="Fill it in">
+
+Fill in:
+
+- **Name** — a label for the pair.
+- **Source type** — **Local folder** with **Choose**, or **Backend path**
+  with a **Source connection** and **Source path**.
+- **Connection** and **Destination path** — where the files go. The note
+  says **A prefix in backup storage. Never the backup storage path.** A
+  destination inside a backup, or a folder that holds one, is rejected.
+- **Run when** — **On change + 15-minute check**, **Every N minutes** with
+  **Interval (minutes)**, or **Manual only**.
+- **Mode** — **Copy**, **Mirror**, **Move**, or **Two-way**; see below.
+- **Include source folder name** — keeps the source folder's name inside the
+  destination.
+- **Keep a trash copy** — required for modes that can replace files.
+- **Max deletes** — a safety guard for mirror; 0 means unlimited.
+- **Never sync** — exact files or folders, or gitignore-style patterns, to
+  skip. Add entries with **Add path**, and choose whether to **Follow
+  .gitignore rules** or **Follow .stignore rules** when those files exist.
+  `.syncterignore` files are always followed; see
+  [What Syncter skips](/docs/consumer/ignore-rules).
+- **Filters (one rclone rule per line)** — optional rclone rules.
+
+</Step>
+<Step title="Save the pair">
+
+Choose **Save pair**. The pair's destination is encrypted with rclone crypt.
+Its key is kept in this device's encrypted vault.
+
+</Step>
+</Steps>
 
 ## Modes
 

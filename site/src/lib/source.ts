@@ -63,24 +63,6 @@ export interface DocGroup {
 /** Sidebar label overrides for titles that are too long for the rail. */
 const NAV_TITLES: Record<string, string> = {
   'password-passkey-recovery-code': 'Password & recovery code',
-  index: 'Consumer docs',
-};
-
-/** H3 illustration subject for each Consumer page. */
-export const DOC_ART: Record<string, string> = {
-  index: 'protected',
-  'getting-started': 'signin',
-  'set-up-a-backup': 'first',
-  'recover-files': 'restore',
-  versions: 'files',
-  'sync-folders': 'sync',
-  'share-a-file': 'share',
-  'password-passkey-recovery-code': 'locked',
-  'cloud-recovery': 'recovery',
-  settings: 'devices',
-  troubleshooting: 'error',
-  'ignore-rules': 'skipped',
-  'own-storage-app': 'signin',
 };
 
 /** Role tags shown beside the lede on Developer pages. */

@@ -1,6 +1,8 @@
 {
   "title": "Developer docs",
   "pages": [
+    "---Overview---",
+    "index",
     "---Command line---",
     "cli-guide",
     "cli",
