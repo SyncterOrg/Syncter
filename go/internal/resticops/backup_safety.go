@@ -220,7 +220,7 @@ func CheckSourceReadable(fsys client_adapter.FileSystem, target string) (*Source
 		return &SourceIssue{Path: target, Reason: ClassifySourceError(err)}, false
 	}
 	if info.Mode&os.ModeSymlink != 0 {
-		real, _ := filepath.EvalSymlinks(target)
+		real, _ := filepath.EvalSymlinks(target) //nolint:errcheck // a broken link has no target to name
 		return &SourceIssue{Path: target, Reason: SourceReasonLink, Target: real}, false
 	}
 	if info.Mode.IsDir() {
