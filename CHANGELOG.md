@@ -64,3 +64,11 @@ There is no public release yet.
 - On Windows, a transfer or backup tries again later when the storage cannot be reached, and the app says so. Before, it failed.
 - On Windows, `syncter daemon` no longer stops when many files change at once, and Syncter's own temporary files no longer start a backup.
 - Syncter reads the free disk space on Windows too: the warning for low space shows, and a restore that does not fit is refused before it starts.
+- In the browser, what you chose to leave out also applies to the files of a folder you pick, and names keep their spaces and backslashes in a backup.
+- Versions that another device made can be compared, and the storage statistics count the newest backup.
+- A backup version that cannot be read at the moment is no longer called damaged, and one that was saved before **Cancel** counts as done.
+- A change to a backup or folder pair on one device is no longer undone by a device whose clock is ahead.
+- An encrypted folder pair whose key is not on this device stops and asks you to sign in. Before, it could make a new key.
+- **Replace** in Files keeps the old item until the new one is there, also on a storage without a trash.
+- Two Syncter programs that start at the same moment no longer disturb each other's data.
+- `syncter daemon --headless --once` ends with exit code 1 when a backup, health check, cleanup or folder sync failed, and an `--interval` below one second is refused.
