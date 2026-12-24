@@ -34,9 +34,7 @@ There is no public release yet.
 
 ### Fixed
 
-- Signing out also closes every backup and connection that was still open on the device.
-- The app lock asks for the PIN when the clock was set back while the app was in the background.
+- Sign-out, the app lock and workspace storage logins are more reliable.
 - Turning the drive on or off in the app also reaches the Syncter daemon.
 - A public link says when it ends. Google Drive links have no end date, so the app no longer asks for one.
 - Storage sign-in without an account uses the server you chose, else `https://api.syncter.com`.
-- A backup's old access key is removed even when the connection dropped at the wrong moment.
