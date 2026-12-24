@@ -19,13 +19,16 @@ class EngineVault {
   EngineVault({
     FlutterSecureStorage? storage,
     bool? deviceKey,
+    bool? iPhone,
     Future<Map<String, dynamic>> Function(
       String export,
       Map<String, dynamic> input,
     )?
     call,
-  }) : _storage = storage ?? createSecureStorage(),
+  }) : _storage = storage ?? createSecureStorage(keyring: _keyring),
        _usesDeviceKey = deviceKey ?? usesDeviceKeyPlatform,
+       _isIPhone =
+           iPhone ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS),
        _call = call ?? FFIBridge.vaultCall;
 
   static const _phoneKeyName = 'syncter_vault_key';
@@ -33,8 +36,18 @@ class EngineVault {
   /// A new phone key waits here until the engine has sealed the vault with it.
   static const _nextPhoneKeyName = 'syncter_vault_key_next';
 
+  /// Set once the main key has [_keyring]'s access level.
+  static const _phoneKeyLevelName = 'syncter_vault_key_level';
+
+  /// Backups also run while the iPhone is locked, so its key must be readable from
+  /// the first unlock after a restart on. It still moves to a new iPhone.
+  static const _keyring = FlutterSecureStorage(
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+  );
+
   final FlutterSecureStorage _storage;
   final bool _usesDeviceKey;
+  final bool _isIPhone;
   final Future<Map<String, dynamic>> Function(
     String export,
     Map<String, dynamic> input,
@@ -85,6 +98,7 @@ class EngineVault {
       }
       // The app stopped between the new seal and the move: finish the move.
       if (candidate != key) await _keepNextPhoneKey(candidate);
+      if (next == null || next == candidate) await _allowWhileLocked(candidate);
       return;
     }
     throw refused ??
@@ -192,12 +206,29 @@ class EngineVault {
 
   /// Moves the waiting phone key to the main place. A failure is not one for the
   /// person: the vault is open, and [open] finds the key where it waits.
-  Future<void> _keepNextPhoneKey(String key) async {
+  Future<bool> _keepNextPhoneKey(String key) async {
     try {
       await _storage.write(key: _phoneKeyName, value: key);
       await _storage.write(key: _nextPhoneKeyName, value: null);
+      return true;
     } on Object catch (error) {
       debugPrint('[EngineVault] new key not moved: ${error.runtimeType}');
+      return false;
+    }
+  }
+
+  /// Stores a key of an earlier version again, which only an unlocked iPhone could
+  /// read. Changing the level deletes the item first, so the key waits in the next
+  /// place meanwhile.
+  Future<void> _allowWhileLocked(String key) async {
+    if (!_isIPhone) return;
+    try {
+      if (await _storage.read(key: _phoneKeyLevelName) != null) return;
+      await _storage.write(key: _nextPhoneKeyName, value: key);
+      if (!await _keepNextPhoneKey(key)) return;
+      await _storage.write(key: _phoneKeyLevelName, value: 'first_unlock');
+    } on Object catch (error) {
+      debugPrint('[EngineVault] key level not changed: ${error.runtimeType}');
     }
   }
 

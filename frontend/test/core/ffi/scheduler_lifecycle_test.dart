@@ -38,6 +38,10 @@ void main() {
       ..on(
         'SyncterSchedulerRunOnce',
         (_) => schedulerOk({'status': 'completed', 'ran': 0}),
+      )
+      ..on(
+        'SyncterSchedulerSetConditions',
+        (_) => schedulerOk({'updated': true}),
       );
   });
 
@@ -68,18 +72,24 @@ void main() {
         'cache_dir': '/cache/restic',
         'temp_dir': '/tmp/restic',
       });
-      // The service opens the vault with the device key itself.
+      // The engine hands the service the vault once the app opened it.
       expect(ffi.callsFor('SyncterSchedulerSetVault'), isEmpty);
       expect(ffi.callsFor('SyncterSchedulerClearVault'), isEmpty);
     },
   );
 
   test(
-    'a mobile lifecycle does not start the desktop loop or send a key',
+    'a phone starts the service, but no work before its folders open',
     () async {
       await lifecycle(isDesktop: false).initialize();
-      expect(ffi.callsFor('SyncterSchedulerStart'), isEmpty);
-      expect(ffi.callsFor('SyncterSchedulerSetVault'), isEmpty);
+      expect(ffi.calls.map((call) => call.export), [
+        'SyncterSchedulerSetConditions',
+        'SyncterSchedulerStart',
+      ]);
+      expect(
+        decodeSchedulerInput(ffi.calls.first.input),
+        containsPair('permission_blocked', true),
+      );
     },
   );
 

@@ -336,6 +336,12 @@ jobs:
           fingerprint=cb9d832bc3f6f344fdafa66537734c0977e29e1d48e4943f4a564590d0aba3ba
           apksigner="$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
           for apk in dist/*.apk; do
+            # The app names this icon in Dart only, so the build may drop it. No
+            # notification can be shown without it.
+            if ! "${apksigner%/*}/aapt2" dump resources "$apk" | grep -c 'drawable/ic_stat_syncter' >/dev/null; then
+              echo "::error::$apk has no notification icon."
+              exit 1
+            fi
             certificates="$("$apksigner" verify --print-certs "$apk")"
             if grep -qF "$fingerprint" <<< "$certificates"; then
               echo "$apk: release key"

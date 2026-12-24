@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,13 +20,18 @@ class StorageAccessService {
     MethodChannel channel = const MethodChannel('org.syncter/storage_access'),
     TargetPlatform? platform,
     bool? isWeb,
+    String? Function(String name)? environment,
   }) : _channel = channel,
        _platform = platform ?? defaultTargetPlatform,
-       _isWeb = isWeb ?? kIsWeb;
+       _isWeb = isWeb ?? kIsWeb,
+       _environment = environment ?? _processEnvironment;
+
+  static String? _processEnvironment(String name) => Platform.environment[name];
 
   final MethodChannel _channel;
   final TargetPlatform _platform;
   final bool _isWeb;
+  final String? Function(String name) _environment;
 
   bool get _isAndroid => !_isWeb && _platform == TargetPlatform.android;
 
@@ -45,8 +52,12 @@ class StorageAccessService {
       final raw = await _channel.invokeMapMethod<String, Object?>('status');
       return _parseStatus(raw);
     } on MissingPluginException {
-      // No native channel (widget tests, unsupported builds): do not block.
-      return const StorageAccessStatus.notNeeded();
+      // The channel belongs to the app's window. Background work has none, and
+      // SyncterApplication.kt leaves the answer in the environment. Without that
+      // either (widget tests), do not block.
+      return _environment('SYNCTER_FILE_ACCESS') == '0'
+          ? const StorageAccessStatus.denied()
+          : const StorageAccessStatus.notNeeded();
     } on Object catch (error) {
       debugPrint('[StorageAccess] status failed: $error');
       return const StorageAccessStatus.denied();

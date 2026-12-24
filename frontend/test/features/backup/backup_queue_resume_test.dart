@@ -134,7 +134,10 @@ class _FakeFolderPermissions extends FolderPermissionService {
   }
 
   @override
-  Future<IcloudDownloadResult> downloadIcloudItems(List<String> paths) async {
+  Future<IcloudDownloadResult> downloadIcloudItems(
+    List<String> paths, {
+    bool placeholdersOnly = false,
+  }) async {
     final started = downloadStarted;
     if (started != null && !started.isCompleted) started.complete();
     final failure = downloadError;

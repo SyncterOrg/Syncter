@@ -225,8 +225,11 @@ type Service struct {
 	pausedResumePending bool
 
 	runOnceRunning bool
-	runOnceCancel  context.CancelCauseFunc
-	runOnceDone    chan struct{}
+	// startNext is a Start that came during a single run: a phone's worker runs
+	// when the person opens the app. It happens when the run ends.
+	startNext     *StartRequest
+	runOnceCancel context.CancelCauseFunc
+	runOnceDone   chan struct{}
 
 	slot   *Slot
 	active *activeEntry // the running backup or maintenance
@@ -424,6 +427,9 @@ func (s *Service) Start(req StartRequest) (StartResult, error) {
 	}
 	s.mu.Lock()
 	if s.running || s.runOnceRunning {
+		if !s.running {
+			s.startNext = &req
+		}
 		lease := "waiting"
 		if s.leaseHeld {
 			lease = "held"
@@ -1399,6 +1405,7 @@ func (s *Service) Stop(reason string) (StopResult, error) {
 	loopDone := s.loopDone
 	runCancel := s.runOnceCancel
 	runDone := s.runOnceDone
+	s.startNext = nil
 	s.mu.Unlock()
 
 	if loopCancel != nil {
@@ -1596,11 +1603,19 @@ func (s *Service) finishRunOnce(done chan struct{}) {
 			s.retiredVaults = nil
 		}
 	}
+	next := s.startNext
+	s.startNext = nil
 	s.mu.Unlock()
 	for _, old := range retired {
 		old.Lock()
 	}
 	close(done)
+	if next != nil {
+		if _, err := s.Start(*next); err != nil {
+			s.logf("start after a single run: %v", err)
+			s.setLastError(err)
+		}
+	}
 }
 
 // SetVault loads and validates the vault with its 32-byte key under the vault

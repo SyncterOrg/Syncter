@@ -125,3 +125,33 @@ func TestWorkerLeavesPausedJobsPaused(t *testing.T) {
 	}
 	waitFor(t, 5*time.Second, "the resumed backup", func() bool { return runs.Load() == 1 })
 }
+
+// The person opens the app while a phone's worker runs a backup. The schedule must
+// go on when the worker is done, not at the next launch.
+func TestStartDuringASingleRunFollowsIt(t *testing.T) {
+	running, release := make(chan struct{}), make(chan struct{})
+	svc, st, _, _ := newServiceForTest(t, func(context.Context, store.SyncJob, store.Repository, []string) (BackupResult, error) {
+		close(running)
+		<-release
+		return BackupResult{SnapshotID: "s1"}, nil
+	}, true)
+	addRepository(t, st, "r1")
+	setPolicy(t, st, "r1", duePolicy)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := svc.RunOnce(RunOnceRequest{Trigger: "worker"}); err != nil {
+			t.Error(err)
+		}
+	}()
+	<-running
+	res, err := svc.Start(StartRequest{})
+	if err != nil || res.Status != "already_running" {
+		t.Errorf("Start = %+v %v", res, err)
+	}
+	close(release)
+	<-done
+	if !svc.State().Running {
+		t.Error("the schedule did not start after the worker")
+	}
+}

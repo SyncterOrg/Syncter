@@ -7,6 +7,7 @@ import '../../../core/database/app_database.dart';
 import '../../backup/domain/backup_plan.dart';
 import '../../sync/domain/sync_types.dart';
 import '../data/activity_ledger_service.dart';
+import 'repository_browser_controller.dart';
 
 part 'backup_health.g.dart';
 
@@ -71,6 +72,17 @@ Future<BackupRunTimes> backupRunTimes(Ref ref, String repositoryId) async {
     good: _later(good, await newestJob(const ['done'])),
     failed: _later(failed, await newestJob(const ['failed', 'dead'])),
   );
+}
+
+/// The names of the backups whose newest run failed, for the tray.
+@riverpod
+Future<List<String>> failingBackups(Ref ref) async {
+  final names = <String>[];
+  for (final repository in await ref.watch(repositoriesProvider.future)) {
+    final times = await ref.watch(backupRunTimesProvider(repository.id).future);
+    if (times.lastRunFailed) names.add(repository.name);
+  }
+  return names;
 }
 
 DateTime? _later(DateTime? a, DateTime? b) {

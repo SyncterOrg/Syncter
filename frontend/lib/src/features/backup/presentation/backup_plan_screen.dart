@@ -11,6 +11,7 @@ import '../../../core/ignore/ignore_problem.dart';
 import '../../../core/ignore/pending_ignore_ask.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/user_home.dart';
+import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
@@ -630,6 +631,15 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
     );
   }
 
+  static String get _whenItRuns {
+    if (kIsWeb) return 'Scheduled backups run while Syncter is open.';
+    if (isPhonePlatform()) {
+      return 'Scheduled backups also run while Syncter is closed, when your '
+          'phone allows it.';
+    }
+    return 'Scheduled backups go on after you close the window.';
+  }
+
   List<Widget> _whenSection(BuildContext context, {required bool hint}) {
     return [
       const ToneSectionHeader('How often'),
@@ -657,9 +667,9 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
       ),
       if (hint) ...[
         const SizedBox(height: 12),
-        const _BoardHint(
-          'Scheduled backups run while Syncter is open. Unchanged files are '
-          'skipped, so frequent backups stay small.',
+        _BoardHint(
+          '$_whenItRuns Unchanged files are skipped, so frequent backups stay '
+          'small.',
         ),
       ],
     ];
