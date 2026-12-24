@@ -201,6 +201,16 @@ void main() {
   });
 
   group('permission messages', () {
+    test('a refused connection on Windows', () {
+      expect(
+        uiErrorMessage(
+          'dial tcp 10.0.0.2:22: connectex: No connection could be made '
+          'because the target machine actively refused it.',
+        ),
+        'Could not reach the service. Check your connection and try again.',
+      );
+    });
+
     test('computer messages use exact wording', () {
       final unwritable = folderUnwritableCopy('Recovered');
       expect(unwritable.title, "Syncter can't write to this folder");

@@ -13,6 +13,7 @@ import (
 func TestLeftoversOfACrashAreRemoved(t *testing.T) {
 	parent, cache := t.TempDir(), t.TempDir()
 	t.Setenv("TMPDIR", parent) // restored after the test
+	t.Setenv("TMP", parent)
 	old := ownTempDir.Load()
 	t.Cleanup(func() { ownTempDir.Store(old) })
 	if err := useTempDir(parent); err != nil {

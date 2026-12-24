@@ -116,6 +116,7 @@ func syncRetryWorthy(err error) bool {
 	}
 	return containsAnyText(strings.ToLower(err.Error()),
 		"timeout", "timed out", "connection reset", "connection refused", "no such host",
+		"connectex:", "wsarecv:", "wsasend:", "getaddrinfow:", // on Windows
 		"too many requests", "rate limit", "service unavailable", "bad gateway", "gateway timeout")
 }
 

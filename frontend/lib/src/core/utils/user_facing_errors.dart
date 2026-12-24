@@ -865,6 +865,11 @@ String _messageFromText(Object error, String fallback) {
       text.contains('failed to connect') ||
       text.contains('no such host') ||
       text.contains('no route to host') ||
+      // What the engine says on Windows.
+      text.contains('connectex:') ||
+      text.contains('wsarecv:') ||
+      text.contains('wsasend:') ||
+      text.contains('getaddrinfow:') ||
       text.contains('host unreachable')) {
     return 'Could not reach the service. Check your connection and try again.';
   }

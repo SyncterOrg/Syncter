@@ -178,7 +178,7 @@ func TestRewriteKeepsEmptyFolders(t *testing.T) {
 	edited := b.exclude(b.backup(), "secret.txt")
 	dst := t.TempDir()
 	b.mustCall(RcloneRestoreAdvanced, map[string]any{"snapshot_id": edited, "destination": dst})
-	root := filepath.Join(dst, b.src)
+	root := filepath.Join(dst, inSnapshot(b.src))
 	if _, err := os.Stat(filepath.Join(root, "secret.txt")); !os.IsNotExist(err) {
 		t.Fatalf("secret.txt: %v, want it left out", err)
 	}
@@ -193,7 +193,7 @@ func TestRewriteKeepsEmptyFolders(t *testing.T) {
 func (b *sharedBackup) exclude(id, name string) string {
 	b.t.Helper()
 	before := b.names("snapshots")
-	b.mustCall(RcloneRewriteSnapshot, map[string]any{"snapshot_id": id, "exclude_paths": []string{filepath.Join(b.src, name)}})
+	b.mustCall(RcloneRewriteSnapshot, map[string]any{"snapshot_id": id, "exclude_paths": []string{inSnapshot(filepath.Join(b.src, name))}})
 	for _, other := range b.names("snapshots") {
 		if !slices.Contains(before, other) {
 			return other
@@ -243,7 +243,7 @@ func TestCopyTakesEveryVersionOnce(t *testing.T) {
 
 func (b *sharedBackup) extract(id, name string) (path string, res restoreTestResult) {
 	b.t.Helper()
-	res = b.call(RcloneExtractFileWithProgress, map[string]any{"snapshot_id": id, "file_path": filepath.Join(b.src, name)})
+	res = b.call(RcloneExtractFileWithProgress, map[string]any{"snapshot_id": id, "file_path": inSnapshot(filepath.Join(b.src, name))})
 	path, _ = res.Data["local_path"].(string)
 	return path, res
 }
@@ -336,7 +336,7 @@ func TestOpenAFileOfAnotherDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadTreeAtPath(ctx, other, id, sn.Tree, b.src); err != nil {
+	if _, err := loadTreeAtPath(ctx, other, id, sn.Tree, inSnapshot(b.src)); err != nil {
 		t.Fatal(err)
 	}
 	path, res := b.extract(id, "b.txt")

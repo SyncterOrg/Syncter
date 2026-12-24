@@ -94,6 +94,9 @@ func b7SnapPath(src, rel string) string {
 	return path.Join(src, rel)
 }
 
+// inSnapshot is the full path in a snapshot of a file on this computer.
+func inSnapshot(file string) string { return "/" + b7SnapPath(file, "") }
+
 // b7SnapLocation is the Location ID of rel in a snapshot of the repository at root.
 func b7SnapLocation(root, snapID, rel string) string {
 	return locations.ID{Kind: locations.KindSnap, Head: locations.RepositoryToken("local", root), Snapshot: snapID, Rel: rel}.Format()

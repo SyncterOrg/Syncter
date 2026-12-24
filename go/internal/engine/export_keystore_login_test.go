@@ -77,7 +77,7 @@ func TestLoginByTokenBacksUpAndRestoresWithoutSecret(t *testing.T) {
 	if len(ids) != 1 {
 		t.Fatalf("snapshots = %v, want 1", ids)
 	}
-	file := filepath.Join(src, "file.txt")
+	file := inSnapshot(filepath.Join(src, "file.txt"))
 
 	browse := RcloneExtractFileWithProgressByBackup(mustJSON(map[string]any{
 		"backupId": "backup-login", "remote": remote, "path": repoPath,

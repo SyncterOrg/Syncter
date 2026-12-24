@@ -72,7 +72,7 @@ func TestRestoreNamesAFileItCouldNotRead(t *testing.T) {
 				damage(t, b.bigPacks(200000)[0])
 
 				dst := t.TempDir()
-				target := filepath.Join(dst, source)
+				target := filepath.Join(dst, inSnapshot(source))
 				writeTestFile(t, target, "the content before")
 				old := time.Now().Add(-time.Hour)
 				if err := os.Chtimes(target, old, old); err != nil {
@@ -115,7 +115,7 @@ func TestRestoreOfALargeFileWithABadPart(t *testing.T) {
 	if res := b.restore(id, dst, "if-changed"); !res.Success || res.Code != "" {
 		t.Fatalf("restore after the storage was repaired = %+v", res)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dst, source)); !bytes.Equal(got, want) {
+	if got, _ := os.ReadFile(filepath.Join(dst, inSnapshot(source))); !bytes.Equal(got, want) {
 		t.Fatal("the file is not complete after the last restore")
 	}
 }
@@ -137,7 +137,7 @@ func TestRestoreGoesOnAfterABadFile(t *testing.T) {
 	for i := range 20 {
 		path := filepath.Join(b.src, fmt.Sprintf("f%02d.bin", i))
 		want, _ := os.ReadFile(path)
-		if got, err := os.ReadFile(filepath.Join(dst, path)); err == nil && bytes.Equal(got, want) {
+		if got, err := os.ReadFile(filepath.Join(dst, inSnapshot(path))); err == nil && bytes.Equal(got, want) {
 			intact++
 		}
 	}
@@ -217,7 +217,7 @@ func TestSelectionWithoutADestination(t *testing.T) {
 	if folder == "" || folder != res.Data["dest_path"] || filepath.Dir(folder) != decryptedRoot() {
 		t.Fatalf("data = %v, want one folder below the decrypted folder", res.Data)
 	}
-	if got, _ := os.ReadFile(filepath.Join(folder, b.src, "a.txt")); string(got) != "alpha" {
+	if got, _ := os.ReadFile(filepath.Join(folder, inSnapshot(b.src), "a.txt")); string(got) != "alpha" {
 		t.Fatalf("content = %q", got)
 	}
 	_ = os.RemoveAll(folder)
@@ -249,7 +249,7 @@ func TestSelectionResumesInItsFolder(t *testing.T) {
 		b.mustCall(RcloneExtractSelection, map[string]any{"snapshot_id": id, "paths": paths, "dest_path": dst})
 	}
 	call("done.txt")
-	done := filepath.Join(dst, b.src, "done.txt")
+	done := filepath.Join(dst, inSnapshot(b.src), "done.txt")
 	before, err := os.Stat(done)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +259,7 @@ func TestSelectionResumesInItsFolder(t *testing.T) {
 	if err != nil || !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
 		t.Fatalf("the finished file was written again: %v", err)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dst, b.src, "rest.txt")); string(got) != "rest" {
+	if got, _ := os.ReadFile(filepath.Join(dst, inSnapshot(b.src), "rest.txt")); string(got) != "rest" {
 		t.Fatalf("rest.txt = %q", got)
 	}
 }
@@ -290,14 +290,14 @@ func TestRestoreAgainCompletesTheFailedFiles(t *testing.T) {
 	if err := os.WriteFile(pack, good, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mine := filepath.Join(dst, b.src, "good.txt")
+	mine := filepath.Join(dst, inSnapshot(b.src), "good.txt")
 	if err := os.WriteFile(mine, []byte("changed since"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if res := restore(); !res.Success || res.Code != "" {
 		t.Fatalf("second restore = %+v", res)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dst, source)); !bytes.Equal(got, want) {
+	if got, _ := os.ReadFile(filepath.Join(dst, inSnapshot(source))); !bytes.Equal(got, want) {
 		t.Fatal("the failed file was not completed")
 	}
 	if got, _ := os.ReadFile(mine); string(got) != "changed since" {
