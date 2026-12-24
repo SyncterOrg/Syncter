@@ -11,7 +11,7 @@ import (
 func statusTestVault(t *testing.T) {
 	t.Helper()
 	vaultPath := filepath.Join(t.TempDir(), "vault.json")
-	if out := VaultCreateLocal(`{"vaultPath":"` + vaultPath + `","vaultKeyB64":"` + keyTestKey() + `"}`); !envelopeOK(out) {
+	if out := VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(vaultPath) + `","vaultKeyB64":"` + keyTestKey() + `"}`); !envelopeOK(out) {
 		t.Fatalf("create vault: %s", out)
 	}
 }

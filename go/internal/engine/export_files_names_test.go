@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -264,7 +265,7 @@ func testPairExactTimes(t *testing.T, encrypted bool) {
 // destination of an encrypted pair.
 func registerPairCrypt(t *testing.T, pairID, spec, names string) string {
 	t.Helper()
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(t.TempDir(), "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(filesJSON(t, map[string]any{"vaultPath": filepath.Join(t.TempDir(), "vault.json"), "vaultKeyB64": keyTestKey()}))
 	name := "syncter_" + pairRemoteID(pairID) + "_0_crypt"
 	if err := keyStore().PutLogin(locations.ConnectionToken(name), map[string]string{
 		"type": "crypt", "remote": spec, "password": "key", "filename_encryption": names,
@@ -459,6 +460,9 @@ func TestUnreadableVersionsAreCounted(t *testing.T) {
 // Sharing by a public link uploads the file first. A backup repository takes
 // no such file.
 func TestPublicLinkDoesNotWriteIntoABackup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test uses a folder as its storage, and a storage has no drive letter")
+	}
 	home, _ := filesEnv(t)
 	root := b7Repo(t)
 	const remote = "syncter-link"

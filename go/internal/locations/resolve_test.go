@@ -2,6 +2,7 @@ package locations
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 )
 
@@ -127,7 +128,7 @@ func TestResolvePairSide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Remote != "local" || a.Root != "/Users/me" {
+	if a.Remote != "local" || a.Root != filepath.FromSlash("/Users/me") {
 		t.Errorf("side a = %+v", a)
 	}
 }

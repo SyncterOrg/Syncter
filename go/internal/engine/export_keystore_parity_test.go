@@ -372,7 +372,7 @@ func withoutPaths(v any) any {
 // the access key.
 func TestEveryTwinMatchesItsPasswordExport(t *testing.T) {
 	vaultPath := filepath.Join(t.TempDir(), "vault.json")
-	mustEnvelope(t, VaultCreateLocal(`{"vaultPath":"`+vaultPath+`","vaultKeyB64":"`+keyTestKey()+`"}`))
+	mustEnvelope(t, VaultCreateLocal(`{"vaultPath":"`+filepath.ToSlash(vaultPath)+`","vaultKeyB64":"`+keyTestKey()+`"}`))
 
 	cases := parityCases()
 	if len(cases) != 28 {

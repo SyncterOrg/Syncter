@@ -15,7 +15,7 @@ import (
 // A person's own Google app signs in, is kept for next time and renews the login, all
 // between this device and Google.
 func TestOwnAppSignsInAndRenewsWithoutTheServer(t *testing.T) {
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(t.TempDir(), "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(t.TempDir(), "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 	access, status := "FIRST-ACCESS", http.StatusOK
 	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

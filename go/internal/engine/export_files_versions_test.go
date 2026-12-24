@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,7 +87,11 @@ func b7DateName(t time.Time) string {
 // b7SnapPath is the path of a source folder inside a snapshot: restic keeps
 // the absolute path of what it backed up.
 func b7SnapPath(src, rel string) string {
-	return path.Join(strings.TrimPrefix(filepath.ToSlash(src), "/"), rel)
+	src = strings.TrimPrefix(filepath.ToSlash(src), "/")
+	if runtime.GOOS == "windows" {
+		src = strings.Replace(src, ":", "", 1) // a snapshot has C/Users for C:\Users
+	}
+	return path.Join(src, rel)
 }
 
 // b7SnapLocation is the Location ID of rel in a snapshot of the repository at root.
@@ -144,6 +149,7 @@ func b7ItemByName(items []locations.Item, name string) (locations.Item, bool) {
 // A backup view marks the items the newest snapshot no longer has.
 func TestSnapshotViewMarksDeletedSince(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	root := b7Repo(t)
 	src := filepath.Join(t.TempDir(), "docs")
 	if err := os.Mkdir(src, 0o755); err != nil {
@@ -191,6 +197,7 @@ func TestSnapshotViewMarksDeletedSince(t *testing.T) {
 // not from the repository.
 func TestTreeCacheServesSecondListing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	root := b7Repo(t)
 	src := filepath.Join(t.TempDir(), "photos")
 	if err := os.MkdirAll(filepath.Join(src, "2026"), 0o755); err != nil {
@@ -228,6 +235,7 @@ func TestTreeCacheServesSecondListing(t *testing.T) {
 // newest first, and the cached index grows with a new snapshot.
 func TestFindAllVersionsAcrossSnapshots(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	root := b7Repo(t)
 	src := filepath.Join(t.TempDir(), "docs")
 	if err := os.MkdirAll(filepath.Join(src, "sub"), 0o755); err != nil {
@@ -676,6 +684,9 @@ func TestPairListingShowsStatuses(t *testing.T) {
 
 // A build that panics ends: the next call for the place does not wait for it.
 func TestNameIndexGoesOnAfterAPanic(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("see TestIndexReloadGoesOnAfterAPanic")
+	}
 	filesEnv(t)
 	broken := locations.Resolved{ID: locations.ID{Kind: locations.KindSnap, Head: "gone", Snapshot: "0"}} // no repository
 	if _, err := buildIndex(broken, ""); !errors.Is(err, crash.Err) {
@@ -695,6 +706,9 @@ func TestNameIndexGoesOnAfterAPanic(t *testing.T) {
 
 // An index reload that panics does not stop the reloads of other backups.
 func TestIndexReloadGoesOnAfterAPanic(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("on some processors Windows needs more than the small stack of a new goroutine to report a nil pointer, and Go then ends the process")
+	}
 	ended := make(chan error, 2)
 	for range 2 {
 		go func() {

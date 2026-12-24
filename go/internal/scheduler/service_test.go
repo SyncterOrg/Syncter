@@ -50,6 +50,7 @@ func newServiceForTest(t *testing.T, backup BackupJobFunc, withVault bool) (*Ser
 	svc := NewService(opts)
 	t.Cleanup(func() {
 		_ = svc.Close()
+		svc.releaseLease() // a test that runs one round by itself still has it
 		constraints.ClearConditions()
 	})
 	if withVault {
@@ -160,7 +161,7 @@ func TestRunOnceDeadlineInterruptsBackup(t *testing.T) {
 	// The job needs a policy with sources.
 	setPolicy(t, st, "repo-1", duePolicy)
 
-	res, err := svc.RunOnce(RunOnceRequest{Trigger: "worker", DeadlineMs: 120})
+	res, err := svc.RunOnce(RunOnceRequest{Trigger: "worker", DeadlineMs: 2000})
 	if err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}

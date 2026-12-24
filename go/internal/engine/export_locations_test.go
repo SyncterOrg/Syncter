@@ -31,6 +31,7 @@ func decodeLocations(t *testing.T, raw string) locationsEnvelope {
 func TestLocationsListStartsWithHomeAndFolders(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	if err := os.Mkdir(filepath.Join(home, "Documents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +61,7 @@ func TestLocationsListStartsWithHomeAndFolders(t *testing.T) {
 
 func TestLocationsResolveErrors(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	cases := map[string]string{
 		`{"id":"local:nowhere/x"}`: "UNKNOWN_LOCATION",
 		`{"id":"local:home/../x"}`: "PATH_ESCAPE",
@@ -82,6 +84,7 @@ func TestLocationsResolveErrors(t *testing.T) {
 func TestLocationsListingRoundTrip(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	for _, name := range []string{"a.txt", "b.txt"} {
 		if err := os.WriteFile(filepath.Join(home, name), []byte("hi"), 0o644); err != nil {
 			t.Fatal(err)
@@ -155,6 +158,7 @@ func TestDefaultPlacesInTheMacSandbox(t *testing.T) {
 		}
 	}
 	t.Setenv("HOME", container)
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	if got := defaultPlaces(); got["home"] != home || got["documents"] != filepath.Join(home, "Documents") {
 		t.Fatalf("places = %v, want the folders in %s", got, home)
 	}

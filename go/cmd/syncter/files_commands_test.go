@@ -15,7 +15,7 @@ import (
 func TestFilesCommandsConnectByThemselves(t *testing.T) {
 	repoDir, src := newLocalRepo(t, 1)
 	place := "snap:" + locations.RepositoryToken("local", repoDir)
-	item := place + "/" + snapshotIDs(t)[0] + filepath.ToSlash(filepath.Join(src, "f.txt"))
+	item := place + "/" + snapshotIDs(t)[0] + snapshotPath(filepath.Join(src, "f.txt"))
 	for _, args := range [][]string{
 		{"files", "versions", item, "--json"},
 		{"files", "index", "on", place},

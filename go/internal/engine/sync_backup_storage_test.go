@@ -185,7 +185,7 @@ func TestSyncRefusesABackupOfAnotherDevice(t *testing.T) {
 	const remote = "guard-other-device"
 	dav := newDavStorage(t, remote)
 	keyTestAppDB(t)
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(t.TempDir(), "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(t.TempDir(), "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 	if err := keyStore().PutSettings("repo-2", keystore.BackupSettings{
 		Name: "Desktop", OwnerDeviceID: "other-device", Connection: locations.ConnectionToken(remote), Path: "deep/er/repo", StorageType: "webdav",
 	}); err != nil {
@@ -275,6 +275,7 @@ func TestSyncUpdatesTheCopyOfABackup(t *testing.T) {
 
 	// A kept folder is a copy as well, also when it is a backup itself.
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	kept := filepath.Join(pinRoot(), "p1")
 	for range 2 {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"time"
 
@@ -210,7 +209,7 @@ to free its space, remove it with: syncter forget, then: syncter prune.`,
 		// The engine takes the full path of each entry and passes over others.
 		excludes := make([]string, 0, len(rewriteExcludes))
 		for _, p := range rewriteExcludes {
-			full := path.Clean("/" + filepath.ToSlash(p))
+			full := snapshotPath(p)
 			if full == "/" {
 				return errors.New("--exclude must name a file or folder in the snapshot, not all of it")
 			}
