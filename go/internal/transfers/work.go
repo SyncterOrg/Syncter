@@ -360,7 +360,12 @@ func (m *Manager) doStep(ctx context.Context, id, kind string, src, target locat
 				return stepResult{}, nil
 			}
 			// A storage file is overwritten in place; the storage or rclone keeps
-			// the old one until the new one is complete.
+			// the old one until the new one is complete. It must not be from itself.
+			if !st.isDir && !st.link && info.Size == st.size {
+				if err := view.checkOtherFolder(ctx, from.Parent(), to.Parent()); err != nil {
+					return stepResult{}, err
+				}
+			}
 		case "keep":
 			name, err := locations.KeepBothName(ctx, to.Parent(), to.Name(), st.isDir)
 			if err != nil {

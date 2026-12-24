@@ -162,6 +162,33 @@ func TestStignoreDialect(t *testing.T) {
 			".stignore": "#include a.txt\n",
 			"a.txt":     "#include .stignore\n*.tmp\n",
 		}, path: "x.tmp", excluded: true},
+		// A rule for a folder covers what is in it.
+		{name: "only this folder", files: treeFiles{".stignore": "!/Documents\n*\n"}, path: "Documents/a.txt", excluded: false},
+		{name: "only this folder deep", files: treeFiles{".stignore": "!/Documents\n*\n"}, path: "Documents/2026/tax/a.pdf", excluded: false},
+		{name: "only this folder leaves out the rest", files: treeFiles{".stignore": "!/Documents\n*\n"}, path: "Music/a.mp3", excluded: true},
+		{name: "only this folder closes the others", files: treeFiles{".stignore": "!/Documents\n*\n"}, path: "Music", isDir: true, excluded: true},
+		{name: "only this folder anywhere", files: treeFiles{".stignore": "!Photos\n*\n"}, path: "2026/Photos/a.jpg", excluded: false},
+		{name: "only this folder with a slash", files: treeFiles{".stignore": "!/Documents/\n*\n"}, path: "Documents/a.txt", excluded: false},
+		{name: "only this folder any case", files: treeFiles{".stignore": "(?i)!/documents\n*\n"}, path: "Documents/a.txt", excluded: false},
+		{name: "an exception inside the folder", files: treeFiles{".stignore": "/Documents/old\n!/Documents\n*\n"}, path: "Documents/old/a.txt", excluded: true},
+		// Something inside an excluded folder can be brought back.
+		{name: "deeper folder", files: treeFiles{".stignore": "!/a/keep\n*\n"}, path: "a/keep/x.txt", excluded: false},
+		{name: "way to a deeper folder", files: treeFiles{".stignore": "!/a/keep\n*\n"}, path: "a", isDir: true, excluded: false},
+		{name: "beside a deeper folder", files: treeFiles{".stignore": "!/a/keep\n*\n"}, path: "a/other/x.txt", excluded: true},
+		{name: "folder beside a deeper folder", files: treeFiles{".stignore": "!/a/keep\n*\n"}, path: "a/other", isDir: true, excluded: true},
+		{name: "file on the way to a deeper folder", files: treeFiles{".stignore": "!/a/keep\n*\n"}, path: "a/x.txt", excluded: true},
+		{name: "kind of file anywhere", files: treeFiles{".stignore": "!*.jpg\n*\n"}, path: "Photos/2026/x.jpg", excluded: false},
+		{name: "other kind of file", files: treeFiles{".stignore": "!*.jpg\n*\n"}, path: "Photos/2026/x.mov", excluded: true},
+		{name: "wildcard on the way", files: treeFiles{".stignore": "!/*/keep\n*\n"}, path: "b/keep/x.txt", excluded: false},
+		{name: "a later exception is too late", files: treeFiles{".stignore": "/a\n!/a/keep\n"}, path: "a/keep/x.txt", excluded: true},
+		{name: "a rule file inside an opened folder", files: treeFiles{
+			".stignore":        "!/a/keep\n*\n",
+			"a/.syncterignore": "!x.txt\n",
+		}, path: "a/x.txt", excluded: true},
+		{name: "a rule file inside the kept folder", files: treeFiles{
+			".stignore":             "!/a/keep\n*\n",
+			"a/keep/.syncterignore": "*.tmp\n",
+		}, path: "a/keep/x.tmp", excluded: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

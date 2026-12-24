@@ -173,6 +173,34 @@ func TestReplaceSwapsOnlyWhenTheMoveWorks(t *testing.T) {
 	}
 }
 
+// Two addresses of one server are two places by name, but a file must not replace itself.
+func TestReplaceBetweenTwoAddressesOfOneServer(t *testing.T) {
+	ctx := context.Background()
+	fake, src, bucket := s3Bucket(t, "syncter-address-ip")
+	endpoint, _ := fsconfig.FileGetValue("syncter-address-ip", "endpoint")
+	fakeS3Remote(t, "syncter-address-name", strings.Replace(endpoint, "127.0.0.1", "localhost", 1))
+	src.remotes["syncter-address-name"] = "s3"
+	other, err := Resolve("conn:"+ConnectionToken("syncter-address-name")+"/bkt", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.objects["bkt/docs/only.txt"] = []byte("the only copy")
+	fake.objects["bkt/more/only.txt"] = []byte("the old  copy")
+	from := bucket.At("bkt/docs/only.txt")
+	if err := Replace(ctx, src, from, other.At("bkt/docs/only.txt")); codeOf(err) != "SAME_PLACE" {
+		t.Fatalf("replace with itself = %v, want SAME_PLACE", err)
+	}
+	if got := fake.keys("bkt"); !slices.Equal(got, []string{"docs/only.txt", "more/only.txt"}) {
+		t.Fatalf("the storage holds %v", got)
+	}
+	if err := Replace(ctx, src, from, other.At("bkt/more/only.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.objects["bkt/more/only.txt"]; string(got) != "the only copy" {
+		t.Fatalf("the replaced file holds %q", got)
+	}
+}
+
 func TestSameEntrySeesOtherRoutes(t *testing.T) {
 	src, dir := opsSources(t)
 	ctx := context.Background()

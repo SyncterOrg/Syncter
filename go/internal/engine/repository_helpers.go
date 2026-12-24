@@ -384,12 +384,11 @@ func initDetachedRepoWithoutIndex(ctx context.Context, pwd string) (*client_adap
 }
 
 func normalizeBrowsePath(absPath string) string {
-	trimmed := strings.TrimSpace(absPath)
-	if trimmed == "" || trimmed == "/" {
+	if strings.TrimSpace(absPath) == "" {
 		return "/"
 	}
 
-	parts := splitPath(trimmed)
+	parts := splitPath(absPath)
 	if len(parts) == 0 {
 		return "/"
 	}

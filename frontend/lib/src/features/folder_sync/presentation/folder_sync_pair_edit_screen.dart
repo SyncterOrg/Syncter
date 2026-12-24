@@ -277,7 +277,7 @@ class _FolderSyncPairEditScreenState
   Future<void> _save() async {
     if (_saving) return;
     final name = _name.text.trim();
-    final localSource = (_sourcePath ?? '').trim();
+    final localSource = _sourcePath ?? '';
     final remoteSourcePath = _sourceRemotePath.text.trim();
     final destination = _destinationPath.text.trim();
     final connection = _connections
@@ -688,7 +688,7 @@ class _FolderSyncPairEditScreenState
   }
 
   Widget _neverSyncSection(BuildContext context) {
-    final folder = (_sourcePath ?? '').trim();
+    final folder = _sourcePath ?? '';
     final query = folder.isEmpty || _sourceKind != 'local'
         ? const IgnoreDetectionQuery.folders(<String>[])
         : IgnoreDetectionQuery.folders([folder]);

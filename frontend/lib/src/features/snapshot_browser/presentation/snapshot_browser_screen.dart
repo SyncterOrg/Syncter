@@ -307,12 +307,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   String _normalizePath(String path) {
-    final trimmed = path.trim();
-    if (trimmed.isEmpty || trimmed == '/') {
-      return '/';
-    }
-
-    final segments = trimmed
+    final segments = path
         .split('/')
         .where((segment) => segment.isNotEmpty)
         .toList();

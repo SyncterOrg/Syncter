@@ -111,6 +111,10 @@ files are ignored.
 `.stignore` rules:
 
 - The first matching pattern wins, not the last.
+- A pattern that matches a folder covers everything inside it. A `!` pattern above
+  an exclude also brings back what is deeper in an excluded folder: `!/a/keep`
+  and then `*` takes only `a/keep`. Folders that are opened to look for such
+  files can show up empty in a backup.
 - `//` starts a comment. `!` toggles ignore. A leading `/` roots the pattern;
   other patterns match at any depth.
 - `**`, `?`, `[...]`, `{a,b}`, and backslash escapes work.

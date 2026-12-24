@@ -591,11 +591,7 @@ class RepositoryMetadataStore {
   }
 
   String _normalizePath(String path) {
-    final trimmed = path.trim();
-    if (trimmed.isEmpty || trimmed == '/') {
-      return '/';
-    }
-    final segments = trimmed.split('/').where((segment) => segment.isNotEmpty);
+    final segments = path.split('/').where((segment) => segment.isNotEmpty);
     return '/${segments.join('/')}';
   }
 

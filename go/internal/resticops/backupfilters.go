@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -162,16 +163,22 @@ type BackupFilters struct {
 	Excludes func() []string
 }
 
-// NormalizeLocalPaths makes paths absolute and clean.
+// NormalizeLocalPaths makes paths absolute and clean, and drops empty and
+// duplicate ones. It keeps every name as it is: one may end in a space, and the
+// folder of the same name without the space is another folder.
 func NormalizeLocalPaths(values []string) ([]string, error) {
-	paths := TrimUniqueStrings(values)
-	out := make([]string, 0, len(paths))
-	for _, value := range paths {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
 		absPath, err := filepath.Abs(value)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, filepath.Clean(absPath))
+		if !slices.Contains(out, absPath) {
+			out = append(out, absPath)
+		}
 	}
 	return out, nil
 }
