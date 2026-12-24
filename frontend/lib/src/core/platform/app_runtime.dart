@@ -31,7 +31,6 @@ class AppRuntimeProfile {
     required this.variantLabel,
   });
 
-  bool get supportsBrowserRemoteRepositoryOperations => isWeb;
 }
 
 final class AppRuntime {

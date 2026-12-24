@@ -277,13 +277,13 @@ class _SyncJobQueue {
             (t) => t.status.equals('paused') & _beforeLaunch(t.finishedAt),
           ))
           .write(
-        const db.SyncJobsCompanion(
-          status: drift.Value('queued'),
-          retryCount: drift.Value(0),
-          errorMessage: drift.Value(null),
-          finishedAt: drift.Value(null),
-        ),
-      );
+            const db.SyncJobsCompanion(
+              status: drift.Value('queued'),
+              retryCount: drift.Value(0),
+              errorMessage: drift.Value(null),
+              finishedAt: drift.Value(null),
+            ),
+          );
     } catch (e, st) {
       debugPrint('[SyncJobQueue] paused job resume failed: $e\n$st');
     }
@@ -609,11 +609,10 @@ class _SyncJobQueue {
   /// call completes with the first one, and one the scheduler runs is returned
   /// as it is. A waiting or paused one runs now.
   Future<SyncJob> triggerManualJob({required String repositoryId}) =>
-      _manualRuns[repositoryId] ??= _runManualJob(repositoryId).whenComplete(
-        () {
-          _manualRuns.remove(repositoryId);
-        },
-      );
+      _manualRuns[repositoryId] ??= _runManualJob(repositoryId)
+          .whenComplete(() {
+            _manualRuns.remove(repositoryId);
+          });
 
   Future<SyncJob> _runManualJob(String repositoryId) async {
     final elsewhere = await _schedulerRuns?.call(repositoryId) ?? false;
@@ -697,26 +696,6 @@ class _SyncJobQueue {
                 finishedAt: drift.Value(DateTime.now().millisecondsSinceEpoch),
               ),
             );
-    return updated == 1;
-  }
-
-  /// Resumes a paused, failed or dead job. Cancelled jobs never return.
-  Future<bool> resumeJob(String id) async {
-    final updated =
-        await (_database.update(_database.syncJobs)..where(
-              (t) =>
-                  t.id.equals(id) & t.status.isIn(['paused', 'failed', 'dead']),
-            ))
-            .write(
-              db.SyncJobsCompanion(
-                status: const drift.Value('queued'),
-                retryCount: const drift.Value(0),
-                errorMessage: const drift.Value(null),
-                finishedAt: const drift.Value(null),
-                skippedJson: const drift.Value(null),
-              ),
-            );
-    if (updated == 1) await _processNextJob();
     return updated == 1;
   }
 
@@ -807,24 +786,12 @@ class _SyncJobQueue {
 
   /// A finished backup that skipped nothing and had no ignore-file problem.
   static drift.Expression<bool> _plainBackup(db.$SyncJobsTable t) {
-    final skipped = drift.coalesce([
-      t.skippedJson,
-      const drift.Constant(''),
-    ]);
+    final skipped = drift.coalesce([t.skippedJson, const drift.Constant('')]);
     return t.syncMode.equals(SyncMode.backup.name) &
         t.status.equals(SyncJobStatus.done.name) &
         (skipped.equals('') |
             (skipped.like('%"skipped_count":0,%') &
                 skipped.like('%"ignore_problems":%').not()));
-  }
-
-  Future<List<SyncJob>> getActiveJobs() async {
-    final rows =
-        await (_database.select(_database.syncJobs)..where(
-              (t) => t.status.equals('active') | t.status.equals('queued'),
-            ))
-            .get();
-    return rows.map(_toDomain).toList();
   }
 
   static bool _isPermanentSourceFailure(Object error) {

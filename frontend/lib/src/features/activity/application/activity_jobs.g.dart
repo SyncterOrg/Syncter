@@ -307,7 +307,7 @@ final class ActivityJobsProvider
   }
 }
 
-String _$activityJobsHash() => r'6d46769983d253018a0690503168d0d7694da900';
+String _$activityJobsHash() => r'987d61668df0a01dbf923f0dc99b35f8f4831a18';
 
 /// All running and queued jobs, running ones first.
 

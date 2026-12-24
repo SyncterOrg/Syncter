@@ -153,7 +153,7 @@ final class ActivityHistoryCutsProvider
 }
 
 String _$activityHistoryCutsHash() =>
-    r'a73aa4405da822a7f344c50573240df1a3d2db47';
+    r'f8d2eb1b9c79f3d550b4b23277c12121abf9eb84';
 
 /// Per-backup cutoffs set by Activity's Clear history. Entries older than the
 /// stored timestamp are hidden on this device; versions are never deleted.

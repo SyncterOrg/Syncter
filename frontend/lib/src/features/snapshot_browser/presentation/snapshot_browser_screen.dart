@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/transfer_journal.dart';
@@ -1626,21 +1627,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final parsed = DateTime.tryParse(raw)?.toLocal();
     if (parsed == null) return null;
     // Short month and day ("Dec 11") for rows; add the year.
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final day = '${months[parsed.month - 1]} ${parsed.day}';
+    final day = '${monthNames[parsed.month - 1]} ${parsed.day}';
     return withYear ? '$day, ${parsed.year}' : day;
   }
 

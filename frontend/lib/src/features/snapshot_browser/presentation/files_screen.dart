@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/time_formatters.dart';
 import '../../account/application/space_repositories_provider.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/three_tab_shell.dart';
@@ -264,20 +265,6 @@ class _FilesMessage extends StatelessWidget {
 }
 
 String _dateLabel(DateTime time) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
   final hour = time.hour == 0
       ? 12
       : time.hour > 12
@@ -285,5 +272,5 @@ String _dateLabel(DateTime time) {
       : time.hour;
   final minute = time.minute.toString().padLeft(2, '0');
   final suffix = time.hour >= 12 ? 'PM' : 'AM';
-  return '${months[time.month - 1]} ${time.day}, $hour:$minute $suffix';
+  return '${monthNames[time.month - 1]} ${time.day}, $hour:$minute $suffix';
 }

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ignore/exclude_rules.dart' show slashFormPath;
 import '../../../core/platform/browser_upload_picker.dart';
@@ -785,21 +786,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final hh = local.hour.toString().padLeft(2, '0');
     final mm = local.minute.toString().padLeft(2, '0');
     if (sameDay) return 'Today, $hh:$mm';
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${months[local.month - 1]} ${local.day}, $hh:$mm';
+    return '${monthNames[local.month - 1]} ${local.day}, $hh:$mm';
   }
 
   Widget _buildTargetRow(bool isLoading, RepositoryConfig? repository) {

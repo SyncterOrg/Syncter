@@ -300,9 +300,7 @@ class MaintenanceActivity extends _$MaintenanceActivity {
 /// Computers and phones read waiting cleanups from the Go scheduler state: the
 /// scheduler holds scheduler.lock there, so the Dart MaintenanceRunner never
 /// runs. The browser keeps the runner. One source per platform.
-final waitingCleanupsFromSchedulerProvider = Provider<bool>(
-  (ref) => !kIsWeb,
-);
+final waitingCleanupsFromSchedulerProvider = Provider<bool>((ref) => !kIsWeb);
 
 /// Cleanups waiting for a backup or sync of their storage, shown in the Backup
 /// queue and Activity until they run.
@@ -693,11 +691,6 @@ class ActivityJobs extends _$ActivityJobs {
   /// Registers a long operation (e.g. a repair) as an activity job.
   void register(ActivityJob job) {
     ref.read(registeredActivityJobsProvider.notifier).upsert(job);
-  }
-
-  /// Replaces the registered job's fields while keeping its identity.
-  void updateJob(String id, ActivityJob Function(ActivityJob job) change) {
-    ref.read(registeredActivityJobsProvider.notifier).update(id, change);
   }
 
   /// Removes a registered job.

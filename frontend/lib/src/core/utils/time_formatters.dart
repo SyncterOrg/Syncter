@@ -1,3 +1,19 @@
+/// The short month names, in order.
+const monthNames = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
 /// Friendly local timestamps used by rows and sidebars: `Today, 09:41`,
 /// `Yesterday, 09:41`, `Dec 14, 09:41` in the current year, then
 /// `2025-12-14 09:41`.
@@ -12,22 +28,8 @@ String formatFriendlyDateTime(DateTime value, {DateTime? now}) {
   if (sameDay(local, current.subtract(const Duration(days: 1)))) {
     return 'Yesterday, $time';
   }
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
   if (local.year == current.year) {
-    return '${months[local.month - 1]} ${local.day}, $time';
+    return '${monthNames[local.month - 1]} ${local.day}, $time';
   }
   return '${local.year}-${two(local.month)}-${two(local.day)} $time';
 }

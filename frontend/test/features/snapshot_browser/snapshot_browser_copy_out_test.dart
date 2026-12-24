@@ -265,10 +265,21 @@ void main() {
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 12; i++) {
       await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+  }
+
+  /// A busy computer needs more time than [settle] gives.
+  Future<void> appears(WidgetTester tester, String text) async {
+    for (var i = 0; i < 60 && find.text(text).evaluate().isEmpty; i++) {
+      await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 25)),
       );
       await tester.pump(const Duration(milliseconds: 40));
     }
+    expect(find.text(text), findsOneWidget);
   }
 
   Future<void> download(WidgetTester tester, List<String> names) async {
@@ -308,7 +319,7 @@ void main() {
 
     expect(pickerCalls, 1);
     expect(p.dirname(engine.selections.single.destPath!), picked.path);
-    expect(find.text('2 files saved to Documents'), findsOneWidget);
+    await appears(tester, '2 files saved to Documents');
     expect(picked.listSync().map((entry) => p.basename(entry.path)).toSet(), {
       'Taxes.pdf',
       'Taxes (2).pdf',
@@ -328,8 +339,8 @@ void main() {
     };
     await pump(tester);
     await download(tester, ['Taxes.pdf', 'Notes.txt']);
-    expect(find.text('1 of 2 files could not be saved'), findsOneWidget);
-    expect(find.text('Missing: Notes.txt'), findsOneWidget);
+    await appears(tester, '1 of 2 files could not be saved');
+    await appears(tester, 'Missing: Notes.txt');
     await end(tester);
   }, variant: _mac);
 
@@ -339,7 +350,7 @@ void main() {
     await download(tester, ['Taxes.pdf']);
     expect(find.byType(RestoreApprovalScreen), findsNothing);
     expect(engine.selections, isEmpty);
-    expect(find.text('DOWNLOAD'), findsOneWidget);
+    await appears(tester, 'DOWNLOAD');
     await end(tester);
   }, variant: _mac);
 

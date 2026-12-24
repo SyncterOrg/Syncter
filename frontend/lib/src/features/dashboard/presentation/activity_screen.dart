@@ -64,22 +64,8 @@ String _historyWhen(DateTime time) {
       local.day == yesterday.day) {
     return 'Yesterday';
   }
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
   if (local.year == now.year) {
-    return '${months[local.month - 1]} ${local.day}';
+    return '${monthNames[local.month - 1]} ${local.day}';
   }
   return '${local.year}-${local.month.toString().padLeft(2, '0')}-'
       '${local.day.toString().padLeft(2, '0')}';

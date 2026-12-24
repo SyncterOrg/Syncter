@@ -158,13 +158,6 @@ class FolderPermissionService {
     }
   }
 
-  /// First time the folder is checked, or when the platform requires access
-  /// around a job (iOS). [statusFor] still reports a missing bookmark.
-  Future<FolderAccessStatus> refreshStatusFor(String path) async {
-    if (!isSupported) return FolderAccessStatus.notNeeded(path);
-    return statusFor(path);
-  }
-
   /// Status for every saved bookmark, keyed by stored path.
   Future<Map<String, FolderAccessStatus>> statusAll() async {
     if (!isSupported) return const {};

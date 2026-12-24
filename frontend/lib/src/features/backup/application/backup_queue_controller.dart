@@ -570,14 +570,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     );
   }
 
-  /// Remove a queued job if it hasn't started processing yet.
-  void cancelQueuedJob(String jobId) {
-    final index = state.jobs.indexWhere((item) => item.id == jobId);
-    if (index < 0) return;
-    if (state.jobs[index].status != BackupQueueJobStatus.queued) return;
-    state = state.copyWith(jobs: [...state.jobs]..removeAt(index));
-  }
-
   void _ensureProcessing() {
     if (_processing) return;
     _processing = true;

@@ -463,7 +463,9 @@ class SharingService {
       // a second for every 20 kB.
       final response = await client
           .send(request)
-          .timeout(_silence + Duration(seconds: request.contentLength ~/ 20000));
+          .timeout(
+            _silence + Duration(seconds: request.contentLength ~/ 20000),
+          );
       _checkPayloadSize(response.contentLength);
       final body = BytesBuilder(copy: false);
       await for (final part in response.stream.timeout(_silence)) {
@@ -598,27 +600,4 @@ String sharingErrorMessage(
     }
   }
   return uiErrorMessage(error, fallback: fallback);
-}
-
-/// Maps a sharing failure, checking the key file first.
-///
-/// Only an 'Identity missing' failure can be the private key file refusing
-/// to answer, so only that one is re-probed through [damaged]. When the
-/// probe confirms damage it returns null and the caller shows the damage
-/// banner instead of any text. Every other failure maps exactly as
-/// [sharingErrorMessage] does, so every other case keeps its text.
-Future<String?> sharingErrorMessageChecked(
-  Object error, {
-  required Future<bool> Function() damaged,
-  String fallback =
-      'Sharing could not be completed. Check your connection and try again.',
-}) async {
-  if (error is SharingException && error.message == 'Identity missing') {
-    try {
-      if (await damaged()) return null;
-    } on Object {
-      // A probe that cannot answer leaves the ordinary message in place.
-    }
-  }
-  return sharingErrorMessage(error, fallback: fallback);
 }

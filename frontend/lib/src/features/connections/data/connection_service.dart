@@ -54,11 +54,6 @@ class ConnectionService {
     return effective;
   }
 
-  Future<bool> hasConnections() async {
-    final count = await _database.connections.count().getSingle();
-    return count > 0;
-  }
-
   Connection _mapConnectionRow(db.Connection row) {
     return Connection(
       id: row.id,

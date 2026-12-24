@@ -1,3 +1,5 @@
+import '../../../core/utils/time_formatters.dart';
+
 /// Byte count as the designs write it: "84 KB", "2.1 MB", "480 MB".
 String formatFileSize(int bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -14,21 +16,6 @@ String formatFileSize(int bytes) {
   return '$text ${units[unit]}';
 }
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 /// "Today", "Yesterday", "12 Dec", or "12 Dec 2025" from another year.
 String formatEntryDate(DateTime? date, {required DateTime now}) {
   if (date == null) return '';
@@ -38,7 +25,7 @@ String formatEntryDate(DateTime? date, {required DateTime now}) {
   final days = todayDay.difference(day).inDays;
   if (days == 0) return 'Today';
   if (days == 1) return 'Yesterday';
-  final short = '${date.day} ${_months[date.month - 1]}';
+  final short = '${date.day} ${monthNames[date.month - 1]}';
   return date.year == today.year ? short : '$short ${date.year}';
 }
 

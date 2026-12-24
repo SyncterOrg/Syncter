@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/transfer_journal.dart';
@@ -2450,24 +2451,10 @@ String _repositoryLocationLabel(RepositoryConfig repository) {
 
 String _formatRestorePointDateTime(DateTime time) {
   final local = time.toLocal();
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
   final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
   final minute = local.minute.toString().padLeft(2, '0');
   final period = local.hour < 12 ? 'AM' : 'PM';
-  return '${months[local.month - 1]} ${local.day}, ${local.year} at '
+  return '${monthNames[local.month - 1]} ${local.day}, ${local.year} at '
       '$hour:$minute $period';
 }
 
