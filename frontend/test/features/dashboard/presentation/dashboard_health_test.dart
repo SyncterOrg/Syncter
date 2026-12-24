@@ -43,7 +43,7 @@ class _Queue extends BackupQueueController {
   BackupQueueState build() => initial;
 }
 
-class _Conditions implements DeviceConditions {
+class _Conditions extends DeviceConditions {
   String? reason;
 
   @override

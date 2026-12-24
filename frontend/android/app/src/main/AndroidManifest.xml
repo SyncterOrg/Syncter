@@ -17,7 +17,7 @@
          Android 11+ ignores it and uses All files access instead. -->
     <application
         android:label="Syncter"
-        android:name="${applicationName}"
+        android:name=".SyncterApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

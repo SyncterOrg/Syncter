@@ -89,7 +89,7 @@ class _FakeQueue extends BackupQueueController {
   }
 }
 
-class _Conditions implements DeviceConditions {
+class _Conditions extends DeviceConditions {
   @override
   Future<String?> blockedReason({
     required bool batteryAware,

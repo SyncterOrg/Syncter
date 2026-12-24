@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import workmanager_apple
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -8,7 +9,22 @@ import UIKit
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     keepDataFolderOutOfBackups()
+    registerBackgroundWork()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  /// iOS wants the task known before the app has started. It runs in an engine of
+  /// its own, which needs the plugins and the folders too.
+  private func registerBackgroundWork() {
+    WorkmanagerPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+      if let registrar = registry.registrar(forPlugin: "FolderAccessChannel") {
+        FolderAccessChannel.shared.register(with: registrar.messenger())
+      }
+    }
+    WorkmanagerPlugin.registerBGProcessingTask(
+      withIdentifier: "org.syncter.app.background-work"
+    )
   }
 
   /// iCloud backs up the small copy in Library/phone_copy instead. The data

@@ -274,6 +274,55 @@ void main() {
     expect(calls.last.method, 'cancelICloud');
   });
 
+  test('downloads from iCloud run one after another', () async {
+    var running = 0;
+    var most = 0;
+    mockChannel((call) async {
+      running++;
+      if (running > most) most = running;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      running--;
+      if (call.arguments['paths'].first == '/bad') {
+        throw PlatformException(code: 'gone');
+      }
+      return {'total': 0, 'downloaded': 0, 'failed': const <String>[]};
+    });
+    final s = service(TargetPlatform.iOS);
+    final failed = s.downloadIcloudItems(const ['/bad']);
+    final scheduled = s.downloadIcloudItems(const [
+      '/Work',
+    ], placeholdersOnly: true);
+    await expectLater(failed, throwsA(isA<IcloudDownloadException>()));
+    await scheduled;
+    expect(most, 1);
+    expect(calls.map((call) => call.arguments['placeholdersOnly']), [
+      false,
+      true,
+    ]);
+  });
+
+  test('scheduled work keeps every chosen folder open, also new ones', () async {
+    mockChannel((call) async {
+      if (call.method == 'create') return 'bm:${call.arguments['path']}';
+      if (call.method == 'beginAccess') return {'granted': true};
+      return null;
+    });
+    List<Object?> opened() => [
+      for (final call in calls)
+        if (call.method == 'beginAccess') call.arguments['path'],
+    ];
+    final s = service(TargetPlatform.iOS);
+    await s.remember('/a');
+    expect(opened(), isEmpty);
+
+    await s.holdAll();
+    await s.holdAll();
+    expect(opened(), ['/a']);
+
+    await s.remember('/b');
+    expect(opened(), ['/a', '/b']);
+  });
+
   test(
     'iCloud channel failure throws a typed failure, not whole folders',
     () async {

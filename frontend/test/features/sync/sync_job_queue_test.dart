@@ -26,7 +26,7 @@ import 'package:syncter/src/features/sync/domain/sync_types.dart';
 import '../../support/fake_scheduler_ffi.dart';
 
 /// Lets a test decide when automatic runs are blocked.
-class _AllowConditions implements DeviceConditions {
+class _AllowConditions extends DeviceConditions {
   String? reason;
 
   @override

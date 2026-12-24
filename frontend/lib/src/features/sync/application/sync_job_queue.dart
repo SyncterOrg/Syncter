@@ -10,7 +10,6 @@ import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/notifications/local_notification_service.dart';
-import '../../../core/platform_detection.dart';
 import '../../../core/utils/retry_write.dart';
 import '../../backup/application/backup_queue_controller.dart';
 import '../../backup/domain/backup_plan.dart';
@@ -23,6 +22,7 @@ import '../data/device_conditions.dart';
 import '../data/sync_policy_service.dart';
 import '../domain/sync_types.dart';
 import 'backup_file_trigger.dart';
+import 'failed_backup_notifier.dart';
 import 'maintenance_runner.dart';
 
 /// Delay before retry attempt [retryCount] of a failed sync job: 1, 2, 4 …
@@ -106,14 +106,14 @@ final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
   );
   ref.onDispose(queue.dispose);
   // A running manual backup that ends or pauses releases a cleanup that waited
-  // for it (queued and paused backups hold nothing). On a computer the Go
+  // for it (queued and paused backups hold nothing). Outside the browser the Go
   // scheduler owns the schedules and cleanups.
   ref.listen(
     backupQueueControllerProvider.select(
       (state) => state.jobs.any((job) => job.isActive),
     ),
     (wasBusy, busy) {
-      if (wasBusy == true && !busy && !isDesktopPlatform()) {
+      if (wasBusy == true && !busy && kIsWeb) {
         unawaited(queue.evaluateAllPolicies());
       }
     },
@@ -144,6 +144,12 @@ final syncJobQueueProvider = Provider<_SyncJobQueue>((ref) {
     startFolderSyncStopWatcher(
       database: ref.read(db.appDatabaseProvider),
       pairs: ref.read(syncPairServiceProvider),
+      notifications: ref.read(localNotificationServiceProvider),
+    ),
+  );
+  ref.onDispose(
+    startFailedBackupNotifier(
+      database: ref.read(db.appDatabaseProvider),
       notifications: ref.read(localNotificationServiceProvider),
     ),
   );

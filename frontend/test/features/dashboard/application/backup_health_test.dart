@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/features/dashboard/application/backup_health.dart';
+import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
 import 'package:syncter/src/features/dashboard/data/activity_ledger_service.dart';
+import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart' as sync;
 
 void main() {
@@ -54,6 +56,32 @@ void main() {
 
   Future<BackupRunTimes> read() =>
       container.read(backupRunTimesProvider('photos').future);
+
+  test('the tray hears about a failed backup until one works again', () async {
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        repositoriesProvider.overrideWith(
+          (ref) async => const [
+            RepositoryConfig(id: 'photos', name: 'Photos', path: '/photos'),
+            RepositoryConfig(id: 'work', name: 'Work', path: '/work'),
+          ],
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(failingBackupsProvider, (_, _) {});
+    Future<List<String>> failing() async {
+      await pumpEventQueue();
+      return container.read(failingBackupsProvider.future);
+    }
+
+    expect(await failing(), isEmpty);
+    await job('1', 'dead', DateTime(2026, 12));
+    expect(await failing(), ['Photos']);
+    await job('2', 'done', DateTime(2026, 12, 2));
+    expect(await failing(), isEmpty);
+  });
 
   test('the newest run decides, whatever its result', () async {
     container.listen(backupRunTimesProvider('photos'), (_, _) {});

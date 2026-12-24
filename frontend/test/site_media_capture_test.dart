@@ -277,7 +277,7 @@ class _Queue extends BackupQueueController {
   );
 }
 
-class _FreeDevice implements DeviceConditions {
+class _FreeDevice extends DeviceConditions {
   @override
   Future<String?> blockedReason({
     required bool batteryAware,

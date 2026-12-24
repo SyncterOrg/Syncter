@@ -82,7 +82,7 @@ void main() {
     expect(decodeSchedulerInput(ffi.calls.single.input), isEmpty);
   });
 
-  test('runOnce sends conditions, permission_blocked, deadline and paths', () {
+  test('runOnce sends conditions, permission_blocked, deadline and paths', () async {
     ffi.on(
       'SyncterSchedulerRunOnce',
       (_) => schedulerOk({
@@ -98,7 +98,7 @@ void main() {
       cacheDir: '/cache/restic',
       tempDir: '/tmp/restic',
     );
-    final result = transport.runOnce(
+    final result = await transport.runOnce(
       trigger: 'worker',
       conditions: const SchedulerConditionValues(
         batteryPercent: 42,
@@ -129,12 +129,12 @@ void main() {
     });
   });
 
-  test('runOnce without conditions or paths omits optional fields', () {
+  test('runOnce without conditions or paths omits optional fields', () async {
     ffi.on(
       'SyncterSchedulerRunOnce',
       (_) => schedulerOk({'status': 'vault_locked', 'ran': 0}),
     );
-    final result = transport.runOnce(trigger: 'scheduled');
+    final result = await transport.runOnce(trigger: 'scheduled');
     expect(result.status, 'vault_locked');
     expect(result.reason, '');
     expect(result.ran, 0);

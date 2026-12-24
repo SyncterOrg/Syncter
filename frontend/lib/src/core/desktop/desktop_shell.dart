@@ -133,6 +133,7 @@ class DesktopShell {
 
   SchedulerState? _scheduler;
   bool _hasBackups = false;
+  List<String> _failing = const [];
   bool _trayShown = false;
   TrayMenuModel? _menu;
   bool _quitConfirmed = false;
@@ -195,6 +196,12 @@ class DesktopShell {
   void setHasBackups(bool value) {
     if (_hasBackups == value) return;
     _hasBackups = value;
+    unawaited(_refreshTray());
+  }
+
+  void setFailing(List<String> names) {
+    if (listEquals(_failing, names)) return;
+    _failing = names;
     unawaited(_refreshTray());
   }
 
@@ -364,7 +371,11 @@ class DesktopShell {
 
   Future<void> _refreshTray() async {
     if (_disposed || !_trayShown) return;
-    final model = buildTrayMenu(_scheduler, hasBackups: _hasBackups);
+    final model = buildTrayMenu(
+      _scheduler,
+      hasBackups: _hasBackups,
+      failing: _failing,
+    );
     final previous = _menu;
     try {
       if (previous == null || previous.structureKey != model.structureKey) {

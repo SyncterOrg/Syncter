@@ -6,8 +6,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/SyncterOrg/Syncter/go/internal/ignore"
 )
 
 func writeSyncFile(t *testing.T, path, content string) {
@@ -72,6 +75,35 @@ func TestFolderSyncCopyEmptySourceIsNormal(t *testing.T) {
 	}
 	if got := dirEntries(t, dst); len(got) != 1 || got[0] != "keep.txt" {
 		t.Fatalf("destination files = %v, want keep.txt", got)
+	}
+}
+
+// A file that is only in iCloud looks deleted to a sync, which would then delete
+// the copy.
+func TestFolderSyncStopsAtFilesThatAreOnlyInICloud(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("iCloud Drive is only on Apple systems")
+	}
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "src"), filepath.Join(root, "dst")
+	writeSyncFile(t, filepath.Join(src, "here.txt"), "here")
+	writeSyncFile(t, filepath.Join(src, "photos", ".trip.jpg.icloud"), "bplist00")
+	writeSyncFile(t, filepath.Join(dst, "photos", "trip.jpg"), "the only copy on this disk")
+	req := syncRequestFor(syncModeMirror, src, dst, "icloud", nil)
+	err := (&rcloneSyncRunner{}).Run(context.Background(), req, syncTestReporter{})
+	if err == nil || !strings.Contains(err.Error(), "only in iCloud") {
+		t.Errorf("error = %v", err)
+	}
+	if got := dirEntries(t, dst); len(got) != 1 || got[0] != "photos/trip.jpg" {
+		t.Errorf("the destination has %v, want it untouched", got)
+	}
+
+	// A file the rules leave out does not matter.
+	req = syncRequestFor(syncModeMirror, src, dst, "icloud-left-out", func(r *syncStartRequest) {
+		r.ExcludeRules = rulesJSONFor(t, ignore.Rules{Entries: []ignore.Entry{{Kind: "pattern", Value: "*.jpg"}}})
+	})
+	if err := (&rcloneSyncRunner{}).Run(context.Background(), req, syncTestReporter{}); err != nil {
+		t.Errorf("a file that is left out stopped the sync: %v", err)
 	}
 }
 

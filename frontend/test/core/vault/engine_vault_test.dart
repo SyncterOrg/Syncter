@@ -24,6 +24,7 @@ class _FakeEngine {
 
 class _MemorySecureStorage extends FlutterSecureStorage {
   final Map<String, String> values = {};
+  final List<String> writes = [];
 
   @override
   Future<String?> read({
@@ -47,6 +48,7 @@ class _MemorySecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    writes.add('$key=$value');
     if (value == null) {
       values.remove(key);
     } else {
@@ -197,6 +199,31 @@ void main() {
     await vaultWithNewKey.open();
 
     expect(storage.values, {'syncter_vault_key': 'new-key'});
+  });
+
+  test('an iPhone stores its key once more, so a locked one can read it', () async {
+    storage.values['syncter_vault_key'] = 'stored-key';
+    EngineVault iPhone() => EngineVault(
+      storage: storage,
+      deviceKey: false,
+      iPhone: true,
+      call: engine.call,
+    );
+
+    await iPhone().open();
+
+    // The change of the level deletes the item for a moment: the key must be in
+    // the other place by then.
+    expect(storage.writes, [
+      'syncter_vault_key_next=stored-key',
+      'syncter_vault_key=stored-key',
+      'syncter_vault_key_next=null',
+      'syncter_vault_key_level=first_unlock',
+    ]);
+
+    storage.writes.clear();
+    await iPhone().open();
+    expect(storage.writes, isEmpty);
   });
 
   test('renewing returns the new recovery key', () async {
