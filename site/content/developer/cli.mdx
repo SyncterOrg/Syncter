@@ -102,10 +102,10 @@ Available Commands:
   workspace   Manage workspaces: members, roles, policies, invites, restores and the audit log
 
 Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-  -h, --help              help for syncter
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+  -h, --help[=true|false]   help for syncter
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter [command] --help" for more information about a command.
 ````
@@ -141,12 +141,12 @@ Available Commands:
   unlock        Open the account's keys on this computer
 
 Flags:
-  -h, --help   help for account
+  -h, --help[=true|false]   help for account
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter account [command] --help" for more information about a command.
 ````
@@ -164,12 +164,12 @@ Available Commands:
   read        Mark alerts read on this computer (no ids: every listed alert)
 
 Flags:
-  -h, --help   help for alerts
+  -h, --help[=true|false]   help for alerts
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter account alerts [command] --help" for more information about a command.
 ````
@@ -183,12 +183,12 @@ Usage:
   syncter account alerts list [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account alerts read
@@ -200,12 +200,12 @@ Usage:
   syncter account alerts read [alert-id...] [flags]
 
 Flags:
-  -h, --help   help for read
+  -h, --help[=true|false]   help for read
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account approvals
@@ -221,12 +221,12 @@ Available Commands:
   list        List the requests waiting for an answer
 
 Flags:
-  -h, --help   help for approvals
+  -h, --help[=true|false]   help for approvals
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter account approvals [command] --help" for more information about a command.
 ````
@@ -240,13 +240,13 @@ Usage:
   syncter account approvals answer <id> [number] [flags]
 
 Flags:
-  -h, --help     help for answer
-      --not-me   answer that the request is not this person's
+  -h, --help[=true|false]     help for answer
+      --not-me[=true|false]   answer that the request is not this person's
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account approvals list
@@ -258,12 +258,12 @@ Usage:
   syncter account approvals list [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account confirm-email
@@ -275,14 +275,14 @@ Usage:
   syncter account confirm-email [flags]
 
 Flags:
-      --code-stdin   read the code from stdin instead of the terminal
-  -h, --help         help for confirm-email
-      --resend       send a new code first
+      --code-stdin[=true|false]   read the code from stdin instead of the terminal
+  -h, --help[=true|false]         help for confirm-email
+      --resend[=true|false]       send a new code first
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account create
@@ -297,16 +297,16 @@ Usage:
   syncter account create [flags]
 
 Flags:
-      --device-name string   name for this computer in the account's device list (default: this computer's host name)
-      --email string         account email (required)
-  -h, --help                 help for create
-      --password-stdin       read the password from stdin instead of the terminal
-      --server string        Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
+      --device-name string            name for this computer in the account's device list (default: this computer's host name)
+      --email string                  account email (required)
+  -h, --help[=true|false]             help for create
+      --password-stdin[=true|false]   read the password from stdin instead of the terminal
+      --server string                 Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account delete
@@ -324,14 +324,14 @@ Usage:
   syncter account delete [--delete-backups] [--yes] [flags]
 
 Flags:
-      --delete-backups   also delete the backups' data at storage (not for team backups)
-  -h, --help             help for delete
-      --yes              skip the email question (for scripts)
+      --delete-backups[=true|false]   also delete the backups' data at storage (not for team backups)
+  -h, --help[=true|false]             help for delete
+      --yes[=true|false]              skip the email question (for scripts)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account devices
@@ -348,12 +348,12 @@ Available Commands:
   sign-out    Sign another device of this account out
 
 Flags:
-  -h, --help   help for devices
+  -h, --help[=true|false]   help for devices
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter account devices [command] --help" for more information about a command.
 ````
@@ -367,12 +367,12 @@ Usage:
   syncter account devices list [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account devices rename
@@ -384,12 +384,12 @@ Usage:
   syncter account devices rename <device-id> <name> [flags]
 
 Flags:
-  -h, --help   help for rename
+  -h, --help[=true|false]   help for rename
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account devices sign-out
@@ -405,13 +405,13 @@ Usage:
   syncter account devices sign-out <device-id> [flags]
 
 Flags:
-  -h, --help   help for sign-out
-      --yes    sign the device out without asking
+  -h, --help[=true|false]   help for sign-out
+      --yes[=true|false]    sign the device out without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account not-me
@@ -424,12 +424,12 @@ Usage:
   syncter account not-me <handover-id> [flags]
 
 Flags:
-  -h, --help   help for not-me
+  -h, --help[=true|false]   help for not-me
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account passkeys
@@ -446,12 +446,12 @@ Available Commands:
   rename      Rename a passkey or security key
 
 Flags:
-  -h, --help   help for passkeys
+  -h, --help[=true|false]   help for passkeys
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter account passkeys [command] --help" for more information about a command.
 ````
@@ -465,12 +465,12 @@ Usage:
   syncter account passkeys list [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account passkeys remove
@@ -482,14 +482,14 @@ Usage:
   syncter account passkeys remove <id> [flags]
 
 Flags:
-      --code-stdin   read the second-step code from stdin
-  -h, --help         help for remove
-      --yes          remove without asking
+      --code-stdin[=true|false]   read the second-step code from stdin
+  -h, --help[=true|false]         help for remove
+      --yes[=true|false]          remove without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account passkeys rename
@@ -501,12 +501,12 @@ Usage:
   syncter account passkeys rename <id> <name> [flags]
 
 Flags:
-  -h, --help   help for rename
+  -h, --help[=true|false]   help for rename
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account password
@@ -523,12 +523,12 @@ Available Commands:
   set-after-not-me Set a new password after This wasn't me, within 15 minutes
 
 Flags:
-  -h, --help   help for password
+  -h, --help[=true|false]   help for password
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter account password [command] --help" for more information about a command.
 ````
@@ -544,13 +544,13 @@ Usage:
   syncter account password change [flags]
 
 Flags:
-  -h, --help             help for change
-      --password-stdin   read the current and the new password from stdin, one per line
+  -h, --help[=true|false]             help for change
+      --password-stdin[=true|false]   read the current and the new password from stdin, one per line
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account password reset
@@ -568,16 +568,16 @@ Usage:
   syncter account password reset [flags]
 
 Flags:
-      --code-stdin        read the code, the new password and a second-step code from stdin, one per line
-      --email string      account email (required)
-  -h, --help              help for reset
-      --server string     Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
-      --two-step string   second step to use when the account has one: app, email or backup-code (default "app")
+      --code-stdin[=true|false]   read the code, the new password and a second-step code from stdin, one per line
+      --email string              account email (required)
+  -h, --help[=true|false]         help for reset
+      --server string             Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
+      --two-step string           second step to use when the account has one: app, email or backup-code (default "app")
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account password set-after-not-me
@@ -592,13 +592,13 @@ Usage:
   syncter account password set-after-not-me [flags]
 
 Flags:
-  -h, --help             help for set-after-not-me
-      --password-stdin   read the new password from stdin, one line
+  -h, --help[=true|false]             help for set-after-not-me
+      --password-stdin[=true|false]   read the new password from stdin, one line
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account recovery-key
@@ -615,12 +615,12 @@ Available Commands:
   try-old     Open backups from before Start over with their recovery key
 
 Flags:
-  -h, --help   help for recovery-key
+  -h, --help[=true|false]   help for recovery-key
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter account recovery-key [command] --help" for more information about a command.
 ````
@@ -635,13 +635,13 @@ Usage:
   syncter account recovery-key renew [flags]
 
 Flags:
-  -h, --help   help for renew
-      --yes    renew without asking
+  -h, --help[=true|false]   help for renew
+      --yes[=true|false]    renew without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account recovery-key saved
@@ -654,12 +654,12 @@ Usage:
   syncter account recovery-key saved [flags]
 
 Flags:
-  -h, --help   help for saved
+  -h, --help[=true|false]   help for saved
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account recovery-key try-old
@@ -671,13 +671,13 @@ Usage:
   syncter account recovery-key try-old [flags]
 
 Flags:
-  -h, --help           help for try-old
-      --secret-stdin   read the password or recovery key from stdin instead of the terminal
+  -h, --help[=true|false]           help for try-old
+      --secret-stdin[=true|false]   read the password or recovery key from stdin instead of the terminal
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account sign-in
@@ -689,21 +689,21 @@ Usage:
   syncter account sign-in [flags]
 
 Flags:
-      --code-stdin           read the second-step code from stdin after the password line
-      --company              sign in through the browser with your company account (needs --email)
-      --device-name string   name for this computer in the account's device list (default: this computer's host name)
-      --email string         account email (needed with a password or --company)
-  -h, --help                 help for sign-in
-      --no-browser           show the sign-in address to open on any computer (with --with or --company)
-      --password-stdin       read the password from stdin instead of the terminal
-      --server string        Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
-      --two-step string      second step to use: app, email, device or backup-code (default: the first one offered)
-      --with string          sign in through the browser with google, apple, microsoft or github
+      --code-stdin[=true|false]       read the second-step code from stdin after the password line
+      --company[=true|false]          sign in through the browser with your company account (needs --email)
+      --device-name string            name for this computer in the account's device list (default: this computer's host name)
+      --email string                  account email (needed with a password or --company)
+  -h, --help[=true|false]             help for sign-in
+      --no-browser[=true|false]       show the sign-in address to open on any computer (with --with or --company)
+      --password-stdin[=true|false]   read the password from stdin instead of the terminal
+      --server string                 Syncter server address (https://, or http:// on this computer or a private network) (default "https://api.syncter.com")
+      --two-step string               second step to use: app, email, device or backup-code (default: the first one offered)
+      --with string                   sign in through the browser with google, apple, microsoft or github
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account sign-out
@@ -717,13 +717,13 @@ Usage:
   syncter account sign-out [flags]
 
 Flags:
-  -h, --help   help for sign-out
-      --yes    sign out without asking
+  -h, --help[=true|false]   help for sign-out
+      --yes[=true|false]    sign out without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account start-over
@@ -743,15 +743,15 @@ Usage:
   syncter account start-over [flags]
 
 Flags:
-      --code-stdin        read the code and a second-step code from stdin, one per line
-  -h, --help              help for start-over
-      --two-step string   second step to use when the account has one: app or backup-code (default "app")
-      --yes               start over without asking
+      --code-stdin[=true|false]   read the code and a second-step code from stdin, one per line
+  -h, --help[=true|false]         help for start-over
+      --two-step string           second step to use when the account has one: app or backup-code (default "app")
+      --yes[=true|false]          start over without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account status
@@ -763,12 +763,12 @@ Usage:
   syncter account status [flags]
 
 Flags:
-  -h, --help   help for status
+  -h, --help[=true|false]   help for status
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter account two-step
@@ -787,13 +787,13 @@ Available Commands:
   status       Show which second steps are on
 
 Flags:
-      --code-stdin   read the second-step code from stdin
-  -h, --help         help for two-step
+      --code-stdin[=true|false]   read the second-step code from stdin
+  -h, --help[=true|false]         help for two-step
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter account two-step [command] --help" for more information about a command.
 ````
@@ -811,13 +811,13 @@ Available Commands:
   on          Set up an authenticator app
 
 Flags:
-  -h, --help   help for app
+  -h, --help[=true|false]   help for app
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 
 Use "syncter account two-step app [command] --help" for more information about a command.
 ````
@@ -831,13 +831,13 @@ Usage:
   syncter account two-step app off [flags]
 
 Flags:
-  -h, --help   help for off
+  -h, --help[=true|false]   help for off
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account two-step app on
@@ -849,13 +849,13 @@ Usage:
   syncter account two-step app on [flags]
 
 Flags:
-  -h, --help   help for on
+  -h, --help[=true|false]   help for on
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account two-step backup-codes
@@ -867,13 +867,13 @@ Usage:
   syncter account two-step backup-codes [flags]
 
 Flags:
-  -h, --help   help for backup-codes
+  -h, --help[=true|false]   help for backup-codes
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account two-step device
@@ -889,13 +889,13 @@ Available Commands:
   on          Turn tap on another device on
 
 Flags:
-  -h, --help   help for device
+  -h, --help[=true|false]   help for device
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 
 Use "syncter account two-step device [command] --help" for more information about a command.
 ````
@@ -909,13 +909,13 @@ Usage:
   syncter account two-step device off [flags]
 
 Flags:
-  -h, --help   help for off
+  -h, --help[=true|false]   help for off
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account two-step device on
@@ -927,13 +927,13 @@ Usage:
   syncter account two-step device on [flags]
 
 Flags:
-  -h, --help   help for on
+  -h, --help[=true|false]   help for on
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account two-step email
@@ -950,13 +950,13 @@ Available Commands:
   send        Email a code for a change to the second steps
 
 Flags:
-  -h, --help   help for email
+  -h, --help[=true|false]   help for email
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 
 Use "syncter account two-step email [command] --help" for more information about a command.
 ````
@@ -970,13 +970,13 @@ Usage:
   syncter account two-step email off [flags]
 
 Flags:
-  -h, --help   help for off
+  -h, --help[=true|false]   help for off
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account two-step email on
@@ -988,13 +988,13 @@ Usage:
   syncter account two-step email on [flags]
 
 Flags:
-  -h, --help   help for on
+  -h, --help[=true|false]   help for on
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account two-step email send
@@ -1006,13 +1006,13 @@ Usage:
   syncter account two-step email send [flags]
 
 Flags:
-  -h, --help   help for send
+  -h, --help[=true|false]   help for send
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account two-step status
@@ -1024,13 +1024,13 @@ Usage:
   syncter account two-step status [flags]
 
 Flags:
-  -h, --help   help for status
+  -h, --help[=true|false]   help for status
 
 Global Flags:
-      --code-stdin        read the second-step code from stdin
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --code-stdin[=true|false]   read the second-step code from stdin
+      --data-dir string           Syncter data directory (default: the desktop app's)
+      --json[=true|false]         print machine-readable JSON
+  -r, --repo string               repository name or id
 ````
 
 ### syncter account unlock
@@ -1045,14 +1045,14 @@ Usage:
   syncter account unlock [flags]
 
 Flags:
-  -h, --help           help for unlock
-      --secret-stdin   read the password or recovery key from stdin instead of the terminal
-      --with string    open the keys with device, password or recovery-key
+  -h, --help[=true|false]           help for unlock
+      --secret-stdin[=true|false]   read the password or recovery key from stdin instead of the terminal
+      --with string                 open the keys with device, password or recovery-key
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter backup
@@ -1066,21 +1066,21 @@ Usage:
   syncter backup [paths...] [flags]
 
 Flags:
-      --compression string            compression mode: auto, off or max
-      --dry-run                       show what would be backed up
-      --exclude stringArray           exclude pattern (repeatable)
-      --exclude-path stringArray      exclude a file or folder path (repeatable; adds to this run)
-      --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable; adds to this run)
-      --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (default: saved answer; .syncterignore is always followed)
-      --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (default: saved answer; .syncterignore is always followed)
-  -h, --help                          help for backup
-      --skip-if-unchanged             skip the snapshot when nothing changed
-      --tag stringArray               snapshot tag (repeatable)
+      --compression string               compression mode: auto, off or max
+      --dry-run[=true|false]             show what would be backed up
+      --exclude stringArray              exclude pattern (repeatable)
+      --exclude-path stringArray         exclude a file or folder path (repeatable; adds to this run)
+      --exclude-pattern stringArray      exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable; adds to this run)
+      --follow-gitignore string          follow .gitignore rules in the chosen folders: follow or skip (default: saved answer; .syncterignore is always followed)
+      --follow-stignore string           follow .stignore rules in the chosen folders: follow or skip (default: saved answer; .syncterignore is always followed)
+  -h, --help[=true|false]                help for backup
+      --skip-if-unchanged[=true|false]   skip the snapshot when nothing changed
+      --tag stringArray                  snapshot tag (repeatable)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter backups
@@ -1094,12 +1094,12 @@ Usage:
   syncter backups [flags]
 
 Flags:
-  -h, --help   help for backups
+  -h, --help[=true|false]   help for backups
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter call
@@ -1111,14 +1111,14 @@ Usage:
   syncter call <Method> [params] [flags]
 
 Flags:
-      --approval string   approved restore request ID, required for a workspace backup that needs approval
-  -h, --help              help for call
-      --list              print all method names and exit
+      --approval string     approved restore request ID, required for a workspace backup that needs approval
+  -h, --help[=true|false]   help for call
+      --list[=true|false]   print all method names and exit
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter check
@@ -1130,13 +1130,13 @@ Usage:
   syncter check [flags]
 
 Flags:
-  -h, --help        help for check
-      --read-data   read all pack data, not only metadata
+  -h, --help[=true|false]        help for check
+      --read-data[=true|false]   read all pack data, not only metadata
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter completion
@@ -1155,12 +1155,12 @@ Available Commands:
   zsh         Generate the autocompletion script for zsh
 
 Flags:
-  -h, --help   help for completion
+  -h, --help[=true|false]   help for completion
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter completion [command] --help" for more information about a command.
 ````
@@ -1193,13 +1193,13 @@ Usage:
   syncter completion bash
 
 Flags:
-  -h, --help              help for bash
-      --no-descriptions   disable completion descriptions
+  -h, --help[=true|false]              help for bash
+      --no-descriptions[=true|false]   disable completion descriptions
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter completion fish
@@ -1221,13 +1221,13 @@ Usage:
   syncter completion fish [flags]
 
 Flags:
-  -h, --help              help for fish
-      --no-descriptions   disable completion descriptions
+  -h, --help[=true|false]              help for fish
+      --no-descriptions[=true|false]   disable completion descriptions
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter completion powershell
@@ -1246,13 +1246,13 @@ Usage:
   syncter completion powershell [flags]
 
 Flags:
-  -h, --help              help for powershell
-      --no-descriptions   disable completion descriptions
+  -h, --help[=true|false]              help for powershell
+      --no-descriptions[=true|false]   disable completion descriptions
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter completion zsh
@@ -1285,13 +1285,13 @@ Usage:
   syncter completion zsh [flags]
 
 Flags:
-  -h, --help              help for zsh
-      --no-descriptions   disable completion descriptions
+  -h, --help[=true|false]              help for zsh
+      --no-descriptions[=true|false]   disable completion descriptions
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter connection
@@ -1310,12 +1310,12 @@ Available Commands:
   test        Open a connection once to see that its login works
 
 Flags:
-  -h, --help   help for connection
+  -h, --help[=true|false]   help for connection
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter connection [command] --help" for more information about a command.
 ````
@@ -1341,19 +1341,19 @@ Examples:
   syncter connection add --with google
 
 Flags:
-      --client-id string       sign in with your own app at the provider; its secret is asked for
-      --client-secret-stdin    read the secret of your own app from stdin
-  -h, --help                   help for add
-      --name string            name of the connection in the lists
-      --no-browser             print the sign-in address instead of opening a browser
-      --rclone-config string   path to a JSON file with the login fields; write a password as you would type it, not in rclone's hidden form
-      --with string            sign in in the browser: google, onedrive or dropbox
-      --workspace string       keep the login in this workspace, for all its members
+      --client-id string                   sign in with your own app at the provider; its secret is asked for
+      --client-secret-stdin[=true|false]   read the secret of your own app from stdin
+  -h, --help[=true|false]                  help for add
+      --name string                        name of the connection in the lists
+      --no-browser[=true|false]            print the sign-in address instead of opening a browser
+      --rclone-config string               path to a JSON file with the login fields; write a password as you would type it, not in rclone's hidden form
+      --with string                        sign in in the browser: google, onedrive or dropbox
+      --workspace string                   keep the login in this workspace, for all its members
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter connection edit
@@ -1369,19 +1369,19 @@ Usage:
   syncter connection edit <connection> [flags]
 
 Flags:
-      --client-id string       sign in with your own app at the provider; its secret is asked for
-      --client-secret-stdin    read the secret of your own app from stdin
-  -h, --help                   help for edit
-      --login                  change the login
-      --name string            name of the connection in the lists
-      --no-browser             print the sign-in address instead of opening a browser
-      --rclone-config string   path to a JSON file with the login fields; write a password as you would type it, not in rclone's hidden form
-      --yes                    move to another server or account without asking
+      --client-id string                   sign in with your own app at the provider; its secret is asked for
+      --client-secret-stdin[=true|false]   read the secret of your own app from stdin
+  -h, --help[=true|false]                  help for edit
+      --login[=true|false]                 change the login
+      --name string                        name of the connection in the lists
+      --no-browser[=true|false]            print the sign-in address instead of opening a browser
+      --rclone-config string               path to a JSON file with the login fields; write a password as you would type it, not in rclone's hidden form
+      --yes[=true|false]                   move to another server or account without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter connection list
@@ -1396,12 +1396,12 @@ Aliases:
   list, ls
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter connection remove
@@ -1413,13 +1413,13 @@ Usage:
   syncter connection remove <connection> [flags]
 
 Flags:
-  -h, --help   help for remove
-      --yes    remove without asking
+  -h, --help[=true|false]   help for remove
+      --yes[=true|false]    remove without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter connection test
@@ -1431,12 +1431,12 @@ Usage:
   syncter connection test <connection> [flags]
 
 Flags:
-  -h, --help   help for test
+  -h, --help[=true|false]   help for test
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter copy
@@ -1450,16 +1450,16 @@ Usage:
   syncter copy --to <repository> [snapshot...] [flags]
 
 Flags:
-      --approval string   approved restore request ID, required for a workspace backup that needs approval
-  -h, --help              help for copy
-      --host string       copy only snapshots of this computer name
-      --tag stringArray   copy only snapshots with this tag (repeatable)
-      --to string         repository to copy into, by name or id (required)
+      --approval string     approved restore request ID, required for a workspace backup that needs approval
+  -h, --help[=true|false]   help for copy
+      --host string         copy only snapshots of this computer name
+      --tag stringArray     copy only snapshots with this tag (repeatable)
+      --to string           repository to copy into, by name or id (required)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter daemon
@@ -1479,16 +1479,16 @@ Usage:
   syncter daemon [flags]
 
 Flags:
-      --headless                 run without the app (servers, SSH, or no desktop app installed)
-  -h, --help                     help for daemon
+      --headless[=true|false]    run without the app (servers, SSH, or no desktop app installed)
+  -h, --help[=true|false]        help for daemon
       --interval duration        how often to check for due work (default 1m0s)
-      --once                     run due work once and exit (for cron or systemd timers)
+      --once[=true|false]        run due work once and exit, with code 1 when a run failed (for cron or systemd timers)
       --sync-interval duration   how often to check folder pairs that sync when files change (default 15m0s)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter diff
@@ -1500,12 +1500,12 @@ Usage:
   syncter diff <snapshot> <snapshot> [flags]
 
 Flags:
-  -h, --help   help for diff
+  -h, --help[=true|false]   help for diff
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter dump
@@ -1517,15 +1517,15 @@ Usage:
   syncter dump <snapshot> <path-in-snapshot> [flags]
 
 Flags:
-      --approval string   approved restore request ID, required for a workspace backup that needs approval
-      --force             overwrite an existing destination
-  -h, --help              help for dump
-      --out string        destination file, "-" for stdout (default: the file's base name)
+      --approval string      approved restore request ID, required for a workspace backup that needs approval
+      --force[=true|false]   overwrite an existing destination
+  -h, --help[=true|false]    help for dump
+      --out string           destination file, "-" for stdout (default: the file's base name)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter export
@@ -1537,14 +1537,14 @@ Usage:
   syncter export <snapshot|latest> <file.zip> [flags]
 
 Flags:
-      --approval string   approved restore request ID, required for a workspace backup that needs approval
-      --force             overwrite an existing file
-  -h, --help              help for export
+      --approval string      approved restore request ID, required for a workspace backup that needs approval
+      --force[=true|false]   overwrite an existing file
+  -h, --help[=true|false]    help for export
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter files
@@ -1580,12 +1580,12 @@ Available Commands:
   versions    List every backup snapshot in which an item exists, newest first
 
 Flags:
-  -h, --help   help for files
+  -h, --help[=true|false]   help for files
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter files [command] --help" for more information about a command.
 ````
@@ -1599,14 +1599,14 @@ Usage:
   syncter files copy <location>... <folder-location> [flags]
 
 Flags:
-  -h, --help               help for copy
-      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
-      --yes                replace files that can't be recovered without asking
+  -h, --help[=true|false]   help for copy
+      --if-exists string    when a file is there already: replace, skip, or keep both (default: ask)
+      --yes[=true|false]    replace files that can't be recovered without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files delete
@@ -1620,13 +1620,13 @@ Usage:
   syncter files delete <location>... [flags]
 
 Flags:
-  -h, --help   help for delete
-      --yes    delete files that can't be recovered without asking
+  -h, --help[=true|false]   help for delete
+      --yes[=true|false]    delete files that can't be recovered without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files download
@@ -1638,13 +1638,13 @@ Usage:
   syncter files download <location>... <folder> [flags]
 
 Flags:
-  -h, --help               help for download
-      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+  -h, --help[=true|false]   help for download
+      --if-exists string    when a file is there already: replace, skip, or keep both (default: ask)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files folder
@@ -1660,12 +1660,12 @@ Available Commands:
   remove      Stop offering a folder you added; the folder itself stays
 
 Flags:
-  -h, --help   help for folder
+  -h, --help[=true|false]   help for folder
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter files folder [command] --help" for more information about a command.
 ````
@@ -1679,12 +1679,12 @@ Usage:
   syncter files folder add <path> [flags]
 
 Flags:
-  -h, --help   help for add
+  -h, --help[=true|false]   help for add
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files folder remove
@@ -1696,12 +1696,12 @@ Usage:
   syncter files folder remove <location> [flags]
 
 Flags:
-  -h, --help   help for remove
+  -h, --help[=true|false]   help for remove
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files index
@@ -1719,12 +1719,12 @@ Available Commands:
   rebuild     Build the name index again
 
 Flags:
-  -h, --help   help for index
+  -h, --help[=true|false]   help for index
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter files index [command] --help" for more information about a command.
 ````
@@ -1741,12 +1741,12 @@ Aliases:
   list, ls
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files index off
@@ -1758,12 +1758,12 @@ Usage:
   syncter files index off <place> [flags]
 
 Flags:
-  -h, --help   help for off
+  -h, --help[=true|false]   help for off
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files index on
@@ -1775,12 +1775,12 @@ Usage:
   syncter files index on <place> [flags]
 
 Flags:
-  -h, --help   help for on
+  -h, --help[=true|false]   help for on
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files index rebuild
@@ -1792,12 +1792,12 @@ Usage:
   syncter files index rebuild <place> [flags]
 
 Flags:
-  -h, --help   help for rebuild
+  -h, --help[=true|false]   help for rebuild
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files list
@@ -1812,12 +1812,12 @@ Aliases:
   list, ls
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files mkdir
@@ -1829,12 +1829,12 @@ Usage:
   syncter files mkdir <folder-location> <name> [flags]
 
 Flags:
-  -h, --help   help for mkdir
+  -h, --help[=true|false]   help for mkdir
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files move
@@ -1846,14 +1846,14 @@ Usage:
   syncter files move <location>... <folder-location> [flags]
 
 Flags:
-  -h, --help               help for move
-      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
-      --yes                replace files that can't be recovered without asking
+  -h, --help[=true|false]   help for move
+      --if-exists string    when a file is there already: replace, skip, or keep both (default: ask)
+      --yes[=true|false]    replace files that can't be recovered without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files pin
@@ -1867,12 +1867,12 @@ Usage:
   syncter files pin <connection-location> [flags]
 
 Flags:
-  -h, --help   help for pin
+  -h, --help[=true|false]   help for pin
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files pin-limit
@@ -1884,12 +1884,12 @@ Usage:
   syncter files pin-limit <size|off> [flags]
 
 Flags:
-  -h, --help   help for pin-limit
+  -h, --help[=true|false]   help for pin-limit
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files pins
@@ -1901,12 +1901,12 @@ Usage:
   syncter files pins [flags]
 
 Flags:
-  -h, --help   help for pins
+  -h, --help[=true|false]   help for pins
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files rename
@@ -1918,12 +1918,12 @@ Usage:
   syncter files rename <location> <name> [flags]
 
 Flags:
-  -h, --help   help for rename
+  -h, --help[=true|false]   help for rename
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files restore
@@ -1938,15 +1938,15 @@ Usage:
   syncter files restore <backup-item> <folder-location> [flags]
 
 Flags:
-      --approval string   approved restore request ID, required for a workspace backup that needs approval
-  -h, --help              help for restore
-      --replace string    location of the current item, which the restored one replaces
-      --yes               replace files that can't be recovered without asking
+      --approval string     approved restore request ID, required for a workspace backup that needs approval
+  -h, --help[=true|false]   help for restore
+      --replace string      location of the current item, which the restored one replaces
+      --yes[=true|false]    replace files that can't be recovered without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files search
@@ -1958,12 +1958,12 @@ Usage:
   syncter files search <name> [flags]
 
 Flags:
-  -h, --help   help for search
+  -h, --help[=true|false]   help for search
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files transfers
@@ -1986,12 +1986,12 @@ Available Commands:
   retry       Run failed or cancelled transfers again and wait until they end
 
 Flags:
-  -h, --help   help for transfers
+  -h, --help[=true|false]   help for transfers
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter files transfers [command] --help" for more information about a command.
 ````
@@ -2005,14 +2005,14 @@ Usage:
   syncter files transfers answer <transfer-id> <replace|skip|keep> [flags]
 
 Flags:
-  -h, --help   help for answer
-      --rest   use the same answer for the rest of this transfer
-      --yes    replace files that can't be recovered without asking
+  -h, --help[=true|false]   help for answer
+      --rest[=true|false]   use the same answer for the rest of this transfer
+      --yes[=true|false]    replace files that can't be recovered without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files transfers cancel
@@ -2024,12 +2024,12 @@ Usage:
   syncter files transfers cancel <transfer-id>... [flags]
 
 Flags:
-  -h, --help   help for cancel
+  -h, --help[=true|false]   help for cancel
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files transfers clear
@@ -2041,12 +2041,12 @@ Usage:
   syncter files transfers clear [flags]
 
 Flags:
-  -h, --help   help for clear
+  -h, --help[=true|false]   help for clear
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files transfers list
@@ -2061,12 +2061,12 @@ Aliases:
   list, ls
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files transfers pause
@@ -2078,13 +2078,13 @@ Usage:
   syncter files transfers pause [transfer-id]... [flags]
 
 Flags:
-      --all    pause every transfer
-  -h, --help   help for pause
+      --all[=true|false]    pause every transfer
+  -h, --help[=true|false]   help for pause
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files transfers resume
@@ -2096,14 +2096,14 @@ Usage:
   syncter files transfers resume [transfer-id]... [flags]
 
 Flags:
-      --all                resume every paused transfer
-  -h, --help               help for resume
-      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+      --all[=true|false]    resume every paused transfer
+  -h, --help[=true|false]   help for resume
+      --if-exists string    when a file is there already: replace, skip, or keep both (default: ask)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files transfers retry
@@ -2115,13 +2115,13 @@ Usage:
   syncter files transfers retry <transfer-id>... [flags]
 
 Flags:
-  -h, --help               help for retry
-      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
+  -h, --help[=true|false]   help for retry
+      --if-exists string    when a file is there already: replace, skip, or keep both (default: ask)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files unpin
@@ -2133,12 +2133,12 @@ Usage:
   syncter files unpin <connection-location|pin-id> [flags]
 
 Flags:
-  -h, --help   help for unpin
+  -h, --help[=true|false]   help for unpin
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files upload
@@ -2150,14 +2150,14 @@ Usage:
   syncter files upload <path>... <folder-location> [flags]
 
 Flags:
-  -h, --help               help for upload
-      --if-exists string   when a file is there already: replace, skip, or keep both (default: ask)
-      --yes                replace files that can't be recovered without asking
+  -h, --help[=true|false]   help for upload
+      --if-exists string    when a file is there already: replace, skip, or keep both (default: ask)
+      --yes[=true|false]    replace files that can't be recovered without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter files versions
@@ -2169,12 +2169,12 @@ Usage:
   syncter files versions <snap-location> [flags]
 
 Flags:
-  -h, --help   help for versions
+  -h, --help[=true|false]   help for versions
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter forget
@@ -2186,21 +2186,21 @@ Usage:
   syncter forget [snapshot...] [flags]
 
 Flags:
-      --dry-run            show what would be forgotten
-      --group-by string    group policy snapshots by host,path,tag (default "host,path")
-  -h, --help               help for forget
-      --keep-daily int     keep N daily snapshots
-      --keep-hourly int    keep N hourly snapshots
-      --keep-last int      keep the newest N snapshots
-      --keep-monthly int   keep N monthly snapshots
-      --keep-weekly int    keep N weekly snapshots
-      --keep-yearly int    keep N yearly snapshots
-      --yes                confirm removing snapshots
+      --dry-run[=true|false]   show what would be forgotten
+      --group-by string        group policy snapshots by host,path,tag (default "host,path")
+  -h, --help[=true|false]      help for forget
+      --keep-daily int         keep N daily snapshots
+      --keep-hourly int        keep N hourly snapshots
+      --keep-last int          keep the newest N snapshots
+      --keep-monthly int       keep N monthly snapshots
+      --keep-weekly int        keep N weekly snapshots
+      --keep-yearly int        keep N yearly snapshots
+      --yes[=true|false]       confirm removing snapshots
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter install
@@ -2212,14 +2212,14 @@ Usage:
   syncter install [flags]
 
 Flags:
-      --dir string   directory to link the binary into (default: a writable PATH directory)
-      --force        replace an existing file at the target
-  -h, --help         help for install
+      --dir string           directory to link the binary into (default: a writable PATH directory)
+      --force[=true|false]   replace an existing file at the target
+  -h, --help[=true|false]    help for install
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter jobs
@@ -2243,12 +2243,12 @@ Available Commands:
   resume      Queue a paused, failed or dead job again
 
 Flags:
-  -h, --help   help for jobs
+  -h, --help[=true|false]   help for jobs
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter jobs [command] --help" for more information about a command.
 ````
@@ -2262,12 +2262,12 @@ Usage:
   syncter jobs cancel <job> [flags]
 
 Flags:
-  -h, --help   help for cancel
+  -h, --help[=true|false]   help for cancel
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter jobs list
@@ -2279,13 +2279,13 @@ Usage:
   syncter jobs list [flags]
 
 Flags:
-  -h, --help        help for list
-      --limit int   maximum number of jobs to show (default 20)
+  -h, --help[=true|false]   help for list
+      --limit int           maximum number of jobs to show (default 20)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter jobs pause
@@ -2297,13 +2297,13 @@ Usage:
   syncter jobs pause [<job>|--all] [flags]
 
 Flags:
-      --all    pause every queued or running job
-  -h, --help   help for pause
+      --all[=true|false]    pause every queued or running job
+  -h, --help[=true|false]   help for pause
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter jobs resume
@@ -2315,12 +2315,12 @@ Usage:
   syncter jobs resume <job> [flags]
 
 Flags:
-  -h, --help   help for resume
+  -h, --help[=true|false]   help for resume
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter key
@@ -2340,12 +2340,12 @@ Available Commands:
   remove      Remove a repository password key
 
 Flags:
-  -h, --help   help for key
+  -h, --help[=true|false]   help for key
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter key [command] --help" for more information about a command.
 ````
@@ -2361,15 +2361,15 @@ Usage:
   syncter key add [flags]
 
 Flags:
-      --approval string   approved restore request ID, required for a workspace backup that needs approval
-  -h, --help              help for add
-      --host string       hostname stored with the key
-      --user string       username stored with the key
+      --approval string     approved restore request ID, required for a workspace backup that needs approval
+  -h, --help[=true|false]   help for add
+      --host string         hostname stored with the key
+      --user string         username stored with the key
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter key list
@@ -2381,12 +2381,12 @@ Usage:
   syncter key list [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter key remove
@@ -2398,13 +2398,13 @@ Usage:
   syncter key remove <id> [flags]
 
 Flags:
-  -h, --help   help for remove
-      --yes    confirm removing the key
+  -h, --help[=true|false]   help for remove
+      --yes[=true|false]    confirm removing the key
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter ls
@@ -2416,12 +2416,12 @@ Usage:
   syncter ls <snapshot|latest> [dir] [flags]
 
 Flags:
-  -h, --help   help for ls
+  -h, --help[=true|false]   help for ls
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter pair
@@ -2446,12 +2446,12 @@ Available Commands:
   show        Show one sync pair
 
 Flags:
-  -h, --help   help for pair
+  -h, --help[=true|false]   help for pair
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter pair [command] --help" for more information about a command.
 ````
@@ -2465,30 +2465,30 @@ Usage:
   syncter pair add <name> [flags]
 
 Flags:
-      --battery-aware                 skip runs on a low battery (default true)
-      --charging-only                 wait for a charger when the battery is low
-      --clear-excludes                clear Never sync entries and both follow answers before applying other flags
-      --debounce int                  onChange schedule: seconds to wait for changes to settle (default 5)
-      --exclude-path stringArray      exclude a file or folder path (repeatable)
-      --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
-      --filter stringArray            rclone filter rule, e.g. "- .git/**" (repeatable)
-      --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
-      --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
-      --from string                   source: a local folder or <connection>:<path>
-  -h, --help                          help for add
-      --interval int                  interval schedule: minutes between runs (1-10080) (default 30)
-      --max-delete int                maximum number of files one run may delete (default 100)
-      --mode string                   sync mode: copy, mirror, move or twoWay (default "copy")
-      --network string                network constraint: any|wifiOnly|unmeteredOnly (default "any")
-      --no-source-folder              do not sync the source folder itself
-      --no-trash                      delete files instead of moving them to trash
-      --schedule string               schedule type: manual, interval or onChange (default "onChange")
-      --to string                     destination <connection>:<path> (remote only)
+      --battery-aware[=true|false]      skip runs on a low battery (default true)
+      --charging-only[=true|false]      wait for a charger when the battery is low
+      --clear-excludes[=true|false]     clear Never sync entries and both follow answers before applying other flags
+      --debounce int                    onChange schedule: seconds to wait for changes to settle (default 5)
+      --exclude-path stringArray        exclude a file or folder path (repeatable)
+      --exclude-pattern stringArray     exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
+      --filter stringArray              rclone filter rule, e.g. "- .git/**" (repeatable)
+      --follow-gitignore string         follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --follow-stignore string          follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --from string                     source: a local folder or <connection>:<path>
+  -h, --help[=true|false]               help for add
+      --interval int                    interval schedule: minutes between runs (1-10080) (default 30)
+      --max-delete int                  maximum number of files one run may delete (default 100)
+      --mode string                     sync mode: copy, mirror, move or twoWay (default "copy")
+      --network string                  network constraint: any|wifiOnly|unmeteredOnly (default "any")
+      --no-source-folder[=true|false]   do not sync the source folder itself
+      --no-trash[=true|false]           delete files instead of moving them to trash
+      --schedule string                 schedule type: manual, interval or onChange (default "onChange")
+      --to string                       destination <connection>:<path> (remote only)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair conflicts
@@ -2500,13 +2500,13 @@ Usage:
   syncter pair conflicts <pair> [flags]
 
 Flags:
-      --all    include resolved conflicts
-  -h, --help   help for conflicts
+      --all[=true|false]    include resolved conflicts
+  -h, --help[=true|false]   help for conflicts
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair disable
@@ -2518,12 +2518,12 @@ Usage:
   syncter pair disable <pair> [flags]
 
 Flags:
-  -h, --help   help for disable
+  -h, --help[=true|false]   help for disable
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair edit
@@ -2535,31 +2535,31 @@ Usage:
   syncter pair edit <pair> [flags]
 
 Flags:
-      --battery-aware                 skip runs on a low battery (default true)
-      --charging-only                 wait for a charger when the battery is low
-      --clear-excludes                clear Never sync entries and both follow answers before applying other flags
-      --debounce int                  onChange schedule: seconds to wait for changes to settle (default 5)
-      --exclude-path stringArray      exclude a file or folder path (repeatable)
-      --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
-      --filter stringArray            rclone filter rule, e.g. "- .git/**" (repeatable)
-      --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
-      --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
-      --from string                   source: a local folder or <connection>:<path>
-  -h, --help                          help for edit
-      --interval int                  interval schedule: minutes between runs (1-10080) (default 30)
-      --max-delete int                maximum number of files one run may delete (default 100)
-      --mode string                   sync mode: copy, mirror, move or twoWay (default "copy")
-      --name string                   new name for the sync pair
-      --network string                network constraint: any|wifiOnly|unmeteredOnly (default "any")
-      --no-source-folder              do not sync the source folder itself
-      --no-trash                      delete files instead of moving them to trash
-      --schedule string               schedule type: manual, interval or onChange (default "onChange")
-      --to string                     destination <connection>:<path> (remote only)
+      --battery-aware[=true|false]      skip runs on a low battery (default true)
+      --charging-only[=true|false]      wait for a charger when the battery is low
+      --clear-excludes[=true|false]     clear Never sync entries and both follow answers before applying other flags
+      --debounce int                    onChange schedule: seconds to wait for changes to settle (default 5)
+      --exclude-path stringArray        exclude a file or folder path (repeatable)
+      --exclude-pattern stringArray     exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
+      --filter stringArray              rclone filter rule, e.g. "- .git/**" (repeatable)
+      --follow-gitignore string         follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --follow-stignore string          follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
+      --from string                     source: a local folder or <connection>:<path>
+  -h, --help[=true|false]               help for edit
+      --interval int                    interval schedule: minutes between runs (1-10080) (default 30)
+      --max-delete int                  maximum number of files one run may delete (default 100)
+      --mode string                     sync mode: copy, mirror, move or twoWay (default "copy")
+      --name string                     new name for the sync pair
+      --network string                  network constraint: any|wifiOnly|unmeteredOnly (default "any")
+      --no-source-folder[=true|false]   do not sync the source folder itself
+      --no-trash[=true|false]           delete files instead of moving them to trash
+      --schedule string                 schedule type: manual, interval or onChange (default "onChange")
+      --to string                       destination <connection>:<path> (remote only)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair enable
@@ -2571,12 +2571,12 @@ Usage:
   syncter pair enable <pair> [flags]
 
 Flags:
-  -h, --help   help for enable
+  -h, --help[=true|false]   help for enable
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair list
@@ -2588,12 +2588,12 @@ Usage:
   syncter pair list [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair remove
@@ -2605,13 +2605,13 @@ Usage:
   syncter pair remove <pair> [flags]
 
 Flags:
-  -h, --help   help for remove
-      --yes    confirm the removal
+  -h, --help[=true|false]   help for remove
+      --yes[=true|false]    confirm the removal
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair resolve
@@ -2623,14 +2623,14 @@ Usage:
   syncter pair resolve <pair> <conflict> [flags]
 
 Flags:
-      --dismiss       mark the conflict dismissed without touching files
-  -h, --help          help for resolve
-      --keep string   keep one side: local, remote or both
+      --dismiss[=true|false]   mark the conflict dismissed without touching files
+  -h, --help[=true|false]      help for resolve
+      --keep string            keep one side: local, remote or both
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair run
@@ -2642,16 +2642,16 @@ Usage:
   syncter pair run <pair> [flags]
 
 Flags:
-      --allow-empty-side     run once even when a folder is empty, deleting whatever the sync would delete
-      --dry-run              show what would change without changing anything
-  -h, --help                 help for run
-      --resync               two-way only: rebuild the sync state (needed for the first run)
-      --resync-mode string   two-way resync: which side wins when both differ (default "newer")
+      --allow-empty-side[=true|false]   run once even when a folder is empty, deleting whatever the sync would delete
+      --dry-run[=true|false]            show what would change without changing anything
+  -h, --help[=true|false]               help for run
+      --resync[=true|false]             two-way only: rebuild the sync state (needed for the first run)
+      --resync-mode string              two-way resync: which side wins when both differ (default "newer")
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair runs
@@ -2663,13 +2663,13 @@ Usage:
   syncter pair runs <pair> [flags]
 
 Flags:
-  -h, --help        help for runs
-      --limit int   maximum number of runs to show (default 10)
+  -h, --help[=true|false]   help for runs
+      --limit int           maximum number of runs to show (default 10)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter pair show
@@ -2681,12 +2681,12 @@ Usage:
   syncter pair show <pair> [flags]
 
 Flags:
-  -h, --help   help for show
+  -h, --help[=true|false]   help for show
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter policy
@@ -2702,12 +2702,12 @@ Available Commands:
   show        Show a repository's backup policy
 
 Flags:
-  -h, --help   help for policy
+  -h, --help[=true|false]   help for policy
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter policy [command] --help" for more information about a command.
 ````
@@ -2721,27 +2721,27 @@ Usage:
   syncter policy set [repo] [flags]
 
 Flags:
-      --auto-check           check repository health every week
-      --auto-cleanup         delete versions outside the keep counts
-      --battery-aware        skip backups on a low battery
-      --charging-only        wait for a charger when the battery is low
-      --debounce int         seconds to wait after changes (1-86400)
-  -h, --help                 help for set
-      --keep-daily int       daily snapshots to keep
-      --keep-hourly int      hourly snapshots to keep
-      --keep-monthly int     monthly snapshots to keep
-      --keep-weekly int      weekly snapshots to keep
-      --keep-yearly int      yearly snapshots to keep
-      --network string       network constraint: any|wifiOnly|unmeteredOnly
-      --schedule string      how often a scheduled backup runs: @hourly, @daily or @weekly
-      --source stringArray   folder to back up; repeat to add more
-      --trigger string       when backups run: manual|scheduled|onFileChange|onAppOpen
-      --yes                  skip the confirmation
+      --auto-check[=true|false]      check repository health every week
+      --auto-cleanup[=true|false]    delete versions outside the keep counts
+      --battery-aware[=true|false]   skip backups on a low battery
+      --charging-only[=true|false]   wait for a charger when the battery is low
+      --debounce int                 seconds to wait after changes (1-86400)
+  -h, --help[=true|false]            help for set
+      --keep-daily int               daily snapshots to keep
+      --keep-hourly int              hourly snapshots to keep
+      --keep-monthly int             monthly snapshots to keep
+      --keep-weekly int              weekly snapshots to keep
+      --keep-yearly int              yearly snapshots to keep
+      --network string               network constraint: any|wifiOnly|unmeteredOnly
+      --schedule string              how often a scheduled backup runs: @hourly, @daily or @weekly
+      --source stringArray           folder to back up; repeat to add more
+      --trigger string               when backups run: manual|scheduled|onFileChange|onAppOpen
+      --yes[=true|false]             skip the confirmation
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter policy show
@@ -2753,12 +2753,12 @@ Usage:
   syncter policy show [repo] [flags]
 
 Flags:
-  -h, --help   help for show
+  -h, --help[=true|false]   help for show
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter prefs
@@ -2776,12 +2776,12 @@ Available Commands:
   unset       Remove a preference
 
 Flags:
-  -h, --help   help for prefs
+  -h, --help[=true|false]   help for prefs
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter prefs [command] --help" for more information about a command.
 ````
@@ -2795,12 +2795,12 @@ Usage:
   syncter prefs get <key> [flags]
 
 Flags:
-  -h, --help   help for get
+  -h, --help[=true|false]   help for get
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter prefs list
@@ -2812,12 +2812,12 @@ Usage:
   syncter prefs list [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter prefs set
@@ -2829,12 +2829,12 @@ Usage:
   syncter prefs set <key> <value> [flags]
 
 Flags:
-  -h, --help   help for set
+  -h, --help[=true|false]   help for set
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter prefs unset
@@ -2846,12 +2846,12 @@ Usage:
   syncter prefs unset <key> [flags]
 
 Flags:
-  -h, --help   help for unset
+  -h, --help[=true|false]   help for unset
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter prune
@@ -2863,15 +2863,15 @@ Usage:
   syncter prune [flags]
 
 Flags:
-      --dry-run               show what pruning would do
-  -h, --help                  help for prune
-      --max-unused string     max unused space after pruning, e.g. "5%"
-      --repack-uncompressed   repack uncompressed data
+      --dry-run[=true|false]               show what pruning would do
+  -h, --help[=true|false]                  help for prune
+      --max-unused string                  max unused space after pruning, e.g. "5%"
+      --repack-uncompressed[=true|false]   repack uncompressed data
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter repair
@@ -2887,12 +2887,12 @@ Available Commands:
   snapshots   Repair damaged snapshots
 
 Flags:
-  -h, --help   help for repair
+  -h, --help[=true|false]   help for repair
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter repair [command] --help" for more information about a command.
 ````
@@ -2906,14 +2906,14 @@ Usage:
   syncter repair index [flags]
 
 Flags:
-  -h, --help             help for index
-      --read-all-packs   read all packs instead of trusting the index
-      --yes              confirm rewriting the index
+  -h, --help[=true|false]             help for index
+      --read-all-packs[=true|false]   read all packs instead of trusting the index
+      --yes[=true|false]              confirm rewriting the index
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter repair snapshots
@@ -2925,15 +2925,15 @@ Usage:
   syncter repair snapshots <snapshot...> [flags]
 
 Flags:
-      --dry-run   show what repairing would change
-      --forget    forget snapshots that cannot be repaired
-  -h, --help      help for snapshots
-      --yes       confirm rewriting snapshot data
+      --dry-run[=true|false]   show what repairing would change
+      --forget[=true|false]    remove the damaged originals too: repaired ones after their new copy is saved, and those that cannot be repaired
+  -h, --help[=true|false]      help for snapshots
+      --yes[=true|false]       confirm rewriting snapshot data
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter repo
@@ -2952,12 +2952,12 @@ Available Commands:
   show        Show one repository
 
 Flags:
-  -h, --help   help for repo
+  -h, --help[=true|false]   help for repo
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter repo [command] --help" for more information about a command.
 ````
@@ -2971,21 +2971,21 @@ Usage:
   syncter repo add [flags]
 
 Flags:
-      --connection string      put the repository on this connection, by name or id (see: syncter connection list)
-      --existing               connect an existing repository (key from SYNCTER_REPO_PASSWORD)
-  -h, --help                   help for add
-      --init                   create a new repository with a generated key
-      --name string            repository name (required)
-      --path string            repository path (required)
-      --rclone-config string   path to a JSON file with the rclone remote config; write a password as you would type it, not in rclone's hidden form
-      --recovery-key           with --existing: open it with its recovery key, from the terminal or stdin
-      --remote string          rclone remote name (required unless --type local)
-      --type string            repository type: local or the rclone remote type (default "local")
+      --connection string           put the repository on this connection, by name or id (see: syncter connection list)
+      --existing[=true|false]       connect an existing repository (key from SYNCTER_REPO_PASSWORD)
+  -h, --help[=true|false]           help for add
+      --init[=true|false]           create a new repository with a generated key
+      --name string                 repository name (required)
+      --path string                 repository path (required)
+      --rclone-config string        path to a JSON file with the rclone remote config; write a password as you would type it, not in rclone's hidden form
+      --recovery-key[=true|false]   with --existing: open it with its recovery key, from the terminal or stdin
+      --remote string               rclone remote name (required unless --type local)
+      --type string                 repository type: local or the rclone remote type (default "local")
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter repo edit
@@ -2997,19 +2997,19 @@ Usage:
   syncter repo edit <repo> [flags]
 
 Flags:
-      --clear-excludes                clear Never back up entries and both follow answers before applying other flags
+      --clear-excludes[=true|false]   clear Never back up entries and both follow answers before applying other flags
       --compression string            compression of new backups: auto, off or max
       --exclude-path stringArray      exclude a file or folder path (repeatable)
       --exclude-pattern stringArray   exclude a gitignore-style pattern, e.g. "*.tmp" or "build/**" (repeatable)
       --follow-gitignore string       follow .gitignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
       --follow-stignore string        follow .stignore rules in the chosen folders: follow or skip (.syncterignore is always followed)
-  -h, --help                          help for edit
+  -h, --help[=true|false]             help for edit
       --name string                   new name
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter repo list
@@ -3024,12 +3024,12 @@ Aliases:
   list, ls
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter repo remove
@@ -3041,14 +3041,14 @@ Usage:
   syncter repo remove <repo> [flags]
 
 Flags:
-      --forget-key   also drop the repository key from the vault
-  -h, --help         help for remove
-      --yes          confirm removing the repository
+      --forget-key[=true|false]   also drop the repository key from the vault
+  -h, --help[=true|false]         help for remove
+      --yes[=true|false]          confirm removing the repository
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter repo show
@@ -3060,12 +3060,12 @@ Usage:
   syncter repo show <repo> [flags]
 
 Flags:
-  -h, --help   help for show
+  -h, --help[=true|false]   help for show
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter restore
@@ -3077,20 +3077,20 @@ Usage:
   syncter restore <snapshot|latest> [flags]
 
 Flags:
-      --approval string       approved restore request ID, required for a workspace backup that needs approval
-      --delete                delete files in the target that are not in the snapshot
-      --dry-run               show what would be restored
-  -h, --help                  help for restore
-      --include stringArray   restore only this file or folder of the snapshot (repeatable; see: syncter ls)
-      --overwrite string      overwrite policy: always, if-changed, if-newer, never (default "if-changed")
-      --sparse                restore sparse files efficiently
-      --target string         directory to restore into (required)
-      --yes                   confirm destructive operations
+      --approval string        approved restore request ID, required for a workspace backup that needs approval
+      --delete[=true|false]    delete files in the target that are not in the snapshot
+      --dry-run[=true|false]   show what would be restored
+  -h, --help[=true|false]      help for restore
+      --include stringArray    restore only this file or folder of the snapshot (repeatable; see: syncter ls)
+      --overwrite string       overwrite policy: always, if-changed, if-newer, never (default "if-changed")
+      --sparse[=true|false]    restore sparse files efficiently
+      --target string          directory to restore into (required)
+      --yes[=true|false]       confirm destructive operations
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter rewrite
@@ -3104,12 +3104,12 @@ Usage:
 
 Flags:
       --exclude stringArray   full path in the snapshot to leave out (repeatable; see: syncter ls)
-  -h, --help                  help for rewrite
+  -h, --help[=true|false]     help for rewrite
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter share
@@ -3128,12 +3128,12 @@ Available Commands:
   stop        Stop a share and delete its copy on the server; your file stays
 
 Flags:
-  -h, --help   help for share
+  -h, --help[=true|false]   help for share
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter share [command] --help" for more information about a command.
 ````
@@ -3153,13 +3153,13 @@ Usage:
   syncter share cloud-link <file> <connection>:<path> [flags]
 
 Flags:
-      --days int   days until the share ends (default 7)
-  -h, --help       help for cloud-link
+      --days int            days until the share ends (default 7)
+  -h, --help[=true|false]   help for cloud-link
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter share create
@@ -3174,14 +3174,14 @@ Usage:
   syncter share create <file> [flags]
 
 Flags:
-      --days int      days until the share ends (default 7)
-  -h, --help          help for create
-      --with string   share only with the Syncter account of this email address
+      --days int            days until the share ends (default 7)
+  -h, --help[=true|false]   help for create
+      --with string         share only with the Syncter account of this email address
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter share list
@@ -3196,12 +3196,12 @@ Aliases:
   list, ls
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter share open
@@ -3215,14 +3215,14 @@ Usage:
   syncter share open [folder] [flags]
 
 Flags:
-      --force        overwrite an existing file
-  -h, --help         help for open
-      --link-stdin   read the link from stdin
+      --force[=true|false]        overwrite an existing file
+  -h, --help[=true|false]         help for open
+      --link-stdin[=true|false]   read the link from stdin
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter share stop
@@ -3234,13 +3234,13 @@ Usage:
   syncter share stop <share> [flags]
 
 Flags:
-  -h, --help   help for stop
-      --yes    stop without asking
+  -h, --help[=true|false]   help for stop
+      --yes[=true|false]    stop without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter snapshots
@@ -3252,12 +3252,12 @@ Usage:
   syncter snapshots [flags]
 
 Flags:
-  -h, --help   help for snapshots
+  -h, --help[=true|false]   help for snapshots
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter stats
@@ -3269,12 +3269,12 @@ Usage:
   syncter stats [flags]
 
 Flags:
-  -h, --help   help for stats
+  -h, --help[=true|false]   help for stats
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter status
@@ -3286,12 +3286,12 @@ Usage:
   syncter status [flags]
 
 Flags:
-  -h, --help   help for status
+  -h, --help[=true|false]   help for status
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter unlock
@@ -3303,14 +3303,14 @@ Usage:
   syncter unlock [flags]
 
 Flags:
-  -h, --help         help for unlock
-      --remove-all   also remove locks held by running operations
-      --yes          confirm removing all locks
+  -h, --help[=true|false]         help for unlock
+      --remove-all[=true|false]   also remove locks held by running operations
+      --yes[=true|false]          confirm removing all locks
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter vault
@@ -3329,12 +3329,12 @@ Available Commands:
   status      Show vault status without unlocking it
 
 Flags:
-  -h, --help   help for vault
+  -h, --help[=true|false]   help for vault
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter vault [command] --help" for more information about a command.
 ````
@@ -3348,12 +3348,12 @@ Usage:
   syncter vault check [flags]
 
 Flags:
-  -h, --help   help for check
+  -h, --help[=true|false]   help for check
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter vault init
@@ -3368,12 +3368,12 @@ Usage:
   syncter vault init [flags]
 
 Flags:
-  -h, --help   help for init
+  -h, --help[=true|false]   help for init
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter vault recover
@@ -3387,12 +3387,12 @@ Usage:
   syncter vault recover [flags]
 
 Flags:
-  -h, --help   help for recover
+  -h, --help[=true|false]   help for recover
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter vault recovery
@@ -3407,12 +3407,12 @@ Available Commands:
   renew       Make a new recovery key and stop the old one
 
 Flags:
-  -h, --help   help for recovery
+  -h, --help[=true|false]   help for recovery
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter vault recovery [command] --help" for more information about a command.
 ````
@@ -3426,13 +3426,13 @@ Usage:
   syncter vault recovery renew [flags]
 
 Flags:
-  -h, --help   help for renew
-      --yes    renew without asking
+  -h, --help[=true|false]   help for renew
+      --yes[=true|false]    renew without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter vault status
@@ -3444,12 +3444,12 @@ Usage:
   syncter vault status [flags]
 
 Flags:
-  -h, --help   help for status
+  -h, --help[=true|false]   help for status
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter version
@@ -3461,12 +3461,12 @@ Usage:
   syncter version [flags]
 
 Flags:
-  -h, --help   help for version
+  -h, --help[=true|false]   help for version
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter webdav
@@ -3480,13 +3480,13 @@ Usage:
   syncter webdav [flags]
 
 Flags:
-      --approval string   approved restore request ID, required for a workspace backup that needs approval
-  -h, --help              help for webdav
+      --approval string     approved restore request ID, required for a workspace backup that needs approval
+  -h, --help[=true|false]   help for webdav
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ## syncter workspace
@@ -3526,12 +3526,12 @@ Available Commands:
   sync          Run the team pass now (keys, copies, key changes)
 
 Flags:
-  -h, --help   help for workspace
+  -h, --help[=true|false]   help for workspace
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter workspace [command] --help" for more information about a command.
 ````
@@ -3545,12 +3545,12 @@ Usage:
   syncter workspace accept [flags]
 
 Flags:
-  -h, --help   help for accept
+  -h, --help[=true|false]   help for accept
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace approve
@@ -3562,12 +3562,12 @@ Usage:
   syncter workspace approve <id> <user-id> [flags]
 
 Flags:
-  -h, --help   help for approve
+  -h, --help[=true|false]   help for approve
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace audit
@@ -3579,16 +3579,16 @@ Usage:
   syncter workspace audit <id> [flags]
 
 Flags:
-      --before uint   only entries older than this id (from nextBefore)
-  -h, --help          help for audit
-      --kind string   restore, delete, member or other (empty: all)
-      --limit int     entries per page, 1 to 200 (default 50)
-      --text string   search text: action, backup id, actor email or file names
+      --before uint         only entries older than this id (from nextBefore)
+  -h, --help[=true|false]   help for audit
+      --kind string         restore, delete, member or other (empty: all)
+      --limit int           entries per page, 1 to 200 (default 50)
+      --text string         search text: action, backup id, actor email or file names
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace create
@@ -3600,12 +3600,12 @@ Usage:
   syncter workspace create <name> [flags]
 
 Flags:
-  -h, --help   help for create
+  -h, --help[=true|false]   help for create
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace delete
@@ -3617,13 +3617,13 @@ Usage:
   syncter workspace delete <id> [flags]
 
 Flags:
-  -h, --help   help for delete
-      --yes    do it without asking
+  -h, --help[=true|false]   help for delete
+      --yes[=true|false]    do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace domain
@@ -3641,12 +3641,12 @@ Available Commands:
   verify      Check the TXT record of a claimed domain
 
 Flags:
-  -h, --help   help for domain
+  -h, --help[=true|false]   help for domain
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter workspace domain [command] --help" for more information about a command.
 ````
@@ -3660,12 +3660,12 @@ Usage:
   syncter workspace domain add <id> <domain> [flags]
 
 Flags:
-  -h, --help   help for add
+  -h, --help[=true|false]   help for add
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace domain list
@@ -3677,12 +3677,12 @@ Usage:
   syncter workspace domain list <id> [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace domain remove
@@ -3694,13 +3694,13 @@ Usage:
   syncter workspace domain remove <id> <domain> [flags]
 
 Flags:
-  -h, --help   help for remove
-      --yes    do it without asking
+  -h, --help[=true|false]   help for remove
+      --yes[=true|false]    do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace domain verify
@@ -3712,12 +3712,12 @@ Usage:
   syncter workspace domain verify <id> <domain> [flags]
 
 Flags:
-  -h, --help   help for verify
+  -h, --help[=true|false]   help for verify
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace hand-over
@@ -3729,13 +3729,13 @@ Usage:
   syncter workspace hand-over <id> <user-id> [flags]
 
 Flags:
-  -h, --help   help for hand-over
-      --yes    do it without asking
+  -h, --help[=true|false]   help for hand-over
+      --yes[=true|false]    do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace invite
@@ -3747,13 +3747,13 @@ Usage:
   syncter workspace invite <id> <email> [flags]
 
 Flags:
-  -h, --help          help for invite
-      --role string   role for the invite: admin, member or restore_only, or a custom role id (default "member")
+  -h, --help[=true|false]   help for invite
+      --role string         role for the invite: admin, member or restore_only, or a custom role id (default "member")
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace invite-link
@@ -3765,13 +3765,13 @@ Usage:
   syncter workspace invite-link <id> [flags]
 
 Flags:
-  -h, --help          help for invite-link
-      --role string   role for the invite: owner is refused, admin, member or restore_only, or a custom role id (default "member")
+  -h, --help[=true|false]   help for invite-link
+      --role string         role for the invite: owner is refused, admin, member or restore_only, or a custom role id (default "member")
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace invites
@@ -3783,12 +3783,12 @@ Usage:
   syncter workspace invites <id> [flags]
 
 Flags:
-  -h, --help   help for invites
+  -h, --help[=true|false]   help for invites
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace leave
@@ -3800,13 +3800,13 @@ Usage:
   syncter workspace leave <id> [flags]
 
 Flags:
-  -h, --help   help for leave
-      --yes    do it without asking
+  -h, --help[=true|false]   help for leave
+      --yes[=true|false]    do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace list
@@ -3818,12 +3818,12 @@ Usage:
   syncter workspace list [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace members
@@ -3835,12 +3835,12 @@ Usage:
   syncter workspace members <id> [flags]
 
 Flags:
-  -h, --help   help for members
+  -h, --help[=true|false]   help for members
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace policies
@@ -3856,12 +3856,12 @@ Available Commands:
   show        Show the policies of a workspace (admins)
 
 Flags:
-  -h, --help   help for policies
+  -h, --help[=true|false]   help for policies
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter workspace policies [command] --help" for more information about a command.
 ````
@@ -3875,13 +3875,13 @@ Usage:
   syncter workspace policies set <id> [flags]
 
 Flags:
-      --file string   policies JSON file, or - for stdin (default "-")
-  -h, --help          help for set
+      --file string         policies JSON file, or - for stdin (default "-")
+  -h, --help[=true|false]   help for set
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace policies show
@@ -3893,12 +3893,12 @@ Usage:
   syncter workspace policies show <id> [flags]
 
 Flags:
-  -h, --help   help for show
+  -h, --help[=true|false]   help for show
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace remove
@@ -3910,13 +3910,13 @@ Usage:
   syncter workspace remove <id> <user-id> [flags]
 
 Flags:
-  -h, --help   help for remove
-      --yes    do it without asking
+  -h, --help[=true|false]   help for remove
+      --yes[=true|false]    do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace rename
@@ -3928,12 +3928,12 @@ Usage:
   syncter workspace rename <id> <name> [flags]
 
 Flags:
-  -h, --help   help for rename
+  -h, --help[=true|false]   help for rename
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace restore
@@ -3953,12 +3953,12 @@ Available Commands:
   restore-use       Use an approved restore grant before a restore
 
 Flags:
-  -h, --help   help for restore
+  -h, --help[=true|false]   help for restore
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter workspace restore [command] --help" for more information about a command.
 ````
@@ -3972,14 +3972,14 @@ Usage:
   syncter workspace restore restore-answer <id> <request-id> [flags]
 
 Flags:
-      --approve   approve the request
-      --deny      deny the request
-  -h, --help      help for restore-answer
+      --approve[=true|false]   approve the request
+      --deny[=true|false]      deny the request
+  -h, --help[=true|false]      help for restore-answer
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace restore restore-approvers
@@ -3991,12 +3991,12 @@ Usage:
   syncter workspace restore restore-approvers <id> [flags]
 
 Flags:
-  -h, --help   help for restore-approvers
+  -h, --help[=true|false]   help for restore-approvers
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace restore restore-request
@@ -4009,16 +4009,16 @@ Usage:
 
 Flags:
       --backup-name string   backup name the approver sees
-  -h, --help                 help for restore-request
+  -h, --help[=true|false]    help for restore-request
       --path stringArray     a path in the request (repeat for each path)
       --scope string         restore, whole_backup, bulk_download, copy_out or password_key (default "restore")
       --total-size int       total size in bytes
       --version-at string    version time (RFC 3339), empty for the latest
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace restore restore-requests
@@ -4030,12 +4030,12 @@ Usage:
   syncter workspace restore restore-requests <id> [flags]
 
 Flags:
-  -h, --help   help for restore-requests
+  -h, --help[=true|false]   help for restore-requests
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace restore restore-status
@@ -4047,12 +4047,12 @@ Usage:
   syncter workspace restore restore-status <id> <request-id> [flags]
 
 Flags:
-  -h, --help   help for restore-status
+  -h, --help[=true|false]   help for restore-status
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace restore restore-use
@@ -4064,12 +4064,12 @@ Usage:
   syncter workspace restore restore-use <id> <request-id> [flags]
 
 Flags:
-  -h, --help   help for restore-use
+  -h, --help[=true|false]   help for restore-use
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace revoke-invite
@@ -4081,12 +4081,12 @@ Usage:
   syncter workspace revoke-invite <id> <invite-id> [flags]
 
 Flags:
-  -h, --help   help for revoke-invite
+  -h, --help[=true|false]   help for revoke-invite
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace role-delete
@@ -4098,13 +4098,13 @@ Usage:
   syncter workspace role-delete <id> <role-id> [flags]
 
 Flags:
-  -h, --help   help for role-delete
-      --yes    do it without asking
+  -h, --help[=true|false]   help for role-delete
+      --yes[=true|false]    do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace role-save
@@ -4116,14 +4116,14 @@ Usage:
   syncter workspace role-save <id> <name> [flags]
 
 Flags:
-  -h, --help                 help for role-save
+  -h, --help[=true|false]    help for role-save
       --permissions string   comma-separated permission names
       --role-id string       id of the custom role to change (empty creates one)
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace roles
@@ -4135,12 +4135,12 @@ Usage:
   syncter workspace roles <id> [flags]
 
 Flags:
-  -h, --help   help for roles
+  -h, --help[=true|false]   help for roles
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace set-role
@@ -4152,12 +4152,12 @@ Usage:
   syncter workspace set-role <id> <user-id> <role> [flags]
 
 Flags:
-  -h, --help   help for set-role
+  -h, --help[=true|false]   help for set-role
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace sso
@@ -4174,12 +4174,12 @@ Available Commands:
   show        Show the company sign-in set-up
 
 Flags:
-  -h, --help   help for sso
+  -h, --help[=true|false]   help for sso
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter workspace sso [command] --help" for more information about a command.
 ````
@@ -4193,13 +4193,13 @@ Usage:
   syncter workspace sso remove <id> [flags]
 
 Flags:
-  -h, --help   help for remove
-      --yes    do it without asking
+  -h, --help[=true|false]   help for remove
+      --yes[=true|false]    do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace sso set
@@ -4213,16 +4213,16 @@ Usage:
   syncter workspace sso set <id> [flags]
 
 Flags:
-      --client-id string   the client id the provider gave
-  -h, --help               help for set
-      --issuer string      the provider's https issuer address
-      --keep-secret        keep the stored client secret; do not read a new one
-      --require-sign-in    members on verified domains must sign in with company sign-in
+      --client-id string               the client id the provider gave
+  -h, --help[=true|false]              help for set
+      --issuer string                  the provider's https issuer address
+      --keep-secret[=true|false]       keep the stored client secret; do not read a new one
+      --require-sign-in[=true|false]   members on verified domains must sign in with company sign-in
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace sso show
@@ -4234,12 +4234,12 @@ Usage:
   syncter workspace sso show <id> [flags]
 
 Flags:
-  -h, --help   help for show
+  -h, --help[=true|false]   help for show
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace storage
@@ -4256,12 +4256,12 @@ Available Commands:
   remove      Remove a storage login that no backup uses
 
 Flags:
-  -h, --help   help for storage
+  -h, --help[=true|false]   help for storage
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 
 Use "syncter workspace storage [command] --help" for more information about a command.
 ````
@@ -4284,14 +4284,14 @@ Usage:
   syncter workspace storage add <id> <remote-name> [flags]
 
 Flags:
-  -h, --help        help for add
-      --reconnect   replace the login that has this name
-      --yes         do it without asking
+  -h, --help[=true|false]        help for add
+      --reconnect[=true|false]   replace the login that has this name
+      --yes[=true|false]         do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace storage list
@@ -4303,12 +4303,12 @@ Usage:
   syncter workspace storage list <id> [flags]
 
 Flags:
-  -h, --help   help for list
+  -h, --help[=true|false]   help for list
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace storage remove
@@ -4320,13 +4320,13 @@ Usage:
   syncter workspace storage remove <token> [flags]
 
 Flags:
-  -h, --help   help for remove
-      --yes    do it without asking
+  -h, --help[=true|false]   help for remove
+      --yes[=true|false]    do it without asking
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
 
 ### syncter workspace sync
@@ -4338,10 +4338,10 @@ Usage:
   syncter workspace sync [flags]
 
 Flags:
-  -h, --help   help for sync
+  -h, --help[=true|false]   help for sync
 
 Global Flags:
-      --data-dir string   Syncter data directory (default: the desktop app's)
-      --json              print machine-readable JSON
-  -r, --repo string       repository name or id
+      --data-dir string     Syncter data directory (default: the desktop app's)
+      --json[=true|false]   print machine-readable JSON
+  -r, --repo string         repository name or id
 ````
