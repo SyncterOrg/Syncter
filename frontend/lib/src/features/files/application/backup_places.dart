@@ -45,6 +45,7 @@ Future<String> Function(FileEntry entry) backupItemCopy(Ref ref) =>
       final parts = snapshotParts(entry.id);
       final repository = parts == null
           ? null
+          // ignore: riverpod_lint/only_use_keep_alive_inside_keep_alive, read once per call.
           : (await ref.read(backupsByTokenProvider.future))[parts.token];
       if (repository == null) {
         throw const LocationsException('UNKNOWN_LOCATION', '');

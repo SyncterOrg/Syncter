@@ -80,7 +80,7 @@ class ExternalChangeMonitor {
         if (now.difference(last) < _whileJobRuns) {
           if (changed) {
             _database.notifyUpdates({
-              for (final table in <TableInfo>[
+              for (final table in <TableInfo<Table, dynamic>>[
                 _database.syncJobs,
                 _database.syncRuns,
                 _database.syncConflicts,

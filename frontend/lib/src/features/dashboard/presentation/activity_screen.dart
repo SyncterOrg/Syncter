@@ -481,7 +481,7 @@ folderRunStats(String statsJson) {
       final rawSkipped = decoded['skipped'];
       if (rawSkipped is List) {
         skipped = rawSkipped
-            .whereType<Map>()
+            .whereType<Map<Object?, Object?>>()
             .map(
               (item) => BackupPathIssue.fromMap(
                 item.map((key, value) => MapEntry(key.toString(), value)),

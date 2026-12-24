@@ -298,7 +298,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         ..clear()
         ..add(path);
     });
-    _loadDirectory(path).catchError((_) => const <Map<String, dynamic>>[]);
+    unawaited(
+      _loadDirectory(path).catchError((_) => const <Map<String, dynamic>>[]),
+    );
   }
 
   String _cacheKey(String path, {String? snapshotID}) {
@@ -504,7 +506,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         rethrow;
       } finally {
         _metadataRefreshPaths.remove(key);
-        _metadataRefreshLoads.remove(key);
+        unawaited(_metadataRefreshLoads.remove(key));
       }
     });
 
@@ -611,7 +613,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               }
               return entries;
             })
-            .catchError((error) {
+            .catchError((Object error) {
               _loadErrors[key] = error;
               _loadingPaths.remove(key);
               _snapshotBrowserLog(
@@ -649,7 +651,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       });
     }
 
-    _loadDirectory(next).catchError((error) {
+    _loadDirectory(next).catchError((Object error) {
       if (!mounted) {
         return const <Map<String, dynamic>>[];
       }
@@ -1195,7 +1197,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     final wanted = paths.toSet();
     var total = 0;
     for (final folder in {...paths.map(_parentPath)}) {
-      for (final entry in _loadedEntriesByPath[_cacheKey(folder)] ?? const []) {
+      for (final entry
+          in _loadedEntriesByPath[_cacheKey(folder)] ??
+              const <Map<String, dynamic>>[]) {
         if (wanted.contains(
           _joinPath(folder, entry['name'] as String? ?? ''),
         )) {

@@ -26,7 +26,7 @@ final class LocationsServiceProvider
         argument: null,
         retry: null,
         name: r'locationsServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -53,7 +53,7 @@ final class LocationsServiceProvider
   }
 }
 
-String _$locationsServiceHash() => r'13bc7112f5f7ce993fa2c0c69c2cf1d524f92126';
+String _$locationsServiceHash() => r'15187d4eb37adaeb385a666393fdb72fe670b7ab';
 
 @ProviderFor(fileActionsService)
 final fileActionsServiceProvider = FileActionsServiceProvider._();
@@ -72,7 +72,7 @@ final class FileActionsServiceProvider
         argument: null,
         retry: null,
         name: r'fileActionsServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -101,7 +101,7 @@ final class FileActionsServiceProvider
 }
 
 String _$fileActionsServiceHash() =>
-    r'680dbe54cdcfef31b14794ef5641b18fb024e617';
+    r'4f56700c5bbad4aca4323a10c916a4a56e4e2ae2';
 
 @ProviderFor(transfersService)
 final transfersServiceProvider = TransfersServiceProvider._();
@@ -265,7 +265,7 @@ final class NameIndexServiceProvider
         argument: null,
         retry: null,
         name: r'nameIndexServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -292,7 +292,7 @@ final class NameIndexServiceProvider
   }
 }
 
-String _$nameIndexServiceHash() => r'95c5c87bee5917cfdead75c74538ffeb1774fc2c';
+String _$nameIndexServiceHash() => r'7db2017001cfc29449c8f5a216e4e5323f0a4ef9';
 
 @ProviderFor(filesPreferencesStore)
 final filesPreferencesStoreProvider = FilesPreferencesStoreProvider._();
@@ -311,7 +311,7 @@ final class FilesPreferencesStoreProvider
         argument: null,
         retry: null,
         name: r'filesPreferencesStoreProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -340,7 +340,7 @@ final class FilesPreferencesStoreProvider
 }
 
 String _$filesPreferencesStoreHash() =>
-    r'f9a8f451022c286a7b4409eca6eab492ab300c89';
+    r'4b8eb5c25414bdba7fea2b072a290ec028c81aab';
 
 /// Asks for a folder on this device. Tests replace it with a fake picker.
 

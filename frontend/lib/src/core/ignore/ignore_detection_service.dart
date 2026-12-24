@@ -210,7 +210,7 @@ ExcludePatternCheck excludePatternCheck(Ref ref) => (pattern) async {
   }
 };
 
-@riverpod
+@Riverpod(keepAlive: true)
 IgnoreDetectionService ignoreDetectionService(Ref ref) {
   return AppIgnoreDetectionService(variant: AppRuntime.variant);
 }

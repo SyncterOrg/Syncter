@@ -134,7 +134,7 @@ void main() {
             .overrideWith((ref) async => policy),
         deviceConditionsProvider.overrideWithValue(conditions),
         deviceConditionChangesProvider.overrideWith((ref) => changes.stream),
-        for (final override in overrides) override,
+        ...overrides.cast(),
       ],
     );
     addTearDown(container.dispose);

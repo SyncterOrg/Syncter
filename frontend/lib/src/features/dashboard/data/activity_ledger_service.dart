@@ -140,7 +140,7 @@ class ActivityLedgerService {
       final raw = jsonDecode(rows.first.value);
       if (raw is! List) return const [];
       return raw
-          .whereType<Map>()
+          .whereType<Map<Object?, Object?>>()
           .map(
             (item) => ActivityLedgerEntry.fromJson(
               item.map((key, value) => MapEntry(key.toString(), value)),
@@ -177,7 +177,7 @@ class ActivityLedgerService {
           final raw = jsonDecode(rows.first.value);
           if (raw is List) {
             entries.addAll(
-              raw.whereType<Map>().map(
+              raw.whereType<Map<Object?, Object?>>().map(
                 (item) =>
                     item.map((key, value) => MapEntry(key.toString(), value)),
               ),

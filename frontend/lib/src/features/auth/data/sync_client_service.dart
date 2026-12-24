@@ -13,7 +13,7 @@ import '../../../core/platform/app_runtime.dart';
 
 part 'sync_client_service.g.dart';
 
-@riverpod
+@Riverpod(keepAlive: true)
 SyncClientService syncClientService(Ref ref) {
   return SyncClientService(database: ref.watch(appDatabaseProvider));
 }

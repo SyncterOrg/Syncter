@@ -1727,6 +1727,7 @@ class AccountApprovalStatus {
 @Riverpod(keepAlive: true)
 EngineAccount engineAccount(Ref ref) {
   final account = EngineAccount(
+    // ignore: riverpod_lint/only_use_keep_alive_inside_keep_alive, read once per call.
     serverUrl: () => ref.read(syncServerUrlProvider.future),
     platform: accountPlatformName(),
     webDeviceIds: kIsWeb

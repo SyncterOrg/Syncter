@@ -84,7 +84,7 @@ final class IgnoreDetectionServiceProvider
         argument: null,
         retry: null,
         name: r'ignoreDetectionServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -113,7 +113,7 @@ final class IgnoreDetectionServiceProvider
 }
 
 String _$ignoreDetectionServiceHash() =>
-    r'31cde3a3fa389778e5c07426d7238e81da7ff8d4';
+    r'1c538cffa9a502b5f3ec00a255d9e6c2e48c0e5e';
 
 /// Detection for one screen. Checks the top level at once, then scans
 /// subfolders in the background; a deeper file turns its switch on later

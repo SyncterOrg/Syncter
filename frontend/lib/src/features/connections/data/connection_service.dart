@@ -7,7 +7,7 @@ import '../domain/connection.dart';
 
 part 'connection_service.g.dart';
 
-@riverpod
+@Riverpod(keepAlive: true)
 ConnectionService connectionService(Ref ref) {
   return ConnectionService(ref.watch(db.appDatabaseProvider));
 }

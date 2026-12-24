@@ -26,7 +26,7 @@ final class AppLockControllerProvider
         argument: null,
         retry: null,
         name: r'appLockControllerProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -47,7 +47,7 @@ final class AppLockControllerProvider
   }
 }
 
-String _$appLockControllerHash() => r'50f1f68f4d473d368fc4d44f72b441ae2ee796ec';
+String _$appLockControllerHash() => r'f7d0a1af7503f8b8da84e7662ed997bb30b665b9';
 
 /// The optional app lock: it covers the app's screens on start and after the
 /// chosen idle time. Background work is not touched.
@@ -82,7 +82,7 @@ final class AppLockStoreProvider
         argument: null,
         retry: null,
         name: r'appLockStoreProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -109,4 +109,4 @@ final class AppLockStoreProvider
   }
 }
 
-String _$appLockStoreHash() => r'07deb81666b0fe8f056251c59b51452935a60afa';
+String _$appLockStoreHash() => r'7fed0ca4f4e572781b9a00000da894c48a03e0d1';

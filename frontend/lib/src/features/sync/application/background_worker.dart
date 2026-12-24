@@ -110,6 +110,7 @@ bool _busy(SchedulerState state) =>
     state.active != null || state.queued.any((job) => job.errorMessage.isEmpty);
 
 /// Makes the background task known to the phone. Call it once at every start.
+// ignore: unreachable_from_main, `lib/main.dart` calls it.
 Future<void> initializeBackgroundWork() async {
   if (!isPhonePlatform()) return;
   try {

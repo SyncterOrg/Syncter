@@ -15,10 +15,10 @@ import '../domain/location_models.dart';
 
 part 'files_providers.g.dart';
 
-@riverpod
+@Riverpod(keepAlive: true)
 LocationsService locationsService(Ref ref) => LocationsService(invokeLocations);
 
-@riverpod
+@Riverpod(keepAlive: true)
 FileActionsService fileActionsService(Ref ref) =>
     FileActionsService(invokeLocations);
 
@@ -42,10 +42,10 @@ Future<void> Function() continueTransfers(Ref ref) => () async {
 @riverpod
 PinsService pinsService(Ref ref) => PinsService(invokeLocations);
 
-@riverpod
+@Riverpod(keepAlive: true)
 NameIndexService nameIndexService(Ref ref) => NameIndexService(invokeLocations);
 
-@riverpod
+@Riverpod(keepAlive: true)
 FilesPreferencesStore filesPreferencesStore(Ref ref) =>
     DatabaseFilesPreferencesStore(ref.watch(appDatabaseProvider));
 

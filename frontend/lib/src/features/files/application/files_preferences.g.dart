@@ -9,21 +9,30 @@ part of 'files_preferences.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 /// Favourites, Recent and the last desktop tabs, kept in the app's preferences.
+///
+/// Kept alive: it outlives the screens that read it, and a write must not race
+/// a dispose.
 
 @ProviderFor(FilesPreferences)
 final filesPreferencesProvider = FilesPreferencesProvider._();
 
 /// Favourites, Recent and the last desktop tabs, kept in the app's preferences.
+///
+/// Kept alive: it outlives the screens that read it, and a write must not race
+/// a dispose.
 final class FilesPreferencesProvider
     extends $AsyncNotifierProvider<FilesPreferences, FilesSavedState> {
   /// Favourites, Recent and the last desktop tabs, kept in the app's preferences.
+  ///
+  /// Kept alive: it outlives the screens that read it, and a write must not race
+  /// a dispose.
   FilesPreferencesProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
         name: r'filesPreferencesProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -36,9 +45,12 @@ final class FilesPreferencesProvider
   FilesPreferences create() => FilesPreferences();
 }
 
-String _$filesPreferencesHash() => r'2d8fab23f7be35c635f8dcbed79c4a4c78d137b5';
+String _$filesPreferencesHash() => r'1a5ff62d853f3c5c9dd107846c5df90f21723fec';
 
 /// Favourites, Recent and the last desktop tabs, kept in the app's preferences.
+///
+/// Kept alive: it outlives the screens that read it, and a write must not race
+/// a dispose.
 
 abstract class _$FilesPreferences extends $AsyncNotifier<FilesSavedState> {
   FutureOr<FilesSavedState> build();

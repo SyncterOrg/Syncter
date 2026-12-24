@@ -544,7 +544,11 @@ class FolderSyncRunner {
 
   /// Keeps one row per file that changed on both sides. A run that found
   /// fewer files than before closes the rows of the others.
-  Future<void> _recordConflicts(SyncPair pair, SyncRun run, Map data) async {
+  Future<void> _recordConflicts(
+    SyncPair pair,
+    SyncRun run,
+    Map<dynamic, dynamic> data,
+  ) async {
     if (run.dryRun) return;
     final raw = data['conflicts'];
     if (raw is! List &&

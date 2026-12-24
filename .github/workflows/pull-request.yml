@@ -157,6 +157,18 @@ jobs:
           flutter pub get
           dart run build_runner build
 
+      - name: Format
+        working-directory: frontend
+        run: dart format -o none --set-exit-if-changed .
+
+      - name: Data, domain and application code imports no screens
+        working-directory: frontend
+        run: |
+          if grep -rnE "^(import|export) '.*presentation/" --include='*.dart' \
+            lib/src/features/*/data lib/src/features/*/domain lib/src/features/*/application; then
+            exit 1
+          fi
+
       - name: Analyze
         working-directory: frontend
         run: flutter analyze --no-fatal-infos

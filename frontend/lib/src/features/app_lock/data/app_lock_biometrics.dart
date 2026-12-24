@@ -45,5 +45,5 @@ class LocalAuthBiometrics implements AppLockBiometrics {
   }
 }
 
-@riverpod
+@Riverpod(keepAlive: true)
 AppLockBiometrics appLockBiometrics(Ref ref) => LocalAuthBiometrics();

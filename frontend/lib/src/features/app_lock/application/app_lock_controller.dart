@@ -65,7 +65,7 @@ class AppLockState {
 
 /// The optional app lock: it covers the app's screens on start and after the
 /// chosen idle time. Background work is not touched.
-@riverpod
+@Riverpod(keepAlive: true)
 class AppLockController extends _$AppLockController {
   DateTime? _pausedAt;
   // The system's own biometric window takes the focus from the app.
@@ -242,6 +242,6 @@ class AppLockController extends _$AppLockController {
   }
 }
 
-@riverpod
+@Riverpod(keepAlive: true)
 AppLockStore appLockStore(Ref ref) =>
     SecureAppLockStore(database: ref.watch(appDatabaseProvider));

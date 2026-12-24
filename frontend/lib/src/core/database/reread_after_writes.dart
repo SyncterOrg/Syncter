@@ -7,7 +7,11 @@ import 'app_database.dart';
 
 /// Reads the provider of [ref] again after a write to [tables], at most once a
 /// second: a running job writes its progress all the time.
-void rereadAfterWrites(Ref ref, AppDatabase database, List<TableInfo> tables) {
+void rereadAfterWrites(
+  Ref ref,
+  AppDatabase database,
+  List<TableInfo<Table, dynamic>> tables,
+) {
   Timer? timer;
   final writes = database
       .tableUpdates(TableUpdateQuery.onAllTables(tables))

@@ -561,7 +561,7 @@ Future<OpenedShare> _open((Uint8List, List<int>) job) async {
   );
 }
 
-@riverpod
+@Riverpod(keepAlive: true)
 SharingService sharingService(Ref ref) =>
     SharingService(ref.watch(syncClientServiceProvider));
 

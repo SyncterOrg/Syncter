@@ -51,7 +51,7 @@ Future<void> writeBackupSettings({
 
 /// Writes the settings of a saved backup from its stored row and policy.
 /// Screens call it after each change to the backup, its folders or its rules.
-@riverpod
+@Riverpod(keepAlive: true)
 BackupSettingsWriter backupSettingsWriter(Ref ref) {
   return BackupSettingsWriter(
     repository: ref.watch(ffiRepositoryProvider),

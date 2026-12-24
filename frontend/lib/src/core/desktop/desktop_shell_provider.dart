@@ -73,6 +73,7 @@ DesktopShell desktopShell(Ref ref) {
     if (repositories != null) shell.setHasBackups(repositories.isNotEmpty);
   }, fireImmediately: true);
   if (desktop) {
+    // ignore: riverpod_lint/only_use_keep_alive_inside_keep_alive, the listener keeps it.
     ref.listen(failingBackupsProvider, (_, next) {
       final names = next.asData?.value;
       if (names != null) shell.setFailing(names);

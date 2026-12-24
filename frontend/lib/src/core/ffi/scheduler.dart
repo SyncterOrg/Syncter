@@ -301,13 +301,13 @@ class SchedulerState {
           : null,
       queued: rawQueued is List
           ? rawQueued
-                .whereType<Map>()
+                .whereType<Map<Object?, Object?>>()
                 .map((entry) => SchedulerJobSummary.fromJson(_asMap(entry)))
                 .toList(growable: false)
           : const [],
       paused: rawPaused is List
           ? rawPaused
-                .whereType<Map>()
+                .whereType<Map<Object?, Object?>>()
                 .map((entry) => SchedulerJobSummary.fromJson(_asMap(entry)))
                 .toList(growable: false)
           : const [],
@@ -315,7 +315,7 @@ class SchedulerState {
       lastError: _asString(json['lastError']),
       waitingCleanups: rawWaiting is List
           ? rawWaiting
-                .whereType<Map>()
+                .whereType<Map<Object?, Object?>>()
                 .map((entry) => SchedulerWaitingCleanup.fromJson(_asMap(entry)))
                 .toList(growable: false)
           : const [],

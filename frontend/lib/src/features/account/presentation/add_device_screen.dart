@@ -132,7 +132,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       switch (status.status) {
         case 'approved':
           if (status.bundleOpen) {
-            _finish(true);
+            await _finish(true);
           } else {
             _showExpiredOrError(
               "Couldn't open your account keys on this device. Try another way.",
@@ -276,7 +276,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       );
       if (!mounted) return;
       if (opened) {
-        _finish(true);
+        await _finish(true);
         return;
       }
     } on Object catch (error) {
@@ -315,7 +315,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       if (!mounted) return;
       if (opened) {
         _secret.clear();
-        _finish(true);
+        await _finish(true);
         return;
       }
       setState(
