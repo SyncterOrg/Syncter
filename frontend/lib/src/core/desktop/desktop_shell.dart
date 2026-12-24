@@ -94,7 +94,6 @@ abstract interface class DesktopShellHost {
   /// Posts the first-close notice. False when it could not be shown.
   Future<bool> showCloseNotice({required String title, required String body});
 
-  Future<void> pauseAll();
   Future<void> resumeAll();
   Future<void> pauseJob(String jobId);
   Future<void> cancelJob(String jobId);
@@ -319,8 +318,6 @@ class DesktopShell {
         // Manual backups are started from the Backup screen.
         showWindow();
         host.navigate(action);
-      case TrayActionKind.pauseAll:
-        await host.pauseAll();
       case TrayActionKind.resumeAll:
         await host.resumeAll();
       case TrayActionKind.pauseJob:

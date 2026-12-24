@@ -17,7 +17,6 @@ enum TrayStateKind {
 
 enum TrayActionKind {
   backUpNow,
-  pauseAll,
   resumeAll,
   pauseJob,
   cancelJob,
@@ -142,7 +141,6 @@ TrayMenuModel buildTrayMenu(
           TrayActionKind.chooseFolder,
           'Choose the folder again',
         ),
-        TrayMenuEntry.action(TrayActionKind.pauseAll, 'Pause backups'),
       ],
     );
   }
@@ -251,7 +249,6 @@ TrayMenuModel buildTrayMenu(
       [
         TrayMenuEntry.action(TrayActionKind.openActivity, 'See what happened'),
         TrayMenuEntry.action(TrayActionKind.backUpNow, 'Back up now'),
-        TrayMenuEntry.action(TrayActionKind.pauseAll, 'Pause backups'),
       ],
     );
   }
@@ -260,10 +257,7 @@ TrayMenuModel buildTrayMenu(
     'Syncter is running',
     'Backups run on schedule',
     'Syncter',
-    [
-      TrayMenuEntry.action(TrayActionKind.backUpNow, 'Back up now'),
-      TrayMenuEntry.action(TrayActionKind.pauseAll, 'Pause backups'),
-    ],
+    [TrayMenuEntry.action(TrayActionKind.backUpNow, 'Back up now')],
   );
 }
 

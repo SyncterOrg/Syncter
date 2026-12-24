@@ -193,8 +193,6 @@ class _FakeHost implements DesktopShellHost {
   }
 
   @override
-  Future<void> pauseAll() async => schedulerCalls.add('pauseAll');
-  @override
   Future<void> resumeAll() async => schedulerCalls.add('resumeAll');
   @override
   Future<void> pauseJob(String jobId) async =>
@@ -695,14 +693,12 @@ void main() {
       await h.start();
       final onAction = h.tray.onAction!;
 
-      onAction(TrayActionKind.pauseAll, null);
       onAction(TrayActionKind.cancelJob, 'job-7');
       onAction(TrayActionKind.pauseJob, 'job-8');
       onAction(TrayActionKind.openSettings, null);
       await pumpEventQueue();
 
       expect(h.host.schedulerCalls, [
-        'pauseAll',
         'cancel:job-7',
         'pause:job-8',
       ]);

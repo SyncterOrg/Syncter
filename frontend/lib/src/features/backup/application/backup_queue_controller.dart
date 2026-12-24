@@ -417,13 +417,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     unawaited(_cancelEngineJob(jobId));
   }
 
-  /// Pauses every pausable job (Pause all).
-  void pauseAll() {
-    for (final job in [...state.jobs]) {
-      if (!job.isTerminal && !job.isPaused) pause(job.id);
-    }
-  }
-
   /// Resumes a paused job where it stopped.
   void resume(String jobId) {
     final job = _jobById(jobId);
