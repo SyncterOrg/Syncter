@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { halo, highlight, rr } from '@/lib/fig';
+import { LateDots } from '@/components/LateDots';
+import { rr } from '@/lib/fig';
 import { REPO_URL } from '@/lib/site';
 
 /** B7e "Get early access" button with the dot underglow, at the board size. */
@@ -16,7 +17,6 @@ export function DocsButton({
 }) {
   const P = 22;
   const r = Math.min(12, height / 2);
-  const glow = halo(width, height, r, P, 'e');
   const gradientId = `docs-btn-grad-${width}-${height}`;
   const external = href.startsWith('http');
   return (
@@ -42,9 +42,9 @@ export function DocsButton({
           </linearGradient>
         </defs>
         <g transform={`translate(${P} ${P})`}>
-          <path d={glow} fill="var(--tone-role-device)" opacity="0.7" />
+          <LateDots kind="halo" w={width} h={height} r={r} fill="var(--tone-role-device)" opacity={0.7} />
           <path d={rr(0, 0, width, height, r)} fill={`url(#${gradientId})`} />
-          <g dangerouslySetInnerHTML={{ __html: highlight(width, height, r, 0.35) }} />
+          <LateDots kind="highlight" w={width} h={height} r={r} opacity={0.35} />
         </g>
       </svg>
       <span className="docs-cta-label">{label.toUpperCase()}</span>

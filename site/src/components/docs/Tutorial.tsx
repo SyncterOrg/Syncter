@@ -5,6 +5,8 @@ export function Tutorial({ name }: { name: TutorialName }) {
   return (
     <picture className="docs-tutorial">
       <source media="(prefers-reduced-motion: reduce)" srcSet={`/tutorials/${name}.webp`} />
+      {/* Not a video: Safari plays those only from a host that answers range requests. */}
+      <source type="image/avif" srcSet={`/tutorials/${name}.avif`} />
       <img
         src={`/tutorials/${name}.gif`}
         alt={`Walkthrough: ${TUTORIALS[name].title}`}

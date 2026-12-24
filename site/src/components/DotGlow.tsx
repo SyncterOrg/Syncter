@@ -6,7 +6,8 @@ import { cardGlow, type Role } from '@/lib/fig';
 /**
  * Shared dot-screen glow. The dots
  * are generated from the design math and re-fit to the host's measured
- * box, so every page and the docs hero use the same rendering.
+ * box, so every page and the docs hero use the same rendering. They are not
+ * in the page itself: one glow is up to 480 KB of dots.
  */
 export function DotGlow({
   role,
@@ -50,8 +51,8 @@ export function DotGlow({
   const h = box?.h ?? height;
   const scale = w / width;
   const d = useMemo(
-    () => cardGlow(w, h, role, cx * scale, cy * scale, radius * scale),
-    [w, h, role, cx, cy, radius, scale],
+    () => (box ? cardGlow(box.w, box.h, role, cx * scale, cy * scale, radius * scale) : undefined),
+    [box, role, cx, cy, radius, scale],
   );
 
   return (

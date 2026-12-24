@@ -1347,7 +1347,7 @@ button:focus-visible,
 .rl-note { margin: 16px 0 0; font-size: 14px; color: var(--tone-faint); }
 .rl-hero-art { position: relative; min-height: 340px; display: flex; align-items: center; justify-content: center; }
 .rl-mark { display: block; position: relative; }
-.rl-mark img { width: 100%; height: auto; }
+.rl-mark > span { aspect-ratio: 1; background: center / contain no-repeat; }
 .hero-stage { width: 100%; aspect-ratio: 750 / 840; container-type: inline-size; }
 .hero-view { --s: calc(100cqw / 750); height: 100%; perspective: calc(1900 * var(--s)); perspective-origin: 50% calc(450 * var(--s)); }
 .hero-plane {
