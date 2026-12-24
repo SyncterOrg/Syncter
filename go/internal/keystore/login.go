@@ -190,7 +190,19 @@ var workspaceLoginTypes = map[string]bool{
 var ownDeviceFields = map[string]bool{
 	"ssh": true, "bearer_token_command": true, "unix_socket": true, "env_auth": true,
 	"profile": true, "shared_credentials_file": true, "service_account_file": true,
-	"kerberos_ccache": true,
+	"kerberos_ccache": true, "use_kerberos": true,
+}
+
+// ownFileFields may name a file, because a team can keep its key at the same place on every
+// device.
+var ownFileFields = map[string]bool{"key_file": true, "known_hosts_file": true, "pubkey_file": true}
+
+// leavesDevice reports whether opening the file reads from another computer, where Windows
+// would sign in with the person's own account, or puts a variable of this device into the
+// path.
+func leavesDevice(file string) bool {
+	p := strings.ReplaceAll(strings.TrimSpace(file), `\`, "/")
+	return strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/??/") || strings.Contains(p, "$")
 }
 
 // loginName is what a connection may be called: rclone reads settings out of a name that
@@ -217,10 +229,14 @@ func checkWorkspaceLogin(cfg map[string]string) error {
 	if name := cfg[LoginRemoteName]; name != "" && (!loginName.MatchString(name) || strings.EqualFold(strings.TrimSpace(name), "local")) {
 		return &WorkspaceLoginError{What: fmt.Sprintf("the name %q", name)}
 	}
-	for field := range cfg {
+	for field, value := range cfg {
+		name := strings.ToLower(strings.TrimSpace(field))
 		// A field with a dot, such as "global.x", changes a setting of rclone itself.
-		if ownDeviceFields[strings.ToLower(strings.TrimSpace(field))] || strings.Contains(field, ".") {
+		if ownDeviceFields[name] || strings.Contains(field, ".") {
 			return &WorkspaceLoginError{What: fmt.Sprintf("the field %q", field)}
+		}
+		if ownFileFields[name] && leavesDevice(value) {
+			return &WorkspaceLoginError{What: fmt.Sprintf("a network path or a variable in %q", field)}
 		}
 	}
 	return nil
