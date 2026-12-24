@@ -140,8 +140,11 @@ id; a token without one is refused as `Invalid token`.
   and only when the request comes from a loopback or private address. Without a
   proxy in front, leave it `false`.
 - **Clean-up.** At start and every hour the server removes `access_logs` entries
-  older than 90 days, `DeletedDevice` rows older than 180 days, shares that ended,
-  unfinished uploads, and storage sign-ins that were never finished.
+  older than 90 days, `DeletedDevice` rows older than 180 days, alerts older than a
+  year, emailed codes a day after they expired, shares that ended, unfinished uploads,
+  and storage sign-ins that were never finished.
+- **Request bodies.** A JSON body has at most 8 MiB and 2 minutes to arrive. The content
+  of a share has its own limit.
 
 ## Key bundle and locked copies
 
@@ -186,7 +189,9 @@ its generation.
   team key copies are removed, because they are locked to the old account key.
   Refused with 409 `other_device_signed_in` while another signed-in device holds
   a device copy. `GET /api/v1/accounts/keys/previous` lists the kept bundles
-  with their copies, newest first.
+  with their copies, newest first (10 calls a minute per IP). An account can start
+  over 5 times in 24 hours (429 `rate_limited`, the code is not spent); one request
+  takes at most 100 copies.
 
 ## Password change, reset and key handover
 
@@ -206,13 +211,14 @@ losing their keys.
   missing grant answers 400 `current_key_required`, a used one 409 `grant_used`,
   and an expired one 410 `grant_expired`. A refused change does not spend it.
 - **Reset.** `POST /api/v1/accounts/password/reset/code` with `email` emails a
-  6-digit code, valid 10 minutes, with a 60-second cooldown. It answers the same
+  8-digit code, valid 10 minutes, with a 60-second cooldown. It answers the same
   for every address. `POST /api/v1/accounts/password/reset` takes `email`,
   `code`, the new `signInKey` and `kdf`. When two-factor sign-in is on, also send
   `mfaMethod` (`totp`, `recovery_code` or `email`) and `mfaCode` for `totp` and
   `recovery_code`. An `email` method uses the reset code itself as the second
   factor, so a lost authenticator can be replaced with email access. A missing
-  second factor answers 401 `mfa_required`. The reset does not sign in.
+  second factor answers 401 `mfa_required`. The reset does not sign in. One address
+  can send 20 resets a minute (429 `rate_limited`).
 - **Old password copy.** A reset deletes the password copy, which was locked with
   the old password. The new password copy is made by the device after its next
   sign-in.
@@ -258,7 +264,8 @@ backup key export, five failed sign-ins in an hour (an alert at the fifth), new
 share, keys handed to a new device, keys started over (`keys_started_over`, sent to
 the other devices), earlier devices signed out because the address was proven for
 the first time (`earlier_devices_signed_out`), and, for the Owner of a workspace, a
-change of its company sign-in (`company_sign_in_changed`). A reset alert and a
+change of its company sign-in (`company_sign_in_changed`). Anybody can ask for reset
+codes, so "recovery started" comes at most once in 24 hours. A reset alert and a
 handover alert carry the handover id in `refId`. The alert email subjects and bodies
 are kept in one table in the server code. The server stores no secrets in an alert:
 no key, password or code. A failed save or mail send is logged and never fails the
@@ -319,6 +326,9 @@ step is on).
   answer 429 `too_many_attempts`. The email step (`POST
   /api/v1/auth/mfa/email/enable`) always takes the emailed code, which is one of the
   codes above, so it needs no second one; its tries count too while a step is on.
+- **Codes at sign-in.** Authenticator and backup codes have their own limit of 10 tries in
+  15 minutes for each account (429 `too_many_attempts`), over all sign-ins and addresses.
+  The emailed code, the tap and a passkey still work then.
 - **Started before the first step.** An authenticator setup or a passkey request that
   was started while no step was on cannot be finished once one is: 400
   `totp_setup_required` and 400 `passkey_ceremony_invalid`. Start it again with a code.
@@ -493,7 +503,7 @@ gets the same 404 `workspace_not_found` as an unknown id.
   lifetime at approval: `one_use`, `24h`, `7d` or `unlimited`. The requester's
   device calls `POST .../restore-requests/{id}/use` before restoring; a one-use
   grant is consumed by that call (409 `grant_used`), and an expired one answers
-  410 `grant_expired`.
+  410 `grant_expired`. An account can file 60 requests an hour (429 `rate_limited`).
 - **Restore approvers.** `GET .../restore-approvers` lists the approvers the
   policy names (`userId`, `email`, `accountPublicKey`) to any active member whose
   role holds `restore`, so they can seal request details. `required` says
@@ -529,7 +539,8 @@ gets the same 404 `workspace_not_found` as an unknown id.
   a role that has members. A change clears it. The flag sits beside
   `keyChangeNeeded` in the workspace replies.
 - Workspace key writes are limited to 30 requests a minute per IP, and invites
-  (create, link and accept) to 10 a minute per IP.
+  (create, link and accept) to 10 a minute per IP. One account sends at most 200
+  invite emails in 24 hours.
 
 ### Company sign-in (OIDC) and email domains
 
@@ -659,7 +670,9 @@ an email that already has an account is refused (409 `account_exists`).
   `sso_required`. A social sign-in asks the second factor like any other.
 - Social users have no password. Start-over and device sign-in work the same way
   as for other accounts.
-- Sign-up codes are limited to 10 a day for each account (429 `rate_limited`).
+- Sign-up codes are limited to 10 a day for each email address, also when the account
+  was deleted and made again (429 `rate_limited`). The owner of the address can still
+  get in with a password reset.
 - Sign in with Apple keeps Apple's refresh token (or the access token, when Apple
   gives no refresh token) encrypted with the server's data key. It is kept only to
   revoke it at Apple when the account is deleted. It is never returned, logged or
@@ -692,7 +705,9 @@ make and receive shares.
 - **Limits.** `SHARE_MAX_BYTES` (10 GiB by default) is the most one account can store
   in all its shares, counting uploads in progress (413 `quota_exceeded`, or
   `too_large` when an upload turns out larger). 120 new shares and 120 key look-ups an
-  hour for each account (429 `rate_limited`). There is no limit for the whole server:
+  hour for each account (429 `rate_limited`). `file_path` takes 1,024 bytes,
+  `recipient_email` 254 and `wrapped_key` 256 KiB (400 `invalid_body`). There is no limit
+  for the whole server:
   give the folder its own volume when many people use it.
 
 ## Storage sign-in (OAuth)

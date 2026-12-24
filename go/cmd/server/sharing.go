@@ -45,6 +45,14 @@ const (
 	shareKeyLookupLimit = 120
 )
 
+// Size limits for the text of a share. The recipient's list carries all of it. The
+// wrapped key holds one entry for each device of the recipient.
+const (
+	maxShareNameBytes  = 1024
+	maxShareEmailBytes = 254
+	maxShareKeyBytes   = 256 << 10
+)
+
 // DeviceShareKey is the public sharing key of one device. The private half never leaves
 // the device, so a share is locked to the key of every device of the recipient.
 type DeviceShareKey struct {
@@ -201,6 +209,10 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	var req createShareRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		accountWriteError(w, http.StatusBadRequest, "invalid_body", "Invalid share request")
+		return
+	}
+	if len(req.FilePath) > maxShareNameBytes || len(req.RecipientEmail) > maxShareEmailBytes || len(req.WrappedKey) > maxShareKeyBytes {
+		accountWriteError(w, http.StatusBadRequest, "invalid_body", "Share request is too large")
 		return
 	}
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))

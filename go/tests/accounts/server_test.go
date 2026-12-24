@@ -55,7 +55,7 @@ func buildServer(t *testing.T) string {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		first := strings.SplitN(strings.TrimSpace(string(out)), "\n", 2)[0]
-		t.Skipf("cmd/server does not build here, so the real-server test is skipped: %v: %s", err, first)
+		t.Fatalf("cmd/server does not build: %v: %s", err, first)
 	}
 	return bin
 }
@@ -93,6 +93,7 @@ func startServerWithEnv(t *testing.T, bin string, extra ...string) (root string,
 		"PATH=" + os.Getenv("PATH"),
 		fmt.Sprintf("PORT=%d", port),
 		"DB_PATH=" + filepath.Join(t.TempDir(), "sync.db"),
+		"SHARE_STORAGE_DIR=" + t.TempDir(),
 		"JWT_SECRET=" + hex.EncodeToString(secret),
 		"APP_ENV=test",
 		// Raises the per-IP key write limit so the tests do not pause.

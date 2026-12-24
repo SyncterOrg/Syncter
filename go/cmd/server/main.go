@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -181,7 +182,7 @@ func main() {
 		// Bound how long a client may take to send headers and how long idle
 		// keep-alive connections stay open, so slow or stalled clients cannot
 		// exhaust connections. Read/write timeouts are left unset because some
-		// endpoints stream large bodies.
+		// endpoints stream large bodies; JSON bodies have apiRequestBodyTime.
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
@@ -283,6 +284,11 @@ func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
 		// own (much larger) limit.
 		if r.Body != nil && r.Body != http.NoBody && !isShareContentUpload(r) {
 			r.Body = http.MaxBytesReader(w, r.Body, maxAPIRequestBodyBytes)
+			// The server clears the deadline before the next request on the connection.
+			err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(apiRequestBodyTime))
+			if err != nil && !errors.Is(err, http.ErrNotSupported) {
+				log.Printf("set the time limit of a request body failed: %v", err)
+			}
 		}
 
 		next.ServeHTTP(w, r)
@@ -292,6 +298,10 @@ func (s *SyncServer) apiCORSMiddleware(next http.Handler) http.Handler {
 // maxAPIRequestBodyBytes bounds JSON request bodies. It comfortably fits the
 // largest legitimate payloads (restore selections, synced settings).
 const maxAPIRequestBodyBytes = 8 << 20
+
+// apiRequestBodyTime is how long a JSON body may take to arrive, so a client that sends
+// it byte by byte cannot keep its connection for ever. A variable for the tests.
+var apiRequestBodyTime = 2 * time.Minute
 
 func isShareContentUpload(r *http.Request) bool {
 	return r.Method == http.MethodPut &&

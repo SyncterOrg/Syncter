@@ -529,3 +529,34 @@ func TestWasntMeEndsAWeekAfterTheHandover(t *testing.T) {
 	finished(keyHandoverNotMeWindow - time.Hour)
 	accountTestExpectStatus(t, h.notMe(t, h.phoneToken, handoverID), http.StatusOK)
 }
+
+// Both halves of a role edit are saved, or none: a second try would no longer see that the
+// role could read the audit log.
+func TestRoleEditThatFailsHalfwayChangesNothing(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "half-owner@example.com")
+	auditor := s.workspaceTestUser(t, "half-auditor@example.com")
+	id := s.createWorkspaceForTest(t, owner, "Half")
+	roleID := s.createRoleForTest(t, owner, id, "Watchers", []string{permViewAuditLog})
+	s.joinWorkspaceForTest(t, owner, auditor, id, roleID)
+	edit := func() int {
+		return accountTestDo(t, s.mux, http.MethodPut, "/api/v1/workspaces/"+id+"/roles/"+roleID,
+			map[string]any{"name": "Watchers", "permissions": []string{permRestore}}, owner.token).Code
+	}
+
+	if err := s.db.Exec("CREATE TRIGGER full BEFORE UPDATE ON workspaces BEGIN SELECT RAISE(ABORT, 'full'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := edit(); got != http.StatusInternalServerError {
+		t.Fatalf("edit = %d, want 500", got)
+	}
+	if err := s.db.Exec("DROP TRIGGER full").Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := edit(); got != http.StatusOK {
+		t.Fatalf("second edit = %d", got)
+	}
+	if !s.workspaceFlagForTest(t, owner, id, "auditKeyChangeNeeded") {
+		t.Fatal("the audit key is not marked for a change")
+	}
+}

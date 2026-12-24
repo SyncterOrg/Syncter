@@ -234,12 +234,18 @@ func (s *SyncServer) accountNoteFailedSignIn(userID, city string) {
 	now := time.Now()
 	s.db.Where("user_id = ? AND created_at <= ?", userID, now.Add(-accountFailedSignInWindow)).
 		Delete(&AccountSignInFailure{})
-	if err := s.db.Create(&AccountSignInFailure{ID: uuid.NewString(), UserID: userID, CreatedAt: now}).Error; err != nil {
+	var count int64
+	// One transaction, so failures at the same moment do not both count past the fifth.
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&AccountSignInFailure{ID: uuid.NewString(), UserID: userID, CreatedAt: now}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&AccountSignInFailure{}).Where("user_id = ?", userID).Count(&count).Error
+	})
+	if err != nil {
 		log.Printf("[alerts] save failed sign-in failed: %v", err)
 		return
 	}
-	var count int64
-	s.db.Model(&AccountSignInFailure{}).Where("user_id = ?", userID).Count(&count)
 	if count == accountFailedSignInLimit {
 		s.accountRecordAlert(userID, alertFailedSignIns, accountAlertSource{City: city})
 	}
