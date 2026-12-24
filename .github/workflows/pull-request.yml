@@ -236,6 +236,18 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
+      - name: Old and new folder watcher (temporary)
+        working-directory: go
+        shell: bash
+        run: |
+          git fetch -q --depth=1 origin ff64b89d252ebbb67f54d7a28469e884c1f0ed14
+          cp internal/watch/watch.go ../new-watch.txt
+          git show FETCH_HEAD:go/internal/watch/watch.go > internal/watch/watch.go
+          echo "== old, busy"; go test -v -timeout 2m -run Busy ./internal/watch || true
+          echo "== old, the others"; go test -v -timeout 4m -count=15 -skip Busy ./internal/watch || true
+          mv ../new-watch.txt internal/watch/watch.go
+          echo "== new"; go test -v -timeout 4m -count=15 ./internal/watch
+
       - name: Test
         working-directory: go
         shell: bash
