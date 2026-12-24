@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -485,6 +486,9 @@ func TestStartOnlyRunsTheNamedJobs(t *testing.T) {
 }
 
 func TestRetryAfterFailureCopiesFileAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file rights do not stop this user")
+	}
 	f := newFixture(t)
 	writeFile(t, filepath.Join(f.a, "r", "a"), "a")
 	writeFile(t, filepath.Join(f.a, "r", "b"), "b")

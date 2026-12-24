@@ -94,6 +94,7 @@ func IsUnreachable(err error) bool {
 	s := strings.ToLower(err.Error())
 	for _, marker := range []string{
 		"no such host", "network path", "network name", "connection lost", "connection reset", "connection refused",
+		"connectex:", "wsarecv:", "wsasend:", "getaddrinfow:", // on Windows
 		"oauth2:", "fetch token",
 	} {
 		if strings.Contains(s, marker) {

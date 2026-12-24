@@ -208,6 +208,9 @@ func TestCopyLeavesOutWhatCannotBeRead(t *testing.T) {
 
 // Replace on this device takes the old file away only when the new one is there.
 func TestReplaceKeepsTheOldFileWhenTheCopyFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file rights do not stop this user")
+	}
 	f := newFixture(t)
 	trashed := 0
 	defer swapTrash(func(p string) error { trashed++; return os.RemoveAll(p) })()

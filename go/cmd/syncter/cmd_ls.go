@@ -14,7 +14,7 @@ var lsCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dir := "/"
 		if len(args) == 2 {
-			dir = args[1]
+			dir = snapshotPath(args[1])
 		}
 		s, err := openRepo(repoFlag)
 		if err != nil {

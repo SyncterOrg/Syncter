@@ -82,7 +82,7 @@ func TestNamedTargetRestoresBackupMadeThroughAnotherConnection(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &env); err != nil || !env.Success {
 		t.Fatalf("restore through named target = %s (%v), want success", raw, err)
 	}
-	got, err := os.ReadFile(filepath.Join(dest, source, "second.txt"))
+	got, err := os.ReadFile(filepath.Join(dest, inSnapshot(source), "second.txt"))
 	if err != nil || string(got) != "second restore content" {
 		t.Fatalf("restored file = %q, %v", got, err)
 	}

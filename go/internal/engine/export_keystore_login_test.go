@@ -30,7 +30,7 @@ func TestLoginByTokenBacksUpAndRestoresWithoutSecret(t *testing.T) {
 	keyTestAppDB(t)
 	dir := t.TempDir()
 	vaultPath := filepath.Join(dir, "vault.json")
-	VaultCreateLocal(`{"vaultPath":"` + vaultPath + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(vaultPath) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 
 	const remote = "login-by-token-test"
 	const secret = "STORAGE-SECRET-VALUE-7c"
@@ -81,7 +81,7 @@ func TestLoginByTokenBacksUpAndRestoresWithoutSecret(t *testing.T) {
 	if len(ids) != 1 {
 		t.Fatalf("snapshots = %v, want 1", ids)
 	}
-	file := filepath.Join(src, "file.txt")
+	file := inSnapshot(filepath.Join(src, "file.txt"))
 
 	browse := RcloneExtractFileWithProgressByBackup(mustJSON(map[string]any{
 		"backupId": "backup-login", "remote": remote, "path": repoPath,
@@ -139,7 +139,7 @@ func TestLoginByTokenBacksUpAndRestoresWithoutSecret(t *testing.T) {
 // token rclone refreshed on its own is written back after the next operation.
 func TestRefreshedLoginTokenIsWrittenBackToStore(t *testing.T) {
 	dir := t.TempDir()
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(dir, "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(dir, "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -223,7 +223,7 @@ func TestCloudSignInServerWithoutAnAccount(t *testing.T) {
 // not take its place.
 func TestLoginUnderAnotherNameIsNotUsed(t *testing.T) {
 	keyTestAppDB(t)
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(t.TempDir(), "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(t.TempDir(), "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 	const own = "own-storage-test"
 	t.Cleanup(func() { fsconfig.DeleteRemote(own) })
 	token := locations.ConnectionToken("another-name")

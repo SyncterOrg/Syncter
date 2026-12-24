@@ -35,9 +35,10 @@ func loginTestVault(t *testing.T) {
 	keyTestAppDB(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	t.Setenv("LocalAppData", filepath.Join(home, "cache"))
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(t.TempDir(), "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(t.TempDir(), "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 }
 
 // passwordSeen starts a WebDAV server and returns its URL and the password of

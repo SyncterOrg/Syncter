@@ -12,6 +12,8 @@ func TestRetryable(t *testing.T) {
 		{"BACKUP_ERROR", "Post https://x: dial tcp: lookup x: no such host", true},
 		{"BACKUP_ERROR", "read: connection reset by peer", true},
 		{"BACKUP_ERROR", "backup failed: context canceled", true},
+		{"BACKUP_ERROR", "dial tcp 10.0.0.2:22: connectex: No connection could be made because the target machine actively refused it.", true},
+		{"BACKUP_ERROR", "read tcp 10.0.0.1:5->10.0.0.2:22: wsarecv: An existing connection was forcibly closed by the remote host.", true},
 		{"INVALID_PATH", "source path not found: /Volumes/Photos", true},
 		{"BACKUP_ERROR", "googleapi: Error 503: backend error", true},
 		{"CANCELLED", "backup cancelled", false},

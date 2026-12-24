@@ -22,8 +22,22 @@ func newTestWatcher(t *testing.T) (*Watcher, chan string) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	t.Cleanup(func() { _ = w.Close() })
+	t.Cleanup(func() { closeInTime(t, w) })
 	return w, got
+}
+
+func closeInTime(t *testing.T, w *Watcher) {
+	t.Helper()
+	closed := make(chan struct{})
+	go func() {
+		_ = w.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close did not return")
+	}
 }
 
 func waitCallback(t *testing.T, got chan string) string {
@@ -442,4 +456,53 @@ func TestPanicInTheCallbackKeepsWatching(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestCloseReturnsWhileFilesChange(t *testing.T) {
+	root := t.TempDir()
+	for i := range 30 {
+		w, err := New(nil, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Set("sync", root, testDebounce); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("f%d.txt", i)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		closeInTime(t, w)
+	}
+}
+
+// While the watcher is busy, more events wait than fsnotify's channel holds. The
+// first of them needs a new watch.
+func TestManyFoldersWhileTheWatcherIsBusy(t *testing.T) {
+	w, got := newTestWatcher(t)
+	root := t.TempDir()
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatal(err)
+	}
+	last := ""
+	w.mu.Lock()
+	for i := range 200 {
+		last = filepath.Join(root, fmt.Sprintf("d%03d", i))
+		if err := os.Mkdir(last, 0o755); err != nil {
+			t.Error(err)
+		}
+	}
+	time.Sleep(testDebounce)
+	w.mu.Unlock()
+	waitCallback(t, got)
+	for quiet := false; !quiet; {
+		select {
+		case <-got:
+		case <-time.After(5 * testDebounce):
+			quiet = true
+		}
+	}
+	if err := os.WriteFile(filepath.Join(last, "late.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitCallback(t, got)
 }

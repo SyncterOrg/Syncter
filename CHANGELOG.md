@@ -59,3 +59,8 @@ There is no public release yet.
 - Leaving a sign-in page while Syncter signs in no longer blocks the next sign-in.
 - **Forgot PIN**: a new installation without any keys starts without the old lock, and signing out turns the app lock off.
 - The app lock says when a change could not be saved, and keeps the old PIN or password.
+- Deleting a local file on Windows moves it to the Recycle Bin. Before, the delete failed or the app could stop. An item that the Recycle Bin cannot take, such as a file on a network share, is not deleted.
+- On Windows, `syncter ls`, `syncter dump`, `syncter rewrite` and `syncter restore --include` find a path such as `C:\Users\me` in a backup.
+- On Windows, a transfer or backup tries again later when the storage cannot be reached, and the app says so. Before, it failed.
+- On Windows, `syncter daemon` no longer stops when many files change at once, and Syncter's own temporary files no longer start a backup.
+- Syncter reads the free disk space on Windows too: the warning for low space shows, and a restore that does not fit is refused before it starts.

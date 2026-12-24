@@ -21,6 +21,10 @@ import (
 
 var errClosed = errors.New("watch: watcher closed")
 
+// closeWait is how long Close waits for fsnotify. On Windows fsnotify forgets
+// the request when it reports an error at the same moment, and never answers.
+const closeWait = time.Second
+
 // Change is one path whose event started or extended a key's debounce.
 type Change struct {
 	Path  string
@@ -49,6 +53,8 @@ type Watcher struct {
 	keys     map[string]*keyState
 	refs     map[string]int // per-directory reference count across keys
 	closed   bool
+	signals  chan signal    // from pump to loop
+	stop     chan struct{}  // closed by Close: ends the event loop
 	done     chan struct{}  // closed when the event loop exits
 	inflight sync.WaitGroup // callbacks past the closed check; Close waits
 	ignored  []string       // trees never watched and whose events never count
@@ -81,8 +87,11 @@ func NewWithChanges(onChange func(key string, changes []Change), logf func(forma
 		fsys:     fsys,
 		keys:     make(map[string]*keyState),
 		refs:     make(map[string]int),
+		signals:  make(chan signal),
+		stop:     make(chan struct{}),
 		done:     make(chan struct{}),
 	}
+	go w.pump()
 	go w.loop()
 	if runtime.GOOS == "windows" {
 		go w.watchRootsLoop()
@@ -295,13 +304,21 @@ func (w *Watcher) Close() error {
 	for key := range w.keys {
 		w.dropKeyLocked(key)
 	}
-	err := w.fsys.Close()
+	close(w.stop)
 	w.mu.Unlock()
+	closed := make(chan error, 1)
+	go func() { closed <- w.fsys.Close() }()
 	// Wait out callbacks already past the closed check. The callback itself
 	// must not call Close: it would wait for itself.
 	w.inflight.Wait()
 	<-w.done
-	return err
+	select {
+	case err := <-closed:
+		return err
+	case <-time.After(closeWait):
+		w.logf("watch: the system's watcher did not close")
+		return nil
+	}
 }
 
 // dropKeyLocked removes key's state, stopping its timer and releasing the
@@ -329,20 +346,61 @@ func (w *Watcher) dropKeyLocked(key string) {
 	delete(w.keys, key)
 }
 
-func (w *Watcher) loop() {
-	defer close(w.done)
+// signal is one event or error of fsnotify.
+type signal struct {
+	event fsnotify.Event
+	err   error
+}
+
+// pump takes what fsnotify sends at once and hands it to loop in order. On
+// Windows the goroutine that sends the events also adds and removes the
+// watches, so loop would wait for ever for a watch of its own while more events
+// come in than fsnotify's channel holds.
+func (w *Watcher) pump() {
+	stop := w.stop
+	var waiting []signal
+	keep := func(s signal) {
+		if stop != nil {
+			waiting = append(waiting, s)
+		}
+	}
 	for {
+		var out chan<- signal
+		var next signal
+		if len(waiting) > 0 {
+			out, next = w.signals, waiting[0]
+		}
 		select {
 		case ev, ok := <-w.fsys.Events:
 			if !ok {
 				return
 			}
-			w.handle(ev)
+			keep(signal{event: ev})
 		case err, ok := <-w.fsys.Errors:
 			if !ok {
 				return
 			}
-			w.failed(err)
+			keep(signal{err: err})
+		case out <- next:
+			waiting = waiting[1:]
+		case <-stop:
+			stop, waiting = nil, nil
+		}
+	}
+}
+
+func (w *Watcher) loop() {
+	defer close(w.done)
+	for {
+		select {
+		case <-w.stop:
+			return
+		case s := <-w.signals:
+			if s.err != nil {
+				w.failed(s.err)
+				continue
+			}
+			w.handle(s.event)
 		}
 	}
 }

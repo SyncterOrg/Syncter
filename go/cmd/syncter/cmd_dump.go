@@ -49,7 +49,7 @@ var dumpCmd = &cobra.Command{
 		if err := checkRestoreApproval(approvals, s.Repo.ID, scopeCopyOut, approvalRequest); err != nil {
 			return err
 		}
-		data, err := parseEnvelope(engine.RcloneExtractFileByBackup(snapshotID, args[1], s.Repo.ID))
+		data, err := parseEnvelope(engine.RcloneExtractFileByBackup(snapshotID, snapshotPath(args[1]), s.Repo.ID))
 		if err != nil {
 			return err
 		}
@@ -99,11 +99,20 @@ var dumpCmd = &cobra.Command{
 	},
 }
 
+// snapshotPath returns the path of file in a snapshot. On Windows a person types
+// C:\Users\me, and a snapshot has /C/Users/me.
+func snapshotPath(file string) string {
+	if volume := filepath.VolumeName(file); len(volume) == 2 && volume[1] == ':' {
+		file = volume[:1] + file[2:]
+	}
+	return path.Clean("/" + filepath.ToSlash(file))
+}
+
 // requireInSnapshot checks that a file is in a snapshot of the backup target
 // names, so a mistyped path does not use up an approval. folders accepts a folder
 // too.
 func requireInSnapshot(target map[string]any, snapshotID, file string, folders bool) error {
-	full := path.Clean("/" + filepath.ToSlash(file))
+	full := snapshotPath(file)
 	if full == "/" && folders {
 		return requireSnapshot(target, snapshotID)
 	}
