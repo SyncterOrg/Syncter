@@ -28,19 +28,21 @@ func pairRemoteID(id string) string {
 // FolderSyncCryptRemote registers the encryption remote of one destination of a
 // folder pair and returns its name. The key belongs to the engine: it is a
 // login in the key store, so every device of the account uses the same one.
-// Input: {"pairId", "index", "remote", "path"}. Output: {"remote"}. Errors:
-// VAULT_LOCKED, ENCRYPTION_SETUP_FAILED.
+// Input: {"pairId", "index", "remote", "path", "firstRun"}. Output: {"remote"}. Errors:
+// VAULT_LOCKED, PAIR_KEY_MISSING, ENCRYPTION_SETUP_FAILED.
 func FolderSyncCryptRemote(inputJSON string) string {
 	var in struct {
 		PairID string `json:"pairId"`
 		Index  int    `json:"index"`
 		Remote string `json:"remote"`
 		Path   string `json:"path"`
+		// FirstRun is true for a pair that never ran on this device.
+		FirstRun bool `json:"firstRun"`
 	}
 	if err := json.Unmarshal([]byte(inputJSON), &in); err != nil || in.PairID == "" || in.Remote == "" || in.Index < 0 {
 		return encodeResponse(false, nil, "pairId and remote are required", "INVALID_INPUT")
 	}
-	name, err := PairCryptRemote(nil, in.PairID, in.Index, in.Remote, in.Path)
+	name, err := PairCryptRemote(nil, in.PairID, in.Index, in.Remote, in.Path, in.FirstRun)
 	if err != nil {
 		return accessFail(err)
 	}
@@ -48,8 +50,10 @@ func FolderSyncCryptRemote(inputJSON string) string {
 }
 
 // PairCryptRemote is FolderSyncCryptRemote for the engine's own callers. v is
-// the vault to use when the process opened none for the key store.
-func PairCryptRemote(v *vault.Vault, pairID string, index int, remote, path string) (string, error) {
+// the vault to use when the process opened none for the key store. Only the first run
+// of a pair makes its key: a pair that ran has one, in the account when this device is
+// signed out, and files encrypted with a second key could not be opened later.
+func PairCryptRemote(v *vault.Vault, pairID string, index int, remote, path string, firstRun bool) (string, error) {
 	adoptVault(v)
 	locked := &AccessError{Code: "VAULT_LOCKED", Message: "Unlock the vault to create the folder-sync encryption key."}
 	fail := func(err error) (string, error) {
@@ -65,6 +69,8 @@ func PairCryptRemote(v *vault.Vault, pairID string, index int, remote, path stri
 	spec := remote + ":" + path
 	cfg, err := keyStore().Login(token)
 	switch {
+	case errors.Is(err, keystore.ErrNoLogin) && !firstRun:
+		return "", &AccessError{Code: "PAIR_KEY_MISSING", Message: "This device does not have the key of this encrypted folder pair. Sign in to your account, then try again."}
 	case errors.Is(err, keystore.ErrNoLogin):
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {

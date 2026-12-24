@@ -275,7 +275,7 @@ func registerPairCrypt(t *testing.T, pairID, spec, names string) string {
 		t.Fatal(err)
 	}
 	remote, folder, _ := strings.Cut(spec, ":")
-	got, err := PairCryptRemote(nil, pairID, 0, remote, folder)
+	got, err := PairCryptRemote(nil, pairID, 0, remote, folder, false)
 	if err != nil || got != name {
 		t.Fatalf("encryption remote = %q, %v", got, err)
 	}

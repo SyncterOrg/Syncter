@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -222,6 +223,37 @@ func decodeState(raw any) (*state, error) {
 	return &st, nil
 }
 
+// sharedLists are the state fields that two processes can add to and take from at the
+// same time, so they are saved entry by entry.
+var sharedLists = []string{"auditQueue", "accessKeyCleanup"}
+
+// mergeList applies what changed between the lists before and mine to stored. It
+// returns nil for an empty list.
+func mergeList(before, mine, stored json.RawMessage) (json.RawMessage, error) {
+	var lists [3][]json.RawMessage
+	for i, raw := range []json.RawMessage{before, mine, stored} {
+		if len(raw) == 0 {
+			continue
+		}
+		if err := json.Unmarshal(raw, &lists[i]); err != nil {
+			return nil, err
+		}
+	}
+	has := func(list []json.RawMessage, entry json.RawMessage) bool {
+		return slices.ContainsFunc(list, func(e json.RawMessage) bool { return bytes.Equal(e, entry) })
+	}
+	merged := slices.DeleteFunc(lists[2], func(e json.RawMessage) bool { return has(lists[0], e) && !has(lists[1], e) })
+	for _, e := range lists[1] {
+		if !has(lists[0], e) && !has(merged, e) {
+			merged = append(merged, e)
+		}
+	}
+	if len(merged) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(merged)
+}
+
 // saveState writes the account setting. Only the fields changed since st was read
 // are written: another process that uses this vault (the command line tool, the
 // scheduler) may have renewed the session meanwhile, and st takes over what it
@@ -253,6 +285,15 @@ func (s *Service) saveStateWith(st *state, edit func(d *vault.Data) error) error
 				return fail("not_signed_in")
 			}
 			next = cur.stored
+			for _, name := range sharedLists {
+				merged, err := mergeList(st.stored[name], mine[name], next[name])
+				if err != nil {
+					return err
+				}
+				if delete(mine, name); merged != nil {
+					mine[name] = merged
+				}
+			}
 			for name := range st.stored {
 				if _, ok := mine[name]; !ok {
 					delete(next, name)

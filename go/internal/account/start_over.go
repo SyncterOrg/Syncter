@@ -118,9 +118,8 @@ func (s *Service) StartOver(in StartOverInput) (StartOverResult, error) {
 	}
 	if err := s.authedWith(st, "POST", "/accounts/keys/start-over", body, &put); err != nil {
 		zero(key)
-		st.BundleKey = prevKey
 		if !transient(err) {
-			st.RecoveryUnconfirmed = prevFlag
+			st.BundleKey, st.RecoveryUnconfirmed = prevKey, prevFlag
 		}
 		_ = s.saveState(st)
 		return StartOverResult{}, err

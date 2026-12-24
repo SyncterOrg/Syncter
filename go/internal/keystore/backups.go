@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 )
@@ -76,10 +77,10 @@ func (s *Store) forgetBackup(backupID string, forgetKey, anyDevice bool) error {
 		}
 		return src.Change(scope, func(k *Keys) error {
 			if hasSettings {
-				k.BackupSettings.Delete(backupID, nowMillis())
+				k.BackupSettings.Delete(backupID, k.BackupSettings.Next(backupID, time.Now()))
 			}
 			if dropKey {
-				k.BackupKeys.Delete(backupID, nowMillis())
+				k.BackupKeys.Delete(backupID, k.BackupKeys.Next(backupID, time.Now()))
 			}
 			return nil
 		})

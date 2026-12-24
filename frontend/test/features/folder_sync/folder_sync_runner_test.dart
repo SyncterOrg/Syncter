@@ -377,10 +377,17 @@ void main() {
         'index': 0,
         'remote': 's3',
         'path': 'bucket/docs',
+        'firstRun': true,
       });
       expect(backend.requests.single['destinations'], [
         {'remote': 'pair_crypt_abc', 'path': ''},
       ]);
+
+      // A pair that ran has a key already: the engine must not make another.
+      backend.end('success');
+      await waitForEnd();
+      await runner.start('pair-1');
+      expect(calls['FolderSyncCryptRemote']!['firstRun'], isFalse);
     });
 
     test('stops when the engine cannot give the encryption key', () async {

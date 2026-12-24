@@ -1,10 +1,13 @@
 package foldersync
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -28,7 +31,7 @@ func TestAppAndBackgroundShareThePairKey(t *testing.T) {
 
 	// The app asks the engine for the encryption remote.
 	if _, err := session.ParseEnvelope(engine.FolderSyncCryptRemote(session.MustJSON(map[string]any{
-		"pairId": "pair-share", "index": 0, "remote": "conn_share", "path": dst,
+		"pairId": "pair-share", "index": 0, "remote": "conn_share", "path": dst, "firstRun": true,
 	}))); err != nil {
 		t.Fatal(err)
 	}
@@ -46,15 +49,49 @@ func TestAppAndBackgroundShareThePairKey(t *testing.T) {
 	}
 }
 
+// A pair that ran has its key somewhere, so a device without it stops: a second key
+// would leave files that the first one cannot open. Nothing is stored or uploaded.
+func TestPairThatRanNeverGetsASecondKey(t *testing.T) {
+	v := openTestVault(t)
+	st, raw := newTestStore(t)
+	src, dst := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(src, "a.txt"), "alpha")
+	insertConnection(t, raw, "conn_nokey", session.MustJSON(map[string]string{
+		"type": "local", "loginToken": storeLogin(t, "conn_nokey", map[string]string{"type": "local"}),
+	}))
+	insertPair(t, raw, "pair-nokey", folderPair(src, "conn_nokey", dst, nil))
+	if _, err := raw.Exec(`UPDATE sync_pairs SET last_run_id = 'run-elsewhere' WHERE id = 'pair-nokey'`); err != nil {
+		t.Fatal(err)
+	}
+	r := engineRunner(t, st, v)
+	for range 2 { // the first refusal must not make the key for the next run
+		_, err := r.Run(t.Context(), "pair-nokey", Options{})
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Code != "PAIR_KEY_MISSING" {
+			t.Fatalf("run without the key: %v, want PAIR_KEY_MISSING", err)
+		}
+	}
+	if got := filesBelow(t, dst); len(got) != 0 {
+		t.Fatalf("the run uploaded %v", got)
+	}
+	// The app asks the same way and gets the same code.
+	_, err := session.ParseEnvelope(engine.FolderSyncCryptRemote(session.MustJSON(map[string]any{
+		"pairId": "pair-nokey", "index": 0, "remote": "conn_nokey", "path": dst,
+	})))
+	if err == nil || !strings.Contains(fmt.Sprintf("%+v", err), "Sign in to your account") {
+		t.Fatalf("app without the key: %v", err)
+	}
+}
+
 // The encryption remote follows the pair to a new destination.
 func TestPairKeyFollowsAChangedDestination(t *testing.T) {
 	v := openTestVault(t)
-	first, err := engine.PairCryptRemote(v, "pair-dest", 0, "conn_dest", "one")
+	first, err := engine.PairCryptRemote(v, "pair-dest", 0, "conn_dest", "one", true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := cryptPassword(t, first)
-	if _, err := engine.PairCryptRemote(v, "pair-dest", 0, "conn_dest", "two"); err != nil {
+	if _, err := engine.PairCryptRemote(v, "pair-dest", 0, "conn_dest", "two", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := fsconfig.GetValue(first, "remote"); got != "conn_dest:two" {
