@@ -43,6 +43,9 @@ abstract final class AppLockKeys {
   static const confirmBiometrics = ValueKey('app-lock.confirm-biometrics');
 }
 
+/// Shown when the device's key store refuses a change of the lock.
+const _notSaved = "Couldn't save the app lock. Try again.";
+
 /// Covers the app's screens while the lock is on and locked. The app keeps
 /// running underneath, so backups carry on.
 class AppLockGate extends ConsumerStatefulWidget {
@@ -89,6 +92,14 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
   @override
   Widget build(BuildContext context) {
     final lock = ref.watch(appLockControllerProvider);
+    ref.listen(vaultGateControllerProvider, (_, next) {
+      final vault = ref.read(vaultGateControllerProvider.notifier).status;
+      if (next == VaultGateState.uninitialized && vault?.exists == false) {
+        unawaited(
+          ref.read(appLockControllerProvider.notifier).clearWithoutVault(),
+        );
+      }
+    });
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -297,6 +308,13 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
           'invalid_credentials' => "That password isn't right. Try again.",
           _ when usePassword => "Couldn't check your password. Try again.",
           'network_error' => "Couldn't check your recovery key. Try again.",
+          'session_ended' =>
+            "Your session ended, so your recovery key can't be checked. "
+                'Unlock Syncter another way, then sign in again.',
+          // The web build has no vault that the key could open.
+          'UNSUPPORTED_PLATFORM' =>
+            "Nobody is signed in here, so your recovery key can't be checked. "
+                "Clear this site's data in your browser to start again.",
           _ => "That recovery key isn't right. Try again.",
         };
       });
@@ -585,9 +603,21 @@ class _AppLockSettingsScreenState extends ConsumerState<AppLockSettingsScreen> {
     return passed == true;
   }
 
+  /// Runs a change of the lock. A key store can refuse it: a locked keyring on
+  /// Linux, for example.
+  Future<void> _save(Future<void> Function() change) async {
+    setState(() => _error = null);
+    try {
+      await change();
+    } on Object catch (error) {
+      debugPrint('[AppLockSettings] not saved: ${error.runtimeType}');
+      if (mounted) setState(() => _error = _notSaved);
+    }
+  }
+
   Future<void> _turnOff() async {
     if (!await _confirmCurrent() || !mounted) return;
-    await ref.read(appLockControllerProvider.notifier).turnOff();
+    await _save(ref.read(appLockControllerProvider.notifier).turnOff);
   }
 
   Future<void> _turnOn(AppLockMode mode) async {
@@ -605,7 +635,7 @@ class _AppLockSettingsScreenState extends ConsumerState<AppLockSettingsScreen> {
         setState(() => _error = "Couldn't check your biometrics. Try again.");
         return;
       }
-      await controller.turnOn(mode);
+      await _save(() => controller.turnOn(mode));
       return;
     }
     if (mode == AppLockMode.pin) {
@@ -643,7 +673,8 @@ class _AppLockSettingsScreenState extends ConsumerState<AppLockSettingsScreen> {
       ),
     );
     if (picked == null || !mounted) return;
-    await ref.read(appLockControllerProvider.notifier).setAutoLock(picked);
+    final controller = ref.read(appLockControllerProvider.notifier);
+    await _save(() => controller.setAutoLock(picked));
   }
 
   @override
@@ -911,10 +942,23 @@ class _PinSetupScreenState extends ConsumerState<_PinSetupScreen> {
       });
       return;
     }
-    setState(() => _busy = true);
-    await ref
-        .read(appLockControllerProvider.notifier)
-        .turnOn(AppLockMode.pin, secret: value);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(appLockControllerProvider.notifier)
+          .turnOn(AppLockMode.pin, secret: value);
+    } on Object catch (error) {
+      debugPrint('[AppLockSettings] PIN not saved: ${error.runtimeType}');
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = _notSaved;
+      });
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }
@@ -990,9 +1034,19 @@ class _PasswordSetupScreenState extends ConsumerState<_PasswordSetupScreen> {
       _busy = true;
       _error = null;
     });
-    await ref
-        .read(appLockControllerProvider.notifier)
-        .turnOn(AppLockMode.password, secret: value);
+    try {
+      await ref
+          .read(appLockControllerProvider.notifier)
+          .turnOn(AppLockMode.password, secret: value);
+    } on Object catch (error) {
+      debugPrint('[AppLockSettings] password not saved: ${error.runtimeType}');
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = _notSaved;
+      });
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }

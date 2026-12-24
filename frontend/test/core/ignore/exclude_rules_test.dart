@@ -81,8 +81,36 @@ void main() {
     final removal = rules.removeAt(0);
     expect(removal.rules.entries, [const ExcludeEntry.pattern('*.tmp')]);
     expect(removal.removed, const ExcludeEntry.path('/a'));
-    expect(rules.undo(removal), rules);
+    expect(removal.rules.undo(removal), rules);
     expect(rules.removeAt(9).rules, rules);
+  });
+
+  test('undo puts one entry back and keeps the edits made since', () {
+    const rules = ExcludeRules(
+      entries: [
+        ExcludeEntry.path('/a'),
+        ExcludeEntry.path('/b'),
+        ExcludeEntry.path('/c'),
+      ],
+    );
+    final removal = rules.removeAt(1);
+    final later = removal.rules
+        .addPath('/d')
+        .withAnswer(IgnoreFileType.gitignore, true);
+    final undone = later.undo(removal);
+    expect(undone.entries, [
+      const ExcludeEntry.path('/a'),
+      const ExcludeEntry.path('/b'),
+      const ExcludeEntry.path('/c'),
+      const ExcludeEntry.path('/d'),
+    ]);
+    expect(undone.followGitignore, isTrue);
+    expect(undone.undo(removal), undone, reason: 'an entry comes back once');
+
+    final last = rules.removeAt(2);
+    expect(const ExcludeRules.empty().undo(last).entries, [
+      const ExcludeEntry.path('/c'),
+    ]);
   });
 
   test('answerFor / withAnswer use the tri-state field', () {
@@ -112,11 +140,9 @@ void main() {
     rules = rules.addPath(r'C:\Data\Backups\', context: p.windows);
     expect(rules.entries, [const ExcludeEntry.path('C:/Data/Backups')]);
     rules = rules.addPath('C:/Data/Backups', context: p.windows);
-    expect(
-      rules.entries,
-      [const ExcludeEntry.path('C:/Data/Backups')],
-      reason: 'the same path under its Windows form is not appended twice',
-    );
+    expect(rules.entries, [
+      const ExcludeEntry.path('C:/Data/Backups'),
+    ], reason: 'the same path under its Windows form is not appended twice');
   });
 
   // For the same input, slashFormPath with a context must give

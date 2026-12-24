@@ -135,14 +135,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     try {
       // The engine signs in only into an open vault, so a first run makes it.
       await ref.read(vaultGateControllerProvider.notifier).ensureVault();
+      if (!mounted) return;
       final step = await account.signIn(
         email: email,
         password: password,
         deviceName: accountDeviceName(account.platform),
       );
+      if (!mounted) return;
       _password.clear();
       if (step.mfaRequired) {
-        if (!mounted) return;
         setState(() {
           _methods = step.methods;
           _stage = _SignInStage.code;
@@ -168,8 +169,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     }
   }
 
+  /// A reset signs this device in too. The person can leave it before the keys
+  /// are here, and this page would refuse a second sign-in.
+  Future<void> _forgotPassword() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ForgotPasswordScreen()),
+    );
+    if (mounted) await endFlowWhenSignedIn(context, ref);
+  }
+
   /// This device gets the account keys now, or asks another device for them.
   Future<void> _afterSignIn(AccountSignInStep step) async {
+    if (!mounted) return;
     final opened = await openKeysAfterSignIn(context, ref, step);
     if (!mounted) return;
     if (opened != true) {
@@ -260,11 +271,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               label: 'Forgot password?',
               alignEnd: true,
               bottomGap: 0,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ForgotPasswordScreen(),
-                ),
-              ),
+              onTap: _forgotPassword,
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),

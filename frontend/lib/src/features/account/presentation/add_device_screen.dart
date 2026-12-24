@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
@@ -214,6 +215,17 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     } on Object catch (error) {
       debugPrint('[AddDeviceScreen] sign-out on cancel failed: $error');
       if (!mounted) return;
+      if (error is FfiException && error.code == 'keys_not_moved') {
+        // A sign-out would lose the keys of this device's own backups. So it
+        // stays signed in, and Settings offers to add it later.
+        _finished = true;
+        await completeAccountFlow(
+          ref,
+          Navigator.of(context),
+          keysMissing: true,
+        );
+        return;
+      }
       setState(() {
         _stage = _DeviceStage.failed;
         _error = accountErrorText(
@@ -283,7 +295,10 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
 
   Future<void> _openWithSecret() async {
     if (_busy) return;
-    final value = _secret.text.trim();
+    // A password counts as typed, also with a space at its end.
+    final value = _stage == _DeviceStage.password
+        ? _secret.text
+        : _secret.text.trim();
     if (value.isEmpty) {
       setState(() => _error = 'Enter a value to continue.');
       return;

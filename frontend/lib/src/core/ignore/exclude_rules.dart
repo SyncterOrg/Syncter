@@ -219,8 +219,16 @@ class ExcludeRules {
     );
   }
 
-  /// Restores the rules saved before a removal.
-  ExcludeRules undo(ExcludeRulesRemoval removal) => removal.previous;
+  /// Puts the entry of [removal] back where it was. Other edits since the
+  /// removal stay.
+  ExcludeRules undo(ExcludeRulesRemoval removal) {
+    final removed = removal.removed;
+    if (removed == null || entries.contains(removed)) return this;
+    final at = removal.previous.entries.indexOf(removed);
+    return copyWithEntries(
+      [...entries]..insert(at < entries.length ? at : entries.length, removed),
+    );
+  }
 
   ExcludeRules copyWithEntries(List<ExcludeEntry> entries) => ExcludeRules(
     entries: List.unmodifiable(entries),

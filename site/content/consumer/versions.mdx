@@ -47,13 +47,17 @@ changed, Syncter shows **No file changes**.
 
 Choose **Manage** on a version group to open **Manage versions**:
 
-- Select versions and choose **Delete N** to remove them from the backup. You
-  confirm **Remove N version(s)?** before removal.
+- Select versions and choose **Delete N** to remove them from the backup. They
+  leave the list at once and are deleted after 5 seconds, unless you choose
+  **Undo**.
 - Choose **Rewrite** to open **Exclude paths** (**One path per line**) and
-  confirm **Rewrite this version?**. Paths are removed from this version only.
+  confirm **Rewrite this version?**. Syncter makes a copy of the version without
+  these paths. The original version stays and still has them until you delete
+  it. If a path is not in the version, Syncter names it and makes no copy.
 - Use the retention fields **Keep last**, **Keep daily**, **Keep weekly**,
   **Keep monthly**, and **Keep yearly**, then choose **Dry run first** to
-  preview what would happen or **Apply policy** to apply the keep rules.
+  preview what would happen or **Apply policy** to apply the keep rules. You
+  confirm **Remove N version(s)?** before removal.
 
 Removing versions only affects the backup location's history; the files you
 backed up on your device are not touched.

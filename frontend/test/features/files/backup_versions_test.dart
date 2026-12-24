@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/account/application/workspace_admin_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
@@ -227,6 +228,7 @@ Future<void> _declineApproval(WidgetTester tester) async {
 List<Override> _overrides(
   FakeEngine engine, {
   String workspaceId = '',
+  Future<String>? slowWorkspaceId,
   bool approvalRequired = false,
   List<PlaceSection> places = const [],
   BackupVersionsService? versions,
@@ -245,7 +247,9 @@ List<Override> _overrides(
     (ref, token) async =>
         BackupTimeline(repository: _repository, snapshots: _snapshots),
   ),
-  backupWorkspaceIdProvider.overrideWith((ref, backupId) async => workspaceId),
+  backupWorkspaceIdProvider.overrideWith(
+    (ref, backupId) async => await slowWorkspaceId ?? workspaceId,
+  ),
   engineAccountProvider.overrideWith(
     (ref) => EngineAccount(
       serverUrl: () async => 'https://server.test',
@@ -1139,6 +1143,70 @@ void main() {
       await _settle(tester, frames: 40);
       expect(engine.callsTo('transfersAddRestore'), hasLength(1));
     });
+
+    for (final (workspaceId, restores, message) in [
+      ('', 1, 'Restore added to Transfers'),
+      (
+        'ws-1',
+        0,
+        "The restore didn't start, because you left the page. Start it again.",
+      ),
+    ]) {
+      testWidgets('leaving the folder after RESTORE, workspace "$workspaceId": '
+          '$message', (tester) async {
+        final engine = _engine(more: _liveHit);
+        final workspace = Completer<String>();
+        final inFolder = ValueNotifier(true);
+        addTearDown(inFolder.dispose);
+        await _pump(
+          tester,
+          KeyedSubtree(
+            key: rootToastAnchorKey,
+            child: ValueListenableBuilder(
+              valueListenable: inFolder,
+              builder: (_, shown, _) => !shown
+                  ? const SizedBox()
+                  : _Host(
+                      label: 'open',
+                      action: (context, ref) => showRestoreVersionDialog(
+                        context,
+                        ref,
+                        repository: _repository,
+                        entry: FileEntry(
+                          id: 'snap:$_token/a1b2/Documents/return-2025.pdf',
+                          name: 'return-2025.pdf',
+                          path: '',
+                          isFolder: false,
+                          size: 1,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+          overrides: _overrides(
+            engine,
+            slowWorkspaceId: workspace.future,
+            approvalRequired: true,
+          ),
+          size: const Size(1280, 800),
+        );
+        await tester.tap(find.text('open'));
+        await _settle(tester);
+        await tester.tap(find.text('RESTORE'));
+        await _settle(tester);
+        expect(_restoresOf(engine), isEmpty);
+
+        inFolder.value = false;
+        await tester.pump();
+        workspace.complete(workspaceId);
+        await _settle(tester);
+
+        expect(tester.takeException(), isNull);
+        expect(_restoresOf(engine), hasLength(restores));
+        expect(find.text(message), findsOneWidget);
+        await _settle(tester, frames: 160);
+      });
+    }
 
     testWidgets('a personal backup never asks for approval', (tester) async {
       final engine = _engine(more: _liveHit);

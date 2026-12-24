@@ -106,7 +106,7 @@ class TransfersView extends ConsumerWidget {
       await call();
     } catch (error) {
       debugPrint('[Transfers] action failed: ${error.runtimeType}');
-      if (context.mounted) showFilesError(context, error);
+      showFilesError(context.mounted ? context : null, error);
     }
   }
 }
@@ -246,7 +246,7 @@ class _RowControl extends StatelessWidget {
           await onPressed();
         } catch (error) {
           debugPrint('[Transfers] control failed: ${error.runtimeType}');
-          if (context.mounted) showFilesError(context, error);
+          showFilesError(context.mounted ? context : null, error);
         }
       },
     );

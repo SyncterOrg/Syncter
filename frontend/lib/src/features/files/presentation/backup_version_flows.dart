@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/notifications/root_navigator_key.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
@@ -53,16 +54,19 @@ Future<void> showRestoreVersionDialog(
         _RestoreChoices(entry: entry, versionTime: versionTime, live: live),
   );
   if (pick == null || !context.mounted) return;
+  // From here on the restore is asked for. It also starts, or says why not, when
+  // the person goes on to another folder meanwhile.
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     // Refused before the approval is asked for: a one-time approval is spent
     // when it is given.
-    await ref
+    await container
         .read(fileActionsControllerProvider.notifier)
         .checkTransfer(entry: entry, destFolderId: pick.dest, move: false);
-    final workspaceId = await ref.read(
+    final workspaceId = await container.read(
       backupWorkspaceIdProvider(repository.id).future,
     );
-    final transfers = ref.read(transfersServiceProvider);
+    final transfers = container.read(transfersServiceProvider);
     if (workspaceId.isNotEmpty) {
       await transfers.checkRestore(
         id: entry.id,
@@ -70,38 +74,43 @@ Future<void> showRestoreVersionDialog(
         choice: pick.choice,
         current: pick.current,
       );
+      // The approval has its own page, which opens from this one.
+      if (!context.mounted) throw const LocationsException('PAGE_LEFT', '');
+      final approved = await requireRestoreApproval(
+        context,
+        ref,
+        workspaceId: workspaceId,
+        details: RestoreRequestDetails(
+          backupId: repository.id,
+          backupName: repository.name,
+          scope: 'restore',
+          versionAt: versionTime,
+          paths: [snapshotItemPath(entry.id)],
+          itemCount: 1,
+        ),
+      );
+      if (!approved) {
+        if (context.mounted) return;
+        throw const LocationsException('PAGE_LEFT', '');
+      }
     }
-    if (!context.mounted) return;
-    final approved = await requireRestoreApproval(
-      context,
-      ref,
-      workspaceId: workspaceId,
-      details: RestoreRequestDetails(
-        backupId: repository.id,
-        backupName: repository.name,
-        scope: 'restore',
-        versionAt: versionTime,
-        paths: [snapshotItemPath(entry.id)],
-        itemCount: 1,
-      ),
-    );
-    if (!approved || !context.mounted) return;
     await transfers.addRestore(
       id: entry.id,
       dest: pick.dest,
       choice: pick.choice,
       current: pick.current,
     );
-    if (context.mounted) {
+    final place = context.mounted ? context : rootToastAnchorKey.currentContext;
+    if (place != null && place.mounted) {
       showToneToast(
-        context,
+        place,
         message: 'Restore added to Transfers',
         sub: entry.name,
       );
     }
   } catch (error) {
     debugPrint('[BackupRestore] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
   }
 }
 

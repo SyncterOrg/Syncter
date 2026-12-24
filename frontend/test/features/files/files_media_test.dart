@@ -346,8 +346,12 @@ void main() {
         });
         final container = ProviderContainer(
           overrides: [
+            // As slow as a real engine: nothing watches the list meanwhile.
             locationsServiceProvider.overrideWithValue(
-              LocationsService(engine.invoke),
+              LocationsService((method, payload) async {
+                await Future<void>.delayed(const Duration(milliseconds: 60));
+                return engine.invoke(method, payload);
+              }),
             ),
             filesPreferencesStoreProvider.overrideWithValue(_EmptyStore()),
           ],
@@ -602,36 +606,60 @@ void main() {
       expect(find.text('This file is too large to open here'), findsNothing);
     });
 
-    testWidgets('Cancel stops a fetch and nothing opens', (tester) async {
-      final opener = _Opener()..install(tester);
-      final engine = _engine(
-        more: {
-          'listNext': (_) => okEnvelope({
-            'items': [entryJson('brief.pdf', size: 2100000, parent: 'conn:s3')],
-            'done': true,
-          }),
-        },
-      );
-      final held = _HoldingCopies(engine);
-      await _pumpPhoneFolder(
+    for (final (way, size, close) in [
+      (
+        'Cancel',
+        const Size(390, 844),
+        (WidgetTester tester) => tester.tap(find.text('CANCEL')),
+      ),
+      (
+        'Back',
+        const Size(390, 844),
+        (WidgetTester tester) => tester.binding.handlePopRoute(),
+      ),
+      (
+        'the X',
+        const Size(1280, 800),
+        (WidgetTester tester) => tester.tap(find.byTooltip('Close')),
+      ),
+    ]) {
+      testWidgets('$way stops a fetch and nothing opens or closes after it', (
         tester,
-        path: _s3,
-        engine: engine,
-        invoke: held.invoke,
-      );
+      ) async {
+        final opener = _Opener()..install(tester);
+        final engine = _engine(
+          more: {
+            'listNext': (_) => okEnvelope({
+              'items': [
+                entryJson('brief.pdf', size: 2100000, parent: 'conn:s3'),
+              ],
+              'done': true,
+            }),
+          },
+        );
+        final held = _HoldingCopies(engine);
+        await _pump(
+          tester,
+          PhoneFolderScreen(path: _s3),
+          engine: engine,
+          size: size,
+          invoke: held.invoke,
+        );
 
-      await _menuTap(tester, 'brief.pdf', 'Open');
-      expect(find.text('Fetching “brief.pdf”…'), findsOneWidget);
-      await tester.tap(find.text('CANCEL'));
-      await _settle(tester);
+        await _menuTap(tester, 'brief.pdf', 'Open');
+        expect(find.text('Fetching “brief.pdf”…'), findsOneWidget);
+        await close(tester);
+        await _settle(tester);
 
-      final requestId =
-          jsonDecode(engine.callsTo('localCopy').single.payload)['request_id']
-              as String;
-      expect(engine.callsTo('localCopyCancel').single.payload, requestId);
-      expect(find.text('Fetching “brief.pdf”…'), findsNothing);
-      expect(opener.opened, isEmpty);
-    });
+        final requestId =
+            jsonDecode(engine.callsTo('localCopy').single.payload)['request_id']
+                as String;
+        expect(engine.callsTo('localCopyCancel').single.payload, requestId);
+        expect(find.text('Fetching “brief.pdf”…'), findsNothing);
+        expect(find.byType(PhoneFolderScreen), findsOneWidget);
+        expect(opener.opened, isEmpty);
+      });
+    }
   });
 
   group('preview', () {

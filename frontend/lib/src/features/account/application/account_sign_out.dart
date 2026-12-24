@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/vault/vault_providers.dart';
+import '../../app_lock/application/app_lock_controller.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../files/application/files_providers.dart';
 import '../../files/data/locations_service.dart';
@@ -22,6 +23,17 @@ Future<void> forgetFilesOfAccount(LocationsService files) async {
     await files.forgetAll();
   } on Object catch (error) {
     debugPrint('[AccountSignOut] files not forgotten: ${error.runtimeType}');
+  }
+}
+
+/// Turns the app lock off once no key is left on this device. The vault's
+/// recovery key was never shown to a person with an account, so nobody could
+/// get past a forgotten PIN any more. Nobody waits for it: a key store can hang.
+Future<void> turnOffLockOfAccount(AppLockController lock) async {
+  try {
+    await lock.turnOff();
+  } on Object catch (error) {
+    debugPrint('[AccountSignOut] app lock stays on: ${error.runtimeType}');
   }
 }
 
@@ -51,6 +63,9 @@ class AccountSignOut extends _$AccountSignOut {
       ref.invalidate(engineAccountStatusProvider);
       ref.invalidate(syncServerUrlProvider);
       unawaited(forgetFilesOfAccount(ref.read(locationsServiceProvider)));
+      unawaited(
+        turnOffLockOfAccount(ref.read(appLockControllerProvider.notifier)),
+      );
     } finally {
       state = false;
     }

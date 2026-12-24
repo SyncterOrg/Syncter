@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -523,8 +524,40 @@ type RewriteResult struct {
 	FileSize      uint64
 }
 
+// versionPath is p as a version stores it: a slash first and none last, and
+// /C/Users for a Windows C:\Users.
+func versionPath(p string) string {
+	if len(p) >= 2 && p[1] == ':' && (len(p) == 2 || p[2] == '\\' || p[2] == '/') {
+		p = strings.ToUpper(p[:1]) + "/" + strings.ReplaceAll(p[2:], `\`, "/")
+	}
+	return path.Clean("/" + p)
+}
+
+// inVersion reports whether the tree root holds p, a versionPath.
+func inVersion(ctx context.Context, repo *client_adapter.Repository, root client_adapter.ID, p string) (bool, error) {
+	for _, name := range strings.Split(p[1:], "/") {
+		if root.IsNull() {
+			return false, nil
+		}
+		tree, err := client_adapter.LoadTree(ctx, repo, root)
+		if err != nil {
+			return false, err
+		}
+		at := slices.IndexFunc(tree.Nodes, func(node *client_adapter.Node) bool { return node.Name == name })
+		if at < 0 {
+			return false, nil
+		}
+		root = client_adapter.ID{}
+		if sub := tree.Nodes[at].Subtree; sub != nil {
+			root = *sub
+		}
+	}
+	return true, nil
+}
+
 // Rewrite creates a copy of a snapshot without excludePaths. The original
-// is kept. It takes a non-exclusive lock (it only adds data).
+// is kept. It takes a non-exclusive lock (it only adds data). A path that the
+// snapshot does not have fails it with PATH_NOT_FOUND and saves nothing.
 func Rewrite(ctx context.Context, repo *client_adapter.Repository, snapshotID string, excludePaths []string, load SnapshotLoader) (RewriteResult, error) {
 	if strings.TrimSpace(snapshotID) == "" {
 		return RewriteResult{}, codef("INVALID_INPUT", "snapshot_id is required")
@@ -554,13 +587,30 @@ func Rewrite(ctx context.Context, repo *client_adapter.Repository, snapshotID st
 	if err != nil {
 		return RewriteResult{}, codef("LOAD_ERROR", "load snapshot: %w", err)
 	}
-	newID, size, err := client_adapter.RewriteSnapshot(ctx, repo, sn, excludePaths)
+	var paths, missing []string
+	for _, p := range excludePaths {
+		full := versionPath(p)
+		found := false
+		if sn.Tree != nil {
+			if found, err = inVersion(ctx, repo, *sn.Tree, full); err != nil {
+				return RewriteResult{}, codef("LOAD_ERROR", "load snapshot: %w", err)
+			}
+		}
+		if !found {
+			missing = append(missing, p)
+		}
+		paths = append(paths, full)
+	}
+	if len(missing) > 0 {
+		return RewriteResult{}, codef("PATH_NOT_FOUND", "Not in this version: %s", strings.Join(missing, ", "))
+	}
+	newID, size, err := client_adapter.RewriteSnapshot(ctx, repo, sn, paths)
 	if err != nil {
 		return RewriteResult{}, codef("REWRITE_ERROR", "rewrite failed: %w", err)
 	}
 	return RewriteResult{
 		NewSnapshotID: newID.String(),
-		ExcludedPaths: excludePaths,
+		ExcludedPaths: paths,
 		FileCount:     size.FileCount,
 		FileSize:      size.FileSize,
 	}, nil

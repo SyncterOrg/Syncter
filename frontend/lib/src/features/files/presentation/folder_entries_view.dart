@@ -649,6 +649,7 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
   /// Keeping an entry that is kept already changes nothing.
   Future<void> _keepOnDevice(List<FileEntry> entries) async {
     final pins = ref.read(pinsServiceProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
     final stop = entries.length == 1 && entries.first.pinned;
     await runForEach(
       context,
@@ -657,7 +658,7 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
       done: 'kept on this device',
       work: (entry) async {
         if (stop) {
-          final pin = (await ref.read(keptPinsProvider.future))
+          final pin = (await container.read(keptPinsProvider.future))
               .forLocation(entry.id);
           if (pin != null) await pins.unpin(pin.id);
         } else if (!entry.pinned) {

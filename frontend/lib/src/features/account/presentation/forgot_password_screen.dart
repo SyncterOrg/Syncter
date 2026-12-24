@@ -228,6 +228,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   Future<void> _signIn() async {
     // The engine signs in only into an open vault, so a first run makes it.
     await ref.read(vaultGateControllerProvider.notifier).ensureVault();
+    if (!mounted) return;
     final account = _account;
     final step = await account.signIn(
       email: _email.text.trim(),

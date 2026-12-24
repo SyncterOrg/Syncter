@@ -410,7 +410,8 @@ func VaultStatus(inputJSON string) string {
 		"recoveryKeyUnconfirmed": nil,
 		"pendingRemovals":        nil,
 	}
-	if _, err := os.Stat(path); err == nil {
+	// A vault that cannot be read still exists: the app would make a new one.
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		out["exists"] = true
 	}
 	if key, err := devicekey.Read(filepath.Dir(path)); err == nil {
