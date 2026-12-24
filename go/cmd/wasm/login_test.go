@@ -87,6 +87,53 @@ func TestCallRenewsAnExpiringCloudLogin(t *testing.T) {
 	}
 }
 
+// A login that was withdrawn at its storage must not slow down every call.
+func TestCallsDoNotWaitForALoginThatCannotRenew(t *testing.T) {
+	const remote = "withdrawn"
+	token := locations.ConnectionToken(remote)
+	oldKeys, oldRefresh := browserKeys, refreshCloudToken
+	t.Cleanup(func() { browserKeys, refreshCloudToken = oldKeys, oldRefresh })
+	browserKeys = keystore.NewMemory()
+	renewals := 0
+	refreshCloudToken = func(context.Context, *http.Client, string, map[string]string) (map[string]string, error) {
+		renewals++
+		return nil, errors.New("invalid_grant")
+	}
+	login := map[string]string{
+		"type": "drive", keystore.LoginRemoteName: remote,
+		"token": fmt.Sprintf(`{"access_token":"old","refresh_token":"r","expiry":%q}`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)),
+	}
+	if err := browserKeys.PutLogin(token, login); err != nil {
+		t.Fatal(err)
+	}
+	calls := func() {
+		for range 3 {
+			invoke("listSnapshots", "")
+		}
+	}
+	register := func() {
+		t.Helper()
+		if err := writeWebLoginRemote(remote, token, login); err != nil {
+			t.Fatal(err)
+		}
+	}
+	register()
+	calls()
+	if renewals != 1 {
+		t.Errorf("three calls asked %d times, want once", renewals)
+	}
+	webLoginRemotes[remote].renewAfter = time.Now().Add(-time.Second)
+	calls()
+	if renewals != 2 {
+		t.Errorf("a minute later: %d renewals, want 2", renewals)
+	}
+	register() // a new sign-in counts at once
+	calls()
+	if renewals != 3 {
+		t.Errorf("after a new sign-in: %d renewals, want 3", renewals)
+	}
+}
+
 // rclone keeps the context it connected with to renew a login later.
 func TestConnectionOutlivesTheConnectLimit(t *testing.T) {
 	var kept context.Context

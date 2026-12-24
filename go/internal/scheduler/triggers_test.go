@@ -720,6 +720,72 @@ func TestFirstWatchOfABackupRunsItOnce(t *testing.T) {
 	}
 }
 
+// A backup that was given up runs again without a new file change: the edits of
+// an evening without a network must not wait for the next edit.
+func TestFailedBackupOnFileChangeIsTriedAgain(t *testing.T) {
+	const offline = "dial tcp: lookup s3: no such host"
+	for _, c := range []struct {
+		name, status, message string
+		age                   time.Duration
+		missing               bool
+		want                  int
+	}{
+		{name: "just given up", status: "dead", message: offline, age: 59 * time.Minute},
+		{name: "given up an hour ago", status: "dead", message: offline, age: 61 * time.Minute, want: 1},
+		{name: "unreadable folder, an hour", status: "dead", message: "stopped (SOURCE_UNREADABLE)", age: 61 * time.Minute},
+		{name: "unreadable folder, a day", status: "dead", message: "stopped (SOURCE_UNREADABLE)", age: 25 * time.Hour, want: 1},
+		{name: "folder on an unplugged drive", status: "dead", message: offline, age: 25 * time.Hour, missing: true},
+		{name: "cancelled", status: "cancelled", age: 25 * time.Hour},
+		{name: "done", status: "done", age: 25 * time.Hour},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "syncter.sqlite")
+			if err := store.Create(path, ""); err != nil {
+				t.Fatal(err)
+			}
+			st, err := store.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = st.Close() }()
+			addTriggerRepo(t, st, "repo-1")
+			source := t.TempDir()
+			raw, _ := json.Marshal(map[string]any{"trigger": "onFileChange", "syncSources": []string{source}})
+			setTriggerPolicy(t, st, "repo-1", string(raw))
+			backups := 0
+			trig, _, _ := newTestTriggers(t, st, &Queue{
+				Store: st,
+				Backup: func(context.Context, store.Repository, []string) (BackupResult, error) {
+					backups++
+					return BackupResult{SnapshotID: "snap"}, nil
+				},
+			})
+			round := func() {
+				if err := trig.Reconcile(); err != nil && !c.missing {
+					t.Fatal(err)
+				}
+				drainAll(trig)
+			}
+			round() // the first look at a folder backs it up once
+			if _, err := openRaw(t, path).Exec(`UPDATE sync_jobs SET status = ?, error_message = ?, finished_at = ?`,
+				c.status, c.message, time.Now().Add(-c.age).UnixMilli()); err != nil {
+				t.Fatal(err)
+			}
+			if c.missing {
+				if err := os.Remove(source); err != nil {
+					t.Fatal(err)
+				}
+			}
+			backups = 0
+			round()
+			round()
+			if backups != c.want {
+				t.Errorf("%d backups, want %d", backups, c.want)
+			}
+		})
+	}
+}
+
 // A chosen file, or a folder beyond what the system can watch, is still backed
 // up: once now and then once an hour. A folder that is not there waits.
 func TestUnwatchableFolderIsBackedUpEveryHour(t *testing.T) {

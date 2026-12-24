@@ -19,10 +19,11 @@ import (
 
 // webLoginRemote is a remote registered from a login in the browser's key
 // store. token is the login's key there; lastToken is the token last written
-// back to it.
+// back to it. A login that could not be renewed is left alone until renewAfter.
 type webLoginRemote struct {
-	token     string
-	lastToken string
+	token      string
+	lastToken  string
+	renewAfter time.Time
 }
 
 // webLoginRemotes holds the remotes this browser registered from a login. Their
@@ -148,7 +149,9 @@ func renewWebLogins() {
 	webLoginRemotesMu.Lock()
 	tokens := make(map[string]string, len(webLoginRemotes))
 	for name, r := range webLoginRemotes {
-		tokens[name] = r.token
+		if time.Now().After(r.renewAfter) {
+			tokens[name] = r.token
+		}
 	}
 	webLoginRemotesMu.Unlock()
 	for name, token := range tokens {
@@ -161,13 +164,15 @@ func renewWebLogins() {
 			continue
 		}
 		fresh := refreshWebLogin(token, cfg)["token"]
-		if fresh == "" || fresh == live {
-			continue
-		}
 		webLoginRemotesMu.Lock()
 		if cur, ok := webLoginRemotes[name]; ok && cur.token == token {
-			fsconfig.FileSetValue(name, "token", fresh)
-			cur.lastToken = fresh
+			if fresh == "" || fresh == live {
+				// Every call would wait for this refusal again.
+				cur.renewAfter = time.Now().Add(webLoginRenewEvery)
+			} else {
+				fsconfig.FileSetValue(name, "token", fresh)
+				cur.lastToken = fresh
+			}
 		}
 		webLoginRemotesMu.Unlock()
 	}

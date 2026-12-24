@@ -238,7 +238,52 @@ func (t *Triggers) Reconcile() error {
 			t.retry(key, []watch.Change{{Path: spec.root, IsDir: true}})
 		}
 	}
+	t.retryFailed(wanted)
 	return firstErr
+}
+
+// failedInterval is how long a backup that was given up waits for its next try,
+// and failedSourceInterval the same when a chosen folder cannot be read or has
+// no files.
+const (
+	failedInterval       = time.Hour
+	failedSourceInterval = 24 * time.Hour
+)
+
+// retryFailed queues the backups again whose last job was given up. A schedule
+// has a next time; a folder may never change again, and the changes of the
+// failed run would stay without a backup. A job that the person cancelled stays
+// cancelled, and a backup with a missing folder waits until the folder is back.
+func (t *Triggers) retryFailed(wanted map[string]triggerSpec) {
+	present := map[string]bool{}
+	for key, spec := range wanted {
+		if rest, ok := strings.CutPrefix(key, "backup:"); ok {
+			id, _, _ := strings.Cut(rest, ":")
+			_, err := os.Stat(spec.root)
+			seen, known := present[id]
+			present[id] = err == nil && (seen || !known)
+		}
+	}
+	for id, ok := range present {
+		if !ok {
+			continue
+		}
+		last, found, err := t.st.LastSyncJob(id)
+		if err != nil {
+			t.log("on-file-change backup for %s: %v", id, err)
+			continue
+		}
+		if !found || last.Status != "dead" {
+			continue
+		}
+		wait := failedInterval
+		if permanentSourceFailure(errors.New(last.ErrorMessage)) {
+			wait = failedSourceInterval
+		}
+		if time.Since(time.UnixMilli(last.FinishedAt)).Abs() >= wait {
+			t.retry(retryKey(id), nil)
+		}
+	}
 }
 
 // coverUnwatched queues a backup once per unwatchedInterval for a folder that
