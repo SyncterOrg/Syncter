@@ -193,7 +193,11 @@ void main() {
     }
     expect(find.text('SAVE'), findsOneWidget);
     await tester.tap(find.text('SAVE'));
-    for (var i = 0; i < 60 && ffi.callsFor('SyncterSchedulerWake').isEmpty; i++) {
+    for (
+      var i = 0;
+      i < 60 && ffi.callsFor('SyncterSchedulerWake').isEmpty;
+      i++
+    ) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 25)),
       );

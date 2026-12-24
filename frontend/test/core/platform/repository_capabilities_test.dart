@@ -18,34 +18,37 @@ void main() {
   );
 
   group('RepositoryCapabilities runtime mapping', () {
-    test('the web app of a server chooses files and folders in the browser', () {
-      final runtime = AppRuntime.profileForVariant(
-        AppVariant.webEmbedded,
-        supportsBrowserRestoreDirectoriesFeature: true,
-      );
+    test(
+      'the web app of a server chooses files and folders in the browser',
+      () {
+        final runtime = AppRuntime.profileForVariant(
+          AppVariant.webEmbedded,
+          supportsBrowserRestoreDirectoriesFeature: true,
+        );
 
-      expect(
-        RepositoryCapabilities.backupUiForProfile(
-          remoteRepository,
-          runtime,
-        ).usesBrowserUploadMode,
-        isTrue,
-      );
-      expect(
-        RepositoryCapabilities.restoreUiForProfile(
-          remoteRepository,
-          runtime,
-        ).supportsDirectBrowserRestore,
-        isTrue,
-      );
-      expect(
-        RepositoryCapabilities.describeForProfile(
-          localRepository,
-          runtime,
-        ).reason,
-        'This backup opens only in the desktop app or the CLI.',
-      );
-    });
+        expect(
+          RepositoryCapabilities.backupUiForProfile(
+            remoteRepository,
+            runtime,
+          ).usesBrowserUploadMode,
+          isTrue,
+        );
+        expect(
+          RepositoryCapabilities.restoreUiForProfile(
+            remoteRepository,
+            runtime,
+          ).supportsDirectBrowserRestore,
+          isTrue,
+        );
+        expect(
+          RepositoryCapabilities.describeForProfile(
+            localRepository,
+            runtime,
+          ).reason,
+          'This backup opens only in the desktop app or the CLI.',
+        );
+      },
+    );
 
     test('standalone web without directory restore keeps local repos unavailable and remote restore download-only', () {
       final runtime = AppRuntime.profileForVariant(

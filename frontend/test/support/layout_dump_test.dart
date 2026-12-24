@@ -63,7 +63,8 @@ void main() {
     final path = '${dir.path}/layout.json';
     await dumpLayout(tester, path);
 
-    final doc = jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+    final doc =
+        jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
     final texts = (doc['texts'] as List).cast<Map<String, dynamic>>();
     final shapes = (doc['shapes'] as List).cast<Map<String, dynamic>>();
 

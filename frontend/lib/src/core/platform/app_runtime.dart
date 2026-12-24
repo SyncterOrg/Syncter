@@ -30,7 +30,6 @@ class AppRuntimeProfile {
     required this.supportsNativeZipExport,
     required this.variantLabel,
   });
-
 }
 
 final class AppRuntime {

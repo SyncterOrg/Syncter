@@ -257,10 +257,7 @@ void main() {
           find.descendant(of: detail, matching: find.byType(QuietBackRow)),
         );
         await _waitFor(tester, detail, gone: true);
-        await _tap(
-          tester,
-          find.text('CHOOSE WHAT TO BACK UP'),
-        );
+        await _tap(tester, find.text('CHOOSE WHAT TO BACK UP'));
       }
       await _tap(tester, find.text('ADD A FOLDER'));
       await _waitFor(tester, find.textContaining(runId));

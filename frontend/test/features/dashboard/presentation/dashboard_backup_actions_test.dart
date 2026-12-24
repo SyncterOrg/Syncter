@@ -305,9 +305,7 @@ void main() {
     );
   });
 
-  testWidgets('Recover and Back up buttons are 150 px wide', (
-    tester,
-  ) async {
+  testWidgets('Recover and Back up buttons are 150 px wide', (tester) async {
     await pump(
       tester,
       queue: _FakeQueue(const BackupQueueState()),

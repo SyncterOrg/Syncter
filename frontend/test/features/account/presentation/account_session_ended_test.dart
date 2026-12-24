@@ -46,11 +46,7 @@ class _Engine {
     if (export == 'VaultStatus') {
       return {
         'success': true,
-        'data': {
-          'exists': true,
-          'open': true,
-          'deviceKeyPresent': true,
-        },
+        'data': {'exists': true, 'open': true, 'deviceKeyPresent': true},
       };
     }
     if (failing.contains(export)) {

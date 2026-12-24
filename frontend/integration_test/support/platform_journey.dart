@@ -243,14 +243,10 @@ Future<void> _withDiagnostics(
 
 Future<void> _launch(WidgetTester tester) async {
   await tester.pumpWidget(const ProviderScope(child: MyApp()));
-  await _waitForAny(
-    tester,
-    [
-      find.byType(ThreeTabShell),
-      find.text('Set up your first backup'),
-    ],
-    timeout: const Duration(seconds: 30),
-  );
+  await _waitForAny(tester, [
+    find.byType(ThreeTabShell),
+    find.text('Set up your first backup'),
+  ], timeout: const Duration(seconds: 30));
 }
 
 Finder _tab(String label) => find.byWidgetPredicate(
@@ -290,11 +286,10 @@ Future<void> _authenticateWithRealServer(WidgetTester tester) async {
   // creating a duplicate account on every local invocation.
   await _createLocalBackupAndSkipPlan(tester);
   await _tap(tester, _tab('Settings'));
-  await _waitForAny(
-    tester,
-    [find.byKey(AppTestKeys.account), find.text('Sign out')],
-    timeout: const Duration(seconds: 30),
-  );
+  await _waitForAny(tester, [
+    find.byKey(AppTestKeys.account),
+    find.text('Sign out'),
+  ], timeout: const Duration(seconds: 30));
   if (find.byKey(AppTestKeys.account).evaluate().isEmpty) return;
   await _tap(tester, find.byKey(AppTestKeys.account));
   await _waitFor(tester, find.byKey(AppTestKeys.loginSubmit));

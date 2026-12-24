@@ -365,10 +365,8 @@ String alertDetail(AccountAlert alert) {
     'keys_handed_over' =>
       'A ${_device(alert)} received your keys. If this wasn\'t you, tap "This wasn\'t me".',
     'failed_sign_ins' => "Check your account if this wasn't you.",
-    'earlier_devices_signed_out' =>
-      "Your email address was confirmed for the first time, so devices that signed in before were signed out. Their backups stay on them. Sign in there again to use your account. If this wasn't you, reset your password.",
-    'company_sign_in_changed' =>
-      "The sign-in of your workspace was set up, changed or turned off. If this wasn't you, sign out devices you don't know, change your password and check the company sign-in settings.",
+    'earlier_devices_signed_out' => "Your email address was confirmed for the first time, so devices that signed in before were signed out. Their backups stay on them. Sign in there again to use your account. If this wasn't you, reset your password.",
+    'company_sign_in_changed' => "The sign-in of your workspace was set up, changed or turned off. If this wasn't you, sign out devices you don't know, change your password and check the company sign-in settings.",
     _ => alertSummary(alert),
   };
 }

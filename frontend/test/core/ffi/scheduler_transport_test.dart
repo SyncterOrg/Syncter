@@ -72,62 +72,62 @@ void main() {
   });
 
   test('wake sends an empty object and maps its result', () {
-    ffi.on(
-      'SyncterSchedulerWake',
-      (_) => schedulerOk({'woken': true}),
-    );
+    ffi.on('SyncterSchedulerWake', (_) => schedulerOk({'woken': true}));
     final result = transport.wake();
     expect(result.woken, isTrue);
     expect(ffi.calls.single.export, 'SyncterSchedulerWake');
     expect(decodeSchedulerInput(ffi.calls.single.input), isEmpty);
   });
 
-  test('runOnce sends conditions, permission_blocked, deadline and paths', () async {
-    ffi.on(
-      'SyncterSchedulerRunOnce',
-      (_) => schedulerOk({
-        'status': 'interrupted',
-        'reason': 'deadline',
-        'ran': 1,
-      }),
-    );
-    const paths = SchedulerPaths(
-      dataDir: '/data',
-      databasePath: '/data/syncter.sqlite',
-      vaultPath: '/data/vault.json',
-      cacheDir: '/cache/restic',
-      tempDir: '/tmp/restic',
-    );
-    final result = await transport.runOnce(
-      trigger: 'worker',
-      conditions: const SchedulerConditionValues(
-        batteryPercent: 42,
-        charging: false,
-        network: 'cellular',
-        permissionBlocked: true,
-      ),
-      deadlineMs: 540000,
-      paths: paths,
-    );
-    expect(result.status, 'interrupted');
-    expect(result.reason, 'deadline');
-    expect(result.ran, 1);
-    expect(decodeSchedulerInput(ffi.calls.single.input), {
-      'trigger': 'worker',
-      'conditions': {
-        'battery_percent': 42,
-        'charging': false,
-        'network': 'cellular',
-        'permission_blocked': true,
-      },
-      'deadline_ms': 540000,
-      'data_dir': '/data',
-      'database_path': '/data/syncter.sqlite',
-      'vault_path': '/data/vault.json',
-      'cache_dir': '/cache/restic',
-      'temp_dir': '/tmp/restic',
-    });
-  });
+  test(
+    'runOnce sends conditions, permission_blocked, deadline and paths',
+    () async {
+      ffi.on(
+        'SyncterSchedulerRunOnce',
+        (_) => schedulerOk({
+          'status': 'interrupted',
+          'reason': 'deadline',
+          'ran': 1,
+        }),
+      );
+      const paths = SchedulerPaths(
+        dataDir: '/data',
+        databasePath: '/data/syncter.sqlite',
+        vaultPath: '/data/vault.json',
+        cacheDir: '/cache/restic',
+        tempDir: '/tmp/restic',
+      );
+      final result = await transport.runOnce(
+        trigger: 'worker',
+        conditions: const SchedulerConditionValues(
+          batteryPercent: 42,
+          charging: false,
+          network: 'cellular',
+          permissionBlocked: true,
+        ),
+        deadlineMs: 540000,
+        paths: paths,
+      );
+      expect(result.status, 'interrupted');
+      expect(result.reason, 'deadline');
+      expect(result.ran, 1);
+      expect(decodeSchedulerInput(ffi.calls.single.input), {
+        'trigger': 'worker',
+        'conditions': {
+          'battery_percent': 42,
+          'charging': false,
+          'network': 'cellular',
+          'permission_blocked': true,
+        },
+        'deadline_ms': 540000,
+        'data_dir': '/data',
+        'database_path': '/data/syncter.sqlite',
+        'vault_path': '/data/vault.json',
+        'cache_dir': '/cache/restic',
+        'temp_dir': '/tmp/restic',
+      });
+    },
+  );
 
   test('runOnce without conditions or paths omits optional fields', () async {
     ffi.on(
@@ -248,14 +248,11 @@ void main() {
   });
 
   test('pause maps single and all results', () {
-    ffi.on(
-      'SyncterSchedulerPause',
-      (input) {
-        final json = decodeSchedulerInput(input)!;
-        if (json['all'] == true) return schedulerOk({'paused': 3});
-        return schedulerOk({'paused': true, 'jobId': json['jobId']});
-      },
-    );
+    ffi.on('SyncterSchedulerPause', (input) {
+      final json = decodeSchedulerInput(input)!;
+      if (json['all'] == true) return schedulerOk({'paused': 3});
+      return schedulerOk({'paused': true, 'jobId': json['jobId']});
+    });
     final single = transport.pause(jobId: 'job-1');
     expect(single.paused, isTrue);
     expect(single.jobId, 'job-1');
@@ -295,10 +292,7 @@ void main() {
       'SyncterSchedulerSetConditions',
       (_) => schedulerOk({'updated': true}),
     );
-    ffi.on(
-      'SyncterCancelBackupJob',
-      (_) => schedulerOk({'cancelled': true}),
-    );
+    ffi.on('SyncterCancelBackupJob', (_) => schedulerOk({'cancelled': true}));
 
     final resumed = transport.resume('job-1');
     expect(resumed.resumed, isTrue);
@@ -322,7 +316,9 @@ void main() {
     );
     expect(conditions.updated, isTrue);
     expect(
-      decodeSchedulerInput(ffi.callsFor('SyncterSchedulerSetConditions').single.input),
+      decodeSchedulerInput(
+        ffi.callsFor('SyncterSchedulerSetConditions').single.input,
+      ),
       {
         'battery_percent': 80,
         'charging': true,
@@ -434,7 +430,10 @@ void main() {
     ];
     for (final code in codes) {
       ffi.handlers.clear();
-      ffi.on('SyncterSchedulerResume', (_) => schedulerError(code, message: 'm'));
+      ffi.on(
+        'SyncterSchedulerResume',
+        (_) => schedulerError(code, message: 'm'),
+      );
       expect(
         () => transport.resume('job'),
         throwsA(

@@ -209,7 +209,10 @@ void main() {
     // The amber empty-side card carries the "skipped" art, so
     // its subject joined the 17 the Screen tone shipped with.
     expect(ToneIllustrationSubject.values, hasLength(18));
-    expect(ToneIllustrationSubject.values, contains(ToneIllustrationSubject.skipped));
+    expect(
+      ToneIllustrationSubject.values,
+      contains(ToneIllustrationSubject.skipped),
+    );
   });
 
   testWidgets('ToneButton fires, blocks disabled and shows loading', (

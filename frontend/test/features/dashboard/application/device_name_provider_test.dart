@@ -18,10 +18,7 @@ void main() {
             lookup: () async => 'DESKTOP-AB12CD',
             expected: 'DESKTOP-AB12CD',
           ),
-          'Android': (
-            lookup: () async => 'Pixel 9',
-            expected: 'Pixel 9',
-          ),
+          'Android': (lookup: () async => 'Pixel 9', expected: 'Pixel 9'),
           'iOS': (
             lookup: () async => "Alex's iPhone",
             expected: "Alex's iPhone",
@@ -52,15 +49,13 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           deviceNameLookupProvider.overrideWith(
-            (ref) => () async => '  DESKTOP-AB12CD  ',
+            (ref) =>
+                () async => '  DESKTOP-AB12CD  ',
           ),
         ],
       );
       addTearDown(container.dispose);
-      expect(
-        await container.read(deviceNameProvider.future),
-        'DESKTOP-AB12CD',
-      );
+      expect(await container.read(deviceNameProvider.future), 'DESKTOP-AB12CD');
     });
 
     test('loads the name once and keeps it', () async {

@@ -41,9 +41,8 @@ void main() {
             statsLoaded: true,
           ),
         ),
-        activityFeedProvider(_repository).overrideWith(
-          (ref) async => const <ActivityFeedItem>[],
-        ),
+        activityFeedProvider(_repository)
+            .overrideWith((ref) async => const <ActivityFeedItem>[]),
       ],
     );
     addTearDown(container.dispose);

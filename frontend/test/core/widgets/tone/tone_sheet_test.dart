@@ -96,9 +96,7 @@ void main() {
     expect(find.byKey(toneSidePanelKey), findsNothing);
   });
 
-  testWidgets('phone sheets draw a title-row Close that pops', (
-    tester,
-  ) async {
+  testWidgets('phone sheets draw a title-row Close that pops', (tester) async {
     await _pumpHost(
       tester,
       const Size(390, 844),

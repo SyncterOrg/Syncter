@@ -277,7 +277,10 @@ void main() {
       detail: 'Documents',
       runComplete: true,
       ignoreProblems: const [
-        IgnoreProblem(file: '/data/.stignore', kind: IgnoreProblemKind.unreadable),
+        IgnoreProblem(
+          file: '/data/.stignore',
+          kind: IgnoreProblemKind.unreadable,
+        ),
       ],
       ignoreProblemsCount: 250,
     );

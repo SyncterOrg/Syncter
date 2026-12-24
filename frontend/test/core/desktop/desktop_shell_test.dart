@@ -698,10 +698,7 @@ void main() {
       onAction(TrayActionKind.openSettings, null);
       await pumpEventQueue();
 
-      expect(h.host.schedulerCalls, [
-        'cancel:job-7',
-        'pause:job-8',
-      ]);
+      expect(h.host.schedulerCalls, ['cancel:job-7', 'pause:job-8']);
       expect(h.host.navigations, [TrayActionKind.openSettings]);
       expect(h.window.visible, isTrue);
     });

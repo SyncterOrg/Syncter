@@ -23,9 +23,8 @@ const _baseRepository = RepositoryConfig(
   path: '/Users/alex/Backups',
 );
 
-RepositoryConfig _repo({ExcludeRules? rules}) => _baseRepository.copyWith(
-  excludeRules: rules ?? const ExcludeRules.empty(),
-);
+RepositoryConfig _repo({ExcludeRules? rules}) =>
+    _baseRepository.copyWith(excludeRules: rules ?? const ExcludeRules.empty());
 
 final _snapshots = [
   SnapshotSummary(
@@ -53,9 +52,8 @@ Future<void> _pumpDetail(
   final container = ProviderContainer(
     overrides: [
       appDatabaseProvider.overrideWithValue(database),
-      repositorySnapshotsProvider(
-        repository,
-      ).overrideWith((ref) async => _snapshots),
+      repositorySnapshotsProvider(repository)
+          .overrideWith((ref) async => _snapshots),
       repositoryStatsProvider(repository).overrideWith(
         (ref) async => const DashboardStats(
           totalSnapshots: 1,
@@ -65,9 +63,8 @@ Future<void> _pumpDetail(
           statsLoaded: true,
         ),
       ),
-      latestBackupRunProvider(
-        repository.id,
-      ).overrideWith((ref) async => latestRun),
+      latestBackupRunProvider(repository.id)
+          .overrideWith((ref) async => latestRun),
     ],
   );
   addTearDown(container.dispose);
@@ -83,9 +80,8 @@ Future<void> _pumpDetail(
           brightness: Brightness.dark,
         ),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
         home: RepositoryDetailScreen(repository: repository),

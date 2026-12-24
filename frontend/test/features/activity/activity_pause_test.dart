@@ -111,37 +111,38 @@ BackupQueueJob _backupJob({
 void main() {
   setUpAll(loadToneTestFonts);
 
-  testWidgets('job pill shows Paused for a paused job instead of a percentage', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: _theme(),
-        home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              width: 342,
-              child: ActivityPill(
-                jobs: [
-                  _job(
-                    'restore',
-                    title: 'Restoring Photos',
-                    paused: true,
-                    fraction: 0.42,
-                  ),
-                ],
-                onTap: () {},
+  testWidgets(
+    'job pill shows Paused for a paused job instead of a percentage',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 342,
+                child: ActivityPill(
+                  jobs: [
+                    _job(
+                      'restore',
+                      title: 'Restoring Photos',
+                      paused: true,
+                      fraction: 0.42,
+                    ),
+                  ],
+                  onTap: () {},
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text(' · Paused'), findsOneWidget);
-    expect(find.text(' · 42%'), findsNothing);
-    expect(find.text('Restoring Photos'), findsOneWidget);
-  });
+      expect(find.text(' · Paused'), findsOneWidget);
+      expect(find.text(' · 42%'), findsNothing);
+      expect(find.text('Restoring Photos'), findsOneWidget);
+    },
+  );
 
   testWidgets('job list shows Paused with Resume and Cancel; actions are busy '
       'and ignore a second tap', (tester) async {
@@ -302,70 +303,67 @@ void main() {
     },
   );
 
-  testWidgets(
-    'shows a running restore with Pause and Cancel; Pause is busy',
-    (tester) async {
-      final pauseCompleter = Completer<void>();
-      var pauseCalls = 0;
-      var cancelCalls = 0;
-      final container = ProviderContainer(
-        overrides: [
-          activityFeedProvider(_repo).overrideWith((ref) async => []),
-        ],
-      );
-      addTearDown(container.dispose);
-      container
-          .read(activityJobsProvider.notifier)
-          .register(
-            _job(
-              'restore',
-              title: 'Restoring Photos',
-              fraction: 0.42,
-              onPause: () {
-                pauseCalls++;
-                return pauseCompleter.future;
-              },
-              onCancel: () async => cancelCalls++,
-            ),
-          );
-
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: _theme(),
-            home: const ActivityScreen(repository: _repo),
+  testWidgets('shows a running restore with Pause and Cancel; Pause is busy', (
+    tester,
+  ) async {
+    final pauseCompleter = Completer<void>();
+    var pauseCalls = 0;
+    var cancelCalls = 0;
+    final container = ProviderContainer(
+      overrides: [activityFeedProvider(_repo).overrideWith((ref) async => [])],
+    );
+    addTearDown(container.dispose);
+    container
+        .read(activityJobsProvider.notifier)
+        .register(
+          _job(
+            'restore',
+            title: 'Restoring Photos',
+            fraction: 0.42,
+            onPause: () {
+              pauseCalls++;
+              return pauseCompleter.future;
+            },
+            onCancel: () async => cancelCalls++,
           ),
+        );
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: _theme(),
+          home: const ActivityScreen(repository: _repo),
         ),
-      );
-      await tester.pump();
+      ),
+    );
+    await tester.pump();
 
-      expect(find.text('RESTORING · 42%'), findsOneWidget);
-      expect(find.text('Restoring Photos'), findsOneWidget);
-      expect(find.text('PAUSE'), findsOneWidget);
-      expect(find.text('CANCEL'), findsOneWidget);
-      expect(tester.getSize(find.byType(ToneGlowCard)), const Size(342, 278));
+    expect(find.text('RESTORING · 42%'), findsOneWidget);
+    expect(find.text('Restoring Photos'), findsOneWidget);
+    expect(find.text('PAUSE'), findsOneWidget);
+    expect(find.text('CANCEL'), findsOneWidget);
+    expect(tester.getSize(find.byType(ToneGlowCard)), const Size(342, 278));
 
-      await tester.tap(find.text('PAUSE'));
-      await tester.pump();
-      expect(pauseCalls, 1);
-      expect(find.byType(ToneLoader), findsOneWidget);
-      await tester.tap(find.text('PAUSE'), warnIfMissed: false);
-      await tester.pump();
-      expect(pauseCalls, 1);
-      pauseCompleter.complete();
-      await tester.pump();
-      await tester.pump();
-      expect(find.byType(ToneLoader), findsNothing);
+    await tester.tap(find.text('PAUSE'));
+    await tester.pump();
+    expect(pauseCalls, 1);
+    expect(find.byType(ToneLoader), findsOneWidget);
+    await tester.tap(find.text('PAUSE'), warnIfMissed: false);
+    await tester.pump();
+    expect(pauseCalls, 1);
+    pauseCompleter.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(ToneLoader), findsNothing);
 
-      await tester.tap(find.text('CANCEL'));
-      await tester.pump();
-      expect(cancelCalls, 1);
-    },
-  );
+    await tester.tap(find.text('CANCEL'));
+    await tester.pump();
+    expect(cancelCalls, 1);
+  });
 
   testWidgets('paused state shows Paused art with Resume and Cancel', (
     tester,
@@ -420,9 +418,7 @@ void main() {
     expect(cancelCalls, 1);
   });
 
-  testWidgets('draws the hero card 400 x 296 in the sidebar', (
-    tester,
-  ) async {
+  testWidgets('draws the hero card 400 x 296 in the sidebar', (tester) async {
     final container = ProviderContainer(
       overrides: [activityFeedProvider(_repo).overrideWith((ref) async => [])],
     );

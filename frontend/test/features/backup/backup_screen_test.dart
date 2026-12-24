@@ -76,7 +76,6 @@ class _Picker extends FilePickerPlatform {
 }
 
 class _Configs implements RepositoryConfigService {
-
   _Configs(this.repository, [this.others = const []]);
 
   final List<RepositoryConfig> others;
@@ -423,12 +422,10 @@ void main() {
             'repo-2': const SyncPolicy(syncSources: ['/Users/me/Work']),
           }),
         ),
-        repositorySnapshotsProvider(
-          _repository,
-        ).overrideWith((ref) => versions('repo-1', 'home')),
-        repositorySnapshotsProvider(
-          other,
-        ).overrideWith((ref) => versions('repo-2', 'office')),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) => versions('repo-1', 'home')),
+        repositorySnapshotsProvider(other)
+            .overrideWith((ref) => versions('repo-2', 'office')),
         backupQueueControllerProvider.overrideWith(() => queue),
       ],
     );

@@ -39,9 +39,7 @@ void main() {
         final label = tester.getRect(find.text('Source'));
         final value = tester.getRect(find.text('~/Pictures/Edits'));
         final secondLabel = tester.getRect(find.text('Delivery'));
-        final secondValue = tester.getRect(
-          find.text('workfiles/photo-edits'),
-        );
+        final secondValue = tester.getRect(find.text('workfiles/photo-edits'));
         expect(label.left - card.left, 16);
         expect(label.width, 134);
         expect(card.right - value.right, 16);

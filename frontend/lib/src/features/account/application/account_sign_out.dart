@@ -82,7 +82,8 @@ class AccountSignOut extends _$AccountSignOut {
               .read(jobResultsProvider.notifier)
               .report(
                 message: 'Signed out on this device only',
-                sub: 'The server could not be reached. Your other devices may '
+                sub:
+                    'The server could not be reached. Your other devices may '
                     'still list this one: sign it out there too.',
                 type: ToneToastType.warning,
               ),

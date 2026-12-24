@@ -42,9 +42,7 @@ class _NoopMetadata implements FolderSyncMetadataSyncService {
 
 class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-      );
+    : super(connections: _UnusedConnections());
 
   final List<({String pairId, bool dryRun, bool resync, String resyncMode})>
   starts = [];

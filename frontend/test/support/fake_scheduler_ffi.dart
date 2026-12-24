@@ -9,11 +9,8 @@ class SchedulerCallRecord {
   final String? input;
 }
 
-String schedulerOk(Map<String, dynamic> data) => jsonEncode({
-  'success': true,
-  'exit_code': 0,
-  'data': data,
-});
+String schedulerOk(Map<String, dynamic> data) =>
+    jsonEncode({'success': true, 'exit_code': 0, 'data': data});
 
 String schedulerError(
   String code, {

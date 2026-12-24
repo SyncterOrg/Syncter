@@ -743,7 +743,9 @@ class _RecoveryCodesViewState extends State<_RecoveryCodesView> {
     try {
       final cleared = await copySecret(widget.codes.join('\n'));
       if (!mounted) return;
-      setState(() => _copied = cleared ? 'Copied for 1 minute' : 'Codes copied');
+      setState(
+        () => _copied = cleared ? 'Copied for 1 minute' : 'Codes copied',
+      );
     } on Object {
       if (!mounted) return;
       showToneToast(

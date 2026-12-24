@@ -28,11 +28,7 @@ import 'package:syncter/src/features/sync/domain/sync_types.dart';
 
 import '../../support/fake_scheduler_ffi.dart';
 
-const _repo = RepositoryConfig(
-  id: 'repo-1',
-  name: 'Home',
-  path: '/r',
-);
+const _repo = RepositoryConfig(id: 'repo-1', name: 'Home', path: '/r');
 
 /// A repository whose backup runs [onBackup]; cancelBackup ends a backup
 /// blocked on [gate] the way the engine does.
@@ -101,7 +97,6 @@ class _Quiet implements LocalNotificationService, ActivityLedgerService {
 }
 
 class _Repositories implements RepositoryConfigService {
-
   @override
   Future<List<RepositoryConfig>> getRepositories() async => const [_repo];
 
@@ -620,31 +615,32 @@ void main() {
     final id = container.read(backupQueueControllerProvider).jobs.last.id;
     final ended = expectLater(
       waiting,
-      throwsA(
-        isA<BackupPausedException>().having((e) => e.jobId, 'jobId', id),
-      ),
+      throwsA(isA<BackupPausedException>().having((e) => e.jobId, 'jobId', id)),
     );
     controller().pause(id);
     await ended;
   });
 
-  test('a local step that fails after the upload does not fail the backup', () async {
-    final failing = ProviderContainer(
-      parent: container,
-      overrides: [
-        repositoryMetadataStoreProvider.overrideWithValue(_FailingStore()),
-        backupQueueControllerProvider.overrideWith(BackupQueueController.new),
-      ],
-    );
-    addTearDown(failing.dispose);
-    repo.onBackup = (_) async => {'success': true, 'snapshot_id': 'snap-1'};
-    final done = await failing
-        .read(backupQueueControllerProvider.notifier)
-        .runAndWait(request, repository: _repo);
-    expect(done.status, BackupQueueJobStatus.succeeded);
-    expect(done.snapshotId, 'snap-1');
-    expect(repo.requests, hasLength(1));
-  });
+  test(
+    'a local step that fails after the upload does not fail the backup',
+    () async {
+      final failing = ProviderContainer(
+        parent: container,
+        overrides: [
+          repositoryMetadataStoreProvider.overrideWithValue(_FailingStore()),
+          backupQueueControllerProvider.overrideWith(BackupQueueController.new),
+        ],
+      );
+      addTearDown(failing.dispose);
+      repo.onBackup = (_) async => {'success': true, 'snapshot_id': 'snap-1'};
+      final done = await failing
+          .read(backupQueueControllerProvider.notifier)
+          .runAndWait(request, repository: _repo);
+      expect(done.status, BackupQueueJobStatus.succeeded);
+      expect(done.snapshotId, 'snap-1');
+      expect(repo.requests, hasLength(1));
+    },
+  );
 
   group('the job row of a paused backup', () {
     Future<String> rowStatus() async =>

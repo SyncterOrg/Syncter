@@ -49,44 +49,47 @@ SyncPair _pair({String id = 'pair-1', String name = 'Documents mirror'}) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('a stopped sync run becomes the sync activity row with its pair id', () async {
-    final database = AppDatabase.test(NativeDatabase.memory());
-    addTearDown(database.close);
-    final pairs = SyncPairService(database);
-    final pair = _pair();
-    await pairs.save(pair);
-    await pairs.saveRun(
-      SyncRun(
-        id: 'run-1',
-        pairId: pair.id,
-        triggerType: 'scheduled',
-        mode: fs.SyncMode.twoWay,
-        status: fs.SyncRunStatus.failed,
-        startedAt: DateTime(2026, 12, 16, 9, 40),
-        finishedAt: DateTime(2026, 12, 16, 9, 41),
-        errorMessage:
-            'SOURCE_UNREADABLE: source folder cannot be read: '
-            '/Users/me/Documents (permission)',
-      ),
-    );
+  test(
+    'a stopped sync run becomes the sync activity row with its pair id',
+    () async {
+      final database = AppDatabase.test(NativeDatabase.memory());
+      addTearDown(database.close);
+      final pairs = SyncPairService(database);
+      final pair = _pair();
+      await pairs.save(pair);
+      await pairs.saveRun(
+        SyncRun(
+          id: 'run-1',
+          pairId: pair.id,
+          triggerType: 'scheduled',
+          mode: fs.SyncMode.twoWay,
+          status: fs.SyncRunStatus.failed,
+          startedAt: DateTime(2026, 12, 16, 9, 40),
+          finishedAt: DateTime(2026, 12, 16, 9, 41),
+          errorMessage:
+              'SOURCE_UNREADABLE: source folder cannot be read: '
+              '/Users/me/Documents (permission)',
+        ),
+      );
 
-    final container = ProviderContainer(
-      overrides: [
-        appDatabaseProvider.overrideWithValue(database),
-        syncPairServiceProvider.overrideWithValue(pairs),
-      ],
-    );
-    addTearDown(container.dispose);
-    final jobs = await container.read(folderSyncRunJobsProvider.future);
-    expect(jobs, hasLength(1));
-    final job = jobs.single;
-    expect(job.pairId, pair.id);
-    expect(job.pairName, 'Documents mirror');
-    expect(job.modeLabel, 'Two-way');
-    expect(job.triggerType, 'scheduled');
-    expect(job.status, SyncJobStatus.failed);
-    expect(job.stopDetail, "Sync stopped · Can't read Documents");
-  });
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          syncPairServiceProvider.overrideWithValue(pairs),
+        ],
+      );
+      addTearDown(container.dispose);
+      final jobs = await container.read(folderSyncRunJobsProvider.future);
+      expect(jobs, hasLength(1));
+      final job = jobs.single;
+      expect(job.pairId, pair.id);
+      expect(job.pairName, 'Documents mirror');
+      expect(job.modeLabel, 'Two-way');
+      expect(job.triggerType, 'scheduled');
+      expect(job.status, SyncJobStatus.failed);
+      expect(job.stopDetail, "Sync stopped · Can't read Documents");
+    },
+  );
 
   testWidgets('stopped row keeps the trigger title and muted status line', (
     tester,
@@ -114,7 +117,9 @@ void main() {
             preset: AppThemeCatalog.presets.first,
             brightness: Brightness.dark,
           ),
-          home: Scaffold(body: SizedBox(width: 342, child: SyncJobRow(job: job))),
+          home: Scaffold(
+            body: SizedBox(width: 342, child: SyncJobRow(job: job)),
+          ),
         ),
       ),
     );
@@ -127,14 +132,9 @@ void main() {
     expect(status.style?.color, tester.element(statusFinder).mono.muted);
     expect(status.style?.fontSize, 12.5);
     expect(status.style?.fontWeight, FontWeight.w400);
-    expect(
-      tester.widget<ToneListRow>(find.byType(ToneListRow)).height,
-      64,
-    );
+    expect(tester.widget<ToneListRow>(find.byType(ToneListRow)).height, 64);
     // The design draws the rose refresh tile and no chevron.
-    final leading = tester.widget<ToneTile>(
-      find.byType(ToneTile).first,
-    );
+    final leading = tester.widget<ToneTile>(find.byType(ToneTile).first);
     expect(leading.role, ToneRole.rose);
     expect(leading.icon, 'refresh-cw');
     expect(find.byType(QuietGlyph), findsWidgets);
@@ -182,7 +182,9 @@ void main() {
             preset: AppThemeCatalog.presets.first,
             brightness: Brightness.dark,
           ),
-          home: Scaffold(body: SizedBox(width: 342, child: SyncJobRow(job: job))),
+          home: Scaffold(
+            body: SizedBox(width: 342, child: SyncJobRow(job: job)),
+          ),
         ),
       ),
     );
@@ -206,7 +208,8 @@ void main() {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
-      saved = await tester.runAsync<SyncPair?>(() => pairs.get(pair.id)) ?? saved;
+      saved =
+          await tester.runAsync<SyncPair?>(() => pairs.get(pair.id)) ?? saved;
       if (saved != null && saved.excludeRules.entries.isNotEmpty) break;
       await tester.pump();
     }

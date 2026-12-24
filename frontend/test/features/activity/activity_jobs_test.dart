@@ -274,7 +274,10 @@ void main() {
     ]);
     expect((await pairs.get('live'))!.status, SyncPairStatus.syncing);
     expect((await pairs.get('killed'))!.status, SyncPairStatus.idle);
-    expect((await pairs.latestRun('killed'))!.status, SyncRunStatus.interrupted);
+    expect(
+      (await pairs.latestRun('killed'))!.status,
+      SyncRunStatus.interrupted,
+    );
     expect((await pairs.get('stuck'))!.status, SyncPairStatus.idle);
   });
 
@@ -408,54 +411,57 @@ void main() {
     },
   );
 
-  testWidgets('a waiting cleanup is a queued amber row in the Activity list and '
-      'its Cancel drops only that cleanup', (tester) async {
-    final maintenance = _FakeMaintenance();
-    final container = ProviderContainer(
-      overrides: [
-        maintenanceRunnerProvider.overrideWithValue(maintenance),
-        // The browser's way. Elsewhere the engine's scheduler answers.
-        waitingCleanupsFromSchedulerProvider.overrideWithValue(false),
-      ],
-    );
-    addTearDown(container.dispose);
-    const repository = RepositoryConfig(
-      id: 'repo-1',
-      name: 'iPhone',
-      path: '/phone',
-    );
-    maintenance.waitingCleanups.value = const [repository];
-    // pumpEventQueue waits on real timers, which a widget test never fires.
-    await tester.pump();
+  testWidgets(
+    'a waiting cleanup is a queued amber row in the Activity list and '
+    'its Cancel drops only that cleanup',
+    (tester) async {
+      final maintenance = _FakeMaintenance();
+      final container = ProviderContainer(
+        overrides: [
+          maintenanceRunnerProvider.overrideWithValue(maintenance),
+          // The browser's way. Elsewhere the engine's scheduler answers.
+          waitingCleanupsFromSchedulerProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      const repository = RepositoryConfig(
+        id: 'repo-1',
+        name: 'iPhone',
+        path: '/phone',
+      );
+      maintenance.waitingCleanups.value = const [repository];
+      // pumpEventQueue waits on real timers, which a widget test never fires.
+      await tester.pump();
 
-    final job = container.read(activityJobsProvider).single;
-    expect(job.title, 'Cleanup · iPhone');
-    expect(job.subtitle, 'Queued · starts after the backup');
-    expect(job.icon, 'brush-cleaning');
-    expect(job.role, ToneRole.amber);
-    expect(job.queued, isTrue);
+      final job = container.read(activityJobsProvider).single;
+      expect(job.title, 'Cleanup · iPhone');
+      expect(job.subtitle, 'Queued · starts after the backup');
+      expect(job.icon, 'brush-cleaning');
+      expect(job.role, ToneRole.amber);
+      expect(job.queued, isTrue);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppThemeBuilder.build(
-          preset: AppThemeCatalog.presets.first,
-          brightness: Brightness.dark,
-        ),
-        home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              width: 358,
-              child: ActivityListPanel(jobs: [job], onOpenActivity: () {}),
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeBuilder.build(
+            preset: AppThemeCatalog.presets.first,
+            brightness: Brightness.dark,
+          ),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 358,
+                child: ActivityListPanel(jobs: [job], onOpenActivity: () {}),
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text('Cleanup · iPhone'), findsOneWidget);
-    expect(find.text('Queued · starts after the backup'), findsOneWidget);
-    await tester.tap(find.byTooltip('Cancel Cleanup · iPhone'));
-    await tester.pump();
-    expect(maintenance.waitingCancelled, ['repo-1']);
-  });
+      expect(find.text('Cleanup · iPhone'), findsOneWidget);
+      expect(find.text('Queued · starts after the backup'), findsOneWidget);
+      await tester.tap(find.byTooltip('Cancel Cleanup · iPhone'));
+      await tester.pump();
+      expect(maintenance.waitingCancelled, ['repo-1']);
+    },
+  );
 }

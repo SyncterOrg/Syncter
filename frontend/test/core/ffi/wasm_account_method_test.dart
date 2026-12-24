@@ -4,7 +4,10 @@ import 'package:syncter/src/core/ffi/wasm_account_method.dart';
 void main() {
   test('web method names drop the capital on the first letter', () {
     expect(wasmAccountMethod('AccountStatus'), 'accountStatus');
-    expect(wasmAccountMethod('AccountWorkspaceHandOver'), 'accountWorkspaceHandOver');
+    expect(
+      wasmAccountMethod('AccountWorkspaceHandOver'),
+      'accountWorkspaceHandOver',
+    );
     expect(wasmAccountMethod('AccountDeleteProgress'), 'accountDeleteProgress');
   });
 
@@ -14,7 +17,12 @@ void main() {
 
   test('only connecting has a limit', () {
     expect(wasmCallTimeout('connect'), const Duration(seconds: 45));
-    for (final method in ['backup', 'listSnapshots', 'listDir', 'getSnapshot']) {
+    for (final method in [
+      'backup',
+      'listSnapshots',
+      'listDir',
+      'getSnapshot',
+    ]) {
       expect(wasmCallTimeout(method), isNull, reason: method);
     }
   });

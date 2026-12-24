@@ -65,36 +65,34 @@ Future<void> _pump(WidgetTester tester, SyncJob job) async {
 }
 
 void main() {
-  testWidgets('a finished run with ignore problems reads Completed with warnings', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      _job(
-        problems: const [
-          IgnoreProblem(
-            file: '/Users/me/Pictures/Edits/.gitignore',
-            kind: IgnoreProblemKind.invalidLine,
-            line: 3,
-          ),
-        ],
-      ),
-    );
-    // The trigger title stays; the status line is the muted
-    // caption and the amber meaning lives in the row's tile.
-    expect(find.text('Two-way · Scheduled'), findsOneWidget);
-    expect(find.text('Completed with warnings'), findsOneWidget);
-    expect(find.text('Completed'), findsNothing);
-    final statusFinder = find.text('Completed with warnings');
-    final status = tester.widget<Text>(statusFinder);
-    expect(status.style?.color, tester.element(statusFinder).mono.muted);
-    expect(status.style?.fontSize, 12.5);
-    expect(status.style?.fontWeight, FontWeight.w400);
-    expect(
-      tester.widget<ToneListRow>(find.byType(ToneListRow)).height,
-      64,
-    );
-  });
+  testWidgets(
+    'a finished run with ignore problems reads Completed with warnings',
+    (tester) async {
+      await _pump(
+        tester,
+        _job(
+          problems: const [
+            IgnoreProblem(
+              file: '/Users/me/Pictures/Edits/.gitignore',
+              kind: IgnoreProblemKind.invalidLine,
+              line: 3,
+            ),
+          ],
+        ),
+      );
+      // The trigger title stays; the status line is the muted
+      // caption and the amber meaning lives in the row's tile.
+      expect(find.text('Two-way · Scheduled'), findsOneWidget);
+      expect(find.text('Completed with warnings'), findsOneWidget);
+      expect(find.text('Completed'), findsNothing);
+      final statusFinder = find.text('Completed with warnings');
+      final status = tester.widget<Text>(statusFinder);
+      expect(status.style?.color, tester.element(statusFinder).mono.muted);
+      expect(status.style?.fontSize, 12.5);
+      expect(status.style?.fontWeight, FontWeight.w400);
+      expect(tester.widget<ToneListRow>(find.byType(ToneListRow)).height, 64);
+    },
+  );
 
   testWidgets('a clean run keeps Completed in seconds', (tester) async {
     await _pump(tester, _job());
@@ -141,90 +139,90 @@ void main() {
     expect(find.text('IGNORE FILES'), findsOneWidget);
     expect(find.text('Line 3 · This line can\'t be read'), findsOneWidget);
     expect(find.text("This file can't be read"), findsOneWidget);
-    expect(
-      find.text('Include “shared.ignore” loops back'),
-      findsOneWidget,
-    );
+    expect(find.text('Include “shared.ignore” loops back'), findsOneWidget);
     expect(find.text('Edit rules'), findsOneWidget);
   });
 
-  testWidgets('Edit rules on a folder sync job opens that pair editor at Never sync', (tester) async {
-    final db = AppDatabase.test(NativeDatabase.memory());
-    addTearDown(db.close);
-    final pairs = SyncPairService(db);
-    final pair = SyncPair(
-      id: 'pair-1',
-      repositoryId: 'repo-1',
-      name: 'Photo edits',
-      sources: const [
-        SyncEndpoint(
-          kind: 'local',
-          path: '/Users/me/Pictures/Edits',
-          localPath: '~/Pictures/Edits',
-        ),
-      ],
-      destinations: const [
-        SyncEndpoint(
-          kind: 'remote',
-          connectionId: 'connection-1',
-          remoteName: 'r2',
-          path: 'workfiles/photo-edits',
-        ),
-      ],
-      mode: fs.SyncMode.twoWay,
-      createdAt: DateTime(2026),
-      updatedAt: DateTime(2026),
-    );
-    await tester.runAsync(() => pairs.save(pair));
-    const repository = RepositoryConfig(
-      id: 'repo-1',
-      name: 'Work files',
-      path: '/backup/workfiles',
-    );
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          syncPairServiceProvider.overrideWithValue(pairs),
-          repositoriesProvider.overrideWith((ref) async => [repository]),
-          connectionServiceProvider.overrideWithValue(_EmptyConnections(db)),
-          ignoreDetectionServiceProvider.overrideWithValue(_NoDetection()),
-        ],
-        child: MaterialApp(
-          theme: AppThemeBuilder.build(
-            preset: AppThemeCatalog.presets.first,
-            brightness: Brightness.dark,
+  testWidgets(
+    'Edit rules on a folder sync job opens that pair editor at Never sync',
+    (tester) async {
+      final db = AppDatabase.test(NativeDatabase.memory());
+      addTearDown(db.close);
+      final pairs = SyncPairService(db);
+      final pair = SyncPair(
+        id: 'pair-1',
+        repositoryId: 'repo-1',
+        name: 'Photo edits',
+        sources: const [
+          SyncEndpoint(
+            kind: 'local',
+            path: '/Users/me/Pictures/Edits',
+            localPath: '~/Pictures/Edits',
           ),
-          home: Scaffold(
-            body: Padding(
-              padding: const EdgeInsets.all(24),
-              child: SyncJobRow(
-                job: _job(
-                  pairId: 'pair-1',
-                  problems: const [
-                    IgnoreProblem(
-                      file: '/Users/me/Pictures/Edits/.stignore',
-                      kind: IgnoreProblemKind.unreadable,
-                    ),
-                  ],
+        ],
+        destinations: const [
+          SyncEndpoint(
+            kind: 'remote',
+            connectionId: 'connection-1',
+            remoteName: 'r2',
+            path: 'workfiles/photo-edits',
+          ),
+        ],
+        mode: fs.SyncMode.twoWay,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      await tester.runAsync(() => pairs.save(pair));
+      const repository = RepositoryConfig(
+        id: 'repo-1',
+        name: 'Work files',
+        path: '/backup/workfiles',
+      );
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            syncPairServiceProvider.overrideWithValue(pairs),
+            repositoriesProvider.overrideWith((ref) async => [repository]),
+            connectionServiceProvider.overrideWithValue(_EmptyConnections(db)),
+            ignoreDetectionServiceProvider.overrideWithValue(_NoDetection()),
+          ],
+          child: MaterialApp(
+            theme: AppThemeBuilder.build(
+              preset: AppThemeCatalog.presets.first,
+              brightness: Brightness.dark,
+            ),
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(24),
+                child: SyncJobRow(
+                  job: _job(
+                    pairId: 'pair-1',
+                    problems: const [
+                      IgnoreProblem(
+                        file: '/Users/me/Pictures/Edits/.stignore',
+                        kind: IgnoreProblemKind.unreadable,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Completed with warnings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit rules'));
-    await tester.pumpAndSettle();
-    expect(find.byType(FolderSyncPairEditScreen), findsOneWidget);
-    expect(find.text('Edit sync pair'), findsOneWidget);
-    expect(find.text('NEVER SYNC'), findsWidgets);
-  });
+      );
+      await tester.tap(find.text('Completed with warnings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit rules'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FolderSyncPairEditScreen), findsOneWidget);
+      expect(find.text('Edit sync pair'), findsOneWidget);
+      expect(find.text('NEVER SYNC'), findsWidgets);
+    },
+  );
 }
 
 class _EmptyConnections extends ConnectionService {

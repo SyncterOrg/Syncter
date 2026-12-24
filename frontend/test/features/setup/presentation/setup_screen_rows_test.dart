@@ -57,8 +57,8 @@ void main() {
     await tester.pump();
   }
 
-  Finder rowFinder(String title) => find
-      .ancestor(of: find.text(title), matching: find.byType(ToneListRow));
+  Finder rowFinder(String title) =>
+      find.ancestor(of: find.text(title), matching: find.byType(ToneListRow));
 
   /// Tabs until the row owns keyboard focus, then returns.
   Future<void> focusRow(WidgetTester tester, Finder row) async {
@@ -75,16 +75,25 @@ void main() {
     await tester.pumpAndSettle();
     switch (title) {
       case 'This device':
-        expect(find.text('Create backup location'), findsOneWidget,
-            reason: 'the local setup sheet must open');
+        expect(
+          find.text('Create backup location'),
+          findsOneWidget,
+          reason: 'the local setup sheet must open',
+        );
         await tester.tap(find.byTooltip('Close'));
       case 'Cloud or remote storage':
-        expect(find.byType(ConnectScreen), findsOneWidget,
-            reason: 'the connect screen must be pushed');
+        expect(
+          find.byType(ConnectScreen),
+          findsOneWidget,
+          reason: 'the connect screen must be pushed',
+        );
         tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       case 'Connect an existing backup':
-        expect(find.text('Connect backup location'), findsOneWidget,
-            reason: 'the connect setup sheet must open');
+        expect(
+          find.text('Connect backup location'),
+          findsOneWidget,
+          reason: 'the connect setup sheet must open',
+        );
         await tester.tap(find.byTooltip('Close'));
     }
     await tester.pumpAndSettle();
@@ -109,13 +118,22 @@ void main() {
 
         // One semantics node carries the label, the button role and the tap.
         final label = find.bySemanticsLabel(title);
-        expect(label, findsOneWidget,
-            reason: '$title must be announced exactly once');
+        expect(
+          label,
+          findsOneWidget,
+          reason: '$title must be announced exactly once',
+        );
         final data = tester.getSemantics(label).getSemanticsData();
-        expect(data.flagsCollection.isButton, isTrue,
-            reason: '$title must carry the button role');
-        expect(data.hasAction(SemanticsAction.tap), isTrue,
-            reason: '$title must carry the tap action');
+        expect(
+          data.flagsCollection.isButton,
+          isTrue,
+          reason: '$title must carry the button role',
+        );
+        expect(
+          data.hasAction(SemanticsAction.tap),
+          isTrue,
+          reason: '$title must carry the tap action',
+        );
       }
     } finally {
       semantics.dispose();

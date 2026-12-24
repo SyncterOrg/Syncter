@@ -427,74 +427,85 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-
-  testWidgets('ToneGroupCard hairlines do not add height and ToneCard has no inset', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      SizedBox(
-        width: 300,
-        child: ToneGroupCard(
-          children: const [
-            SizedBox(height: 56, child: Align(alignment: Alignment.topLeft, child: Text('one'))),
-            SizedBox(height: 56, child: Align(alignment: Alignment.topLeft, child: Text('two'))),
-          ],
+  testWidgets(
+    'ToneGroupCard hairlines do not add height and ToneCard has no inset',
+    (tester) async {
+      await _pump(
+        tester,
+        SizedBox(
+          width: 300,
+          child: ToneGroupCard(
+            children: const [
+              SizedBox(
+                height: 56,
+                child: Align(alignment: Alignment.topLeft, child: Text('one')),
+              ),
+              SizedBox(
+                height: 56,
+                child: Align(alignment: Alignment.topLeft, child: Text('two')),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-    expect(tester.getSize(find.byType(ToneGroupCard)).height, 112);
-    final card = tester.getRect(find.byType(ToneCard).first);
-    final one = tester.getRect(find.text('one'));
-    expect(one.left, card.left);
-    final two = tester.getRect(find.text('two'));
-    expect(two.top - one.top, 56);
-  });
+      );
+      expect(tester.getSize(find.byType(ToneGroupCard)).height, 112);
+      final card = tester.getRect(find.byType(ToneCard).first);
+      final one = tester.getRect(find.text('one'));
+      expect(one.left, card.left);
+      final two = tester.getRect(find.text('two'));
+      expect(two.top - one.top, 56);
+    },
+  );
 
-  testWidgets('ToneListRow matches the design leading offsets and fixed heights', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      SizedBox(
-        width: 520,
-        child: ToneGroupCard(
-          children: [
-            ToneListRow(
-              title: 'Edit pair',
-              leading: const ToneRowGlyph('pencil'),
-              height: 56,
-              showChevron: true,
-              onTap: () {},
-            ),
-            ToneListRow(
-              title: 'Delete pair',
-              leading: const ToneRowGlyph('trash', danger: true),
-              height: 56,
-              showChevron: false,
-              onTap: () {},
-            ),
-            ToneListRow(
-              title: 'Schedule',
-              subtitle: 'Daily at 13:00',
-              leading: const ToneTile(role: ToneRole.amber, icon: 'calendar', size: 40),
-              showChevron: true,
-            ),
-          ],
+  testWidgets(
+    'ToneListRow matches the design leading offsets and fixed heights',
+    (tester) async {
+      await _pump(
+        tester,
+        SizedBox(
+          width: 520,
+          child: ToneGroupCard(
+            children: [
+              ToneListRow(
+                title: 'Edit pair',
+                leading: const ToneRowGlyph('pencil'),
+                height: 56,
+                showChevron: true,
+                onTap: () {},
+              ),
+              ToneListRow(
+                title: 'Delete pair',
+                leading: const ToneRowGlyph('trash', danger: true),
+                height: 56,
+                showChevron: false,
+                onTap: () {},
+              ),
+              ToneListRow(
+                title: 'Schedule',
+                subtitle: 'Daily at 13:00',
+                leading: const ToneTile(
+                  role: ToneRole.amber,
+                  icon: 'calendar',
+                  size: 40,
+                ),
+                showChevron: true,
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-    final card = tester.getRect(find.byType(ToneCard).first);
-    final edit = tester.getRect(find.text('Edit pair'));
-    final delete = tester.getRect(find.text('Delete pair'));
-    final schedule = tester.getRect(find.text('Schedule'));
-    expect(edit.left - card.left, 56);
-    expect(delete.left - card.left, 56);
-    expect(delete.top - edit.top, 56);
-    expect(schedule.left - card.left, 68);
-    final row = tester.getRect(find.byType(ToneListRow).first);
-    expect(row.height, 56);
-  });
+      );
+      final card = tester.getRect(find.byType(ToneCard).first);
+      final edit = tester.getRect(find.text('Edit pair'));
+      final delete = tester.getRect(find.text('Delete pair'));
+      final schedule = tester.getRect(find.text('Schedule'));
+      expect(edit.left - card.left, 56);
+      expect(delete.left - card.left, 56);
+      expect(delete.top - edit.top, 56);
+      expect(schedule.left - card.left, 68);
+      final row = tester.getRect(find.byType(ToneListRow).first);
+      expect(row.height, 56);
+    },
+  );
 
   testWidgets('section captions and button labels use the design typography', (
     tester,
@@ -503,7 +514,11 @@ void main() {
       tester,
       Column(
         children: [
-          ToneSectionHeader('Recent runs', actionLabel: 'See all', onAction: () {}),
+          ToneSectionHeader(
+            'Recent runs',
+            actionLabel: 'See all',
+            onAction: () {},
+          ),
           ToneButton(label: 'Run now', onPressed: () {}),
         ],
       ),

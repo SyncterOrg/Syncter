@@ -253,8 +253,7 @@ void main() {
           width: 342,
           child: ToneListRow(
             title: 'Cloud Recovery',
-            subtitle:
-                'Optional provider-assisted recovery that wraps onto a second line.',
+            subtitle: 'Optional provider-assisted recovery that wraps onto a second line.',
             leading: const ToneRowGlyph('shield-check'),
           ),
         ),
@@ -388,9 +387,11 @@ void main() {
     final art = tester.getRect(find.byType(ToneIllustration));
     final titleRect = tester.getRect(find.text('No backups yet'));
     final title = tester.widget<Text>(find.text('No backups yet')).style!;
-    final body = tester.widget<Text>(
-      find.text('Create your first backup to protect your files.'),
-    ).style!;
+    final body = tester
+        .widget<Text>(
+          find.text('Create your first backup to protect your files.'),
+        )
+        .style!;
     final button = tester.getRect(find.byType(ToneButton));
     expect(art.width, 320);
     expect(title.fontSize, 24);
@@ -424,9 +425,11 @@ void main() {
     final art = tester.getRect(find.byType(ToneIllustration));
     final titleRect = tester.getRect(find.text('No backups yet'));
     final title = tester.widget<Text>(find.text('No backups yet')).style!;
-    final body = tester.widget<Text>(
-      find.text('Create your first backup to protect your files.'),
-    ).style!;
+    final body = tester
+        .widget<Text>(
+          find.text('Create your first backup to protect your files.'),
+        )
+        .style!;
     final button = tester.getRect(find.byType(ToneButton));
     expect(art.width, 220);
     expect(title.fontSize, 20);
@@ -438,20 +441,21 @@ void main() {
     expect(button.top - titleRect.top, closeTo(72, 0.6));
   });
 
-  testWidgets('ToneChoiceChip has the design intrinsic width and 32 px height', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      const Align(
-        alignment: Alignment.topLeft,
-        child: ToneChoiceChip(label: 'Copy', icon: 'copy', selected: true),
-      ),
-    );
-    final chip = tester.getRect(find.byType(ToneChoiceChip));
-    expect(chip.width, closeTo(4 * 7.2 + 46, 0.2));
-    expect(chip.height, 32);
-  });
+  testWidgets(
+    'ToneChoiceChip has the design intrinsic width and 32 px height',
+    (tester) async {
+      await _pump(
+        tester,
+        const Align(
+          alignment: Alignment.topLeft,
+          child: ToneChoiceChip(label: 'Copy', icon: 'copy', selected: true),
+        ),
+      );
+      final chip = tester.getRect(find.byType(ToneChoiceChip));
+      expect(chip.width, closeTo(4 * 7.2 + 46, 0.2));
+      expect(chip.height, 32);
+    },
+  );
 
   testWidgets('ToneBanner grows to the 76 px save-error layout', (
     tester,
@@ -474,7 +478,9 @@ void main() {
       size: const Size(390, 300),
     );
     final banner = tester.getRect(find.byType(ToneBanner));
-    final title = tester.getRect(find.text('Your changes were not saved. Try again.'));
+    final title = tester.getRect(
+      find.text('Your changes were not saved. Try again.'),
+    );
     final button = tester.getRect(find.byType(ToneButton));
     expect(banner.height, 76);
     expect(title.top - banner.top, closeTo(29, 0.6));
@@ -485,49 +491,50 @@ void main() {
     expect(button.top - banner.top, closeTo(22, 0.6));
   });
 
-  testWidgets('ToneBanner still draws 52, 72 and 84 px for single-line states', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      const Align(
-        alignment: Alignment.topLeft,
-        child: SizedBox(
-          width: 342,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ToneBanner(role: ToneRole.device, title: 'Paused'),
-              ToneBanner(
-                role: ToneRole.amber,
-                title: 'Offline',
-                body: 'Retries later.',
-              ),
-              ToneBanner(
-                role: ToneRole.amber,
-                title: 'Offline',
-                body: 'Retries later.',
-                actionLabel: 'Retry',
-                onAction: _noop,
-              ),
-              ToneBanner(
-                role: ToneRole.amber,
-                title: 'Offline',
-                actionLabel: 'Retry',
-                onAction: _noop,
-              ),
-            ],
+  testWidgets(
+    'ToneBanner still draws 52, 72 and 84 px for single-line states',
+    (tester) async {
+      await _pump(
+        tester,
+        const Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 342,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ToneBanner(role: ToneRole.device, title: 'Paused'),
+                ToneBanner(
+                  role: ToneRole.amber,
+                  title: 'Offline',
+                  body: 'Retries later.',
+                ),
+                ToneBanner(
+                  role: ToneRole.amber,
+                  title: 'Offline',
+                  body: 'Retries later.',
+                  actionLabel: 'Retry',
+                  onAction: _noop,
+                ),
+                ToneBanner(
+                  role: ToneRole.amber,
+                  title: 'Offline',
+                  actionLabel: 'Retry',
+                  onAction: _noop,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-      size: const Size(390, 400),
-    );
-    final banners = find.byType(ToneBanner);
-    expect(tester.getSize(banners.at(0)).height, 52);
-    expect(tester.getSize(banners.at(1)).height, 72);
-    expect(tester.getSize(banners.at(2)).height, 84);
-    expect(tester.getSize(banners.at(3)).height, 52);
-  });
+        size: const Size(390, 400),
+      );
+      final banners = find.byType(ToneBanner);
+      expect(tester.getSize(banners.at(0)).height, 52);
+      expect(tester.getSize(banners.at(1)).height, 72);
+      expect(tester.getSize(banners.at(2)).height, 84);
+      expect(tester.getSize(banners.at(3)).height, 52);
+    },
+  );
 
   testWidgets('ToneSheet phone border is inside and title sits at x=24', (
     tester,
@@ -665,45 +672,46 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('ToneIconButton keeps its circle and paints the design dot halo', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      const Align(
-        alignment: Alignment.topLeft,
-        child: SizedBox(
-          width: 100,
-          height: 100,
-          child: Center(
-            child: ToneIconButton(
-              icon: 'x',
-              size: 30,
-              iconSize: 14,
-              onPressed: _noop,
+  testWidgets(
+    'ToneIconButton keeps its circle and paints the design dot halo',
+    (tester) async {
+      await _pump(
+        tester,
+        const Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: Center(
+              child: ToneIconButton(
+                icon: 'x',
+                size: 30,
+                iconSize: 14,
+                onPressed: _noop,
+              ),
             ),
           ),
         ),
-      ),
-    );
-    final button = tester.getRect(find.byType(ToneIconButton));
-    expect(button.size, const Size(30, 30));
-    final halos = tester
-        .widgetList<CustomPaint>(find.byType(CustomPaint))
-        .where(
-          (paint) =>
-              paint.painter is HalftonePainter &&
-              (paint.painter! as HalftonePainter).kind ==
-                  HalftoneKind.buttonHalo,
-        )
-        .toList();
-    expect(halos, hasLength(1));
-    final halo = halos.single.painter! as HalftonePainter;
-    expect(halo.opacity, 0.7);
-    expect(halo.expand, 14);
-    expect(halo.clipRadius, 0);
-    expect(halo.excludeCenter, isFalse);
-  });
+      );
+      final button = tester.getRect(find.byType(ToneIconButton));
+      expect(button.size, const Size(30, 30));
+      final halos = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .where(
+            (paint) =>
+                paint.painter is HalftonePainter &&
+                (paint.painter! as HalftonePainter).kind ==
+                    HalftoneKind.buttonHalo,
+          )
+          .toList();
+      expect(halos, hasLength(1));
+      final halo = halos.single.painter! as HalftonePainter;
+      expect(halo.opacity, 0.7);
+      expect(halo.expand, 14);
+      expect(halo.clipRadius, 0);
+      expect(halo.excludeCenter, isFalse);
+    },
+  );
 
   test('TransferFormatters.formatBytes uses one decimal for sizes', () {
     expect(TransferFormatters.formatBytes(26424111765), '24.6 GB');

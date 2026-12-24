@@ -94,40 +94,39 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets(
-    'desktop rail is 72 px with markers, tooltips and semantics',
-    (tester) async {
-      final semantics = tester.ensureSemantics();
-      await _pumpShell(tester, size: const Size(1280, 800), tab: 1);
+  testWidgets('desktop rail is 72 px with markers, tooltips and semantics', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _pumpShell(tester, size: const Size(1280, 800), tab: 1);
 
-      expect(find.byTooltip('Files'), findsOneWidget);
-      expect(find.byTooltip('Backup'), findsOneWidget);
-      expect(find.byTooltip('Settings'), findsOneWidget);
-      expect(find.bySemanticsLabel('Backup'), findsOneWidget);
-      expect(
-        tester.getSemantics(find.bySemanticsLabel('Backup')),
-        isSemantics(
-          label: 'Backup',
-          isButton: true,
-          isSelected: true,
-          hasTapAction: true,
-        ),
-      );
-      expect(_hasHalftone(tester, HalftoneKind.railMarker), isTrue);
-      expect(_hasHalftone(tester, HalftoneKind.iconSpot), isTrue);
+    expect(find.byTooltip('Files'), findsOneWidget);
+    expect(find.byTooltip('Backup'), findsOneWidget);
+    expect(find.byTooltip('Settings'), findsOneWidget);
+    expect(find.bySemanticsLabel('Backup'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Backup')),
+      isSemantics(
+        label: 'Backup',
+        isButton: true,
+        isSelected: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(_hasHalftone(tester, HalftoneKind.railMarker), isTrue);
+    expect(_hasHalftone(tester, HalftoneKind.iconSpot), isTrue);
 
-      // The rail owns the left 72 px; the content column starts after it.
-      final center = tester.getCenter(find.bySemanticsLabel('Backup'));
-      expect(center.dx, closeTo(36, 1));
-      final contentLeft = tester.getTopLeft(find.text('backup-root')).dx;
-      expect(contentLeft, greaterThanOrEqualTo(72));
+    // The rail owns the left 72 px; the content column starts after it.
+    final center = tester.getCenter(find.bySemanticsLabel('Backup'));
+    expect(center.dx, closeTo(36, 1));
+    final contentLeft = tester.getTopLeft(find.text('backup-root')).dx;
+    expect(contentLeft, greaterThanOrEqualTo(72));
 
-      await tester.tap(find.bySemanticsLabel('Files'));
-      await tester.pumpAndSettle();
-      expect(find.text('files-root'), findsOneWidget);
-      semantics.dispose();
-    },
-  );
+    await tester.tap(find.bySemanticsLabel('Files'));
+    await tester.pumpAndSettle();
+    expect(find.text('files-root'), findsOneWidget);
+    semantics.dispose();
+  });
   testWidgets('phone T6 tab bar has no overflow at 320 px and 1.3x text', (
     tester,
   ) async {
