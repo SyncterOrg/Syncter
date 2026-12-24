@@ -32,7 +32,7 @@ part 'restore_controller.g.dart';
 /// actual restore use the same path.
 String buildRestoreSubfolderPath(String basePath, {DateTime? now}) {
   final stamp = formatRestoreSubfolderStamp(now ?? DateTime.now());
-  return p.join(basePath.trim(), 'syncter-restore-$stamp');
+  return p.join(basePath, 'syncter-restore-$stamp');
 }
 
 /// Timestamp suffix for a restore subfolder, in local time.

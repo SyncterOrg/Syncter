@@ -732,6 +732,23 @@ void main() {
       expect(h.tray.titles.last, '63%');
     });
 
+    test('a failed backup shows in the menu, and goes again', () async {
+      final h = _Harness();
+      await h.start();
+      h.shell
+        ..setHasBackups(true)
+        ..onSchedulerState(_scheduler());
+      await pumpEventQueue();
+
+      h.shell.setFailing(const ['Photos']);
+      await pumpEventQueue();
+      expect(h.tray.tooltips.last, 'Syncter — A backup failed');
+
+      h.shell.setFailing(const []);
+      await pumpEventQueue();
+      expect(h.tray.tooltips.last, 'Syncter');
+    });
+
     test('a locked vault rebuilds the menu to its unlock state', () async {
       final h = _Harness();
       await h.start();

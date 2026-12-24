@@ -75,6 +75,20 @@ void main() {
     );
   });
 
+  test('without a window the answer comes from the environment', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    Future<bool> allowed(String? value) async => (await StorageAccessService(
+      channel: channel,
+      platform: TargetPlatform.android,
+      environment: (_) => value,
+    ).status()).isAllowed;
+
+    expect(await allowed('0'), isFalse);
+    expect(await allowed('1'), isTrue);
+    expect(await allowed(null), isTrue);
+  });
+
   test('refused for good keeps permanentlyDenied state', () async {
     status = {'state': 'permanentlyDenied', 'allFiles': false};
     final c = container();

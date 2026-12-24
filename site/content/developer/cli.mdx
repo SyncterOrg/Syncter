@@ -3145,6 +3145,10 @@ Put a file on a connection and get the provider's own public link to it. Anyone
 with the link can open the file. It is not encrypted. When another file has that
 name already, the new one gets a free name. Not every storage gives links.
 
+Not every storage ends a link after --days: Google Drive never ends one, Dropbox
+does it only on some plans, and Backblaze B2 always takes 7 days. The command says
+so when it prints the link.
+
 Usage:
   syncter share cloud-link <file> <connection>:<path> [flags]
 
@@ -4269,6 +4273,9 @@ Reads the login as a JSON object of text values on stdin: the rclone config of
 the remote, for example {"type":"s3","access_key_id":"...","secret_access_key":"..."}.
 A secret is never read from a flag. The login goes to the workspace's bundle, for
 every member's device. Needs the role's permission to create backups.
+The type is s3, b2, drive, onedrive, dropbox, sftp, smb or webdav. A field that runs a
+program or uses files or sign-ins of the device (such as ssh, bearer_token_command or
+env_auth) is refused, because it would act on every member's device.
 Write a password as you would type it, not in rclone's hidden form.
 With --reconnect the login replaces the one that has this name. The backups
 that use it then sign in with the new login, so give it the same storage.

@@ -13,6 +13,7 @@ import '../../../core/widgets/tone/tone_ignore_rules_card.dart';
 import '../../../core/widgets/tone/tone_ignore_sheets.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
+import '../../activity/application/job_results.dart';
 import '../../backup/application/backup_exclude_rules_editor.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -69,13 +70,43 @@ class _NeverBackUpSectionState extends ConsumerState<NeverBackUpSection> {
     } on Object catch (error) {
       debugPrint('[NeverBackUpSection] rules not saved: $error');
       if (!mounted) return;
-      setState(() => _rules = widget.repository.excludeRules);
-      showToneToast(
-        context,
-        message: 'Your changes were not saved. Try again.',
-        type: ToneToastType.error,
-        icon: 'triangle-alert',
-      );
+      _showNotSaved();
+    }
+  }
+
+  void _showNotSaved() {
+    setState(() => _rules = widget.repository.excludeRules);
+    showToneToast(
+      context,
+      message: 'Your changes were not saved. Try again.',
+      type: ToneToastType.error,
+      icon: 'triangle-alert',
+    );
+  }
+
+  /// The Undo toast stays when the person leaves this page, so [container] and
+  /// [backup] come from before that.
+  Future<void> _undo(
+    ProviderContainer container,
+    RepositoryConfig backup,
+    ExcludeRulesRemoval removal,
+  ) async {
+    if (mounted) setState(() => _rules = _rules.undo(removal));
+    try {
+      await container
+          .read(backupExcludeRulesEditorProvider)
+          .putBack(backup, removal);
+      container.invalidate(repositoriesProvider);
+    } on Object catch (error) {
+      debugPrint('[NeverBackUpSection] undo not saved: $error');
+      if (mounted) return _showNotSaved();
+      await container
+          .read(jobResultsProvider.notifier)
+          .report(
+            message: 'Your changes were not saved. Try again.',
+            type: ToneToastType.error,
+            icon: 'triangle-alert',
+          );
     }
   }
 
@@ -121,13 +152,15 @@ class _NeverBackUpSectionState extends ConsumerState<NeverBackUpSection> {
     final removal = _rules.removeAt(index);
     final removed = removal.removed;
     if (removed == null) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final backup = widget.repository;
     await _save(removal.rules);
     if (!mounted) return;
     await showUndoToast(
       context,
       message: 'Removed ${ToneIgnoreRulesCard.labelFor(removed)}',
       onCommit: () {},
-      onUndo: () => unawaited(_save(removal.previous)),
+      onUndo: () => unawaited(_undo(container, backup, removal)),
     );
   }
 

@@ -9,6 +9,8 @@ import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
+import '../../app_lock/application/app_lock_controller.dart';
+import '../../app_lock/data/app_lock_store.dart';
 import '../application/account_sign_out.dart';
 import '../data/engine_account.dart';
 import 'account_messages.dart';
@@ -20,10 +22,17 @@ abstract final class SignOutKeys {
 /// Asks before this device signs out, says what stops here, and signs out.
 /// Every "Sign out" of the app opens this sheet.
 Future<void> showSignOutSheet(BuildContext context) async {
+  final lock = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(appLockControllerProvider);
   final signedOut = await showToneSheet<bool>(
     context,
     title: 'Sign out of this device?',
-    subtitle: 'Its keys are removed from this device. Backups here stop until you sign in again.',
+    subtitle:
+        'Its keys are removed from this device. Backups here stop until you '
+        'sign in again.'
+        '${lock.mode == AppLockMode.off ? '' : ' The app lock turns off.'}',
     builder: (_) => const _SignOutSheet(),
   );
   if (signedOut != true) return;

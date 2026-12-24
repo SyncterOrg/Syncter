@@ -510,7 +510,7 @@ func backupBusy(err error) bool {
 
 // permanentSourceFailure reports failures that must not retry in a loop: a
 // chosen source that cannot be read or has no files. The next scheduled run
-// tries again at its normal time.
+// tries again at its normal time, and Triggers.retryFailed after a day.
 func permanentSourceFailure(err error) bool {
 	var ee *session.EngineError
 	if errors.As(err, &ee) {

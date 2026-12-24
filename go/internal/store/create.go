@@ -13,8 +13,10 @@ import (
 //go:embed schema.sql
 var freshSchema string
 
-// DefaultServerURL matches the app's RuntimeConfig.syncServerUrl default.
-const DefaultServerURL = "http://localhost:8080"
+// DefaultServerURL is the hosted server, for a device that names no other one. It
+// matches the app's RuntimeConfig.syncServerUrl default. Development and tests name
+// their server in SYNCTER_SERVER_URL.
+const DefaultServerURL = "https://api.syncter.com"
 
 // Create builds a fresh current-schema database at path and records serverURL in
 // sync_sessions (DefaultServerURL when serverURL is empty). It fails when a

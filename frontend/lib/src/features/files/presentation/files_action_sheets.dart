@@ -75,7 +75,7 @@ Future<void> _addPickedFolder(
     ref.invalidate(localPlaceRootsProvider);
   } catch (error) {
     debugPrint('[FilesAddFolder] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
   }
 }
 
@@ -139,7 +139,7 @@ Future<void> placeMenuFlow(
     );
   } catch (error) {
     debugPrint('[FilesRemoveFolder] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
   }
 }
 
@@ -165,7 +165,7 @@ Future<void> newFolderFlow(
         .newFolder(parentId: parentId, name: name);
   } catch (error) {
     debugPrint('[FilesNewFolder] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
   }
 }
 
@@ -189,7 +189,7 @@ Future<void> renameFlow(
         .rename(entry: entry, parentId: parentId, name: name);
   } catch (error) {
     debugPrint('[FilesRename] failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
   }
 }
 

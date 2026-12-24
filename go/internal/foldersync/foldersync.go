@@ -484,8 +484,7 @@ func keepRefusedFiles(data map[string]any) {
 	}
 	kept := make([]RefusedFile, 0, len(list))
 	for _, f := range list {
-		f.Path = strings.TrimSpace(f.Path)
-		if f.Path == "" {
+		if strings.TrimSpace(f.Path) == "" {
 			continue
 		}
 		f.Reason = errorClass(f.Reason)

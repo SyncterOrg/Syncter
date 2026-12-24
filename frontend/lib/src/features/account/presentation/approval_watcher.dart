@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/notifications/root_navigator_key.dart';
+import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../activity/application/job_results.dart';
 import '../data/engine_account.dart';
 import 'account_messages.dart';
 import 'gate_ui.dart';
@@ -86,6 +89,7 @@ class _AccountApprovalWatcherState extends ConsumerState<AccountApprovalWatcher>
         title: 'New sign-in',
         subtitle: _subtitle(next),
         barrierDismissible: false,
+        showClose: true,
         builder: (sheetContext) => _ApprovalBody(
           request: next,
           onDone: (outcome) => Navigator.of(sheetContext).pop(outcome),
@@ -116,8 +120,17 @@ class _AccountApprovalWatcherState extends ConsumerState<AccountApprovalWatcher>
   Widget build(BuildContext context) => widget.child;
 }
 
+/// The answers that mean nobody can answer this request any more: another
+/// device did, or its time ran out.
+const _requestIsOver = {
+  'approval_not_found',
+  'approval_resolved',
+  'approval_expired',
+};
+
 /// The three numbers and "That's not me". Pops `approved` or `denied` when the
-/// engine has answered; a refused answer stays on the sheet with its text.
+/// engine has answered, and `closed` with a toast when the request is over; any
+/// other refused answer stays on the sheet with its text.
 class _ApprovalBody extends ConsumerStatefulWidget {
   const _ApprovalBody({required this.request, required this.onDone});
 
@@ -151,12 +164,22 @@ class _ApprovalBodyState extends ConsumerState<_ApprovalBody> {
     } on Object catch (error) {
       debugPrint('[ApprovalSheet] respond failed: $error');
       if (!mounted) return;
+      final text = accountErrorText(
+        error,
+        fallback: "Couldn't answer the request. Try again.",
+      );
+      if (error is FfiException && _requestIsOver.contains(error.code)) {
+        unawaited(
+          ref
+              .read(jobResultsProvider.notifier)
+              .report(message: text, type: ToneToastType.info),
+        );
+        widget.onDone('closed');
+        return;
+      }
       setState(() {
         _busy = false;
-        _error = accountErrorText(
-          error,
-          fallback: "Couldn't answer the request. Try again.",
-        );
+        _error = text;
       });
     }
   }

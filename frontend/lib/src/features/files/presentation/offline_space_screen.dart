@@ -140,7 +140,7 @@ class OfflineSpaceScreen extends ConsumerWidget {
       await ref.read(pinsServiceProvider).pin(pin.location);
     } catch (error) {
       debugPrint('[OfflineSpace] try again failed: ${error.runtimeType}');
-      if (context.mounted) showFilesError(context, error);
+      showFilesError(context.mounted ? context : null, error);
     }
     if (context.mounted) ref.invalidate(keptPinsProvider);
   }

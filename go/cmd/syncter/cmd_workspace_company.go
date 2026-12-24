@@ -195,6 +195,9 @@ func init() {
 the remote, for example {"type":"s3","access_key_id":"...","secret_access_key":"..."}.
 A secret is never read from a flag. The login goes to the workspace's bundle, for
 every member's device. Needs the role's permission to create backups.
+The type is s3, b2, drive, onedrive, dropbox, sftp, smb or webdav. A field that runs a
+program or uses files or sign-ins of the device (such as ssh, bearer_token_command or
+env_auth) is refused, because it would act on every member's device.
 Write a password as you would type it, not in rclone's hidden form.
 With --reconnect the login replaces the one that has this name. The backups
 that use it then sign in with the new login, so give it the same storage.`,

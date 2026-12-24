@@ -8,6 +8,7 @@ import 'package:syncter/src/features/dashboard/data/repository_config_service.da
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
@@ -15,6 +16,9 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/change_password_screen.dart';
 import 'package:syncter/src/features/account/presentation/delete_account_screen.dart';
 import 'package:syncter/src/features/account/presentation/hand_over_screen.dart';
+import 'package:syncter/src/features/app_lock/application/app_lock_controller.dart';
+import 'package:syncter/src/features/app_lock/data/app_lock_biometrics.dart';
+import 'package:syncter/src/features/app_lock/data/app_lock_store.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/data/locations_service.dart';
 
@@ -50,11 +54,7 @@ class _Engine {
     if (export == 'VaultStatus') {
       return {
         'success': true,
-        'data': {
-          'exists': true,
-          'open': true,
-          'deviceKeyPresent': true,
-        },
+        'data': {'exists': true, 'open': true, 'deviceKeyPresent': true},
       };
     }
     if (export == 'AccountDelete' && deleteGate != null) {
@@ -111,12 +111,27 @@ class _MemorySecureStorage extends FlutterSecureStorage {
   }
 }
 
+class _NoBiometrics implements AppLockBiometrics {
+  const _NoBiometrics();
+
+  @override
+  Future<bool> isAvailable() async => false;
+
+  @override
+  Future<bool> authenticate(String reason) async => false;
+}
+
 ProviderContainer _container(
   _Engine engine, {
   RepositoryConfigService? configs,
+  _MemorySecureStorage? lockStorage,
 }) {
   return ProviderContainer(
     overrides: [
+      appLockStoreProvider.overrideWithValue(
+        SecureAppLockStore(storage: lockStorage ?? _MemorySecureStorage()),
+      ),
+      appLockBiometricsProvider.overrideWithValue(const _NoBiometrics()),
       appDatabaseProvider.overrideWithValue(
         AppDatabase.test(NativeDatabase.memory()),
       ),
@@ -177,6 +192,7 @@ Future<void> _pump(
 Widget _host(Widget Function() screen) {
   return Builder(
     builder: (context) => Scaffold(
+      key: rootToastAnchorKey,
       body: Center(
         child: TextButton(
           key: const ValueKey('host.open'),
@@ -512,6 +528,79 @@ void main() {
       expect(find.textContaining('Photos on Drive'), findsOneWidget);
       expect(find.byKey(DeleteAccountKeys.row), findsOneWidget);
     });
+
+    for (final (name, answer, text) in [
+      ('a success ends the account in the app', _ok({'deleted': true}), null),
+      (
+        'a backup that stays is told',
+        _refuse(
+          'BACKUPS_NOT_DELETED',
+          data: {
+            'names': ['Photos on Drive'],
+            'deletedIds': <String>[],
+          },
+        ),
+        'Photos on Drive',
+      ),
+      (
+        'a refusal is told',
+        _refuse('keys_not_moved'),
+        "Some backups on this device aren't in your account yet.",
+      ),
+    ]) {
+      testWidgets('leaving while it deletes: $name', (tester) async {
+        final engine = _Engine({...base(), 'AccountDelete': answer})
+          ..deleteGate = Completer<void>();
+        final container = _container(
+          engine,
+          lockStorage: _MemorySecureStorage()
+            ..values['syncter.app-lock.mode'] = AppLockMode.pin.name,
+        );
+        addTearDown(container.dispose);
+        // As the gate of the app does.
+        container.listen(appLockControllerProvider, (_, _) {});
+        await container.read(appLockControllerProvider.notifier).ready;
+        await _pump(
+          tester,
+          container,
+          _host(() => const DeleteAccountScreen()),
+        );
+        await _openHost(tester);
+        await tester.tap(find.byKey(DeleteAccountKeys.row));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(DeleteAccountKeys.confirm));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(DeleteAccountScreen), findsNothing);
+        final asked = engine.exports().where((e) => e == 'VaultStatus').length;
+
+        engine.deleteGate!.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(tester.takeException(), isNull);
+        final deleted = text == null;
+        expect(
+          find.text('Your account was not deleted'),
+          deleted ? findsNothing : findsOneWidget,
+        );
+        if (!deleted) expect(find.textContaining(text), findsOneWidget);
+        // The gate reads the device again, so the app leaves the account.
+        expect(
+          engine.exports().where((e) => e == 'VaultStatus').length,
+          deleted ? greaterThan(asked) : asked,
+        );
+        expect(
+          container.read(appLockControllerProvider).mode,
+          deleted ? AppLockMode.off : AppLockMode.pin,
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      });
+    }
   });
 
   testWidgets('a device list that did not load can load again', (tester) async {

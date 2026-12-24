@@ -425,9 +425,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   }
 
-  Future<void> addDestination(WidgetTester tester) async {
-    picker.directories.add('/Users/maa/Recovered');
-    folderPermissions.pickedPath = '/Users/maa/Recovered';
+  Future<void> addDestination(
+    WidgetTester tester, {
+    String folder = '/Users/maa/Recovered',
+  }) async {
+    picker.directories.add(folder);
+    folderPermissions.pickedPath = folder;
     final choose = find.text('Choose').last;
     await tester.ensureVisible(choose);
     await tester.tap(choose);
@@ -515,7 +518,8 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await addDestination(tester);
+    // The space at the end is part of the name: "Recovered" is another folder.
+    await addDestination(tester, folder: '/Users/maa/Recovered ');
     await tester.ensureVisible(find.text('Advanced options'));
     await tester.tap(find.text('Advanced options'));
     await tester.pump();
@@ -551,6 +555,7 @@ void main() {
 
     expect(repo.calls, hasLength(1));
     expect(repo.calls.single, contains(':always:true:true:true'));
+    expect(repo.calls.single, matches(RegExp(r':/Users/maa/Recovered [:/]')));
   });
 
   testWidgets("another device's backup restores and is never selected", (

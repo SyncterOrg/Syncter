@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/native.dart';
@@ -8,6 +9,7 @@ import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/bridge.dart';
 import 'package:syncter/src/core/ignore/exclude_rules.dart';
 import 'package:syncter/src/core/ignore/ignore_detection_service.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
@@ -22,7 +24,7 @@ class _FakeRepositories implements RepositoryConfigService {
 
   final List<RepositoryConfig> repositories;
   final saved = <ExcludeRules>[];
-
+  Object? saveError;
 
   @override
   Future<List<RepositoryConfig>> getRepositories() async => repositories;
@@ -37,6 +39,7 @@ class _FakeRepositories implements RepositoryConfigService {
 
   @override
   Future<void> saveExcludeRules(String repositoryId, ExcludeRules rules) async {
+    if (saveError != null) throw saveError!;
     saved.add(rules);
     final index = repositories.indexWhere((repo) => repo.id == repositoryId);
     if (index < 0) return;
@@ -85,9 +88,7 @@ void main() {
 
   // The key store call runs in the background; its answer must not depend on
   // an engine library being there.
-  setUp(
-    () => FFIBridge.debugSyncCallOverride = (_, _) => {'success': true},
-  );
+  setUp(() => FFIBridge.debugSyncCallOverride = (_, _) => {'success': true});
   tearDown(() => FFIBridge.debugSyncCallOverride = null);
 
   late AppDatabase database;
@@ -110,6 +111,7 @@ void main() {
     _FakeDetection? detection,
     Size size = const Size(390, 900),
     double textScale = 1,
+    bool pushed = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -130,19 +132,36 @@ void main() {
         child: MaterialApp(
           theme: _theme(),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: NeverBackUpSection(repository: repository),
-            ),
+            key: rootToastAnchorKey,
+            body: pushed
+                ? const Text('settings')
+                : SingleChildScrollView(
+                    child: NeverBackUpSection(repository: repository),
+                  ),
           ),
         ),
       ),
     );
+    if (pushed) {
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push<void>(
+              MaterialPageRoute(
+                builder: (_) => Scaffold(
+                  body: SingleChildScrollView(
+                    child: NeverBackUpSection(repository: repository),
+                  ),
+                ),
+              ),
+            ),
+      );
+    }
     await tester.pumpAndSettle();
   }
 
@@ -229,6 +248,46 @@ void main() {
     expect(repositories.saved.last, rules);
     expect(find.text('node_modules'), findsOneWidget);
   });
+
+  for (final fails in [false, true]) {
+    testWidgets(
+      'Undo after leaving the page ${fails ? 'says when it fails' : 'saves'}',
+      (tester) async {
+        const rules = ExcludeRules(
+          entries: [
+            ExcludeEntry.path('/data/Videos/raw'),
+            ExcludeEntry.pattern('*.tmp'),
+          ],
+        );
+        await pumpSection(
+          tester,
+          repository: _repo(rules: rules),
+          pushed: true,
+        );
+        await tester.tap(find.byTooltip('Remove /data/Videos/raw'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(repositories.saved.single.entries, rules.entries.sublist(1));
+
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(NeverBackUpSection), findsNothing);
+        if (fails) repositories.saveError = StateError('database');
+        await tester.tap(find.text('UNDO'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text('Your changes were not saved. Try again.'),
+          fails ? findsOneWidget : findsNothing,
+        );
+        if (!fails) expect(repositories.saved.last, rules);
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      },
+    );
+  }
 
   testWidgets('Add path → Type a pattern appends and saves the entry', (
     tester,

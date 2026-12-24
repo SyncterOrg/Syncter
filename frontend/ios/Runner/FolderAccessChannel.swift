@@ -12,7 +12,9 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
   private var progressChannel: FlutterEventChannel?
   private var progressSink: FlutterEventSink?
   private var pendingPick: FlutterResult?
-  private var activeURLs: [String: URL] = [:]
+  /// The open folders. A backup and the schedule can hold the same one, so each
+  /// counts its holders and closes after the last.
+  private var activeURLs: [String: (url: URL, holders: Int)] = [:]
 
   private let downloadLock = NSLock()
   private var downloadRunning = false
@@ -160,7 +162,7 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
   }
 
   private func canAccess(_ url: URL) -> Bool {
-    if activeURLs.values.contains(where: { $0.path == url.path }) { return true }
+    if activeURLs.values.contains(where: { $0.url.path == url.path }) { return true }
     let started = url.startAccessingSecurityScopedResource()
     if started { url.stopAccessingSecurityScopedResource() }
     return started
@@ -220,11 +222,12 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
       return
     }
     if activeURLs[path] != nil {
+      activeURLs[path]?.holders += 1
       result(["granted": true, "state": "ok", "path": url.path])
       return
     }
     let started = url.startAccessingSecurityScopedResource()
-    if started { activeURLs[path] = url }
+    if started { activeURLs[path] = (url, 1) }
     result([
       "granted": started,
       "state": started ? "ok" : "stale",
@@ -237,8 +240,13 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
       result(FlutterError(code: "bad_args", message: "path is required", details: nil))
       return
     }
-    if let url = activeURLs.removeValue(forKey: path) {
-      url.stopAccessingSecurityScopedResource()
+    if let active = activeURLs[path] {
+      if active.holders > 1 {
+        activeURLs[path]?.holders -= 1
+      } else {
+        activeURLs[path] = nil
+        active.url.stopAccessingSecurityScopedResource()
+      }
     }
     result(nil)
   }
@@ -247,6 +255,7 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
 
   private func startIcloudDownload(args: [String: Any], result: @escaping FlutterResult) {
     let paths = args["paths"] as? [String] ?? []
+    let placeholdersOnly = args["placeholdersOnly"] as? Bool ?? false
     downloadLock.lock()
     if downloadRunning {
       downloadLock.unlock()
@@ -259,7 +268,7 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
 
     downloadQueue.async { [weak self] in
       guard let self = self else { return }
-      let outcome = self.downloadItems(roots: paths)
+      let outcome = self.downloadItems(roots: paths, placeholdersOnly: placeholdersOnly)
       DispatchQueue.main.async {
         self.downloadLock.lock()
         self.downloadRunning = false
@@ -281,7 +290,15 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
     downloadLock.unlock()
   }
 
-  private func downloadItems(roots: [String]) -> [String: Any] {
+  /// The file that an older iOS shows as `.name.icloud` until it is downloaded.
+  private func fileBehindPlaceholder(_ url: URL) -> URL? {
+    let name = url.lastPathComponent
+    guard name.hasPrefix("."), name.hasSuffix(".icloud"), name.count > 8 else { return nil }
+    return url.deletingLastPathComponent()
+      .appendingPathComponent(String(name.dropFirst().dropLast(7)))
+  }
+
+  private func downloadItems(roots: [String], placeholdersOnly: Bool) -> [String: Any] {
     let fm = FileManager.default
     var pending: [URL] = []
     for root in roots {
@@ -297,6 +314,7 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
         errorHandler: nil
       ) else { continue }
       for case let url as URL in enumerator {
+        if placeholdersOnly && fileBehindPlaceholder(url) == nil { continue }
         guard let values = try? url.resourceValues(forKeys: [
           .isDirectoryKey,
           .isUbiquitousItemKey,
@@ -330,6 +348,11 @@ final class FolderAccessChannel: NSObject, UIDocumentPickerDelegate, FlutterStre
       do {
         try fm.startDownloadingUbiquitousItem(at: url)
         while !isDownloadCancelled() && Date() < deadline {
+          // The placeholder is gone once its file is here.
+          if let file = fileBehindPlaceholder(url), fm.fileExists(atPath: file.path) {
+            ready = true
+            break
+          }
           let values = try? url.resourceValues(forKeys: [
             .ubiquitousItemDownloadingStatusKey,
             .ubiquitousItemDownloadingErrorKey,

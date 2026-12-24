@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_button.dart';
 import 'package:syncter/src/core/widgets/tone/tone_row.dart';
@@ -31,6 +33,7 @@ import 'package:syncter/src/features/files/domain/folder_path.dart';
 import 'package:syncter/src/features/files/domain/location_models.dart';
 import 'package:syncter/src/features/files/presentation/backup_time_strip.dart';
 import 'package:syncter/src/features/files/presentation/destination_picker.dart';
+import 'package:syncter/src/features/files/presentation/files_batch.dart';
 import 'package:syncter/src/features/files/presentation/files_controls.dart';
 import 'package:syncter/src/features/files/presentation/files_drag.dart';
 import 'package:syncter/src/features/files/presentation/files_thumbnail.dart';
@@ -397,6 +400,57 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Not deleted: notes.md'), findsOneWidget);
+    });
+
+    testWidgets('a failure after the folder was left is still shown', (
+      tester,
+    ) async {
+      final inFolder = ValueNotifier(true);
+      addTearDown(inFolder.dispose);
+      late BuildContext folder;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppThemeBuilder.build(
+            preset: AppThemeCatalog.presets.first,
+            brightness: Brightness.light,
+          ),
+          home: KeyedSubtree(
+            key: rootToastAnchorKey,
+            child: ValueListenableBuilder(
+              valueListenable: inFolder,
+              builder: (_, shown, _) => !shown
+                  ? const SizedBox()
+                  : Builder(
+                      builder: (context) {
+                        folder = context;
+                        return const SizedBox();
+                      },
+                    ),
+            ),
+          ),
+        ),
+      );
+      final storage = Completer<void>();
+      final left = runForEach(
+        folder,
+        const ['notes.md', 'photo.jpg'],
+        nameOf: (name) => name,
+        done: 'deleted',
+        work: (name) async {
+          await storage.future;
+          if (name == 'notes.md') throw const LocationsException('IO_ERROR', '');
+        },
+      );
+      inFolder.value = false;
+      await tester.pump();
+      expect(folder.mounted, isFalse);
+      storage.complete();
+      expect(await left, ['notes.md']);
+      await _settle(tester);
+
+      expect(find.textContaining('1 of 2 deleted.'), findsOneWidget);
+      expect(find.text('Not deleted: notes.md'), findsOneWidget);
+      await _settle(tester, frames: 160);
     });
 
     testWidgets('nothing more is tried once the storage is not connected', (

@@ -24,8 +24,7 @@ Future<bool> alwaysSkipFolderSyncPaths(
   List<String> paths,
 ) async {
   final clean = paths
-      .map((path) => path.trim())
-      .where((path) => path.isNotEmpty)
+      .where((path) => path.trim().isNotEmpty)
       .toList(growable: false);
   if (clean.isEmpty) return false;
   try {

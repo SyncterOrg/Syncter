@@ -170,3 +170,17 @@ func (s *accountTestServer) setPolicyForTest(t *testing.T, actor workspaceTestUs
 	recorder := accountTestDo(t, s.mux, http.MethodPut, "/api/v1/workspaces/"+workspaceID+"/policies", policy, actor.token)
 	accountTestExpectStatus(t, recorder, http.StatusOK)
 }
+
+func TestInviteMailsAreLimitedPerDay(t *testing.T) {
+	s := newAccountTestServer(t)
+	owner := s.workspaceTestUser(t, "mails-owner@example.com")
+	id := s.createWorkspaceForTest(t, owner, "Mails")
+	for i := range workspaceInvitesPerDay {
+		if !s.accountCheckRateLimit("workspace-invite-day:"+owner.userID, workspaceInvitesPerDay, 24*time.Hour) {
+			t.Fatalf("invite %d of the day is refused", i+1)
+		}
+	}
+	refused := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/workspaces/"+id+"/invites",
+		map[string]any{"email": "one-more@example.com", "role": workspaceRoleMember}, owner.token)
+	accountTestExpectStatus(t, refused, http.StatusTooManyRequests)
+}

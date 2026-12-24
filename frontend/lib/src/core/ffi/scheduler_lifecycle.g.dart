@@ -55,4 +55,4 @@ final class SchedulerLifecycleProvider
 }
 
 String _$schedulerLifecycleHash() =>
-    r'8f835b447dadf3b09836b7f32febc1af477f7a6f';
+    r'df20076fe6fd987b423142fc3e0309003d2ec28d';

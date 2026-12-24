@@ -116,12 +116,13 @@ class SchedulerTransport {
     );
   }
 
-  SchedulerRunOnceResult runOnce({
+  /// Returns when the work is done, which may take minutes.
+  Future<SchedulerRunOnceResult> runOnce({
     required String trigger,
     SchedulerConditionValues? conditions,
     int deadlineMs = 0,
     SchedulerPaths? paths,
-  }) {
+  }) async {
     final json = <String, dynamic>{
       'trigger': trigger,
       if (conditions != null) 'conditions': conditions.toJson(),
@@ -129,7 +130,7 @@ class SchedulerTransport {
       if (paths != null) ...paths.toJson(),
     };
     return SchedulerRunOnceResult.fromJson(
-      _invoke('SyncterSchedulerRunOnce', json),
+      await _invokeInBackground('SyncterSchedulerRunOnce', json),
     );
   }
 

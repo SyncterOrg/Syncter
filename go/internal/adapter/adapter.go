@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -412,19 +413,6 @@ func (a *RESTAdapter) StatBlob(ctx context.Context, basePath, blobType, name str
 	return &fileInfo{name: obj.Remote(), size: obj.Size()}, nil
 }
 
-// list lists dir. rclone's local storage answers "not found" for every folder
-// it cannot look at and an empty list for one it may not read. A folder that
-// looks empty is therefore opened once more to learn why.
-func (a *RESTAdapter) list(ctx context.Context, dir string) (fs.DirEntries, error) {
-	entries, err := a.rfs.List(ctx, dir)
-	if len(entries) == 0 && (err == nil || IsNotFound(err)) {
-		if localErr := a.checkLocalDir(dir); localErr != nil {
-			return nil, localErr
-		}
-	}
-	return entries, err
-}
-
 // ListBlobsWithInfo lists all blobs (names and sizes) in a directory. A
 // missing directory is reported as empty.
 func (a *RESTAdapter) ListBlobsWithInfo(ctx context.Context, basePath, blobType string) ([]*fileInfo, error) {
@@ -434,7 +422,15 @@ func (a *RESTAdapter) ListBlobsWithInfo(ctx context.Context, basePath, blobType 
 		return nil, err
 	}
 	started := time.Now()
-	entries, err := a.list(ctx, listPath)
+	if dir, ok := a.rfs.LocalPath(listPath); ok {
+		files, _, err := listLocalDir(dir)
+		traceOp("list", listPath, started)
+		if err != nil && !IsNotFound(err) {
+			return nil, fmt.Errorf("failed to list blobs in %s: %w", listPath, err)
+		}
+		return slices.DeleteFunc(files, func(file *fileInfo) bool { return isTempName(file.name) }), nil
+	}
+	entries, err := a.rfs.List(ctx, listPath)
 	traceOp("list", listPath, started)
 	if err != nil {
 		if IsNotFound(err) {
@@ -488,7 +484,7 @@ func (a *RESTAdapter) ListBlobsRecursive(ctx context.Context, basePath, dir stri
 		if IsNotFound(err) {
 			// The answer can also mean a folder below dir that was removed
 			// during the listing. Only a missing dir itself is empty.
-			if entries, topErr := a.list(ctx, listPath); len(entries) == 0 && (topErr == nil || IsNotFound(topErr)) {
+			if entries, topErr := a.rfs.List(ctx, listPath); len(entries) == 0 && (topErr == nil || IsNotFound(topErr)) {
 				return nil, nil
 			}
 			return nil, fmt.Errorf("failed to list blobs below %s: the folder changed: %v", listPath, err)
@@ -505,7 +501,18 @@ func (a *RESTAdapter) ListEntries(ctx context.Context, basePath, dir string) (fi
 	if err != nil {
 		return nil, nil, err
 	}
-	entries, err := a.list(ctx, path.Join(basePath, dir))
+	listPath := path.Join(basePath, dir)
+	if local, ok := a.rfs.LocalPath(listPath); ok {
+		infos, dirs, err := listLocalDir(local)
+		if err != nil && !IsNotFound(err) {
+			return nil, nil, err
+		}
+		for _, info := range infos {
+			files = append(files, info.name)
+		}
+		return files, dirs, nil
+	}
+	entries, err := a.rfs.List(ctx, listPath)
 	if err != nil {
 		if IsNotFound(err) {
 			return nil, nil, nil

@@ -834,6 +834,9 @@ func TestServiceStartWaitsForOtherProcessLease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hold scheduler.lock: %v", err)
 	}
+	var acquired atomic.Int32
+	leaseAcquiredHook = func() { acquired.Add(1) }
+	t.Cleanup(func() { leaseAcquiredHook = nil })
 	res, err := svc.Start(StartRequest{})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -850,5 +853,9 @@ func TestServiceStartWaitsForOtherProcessLease(t *testing.T) {
 	waitFor(t, 2*time.Second, "job after lease released", func() bool {
 		return jobStatus(t, st) == "done"
 	})
+	// The drive and the transfers wait for the same lock.
+	if n := acquired.Load(); n != 1 {
+		t.Errorf("drive and transfers started %d times after the lock came free, want 1", n)
+	}
 	_, _ = svc.Stop("shutdown")
 }

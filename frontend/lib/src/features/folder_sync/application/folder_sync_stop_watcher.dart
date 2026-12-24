@@ -1,7 +1,12 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart'
-    show OrderingMode, OrderingTerm, TableUpdateQuery;
+    show
+        BooleanExpressionOperators,
+        ComparableExpr,
+        OrderingMode,
+        OrderingTerm,
+        TableUpdateQuery;
 import 'package:flutter/foundation.dart';
 
 import '../../../core/database/app_database.dart';
@@ -51,46 +56,13 @@ VoidCallback startFolderSyncStopWatcher({
 
   Future<void> evaluate() async {
     if (disposed) return;
-    final rows =
-        await (database.select(database.syncRuns)
-              ..where((table) => table.status.equals('failed'))
-              ..orderBy([
-                (table) => OrderingTerm(
-                  expression: table.startedAt,
-                  mode: OrderingMode.desc,
-                ),
-              ])
-              ..limit(50))
-            .get();
-    for (final row in rows) {
-      if (!_backgroundTriggers.contains(row.triggerType)) continue;
-      final code = folderSyncErrorCode(row.errorMessage);
-      final write = code == 'DEST_PERMISSION_DENIED';
-      // An empty-side stop notifies with its own
-      // wording; only a stop this code knows gets a notification at all.
-      final emptySide = code == 'SOURCE_EMPTY'
-          ? syncEmptySideReview(row.statsJson)
-          : null;
-      if (!write && code != 'SOURCE_UNREADABLE' && emptySide == null) {
-        continue;
-      }
-      if (!seen.add(row.id)) continue;
-      // A run that ended before this watcher exists is history: it was
-      // reported (or deliberately not) then. The bound is inclusive because a
-      // run and a watcher can share a millisecond.
-      if ((row.finishedAt ?? row.startedAt) <= startedAtMs) continue;
-      try {
-        await _notify(
-          pairs: pairs,
-          notifications: notifications,
-          row: row,
-          write: write,
-          emptySide: emptySide,
-        );
-      } on Object catch (error) {
-        debugPrint('[FolderSyncStopWatcher] notification failed: $error');
-      }
-    }
+    await reportStoppedFolderSyncs(
+      database: database,
+      pairs: pairs,
+      notifications: notifications,
+      since: startedAtMs,
+      seen: seen,
+    );
   }
 
   // Tapping the notification opens the pair page it
@@ -112,6 +84,74 @@ VoidCallback startFolderSyncStopWatcher({
     disposed = true;
     unawaited(subscription?.cancel());
   };
+}
+
+/// Names the background folder syncs that stopped after [since] and are not in
+/// [seen]. With [firstOnly], a sync that keeps failing is named at its first
+/// failure: a phone's worker starts from nothing many times a day.
+Future<void> reportStoppedFolderSyncs({
+  required AppDatabase database,
+  required SyncPairService pairs,
+  required LocalNotificationService notifications,
+  required int since,
+  required Set<String> seen,
+  bool firstOnly = false,
+}) async {
+  final rows =
+      await (database.select(database.syncRuns)
+            ..where((table) => table.status.equals('failed'))
+            ..orderBy([
+              (table) => OrderingTerm(
+                expression: table.startedAt,
+                mode: OrderingMode.desc,
+              ),
+            ])
+            ..limit(50))
+          .get();
+  for (final row in rows) {
+    if (!_backgroundTriggers.contains(row.triggerType)) continue;
+    final code = folderSyncErrorCode(row.errorMessage);
+    final write = code == 'DEST_PERMISSION_DENIED';
+    // An empty-side stop notifies with its own
+    // wording; only a stop this code knows gets a notification at all.
+    final emptySide = code == 'SOURCE_EMPTY'
+        ? syncEmptySideReview(row.statsJson)
+        : null;
+    if (!write && code != 'SOURCE_UNREADABLE' && emptySide == null) {
+      continue;
+    }
+    if (!seen.add(row.id)) continue;
+    // A run that ended before this watcher exists is history: it was
+    // reported (or deliberately not) then. The bound is inclusive because a
+    // run and a watcher can share a millisecond.
+    if ((row.finishedAt ?? row.startedAt) <= since) continue;
+    if (firstOnly && await _failedBefore(database, row)) continue;
+    try {
+      await _notify(
+        pairs: pairs,
+        notifications: notifications,
+        row: row,
+        write: write,
+        emptySide: emptySide,
+      );
+    } on Object catch (error) {
+      debugPrint('[FolderSyncStopWatcher] notification failed: $error');
+    }
+  }
+}
+
+Future<bool> _failedBefore(AppDatabase database, SyncRunRecord row) async {
+  final before =
+      await (database.select(database.syncRuns)
+            ..where(
+              (table) =>
+                  table.pairId.equals(row.pairId) &
+                  table.startedAt.isSmallerThanValue(row.startedAt),
+            )
+            ..orderBy([(table) => OrderingTerm.desc(table.startedAt)])
+            ..limit(1))
+          .getSingleOrNull();
+  return before?.status == 'failed';
 }
 
 Future<void> _notify({

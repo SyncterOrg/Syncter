@@ -69,7 +69,7 @@ class _FakeQueue extends BackupQueueController {
   void cancel(String jobId) => cancelled.add(jobId);
 }
 
-class _Conditions implements DeviceConditions {
+class _Conditions extends DeviceConditions {
   _Conditions(this.reason);
 
   final String? reason;

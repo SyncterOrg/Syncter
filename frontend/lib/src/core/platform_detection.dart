@@ -17,6 +17,12 @@ bool isDesktopPlatform() {
   }
 }
 
+/// Whether this is the Android or iPhone app (not the web app on a phone).
+bool isPhonePlatform() =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
 /// Whether the window manager should use a virtual window frame
 /// ([VirtualWindowFrame]) to support non-native window dragging.
 ///

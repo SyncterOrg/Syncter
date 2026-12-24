@@ -34,6 +34,31 @@ There is no public release yet.
 
 ### Fixed
 
+- A folder sync that moves files, and Replace in Files, refuse to run when both sides are the same folder. Before, the file could be deleted.
+- Names that end in a space are backed up and restored as they are. Before, the file or folder of the same name without the space was used.
+- An excluded folder whose name ends in a space stays out of the backup. Before, the folder of the same name without the space was left out.
+- A folder that holds only files of Finder or Windows, such as `.DS_Store`, counts as empty: a mirror or two-way sync asks before it removes the files on the other side.
+- A `.stignore` list that takes only some folders now takes what is inside them.
+- Repair and cleanup stop when a file of the backup cannot be read. Before, they could take it for a missing one and remove versions.
+- Sign-out, the app lock and workspace storage logins are more reliable.
+- Turning the drive on or off in the app also reaches the Syncter daemon.
+- A public link says when it ends. Google Drive links have no end date, so the app no longer asks for one.
+- Storage sign-in without an account uses the server you chose, else `https://api.syncter.com`.
+- Scheduled backups, folder syncs and cleanups run in the app on computers. Before, only the Syncter daemon ran them.
+- Android phones and iPhones run scheduled backups and folder syncs, also while Syncter is closed and the phone allows it.
+- A scheduled backup that fails is named in a notification, at most once a day, and in the menu of the tray icon until it works again.
+- Release builds for Android show their notifications.
+- A backup starts for changed files in more cases: new folders, folders behind a link, and folders that the system cannot watch, which are now read every hour.
+- A backup that runs when files change is tried again after it was given up, without a new change. Before, the last changes could stay without a backup.
+- A folder sync stops at files that are only in iCloud, on macOS 13 and iOS 16 or older. Before, they looked deleted.
+- The browser keeps cloud sign-ins valid during long work.
+- **Rewrite** of a backup version says what it does: it makes a copy without the chosen paths, and the original stays until you delete it. A path that is not in the version is named, and no copy is made.
+- An action that fails after you left its page still tells you: restores and other actions in Files, deleted versions, revoked shares, a deleted account, company sign-in and Undo in **Never back up**.
+- Closing **Fetching** no longer empties the app window.
+- The **New sign-in** sheet closes when another device has answered, and has a **Close** button.
+- Leaving a sign-in page while Syncter signs in no longer blocks the next sign-in.
+- **Forgot PIN**: a new installation without any keys starts without the old lock, and signing out turns the app lock off.
+- The app lock says when a change could not be saved, and keeps the old PIN or password.
 - Deleting a local file on Windows moves it to the Recycle Bin. Before, the delete failed or the app could stop. An item that the Recycle Bin cannot take, such as a file on a network share, is not deleted.
 - On Windows, `syncter ls`, `syncter dump`, `syncter rewrite` and `syncter restore --include` find a path such as `C:\Users\me` in a backup.
 - On Windows, a transfer or backup tries again later when the storage cannot be reached, and the app says so. Before, it failed.

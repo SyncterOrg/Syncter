@@ -4,10 +4,14 @@ package engine
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 )
 
 type restoreTestResult struct {
@@ -167,4 +171,86 @@ func dirEntriesNamed(t *testing.T, root, name string) []string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// Outside Windows a name may end in a space, and "Report " is another file than "Report".
+func TestNamesEndingInASpace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no names that end in a space")
+	}
+	setupSafetyRepo(t)
+	src := sourceDir(t)
+	for _, name := range []string{"Report ", "Work /w.txt", "Work/other.txt"} {
+		writeSyncFiles(t, src, name)
+	}
+	backUp := func(source string) string {
+		t.Helper()
+		res := runSafetyBackup(t, backupRequest{Sources: []string{source}, Password: "pw"})
+		id, _ := res.Data["snapshot_id"].(string)
+		if !res.Success || id == "" {
+			t.Fatalf("backup failed: %+v", res)
+		}
+		return id
+	}
+	restore := func(id, dst string, more map[string]any) {
+		t.Helper()
+		req := map[string]any{"snapshot_id": id, "password": "pw", "destination": dst}
+		maps.Copy(req, more)
+		if res := decodeRestoreResult(t, RcloneRestoreAdvanced(mustJSON(req))); !res.Success {
+			t.Fatalf("restore failed: %+v", res)
+		}
+	}
+	names := func(root string) string {
+		var out []string
+		for _, file := range dirEntries(t, root) {
+			out = append(out, strings.TrimPrefix("/"+file, filepath.ToSlash(src)+"/"))
+		}
+		return strings.Join(out, "|")
+	}
+
+	id := backUp(filepath.Join(src, "Work "))
+	dst := t.TempDir()
+	restore(id, dst, nil)
+	if got := dirEntriesNamed(t, dst, "w.txt"); len(got) != 1 || len(dirEntriesNamed(t, dst, "other.txt")) != 0 {
+		t.Errorf("the backup of %q holds %v", "Work ", dirEntries(t, dst))
+	}
+
+	// An excluded folder and one that the app could not read stay out, and only they.
+	private := sourceDir(t)
+	for _, name := range []string{"Private /secret.txt", "Private/a.txt", "Locked /b.txt", "Locked/c.txt"} {
+		writeSyncFiles(t, private, name)
+	}
+	res := runSafetyBackup(t, backupRequest{
+		Sources: []string{private}, Password: "pw",
+		ExcludePaths: []string{filepath.Join(private, "Private ")},
+		PreSkipped:   []resticops.SourceIssue{{Path: filepath.Join(private, "Locked "), Reason: "permission_denied"}},
+	})
+	id, _ = res.Data["snapshot_id"].(string)
+	dst = t.TempDir()
+	restore(id, dst, nil)
+	for name, want := range map[string]int{"secret.txt": 0, "a.txt": 1, "b.txt": 0, "c.txt": 1} {
+		if got := dirEntriesNamed(t, dst, name); len(got) != want {
+			t.Errorf("%s is %d times in the backup, want %d", name, len(got), want)
+		}
+	}
+
+	id = backUp(src)
+	for path, want := range map[string]string{"Report ": "Report ", "Work ": "w.txt", "Work": "other.txt"} {
+		dst := t.TempDir()
+		restore(id, dst, map[string]any{"include_paths": []string{filepath.Join(src, path)}})
+		if got := names(dst); !strings.HasSuffix(got, want) || strings.Contains(got, "|") {
+			t.Errorf("restore of %q wrote %q", path, got)
+		}
+	}
+
+	// A restore that deletes extra files must delete them in the folder that was named.
+	parent := t.TempDir()
+	writeSyncFiles(t, parent, "Target/mine.txt", "Target /extra.txt")
+	restore(id, filepath.Join(parent, "Target "), map[string]any{"delete": true, "confirm_delete": true})
+	if _, err := os.Stat(filepath.Join(parent, "Target", "mine.txt")); err != nil {
+		t.Errorf("a file of the other folder is gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(parent, "Target ", "extra.txt")); !os.IsNotExist(err) {
+		t.Errorf("the extra file is still there: %v", err)
+	}
 }

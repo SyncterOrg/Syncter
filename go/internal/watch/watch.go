@@ -33,9 +33,11 @@ type Change struct {
 
 type keyState struct {
 	root     string
+	real     string // root with a link resolved; events name paths below it
 	rootInfo os.FileInfo
 	debounce time.Duration
 	timer    *time.Timer
+	firstAt  time.Time // when the change that started this wait came
 	seq      uint64
 	dirs     map[string]struct{} // directories this key accounts for
 	changes  map[string]Change   // paths changed since the timer started
@@ -105,8 +107,13 @@ func (w *Watcher) Ignore(roots ...string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, root := range roots {
-		if root = strings.TrimSpace(root); root != "" {
-			w.ignored = append(w.ignored, filepath.Clean(root))
+		if root = strings.TrimSpace(root); root == "" {
+			continue
+		}
+		w.ignored = append(w.ignored, filepath.Clean(root))
+		// Below a watched link, events name the resolved path.
+		if real, err := filepath.EvalSymlinks(root); err == nil && real != filepath.Clean(root) {
+			w.ignored = append(w.ignored, real)
 		}
 	}
 }
@@ -134,15 +141,22 @@ func (w *Watcher) Set(key, root string, debounce time.Duration) error {
 	if !fi.IsDir() {
 		return fmt.Errorf("watch: %s is not a directory", root)
 	}
+	// WalkDir does not follow a root that is a link, and would watch nothing.
+	real := root
+	if li, err := os.Lstat(root); err == nil && li.Mode()&os.ModeSymlink != 0 {
+		if real, err = filepath.EvalSymlinks(root); err != nil {
+			return err
+		}
+	}
 	w.mu.Lock()
 	ignored := w.ignored
 	w.mu.Unlock()
 	// fsnotify is not recursive: collect every directory first so a failed
 	// walk leaves existing state untouched.
 	var dirs []string
-	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	if err := filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if path == root {
+			if path == real {
 				return err
 			}
 			return nil // reported when its watch is added below
@@ -166,7 +180,7 @@ func (w *Watcher) Set(key, root string, debounce time.Duration) error {
 
 	w.dropKeyLocked(key)
 
-	st := &keyState{root: root, rootInfo: fi, debounce: debounce, dirs: make(map[string]struct{}, len(dirs))}
+	st := &keyState{root: root, real: real, rootInfo: fi, debounce: debounce, dirs: make(map[string]struct{}, len(dirs))}
 	var added []string
 	for _, d := range dirs {
 		if w.refs[d] == 0 {
@@ -177,7 +191,7 @@ func (w *Watcher) Set(key, root string, debounce time.Duration) error {
 	}
 	for _, d := range added {
 		err := w.fsys.Add(d)
-		if err != nil && d != root && (errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist)) {
+		if err != nil && d != real && unreadable(err) {
 			w.logf("watch: leave out %s: %v", d, err)
 			delete(st.dirs, d)
 			delete(w.refs, d)
@@ -198,6 +212,12 @@ func (w *Watcher) Set(key, root string, debounce time.Duration) error {
 	}
 	w.keys[key] = st
 	return nil
+}
+
+// unreadable reports a folder that may not be read or is gone already. It is
+// left out; every other failure means the system cannot watch any more folders.
+func unreadable(err error) bool {
+	return errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist)
 }
 
 // Remove stops watching key and cancels its pending callback.
@@ -377,11 +397,26 @@ func (w *Watcher) loop() {
 			return
 		case s := <-w.signals:
 			if s.err != nil {
-				w.logf("watch: %v", s.err)
+				w.failed(s.err)
 				continue
 			}
 			w.handle(s.event)
 		}
+	}
+}
+
+// failed handles an error of the system's watcher. When it lost events, nobody
+// knows which new folders were missed, so every key is dropped: the owner sets
+// them again and covers the gap with one run.
+func (w *Watcher) failed(err error) {
+	w.logf("watch: %v", err)
+	if !errors.Is(err, fsnotify.ErrEventOverflow) {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for key := range w.keys {
+		w.dropKeyLocked(key)
 	}
 }
 
@@ -412,21 +447,33 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 	if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 		w.pruneLocked(ev.Name)
 	}
-	change := Change{Path: ev.Name, IsDir: isDir}
 	isRemoval := ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0
 	for key, st := range w.keys {
-		if !contains(st.root, ev.Name) {
+		if !contains(st.real, ev.Name) {
 			continue
 		}
-		if isRemoval && filepath.Clean(ev.Name) == st.root {
+		if isRemoval && filepath.Clean(ev.Name) == st.real {
 			// The root itself disappeared or moved: stop the key so Reconcile
 			// retries when the folder is back, instead of firing on a stale
 			// path from a dead directory handle.
 			w.dropKeyLocked(key)
 			continue
 		}
-		w.scheduleLocked(key, st, change)
+		w.scheduleLocked(key, st, Change{Path: st.given(ev.Name), IsDir: isDir})
 	}
+}
+
+// given names path as it is below the root the caller asked for: the owner
+// compares it with that root.
+func (st *keyState) given(path string) string {
+	if st.real == st.root {
+		return path
+	}
+	rel, err := filepath.Rel(st.real, path)
+	if err != nil {
+		return path
+	}
+	return filepath.Join(st.root, rel)
 }
 
 // addTreeLocked watches every directory under root that no key accounts for
@@ -448,7 +495,7 @@ func (w *Watcher) addTreeLocked(root string) {
 	for _, d := range dirs {
 		before := w.refs[d]
 		for _, st := range w.keys {
-			if _, ok := st.dirs[d]; !ok && contains(st.root, d) {
+			if _, ok := st.dirs[d]; !ok && contains(st.real, d) {
 				st.dirs[d] = struct{}{}
 				w.refs[d]++
 			}
@@ -456,7 +503,25 @@ func (w *Watcher) addTreeLocked(root string) {
 		if before == 0 && w.refs[d] > 0 {
 			if err := w.fsys.Add(d); err != nil {
 				w.logf("watch: add %s: %v", d, err)
+				w.leaveOutLocked(d, unreadable(err))
 			}
+		}
+	}
+}
+
+// leaveOutLocked takes back a directory that could not be watched. When the
+// system cannot watch more folders, the keys that need it are dropped, so the
+// owner learns of it instead of missing every later change there. Callers hold
+// w.mu.
+func (w *Watcher) leaveOutLocked(dir string, onlyDir bool) {
+	delete(w.refs, dir)
+	for key, st := range w.keys {
+		if _, ok := st.dirs[dir]; !ok {
+			continue
+		}
+		delete(st.dirs, dir)
+		if !onlyDir {
+			w.dropKeyLocked(key)
 		}
 	}
 }
@@ -482,6 +547,13 @@ func (w *Watcher) pruneLocked(path string) {
 	}
 }
 
+// longestWait is how long a folder that keeps changing may put off its
+// callback: ten debounces, but no more than an hour. Without a limit a folder
+// with a log or a database in it never gets one.
+func longestWait(debounce time.Duration) time.Duration {
+	return max(debounce, min(10*debounce, time.Hour))
+}
+
 // scheduleLocked records the changed paths and (re)starts key's debounce
 // timer. Callers hold w.mu.
 func (w *Watcher) scheduleLocked(key string, st *keyState, changes ...Change) {
@@ -499,11 +571,14 @@ func (w *Watcher) scheduleLocked(key string, st *keyState, changes ...Change) {
 	if st.timer != nil {
 		st.timer.Stop()
 		st.timer = nil
+	} else {
+		st.firstAt = time.Now()
 	}
 	st.seq++
 	seq := st.seq
 	k, s := key, st
-	st.timer = time.AfterFunc(st.debounce, func() { w.fire(k, s, seq) })
+	wait := min(st.debounce, max(0, time.Until(st.firstAt.Add(longestWait(st.debounce)))))
+	st.timer = time.AfterFunc(wait, func() { w.fire(k, s, seq) })
 }
 
 // fire runs the callback unless the key was removed, replaced, rescheduled or

@@ -477,7 +477,11 @@ var shareLinkCmd = &cobra.Command{
 	Short: "Put a file on a connection and get the provider's public link to it",
 	Long: `Put a file on a connection and get the provider's own public link to it. Anyone
 with the link can open the file. It is not encrypted. When another file has that
-name already, the new one gets a free name. Not every storage gives links.`,
+name already, the new one gets a free name. Not every storage gives links.
+
+Not every storage ends a link after --days: Google Drive never ends one, Dropbox
+does it only on some plans, and Backblaze B2 always takes 7 days. The command says
+so when it prints the link.`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := checkShareDays(); err != nil {
@@ -500,6 +504,9 @@ name already, the new one gets a free name. Not every storage gives links.`,
 		if err != nil {
 			return err
 		}
+		if c.Provider == "google" && cmd.Flags().Changed("days") {
+			return errors.New("a Google Drive link has no end date, so --days cannot work there; leave it out, and stop sharing the file in Google Drive to end the link")
+		}
 		if err := openFiles(); err != nil {
 			return err
 		}
@@ -521,12 +528,16 @@ name already, the new one gets a free name. Not every storage gives links.`,
 		var made struct {
 			URL  string `json:"url"`
 			Path string `json:"remote_path"`
+			Note string `json:"note"`
 		}
 		if err := json.Unmarshal(data, &made); err != nil {
 			return &engineError{Code: "BAD_RESPONSE", Message: "invalid link: " + err.Error()}
 		}
 		fmt.Fprintln(os.Stderr, "Anyone with this link can open "+made.Path+":")
 		fmt.Println(made.URL)
+		if made.Note != "" {
+			fmt.Fprintln(os.Stderr, made.Note)
+		}
 		return nil
 	},
 }

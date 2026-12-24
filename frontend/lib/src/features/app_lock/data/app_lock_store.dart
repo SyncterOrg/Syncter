@@ -41,7 +41,8 @@ abstract class AppLockStore {
   Future<AppLockAutoLock> readAutoLock();
   Future<void> writeAutoLock(AppLockAutoLock value);
 
-  /// Saves a PIN or app password as a salted hash, with the mode it unlocks.
+  /// Turns the lock on with a PIN or app password, which is kept as a salted
+  /// hash. When it fails, the lock from before stays as it was.
   Future<void> writeSecret(AppLockMode mode, String secret);
 
   /// True when [secret] matches the saved hash.
@@ -200,14 +201,22 @@ class SecureAppLockStore implements AppLockStore {
   Future<void> writeSecret(AppLockMode mode, String secret) async {
     final salt = List<int>.generate(16, (_) => _random.nextInt(256));
     final hash = await _hash(secret, salt);
-    await _storage.write(
-      key: _secretKey,
-      value: jsonEncode({
-        'kind': mode.name,
-        'salt': base64Encode(salt),
-        'hash': base64Encode(hash),
-      }),
-    );
+    final before = await _storage.read(key: _secretKey);
+    try {
+      await _storage.write(
+        key: _secretKey,
+        value: jsonEncode({
+          'kind': mode.name,
+          'salt': base64Encode(salt),
+          'hash': base64Encode(hash),
+        }),
+      );
+      await writeMode(mode);
+    } on Object {
+      // The new password under the old mode would open for nobody.
+      await _storage.write(key: _secretKey, value: before);
+      rethrow;
+    }
   }
 
   @override

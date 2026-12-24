@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/sharing/data/sharing_service.dart';
 import 'package:syncter/src/features/sharing/presentation/shares_screen.dart';
@@ -228,6 +229,51 @@ void main() {
     expect(service.revokedIds, ['share-1']);
   });
 
+  testWidgets('a revoke that fails after leaving the screen says so', (
+    tester,
+  ) async {
+    final service = _FakeSharingService(
+      database,
+      rows: const [
+        {
+          'id': 'share-1',
+          'file_path': 'Q3-report.pdf',
+          'kind': 'public',
+          'revoked_at': null,
+          'owner': true,
+          'ready': true,
+        },
+      ],
+    )..revokeError = const SharingException('offline');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharingServiceProvider.overrideWithValue(service)],
+        child: MaterialApp(
+          home: Scaffold(key: rootToastAnchorKey, body: const Text('home')),
+        ),
+      ),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator
+        .push<void>(MaterialPageRoute(builder: (_) => const SharesScreen()))
+        .ignore();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revoke'));
+    await tester.pump();
+    navigator.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.byType(SharesScreen), findsNothing);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Could not revoke the share'), findsOneWidget);
+    expect(find.text('It still works. Try again.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
   testWidgets('a second revoke in the window commits once per share', (
     tester,
   ) async {
@@ -333,6 +379,7 @@ class _FakeSharingService extends SharingService {
   final Object? error;
   final List<String> revokedIds = [];
   int published = 0;
+  Object? revokeError;
 
   @override
   Future<void> publishIdentity() async => published++;
@@ -345,6 +392,7 @@ class _FakeSharingService extends SharingService {
 
   @override
   Future<void> revokeShare(String id) async {
+    if (revokeError != null) throw revokeError!;
     revokedIds.add(id);
     _rows = _rows.where((row) => row['id'] != id).toList();
   }

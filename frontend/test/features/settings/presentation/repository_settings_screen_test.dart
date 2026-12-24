@@ -440,7 +440,7 @@ class _FakeLedger implements ActivityLedgerService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _FakeConditions implements DeviceConditions {
+class _FakeConditions extends DeviceConditions {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

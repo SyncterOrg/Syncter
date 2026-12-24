@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/native.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart' hide Connection;
 import 'package:syncter/src/core/widgets/command_palette.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/utils/user_facing_errors.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
@@ -42,6 +44,9 @@ class _Engine {
   String? domainAddError;
   bool ssoSaved = false;
   bool ssoSaveFails = false;
+
+  /// Saving company sign-in waits here.
+  Completer<void>? ssoSaveGate;
   bool ssoRequire = false;
   final List<String> domains = [];
   final Set<String> verified = {};
@@ -179,6 +184,7 @@ class _Engine {
       case 'AccountWorkspaceSSOGet':
         return ok({'sso': ssoSaved ? _sso() : null});
       case 'AccountWorkspaceSSOSave':
+        await ssoSaveGate?.future;
         if (ssoSaveFails) {
           return fail('client_secret_required', 'Enter the client secret.');
         }
@@ -794,6 +800,64 @@ void main() {
 
       expect(find.text('OIDC · acme.test, b.test'), findsOneWidget);
     });
+
+    for (final (name, refusal, message) in [
+      ('the domain is still saved', null, null),
+      (
+        'a domain that was refused is told',
+        'domain_invalid',
+        'The company domain was not saved',
+      ),
+    ]) {
+      testWidgets('leaving while it saves: $name', (tester) async {
+        final engine = _Engine()
+          ..ssoSaveGate = Completer<void>()
+          ..domainAddError = refusal;
+        final container = _container(engine);
+        addTearDown(container.dispose);
+        await _pump(
+          tester,
+          container,
+          Scaffold(key: rootToastAnchorKey, body: const Text('home')),
+        );
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(
+              builder: (_) => const CompanySignInScreen(workspaceId: 'ws-1'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final (key, text) in [
+          (CompanySignInKeys.issuer, 'https://acme.okta.com'),
+          (CompanySignInKeys.clientId, 'syncter-acme'),
+          (CompanySignInKeys.clientSecret, 'secret-for-test'),
+          (CompanySignInKeys.domain, 'acme.test'),
+        ]) {
+          await tester.enterText(find.byKey(key), text);
+        }
+        await _tap(tester, find.byKey(CompanySignInKeys.save));
+        await tester.pump();
+        expect(engine.count('AccountWorkspaceSSOSave'), 1);
+
+        navigator.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(CompanySignInScreen), findsNothing);
+        engine.ssoSaveGate!.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(tester.takeException(), isNull);
+        expect(engine.count('AccountWorkspaceDomainAdd'), 1);
+        expect(
+          find.text('The company domain was not saved'),
+          message == null ? findsNothing : findsOneWidget,
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      });
+    }
 
     testWidgets('a new domain is added on save and its record shows', (
       tester,

@@ -209,14 +209,36 @@ class LocalNotificationService {
     }
   }
 
+  /// Posts a notification. Showing one is a courtesy: a system that refuses it
+  /// must never stop the backup it is about.
+  Future<void> _post({
+    required int id,
+    required String title,
+    required String body,
+    required NotificationDetails notificationDetails,
+    String? payload,
+  }) async {
+    if (!_isSupported) return;
+    try {
+      await ensureInitialized();
+      await _plugin.show(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: notificationDetails,
+        payload: payload,
+      );
+    } on Object catch (error) {
+      debugPrint('[LocalNotificationService] not shown: ${error.runtimeType}');
+    }
+  }
+
   Future<void> showQueued({
     required int notificationId,
     required String title,
     required String body,
   }) async {
-    if (!_isSupported) return;
-    await ensureInitialized();
-    await _plugin.show(
+    await _post(
       id: notificationId,
       title: title,
       body: body,
@@ -261,10 +283,7 @@ class LocalNotificationService {
     required bool indeterminate,
     required int progress,
   }) async {
-    if (!_isSupported) return;
-    await ensureInitialized();
-
-    await _plugin.show(
+    await _post(
       id: notificationId,
       title: title,
       body: body,
@@ -296,10 +315,7 @@ class LocalNotificationService {
     required bool success,
     String? payload,
   }) async {
-    if (!_isSupported) return;
-    await ensureInitialized();
-
-    await _plugin.show(
+    await _post(
       id: notificationId,
       title: title,
       body: body,

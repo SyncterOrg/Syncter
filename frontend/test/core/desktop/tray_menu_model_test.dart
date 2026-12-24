@@ -93,6 +93,37 @@ void main() {
     expect(_actions(model).first, 'Create a backup…');
   });
 
+  test('a failed backup stays visible until it works again', () {
+    final model = buildTrayMenu(
+      _state(),
+      hasBackups: true,
+      failing: const ['Photos'],
+    );
+
+    expect(model.kind, TrayStateKind.failed);
+    expect(model.statusLine, 'A backup needs attention');
+    expect(model.detailLine, 'Last backup failed: Photos');
+    expect(model.tooltip, 'Syncter — A backup failed');
+    expect(_actions(model).take(2), ['See what happened', 'Back up now']);
+
+    expect(
+      buildTrayMenu(
+        _state(),
+        hasBackups: true,
+        failing: const ['Photos', 'Work'],
+      ).statusLine,
+      '2 backups need attention',
+    );
+    expect(
+      buildTrayMenu(
+        _state(active: _active()),
+        hasBackups: true,
+        failing: const ['Photos'],
+      ).kind,
+      TrayStateKind.backingUp,
+    );
+  });
+
   test('locked vault asks for the password and offers Unlock', () {
     final model = buildTrayMenu(
       _state(

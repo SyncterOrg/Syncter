@@ -69,7 +69,14 @@ type Triggers struct {
 	pending    map[string]map[string]watch.Change // key -> changed path -> change
 	watched    map[string]triggerSpec
 	blockedLog map[string]string // key -> last blocked reason logged
+	// unwatched is when a backup was last queued for a folder that is there but
+	// cannot be watched.
+	unwatched map[string]time.Time
 }
+
+// unwatchedInterval is how often a chosen backup folder is backed up while the
+// system cannot watch it: a single file, or more folders than the system allows.
+const unwatchedInterval = time.Hour
 
 // NewTriggers builds the shared file-change trigger set. notify, when set, is
 // called from watcher callbacks after recording the changed key; it must only
@@ -90,6 +97,7 @@ func NewTriggers(
 		pending:    map[string]map[string]watch.Change{},
 		watched:    map[string]triggerSpec{},
 		blockedLog: map[string]string{},
+		unwatched:  map[string]time.Time{},
 	}
 	if runner != nil {
 		t.runPair = func(ctx context.Context, pair store.SyncPair) error {
@@ -213,6 +221,7 @@ func (t *Triggers) Reconcile() error {
 			if !(had && old == spec) {
 				t.setWatched(key, triggerSpec{}, false)
 			}
+			t.coverUnwatched(key, spec.root)
 			// Return the first failure after reconciling everything else so
 			// the service can report why triggers are not active.
 			if firstErr == nil {
@@ -221,6 +230,7 @@ func (t *Triggers) Reconcile() error {
 			continue
 		}
 		t.setWatched(key, spec, true)
+		delete(t.unwatched, key)
 		// A backup folder that nobody watched until now may have changed while
 		// Syncter was closed: one backup covers it, and it stores nothing when
 		// nothing changed. A pair gets its run from the first folder sync round.
@@ -228,8 +238,81 @@ func (t *Triggers) Reconcile() error {
 			t.retry(key, []watch.Change{{Path: spec.root, IsDir: true}})
 		}
 	}
+	t.retryFailed(wanted)
 	return firstErr
 }
+
+// failedInterval is how long a backup that was given up waits for its next try,
+// and failedSourceInterval the same when a chosen folder cannot be read or has
+// no files.
+const (
+	failedInterval       = time.Hour
+	failedSourceInterval = 24 * time.Hour
+)
+
+// retryFailed queues the backups again whose last job was given up. A schedule
+// has a next time; a folder may never change again, and the changes of the
+// failed run would stay without a backup. A job that the person cancelled stays
+// cancelled, and a backup with a missing folder waits until the folder is back.
+func (t *Triggers) retryFailed(wanted map[string]triggerSpec) {
+	present := map[string]bool{}
+	for key, spec := range wanted {
+		if rest, ok := strings.CutPrefix(key, "backup:"); ok {
+			id, _, _ := strings.Cut(rest, ":")
+			_, err := os.Stat(spec.root)
+			seen, known := present[id]
+			present[id] = err == nil && (seen || !known)
+		}
+	}
+	for id, ok := range present {
+		if !ok {
+			continue
+		}
+		last, found, err := t.st.LastSyncJob(id)
+		if err != nil {
+			t.log("on-file-change backup for %s: %v", id, err)
+			continue
+		}
+		if !found || last.Status != "dead" {
+			continue
+		}
+		wait := failedInterval
+		if permanentSourceFailure(errors.New(last.ErrorMessage)) {
+			wait = failedSourceInterval
+		}
+		if time.Since(time.UnixMilli(last.FinishedAt)).Abs() >= wait {
+			t.retry(retryKey(id), nil)
+		}
+	}
+}
+
+// coverUnwatched queues a backup once per unwatchedInterval for a folder that
+// is there but cannot be watched. A folder pair needs none: it also runs on a
+// clock. A missing folder needs none either: an unplugged drive is normal, and
+// the next round tries it again.
+func (t *Triggers) coverUnwatched(key, root string) {
+	if !strings.HasPrefix(key, "backup:") {
+		return
+	}
+	if _, err := os.Stat(root); err != nil {
+		return
+	}
+	last, known := t.unwatched[key]
+	if known && time.Since(last).Abs() < unwatchedInterval {
+		return
+	}
+	t.unwatched[key] = time.Now()
+	id, _, _ := strings.Cut(strings.TrimPrefix(key, "backup:"), ":")
+	if !known && t.queue != nil {
+		t.queue.record(id, "info", "Folder can't be watched for changes",
+			filepath.Base(root)+" is backed up every hour instead.")
+	}
+	t.retry(retryKey(id), nil)
+}
+
+// retryKey holds the waiting changes of a backup. No folder uses it, so a
+// folder that cannot be watched does not drop them.
+func retryKey(id string) string { return "backup:" + id + ":retry" }
 
 func (t *Triggers) watchedSpec(key string) (triggerSpec, bool) {
 	t.mu.Lock()
@@ -398,7 +481,7 @@ func (t *Triggers) Drain(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		t.handleBackup(ctx, "backup:"+id+":0", id, changes[id], policies)
+		t.handleBackup(ctx, retryKey(id), id, changes[id], policies)
 	}
 }
 

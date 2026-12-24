@@ -120,8 +120,7 @@ Future<ExcludeEntry?> showAddPathFlow(
   );
   if (kind == null) return null;
   final path = await pickPath(kind == _PathKind.file);
-  final trimmed = path?.trim() ?? '';
-  return trimmed.isEmpty ? null : ExcludeEntry.path(trimmed);
+  return path == null || path.trim().isEmpty ? null : ExcludeEntry.path(path);
 }
 
 /// "Type a pattern": title, the subtitle, a Pattern field and

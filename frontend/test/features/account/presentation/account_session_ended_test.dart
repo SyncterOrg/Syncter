@@ -1,18 +1,24 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
+// ignore: depend_on_referenced_packages
+import 'package:riverpod/misc.dart' show Override;
+import 'package:syncter/src/core/database/app_database.dart';
+import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/features/account/application/account_pass_runner.dart';
 import 'package:syncter/src/features/account/application/account_session_ended.dart';
+import 'package:syncter/src/features/account/application/account_sign_out.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/vault_gate.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/data/locations_service.dart';
+import 'package:syncter/src/features/settings/application/webdav_server_provider.dart';
 
 /// A fake engine whose [failing] exports answer with [code]. The vault is open,
 /// so the gate starts unlocked.
@@ -95,7 +101,11 @@ class _MemorySecureStorage extends FlutterSecureStorage {
   }
 }
 
-ProviderContainer _container(_Engine engine, {List<String>? filesCalls}) {
+ProviderContainer _container(
+  _Engine engine, {
+  List<String>? filesCalls,
+  List<Override> more = const [],
+}) {
   final container = ProviderContainer(
     retry: (_, _) => null,
     overrides: [
@@ -119,6 +129,7 @@ ProviderContainer _container(_Engine engine, {List<String>? filesCalls}) {
           return {'success': true, 'data': <String, dynamic>{}};
         }),
       ),
+      ...more,
     ],
   );
   addTearDown(container.dispose);
@@ -127,10 +138,50 @@ ProviderContainer _container(_Engine engine, {List<String>? filesCalls}) {
   return container;
 }
 
+/// Keeps the WebDAV server on until something stops it.
+class _RunningWebDav extends WebDavServer {
+  @override
+  WebDavSession? build() => (
+    backupId: 'repo-1',
+    url: 'http://127.0.0.1:1/?token=t',
+    ffiRepository: _NoRepository(),
+  );
+}
+
+class _NoRepository implements FFIRepository {
+  @override
+  Future<void> stopWebDav() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// Stream answers reach the notifier a turn after the call throws.
 Future<void> _flush() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('a sign-out ends browsing a backup over WebDAV', () async {
+    final database = AppDatabase.test(NativeDatabase.memory());
+    addTearDown(database.close);
+    final container = _container(
+      _Engine(),
+      more: [
+        appDatabaseProvider.overrideWithValue(database),
+        webDavServerProvider.overrideWith(_RunningWebDav.new),
+      ],
+    );
+    await container.read(vaultGateControllerProvider.notifier).start();
+    expect(container.read(webDavServerProvider), isNotNull);
+    await container.read(accountSignOutProvider.notifier).run();
+    await _flush();
+    expect(
+      container.read(vaultGateControllerProvider),
+      VaultGateState.unlocked,
+      reason: 'the vault stays open, so the gate alone does not stop it',
+    );
+    expect(container.read(webDavServerProvider), isNull);
+  });
+
   test('session_ended from a screen call routes to first run once', () async {
     final engine = _Engine(failing: {'AccountTwoStepStatus', 'AccountPass'});
     final container = _container(engine);

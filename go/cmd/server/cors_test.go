@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAPICORSMiddlewareHandlesPreflightBeforeMethodRouter(t *testing.T) {
@@ -69,5 +70,50 @@ func TestAPIRequestBodiesAreCapped(t *testing.T) {
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/v1/shares/abc/content", upload))
 	if readErr != nil {
 		t.Fatalf("share upload was capped: %v", readErr)
+	}
+}
+
+// A JSON body must arrive in time. The deadline ends with the request: the content of a
+// share, sent on the same connection, may take longer.
+func TestSlowRequestBodiesAreCutOff(t *testing.T) {
+	previous := apiRequestBodyTime
+	apiRequestBodyTime = 200 * time.Millisecond
+	t.Cleanup(func() { apiRequestBodyTime = previous })
+	server := httptest.NewServer((&SyncServer{}).apiCORSMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})))
+	defer server.Close()
+
+	send := func(method, path string, pause time.Duration) int {
+		t.Helper()
+		body, writer := io.Pipe()
+		go func() {
+			_, _ = writer.Write([]byte("{"))
+			time.Sleep(pause)
+			_, _ = writer.Write([]byte("}"))
+			_ = writer.Close()
+		}()
+		request, err := http.NewRequest(method, server.URL+path, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		_ = response.Body.Close()
+		return response.StatusCode
+	}
+	if got := send(http.MethodPost, "/api/v1/accounts/login", 0); got != http.StatusOK {
+		t.Fatalf("a quick body = %d", got)
+	}
+	if got := send(http.MethodPut, "/api/v1/shares/abc/content", 600*time.Millisecond); got != http.StatusOK {
+		t.Fatalf("a slow share upload = %d", got)
+	}
+	if got := send(http.MethodPost, "/api/v1/accounts/login", 600*time.Millisecond); got != http.StatusBadRequest {
+		t.Fatalf("a slow body = %d, want 400", got)
 	}
 }

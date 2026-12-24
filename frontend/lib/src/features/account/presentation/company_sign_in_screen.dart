@@ -17,6 +17,7 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
+import '../../activity/application/job_results.dart';
 import '../application/workspace_admin_providers.dart';
 import '../application/workspace_providers.dart';
 import '../data/engine_account.dart';
@@ -140,6 +141,8 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
     final storedDomains = _storedDomains();
     final oldDomain = storedDomains.firstOrNull;
     final newDomain = _domain.text.trim().toLowerCase();
+    // The page may be closed before the last step.
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _busy = true;
       _error = null;
@@ -154,10 +157,12 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
         clientSecret: _clientSecret.text,
         requireSignIn: _requireSignIn,
       );
-      _clientSecret.clear();
       saved = true;
-      _editing = true;
-      ref.invalidate(workspaceSsoProvider(id));
+      if (mounted) {
+        _clientSecret.clear();
+        _editing = true;
+      }
+      container.invalidate(workspaceSsoProvider(id));
       if (newDomain != (oldDomain ?? '')) {
         try {
           if (newDomain.isNotEmpty && !storedDomains.contains(newDomain)) {
@@ -170,7 +175,7 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
             );
           }
         } finally {
-          ref.invalidate(workspaceDomainsProvider(id));
+          container.invalidate(workspaceDomainsProvider(id));
         }
       }
       if (!mounted) return;
@@ -181,20 +186,26 @@ class _CompanySignInScreenState extends ConsumerState<CompanySignInScreen> {
       );
     } on Object catch (error) {
       debugPrint('[CompanySignInScreen] save failed: $error');
+      final text = accountErrorText(
+        error,
+        fallback: saved
+            ? "Couldn't save the domain. Try again."
+            : "Couldn't save company sign-in. Try again.",
+      );
       if (mounted) {
-        setState(() {
-          if (saved) {
-            _domainError = accountErrorText(
-              error,
-              fallback: "Couldn't save the domain. Try again.",
-            );
-          } else {
-            _error = accountErrorText(
-              error,
-              fallback: "Couldn't save company sign-in. Try again.",
-            );
-          }
-        });
+        setState(() => saved ? _domainError = text : _error = text);
+      } else {
+        unawaited(
+          container
+              .read(jobResultsProvider.notifier)
+              .report(
+                message: saved
+                    ? 'The company domain was not saved'
+                    : 'Company sign-in was not saved',
+                sub: text,
+                type: ToneToastType.error,
+              ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);

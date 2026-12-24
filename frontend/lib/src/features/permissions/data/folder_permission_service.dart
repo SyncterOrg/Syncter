@@ -54,6 +54,26 @@ class FolderPermissionService {
   bool get _isMacOS => !_isWeb && _platform == TargetPlatform.macOS;
   bool get isSupported => _isIOS || _isMacOS;
 
+  /// Folders held open for work that starts by itself. Null until [holdAll].
+  Set<String>? _held;
+
+  /// iCloud downloads run one after another: the system part takes only one.
+  Future<void> _downloads = Future.value();
+
+  /// Keeps every remembered iPhone folder open while the app runs, also the ones
+  /// chosen from now on: the engine starts scheduled work without asking the app.
+  Future<void> holdAll() async {
+    if (!_isIOS) return;
+    final held = _held ??= {};
+    final rows = await (_database.select(
+      _database.appPreferences,
+    )..where((t) => t.key.like('$_prefix%'))).get();
+    for (final row in rows) {
+      final path = row.key.substring(_prefix.length);
+      if (!held.contains(path) && await beginAccess(path)) held.add(path);
+    }
+  }
+
   /// Persists a bookmark for [path] after the user picked it.
   Future<void> remember(String path) async {
     if (!isSupported || path.trim().isEmpty) return;
@@ -222,12 +242,33 @@ class FolderPermissionService {
   /// fail are returned in [IcloudDownloadResult.failedPaths] so the engine
   /// lists them as skipped. Throws [IcloudDownloadException] when the channel
   /// itself fails, because then the whole chosen folder cannot be read.
-  Future<IcloudDownloadResult> downloadIcloudItems(List<String> paths) async {
+  ///
+  /// With [placeholdersOnly], only files that older iOS versions replace by a
+  /// hidden `.name.icloud` file are fetched. Newer versions fetch a file when
+  /// the engine reads it.
+  Future<IcloudDownloadResult> downloadIcloudItems(
+    List<String> paths, {
+    bool placeholdersOnly = false,
+  }) {
+    final result = _downloads.then(
+      (_) => _downloadIcloudItems(paths, placeholdersOnly),
+    );
+    _downloads = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<IcloudDownloadResult> _downloadIcloudItems(
+    List<String> paths,
+    bool placeholdersOnly,
+  ) async {
     if (!_isIOS || paths.isEmpty) return const IcloudDownloadResult.none();
     try {
       final raw = await _channel.invokeMapMethod<String, Object?>(
         'downloadICloud',
-        {'paths': paths.toList(growable: false)},
+        {
+          'paths': paths.toList(growable: false),
+          'placeholdersOnly': placeholdersOnly,
+        },
       );
       if (raw == null) {
         throw const IcloudDownloadException('unavailable');
@@ -332,12 +373,13 @@ class FolderPermissionService {
     return row?.value;
   }
 
-  Future<void> _store(String path, String bookmark) {
-    return _database
+  Future<void> _store(String path, String bookmark) async {
+    await _database
         .into(_database.appPreferences)
         .insertOnConflictUpdate(
           AppPreferencesCompanion.insert(key: '$_prefix$path', value: bookmark),
         );
+    if (_held != null) await holdAll();
   }
 
   static String _errorCode(Object error) =>
