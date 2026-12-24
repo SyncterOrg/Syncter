@@ -19,8 +19,22 @@ func newTestWatcher(t *testing.T) (*Watcher, chan string) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	t.Cleanup(func() { _ = w.Close() })
+	t.Cleanup(func() { closeInTime(t, w) })
 	return w, got
+}
+
+func closeInTime(t *testing.T, w *Watcher) {
+	t.Helper()
+	closed := make(chan struct{})
+	go func() {
+		_ = w.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close did not return")
+	}
 }
 
 func waitCallback(t *testing.T, got chan string) string {
@@ -328,4 +342,54 @@ func TestPanicInTheCallbackKeepsWatching(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestCloseReturnsWhileFilesChange(t *testing.T) {
+	root := t.TempDir()
+	for i := range 30 {
+		w, err := New(nil, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Set("sync", root, testDebounce); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("f%d.txt", i)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		closeInTime(t, w)
+	}
+}
+
+// Each new folder gets its own watch while the events of the others arrive.
+func TestLargeTreeCopiedInIsWatched(t *testing.T) {
+	w, got := newTestWatcher(t)
+	root := t.TempDir()
+	if err := w.Set("sync", root, testDebounce); err != nil {
+		t.Fatal(err)
+	}
+	last := ""
+	for i := range 200 {
+		last = filepath.Join(root, fmt.Sprintf("d%03d", i))
+		if err := os.Mkdir(last, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+			if err := os.WriteFile(filepath.Join(last, name), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	waitCallback(t, got)
+	for quiet := false; !quiet; {
+		select {
+		case <-got:
+		case <-time.After(5 * testDebounce):
+			quiet = true
+		}
+	}
+	if err := os.WriteFile(filepath.Join(last, "late.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitCallback(t, got)
 }

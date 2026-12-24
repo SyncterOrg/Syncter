@@ -221,7 +221,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
 
     steps:
       - name: Checkout
@@ -242,7 +242,7 @@ jobs:
         env:
           # Moves a few files into the real Recycle Bin.
           SYNCTER_TRASH_TEST: 1
-        run: go test -timeout 50m ./cmd/syncter ./internal/...
+        run: go test -timeout 20m ./cmd/syncter ./internal/...
 
   # The one check that main asks for. A job that the change did not need is
   # skipped, and that counts as passed.
