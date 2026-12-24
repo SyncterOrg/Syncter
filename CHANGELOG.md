@@ -34,6 +34,16 @@ There is no public release yet.
 
 ### Fixed
 
+- A folder sync that moves files, and Replace in Files, refuse to run when both sides are the same folder. Before, the file could be deleted.
+- Names that end in a space are backed up and restored as they are. Before, the file or folder of the same name without the space was used.
+- An excluded folder whose name ends in a space stays out of the backup. Before, the folder of the same name without the space was left out.
+- A folder that holds only files of Finder or Windows, such as `.DS_Store`, counts as empty: a mirror or two-way sync asks before it removes the files on the other side.
+- A `.stignore` list that takes only some folders now takes what is inside them.
+- Repair and cleanup stop when a file of the backup cannot be read. Before, they could take it for a missing one and remove versions.
+- Sign-out, the app lock and workspace storage logins are more reliable.
+- Turning the drive on or off in the app also reaches the Syncter daemon.
+- A public link says when it ends. Google Drive links have no end date, so the app no longer asks for one.
+- Storage sign-in without an account uses the server you chose, else `https://api.syncter.com`.
 - Scheduled backups, folder syncs and cleanups run in the app on computers. Before, only the Syncter daemon ran them.
 - Android phones and iPhones run scheduled backups and folder syncs, also while Syncter is closed and the phone allows it.
 - A scheduled backup that fails is named in a notification, at most once a day, and in the menu of the tray icon until it works again.

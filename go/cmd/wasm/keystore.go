@@ -47,6 +47,10 @@ func browserKeyFail(err error) string {
 	if errors.Is(err, keystore.ErrNeedsAccount) {
 		return encodeResponseJSON(false, nil, "Sign in first.", "NOT_SIGNED_IN")
 	}
+	var loginErr *keystore.WorkspaceLoginError
+	if errors.As(err, &loginErr) {
+		return encodeResponseJSON(false, nil, loginErr.Error(), "LOGIN_NOT_ALLOWED")
+	}
 	var aerr *account.Error
 	if errors.As(err, &aerr) {
 		return encodeResponseJSON(false, nil, aerr.Message, aerr.Code)

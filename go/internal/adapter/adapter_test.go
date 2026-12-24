@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -175,6 +176,39 @@ func TestUnreadableFolderIsNotEmpty(t *testing.T) {
 	}
 	if found, err := a.ListBlobsRecursive(ctx, "", "nothing"); err != nil || len(found) != 0 {
 		t.Errorf("listing a missing folder = %v, %v; want empty", found, err)
+	}
+}
+
+// A folder can answer with its names while the files in it cannot be looked at, as on a
+// network share that drops for a moment. Those files are not gone.
+func TestFilesThatCannotBeLookedAtAreNotLeftOut(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder whose files this user may not look at")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	a := newLocalAdapter(t, dir)
+	for _, sub := range []string{"snapshots", "index", "locks", "data/ab"} {
+		if err := a.SaveBlob(ctx, "", sub, "abcd", strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+		if names, err := a.ListBlobs(ctx, "", sub); err != nil || !slices.Equal(names, []string{"abcd"}) {
+			t.Fatalf("%s: %v, %v", sub, names, err)
+		}
+		name := filepath.Join(dir, sub)
+		if err := os.Chmod(name, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(name, 0o700) })
+		if found, err := a.ListBlobs(ctx, "", sub); err == nil {
+			t.Errorf("%s: listing = %v without an error", sub, found)
+		}
+		if found, _, err := a.ListEntries(ctx, "", sub); err == nil {
+			t.Errorf("%s: entries = %v without an error", sub, found)
+		}
+	}
+	if names, err := a.ListBlobs(ctx, "", "nothing"); err != nil || len(names) != 0 {
+		t.Errorf("a missing folder = %v, %v; want empty", names, err)
 	}
 }
 

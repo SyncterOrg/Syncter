@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -550,5 +551,113 @@ func TestDevicesRacingEndWithOneKey(t *testing.T) {
 	}
 	if n := keyCount(t, dir, pw); n != 1 {
 		t.Fatalf("repository holds %d password keys, want 1", n)
+	}
+}
+
+// TestLostReplyStillEndsWithOneKey stores the new key while its reply and the
+// check after it are lost. A later pass must still remove the old key.
+func TestLostReplyStillEndsWithOneKey(t *testing.T) {
+	a, teams := inTeams(t, "keys-lost-reply@example.com", "team")
+	a.SetBackupStorage(ownDiskStorage)
+	dir := makeRepo(t, "old-key")
+	_, err := a.SyncWorkspaces()
+	mustOK(t, err)
+	st, err := a.loadState()
+	mustOK(t, err)
+	device := a.keyDeviceID()
+	mustOK(t, a.changeWorkspaceForTest(st, "team", func(b *Bundle) error {
+		raw, err := json.Marshal(keystore.BackupSettings{Name: "team", OwnerDeviceID: device, Path: dir, StorageType: "local", SourceFolders: []string{}})
+		b.BackupSettings.Put("team-backup", raw, 2000)
+		putBackupKeyAt(b, "team-backup", "old-key", 1_000)
+		b.SignedOutAt = time.Now().UnixMilli()
+		return err
+	}))
+	b, err := a.freshScope("team")
+	mustOK(t, err)
+	jobs := dueScopedAccessKeys(b, device, "team")
+	if len(jobs) != 1 {
+		t.Fatalf("%d keys to replace, want 1", len(jobs))
+	}
+	teams.lose = func(method, rest string) bool { return method == http.MethodPut && rest == "keys" }
+	teams.loseThenDown = true
+	if err := a.replaceAccessKey(jobs[0]); err == nil {
+		t.Fatal("a lost reply reported no error")
+	}
+
+	teams.lose, teams.loseThenDown, teams.down, a.lastFailedContact = nil, false, false, time.Time{}
+	mustOK(t, a.rotateAccessKeys())
+	b, err = a.freshScope("team")
+	mustOK(t, err)
+	pw := accessKeyOf(b, "team-backup")
+	if pw == "old-key" || !canOpen(t, dir, pw) {
+		t.Fatal("the account's key does not open the repository")
+	}
+	if canOpen(t, dir, "old-key") {
+		t.Fatal("the old key still opens the repository")
+	}
+	if st, err = a.loadState(); err != nil || len(st.AccessKeyCleanup) != 0 {
+		t.Fatalf("cleanups left: %v, %v", st.AccessKeyCleanup, err)
+	}
+}
+
+// TestRemovalIsRememberedBeforeTheAccountHasTheNewKey stands for a process that
+// ends right after the account took the new key.
+func TestRemovalIsRememberedBeforeTheAccountHasTheNewKey(t *testing.T) {
+	f := newFakeServer(t)
+	const email = "keys-ended@example.com"
+	a, _ := newTestDevice(t, f)
+	signUpAndSetup(t, f, a, email)
+	a.SetBackupStorage(ownDiskStorage)
+	dir := makeRepo(t, "old-key")
+	setBackup(t, a, "backup-1", dir, a.keyDeviceID(), "old-key", 1_000)
+	signOutAt(t, a, time.Now().UnixMilli())
+
+	var remembered []string
+	a.http = &http.Client{Transport: &writeFirst{hook: func() {
+		// The state as another process reads it from the disk.
+		st, err := NewService(a.vaultOrNil()).loadState()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		remembered = st.AccessKeyCleanup
+	}}, Timeout: clientTimeout}
+	mustOK(t, a.rotateAccessKeys())
+	if !slices.Contains(remembered, "backup-1") {
+		t.Fatalf("remembered at the write: %v", remembered)
+	}
+	if n := keyCount(t, dir, freshKey(t, a, "backup-1")); n != 1 {
+		t.Fatalf("repository holds %d password keys, want 1", n)
+	}
+}
+
+// TestCleanupBesideAReplacementKeepsTheAccountsKey lets another device replace
+// the key after the cleanup read the account and before it has the lock.
+func TestCleanupBesideAReplacementKeepsTheAccountsKey(t *testing.T) {
+	f := newFakeServer(t)
+	const email = "keys-beside@example.com"
+	a, _ := newTestDevice(t, f)
+	signUpAndSetup(t, f, a, email)
+	other, _ := newTestDevice(t, f)
+	signInPassword(t, f, other, email)
+	dir := makeRepo(t, "first")
+	setBackup(t, a, "backup-1", dir, "", "first", 1_000)
+	mustOK(t, a.markAccessKeyCleanup("backup-1"))
+	var once sync.Once
+	a.SetBackupStorage(func(ctx context.Context, set keystore.BackupSettings) (*backend.RcloneBackend, error) {
+		once.Do(func() {
+			addRepoKey(t, dir, "first", "second")
+			mustOK(t, other.storeAccessKey("backup-1", "first", "second"))
+		})
+		return ownDiskStorage(ctx, set)
+	})
+	mustOK(t, a.cleanupAccessKey("backup-1"))
+	if pw := freshKey(t, a, "backup-1"); pw != "second" || !canOpen(t, dir, pw) {
+		t.Fatalf("the account's key %q does not open the repository", pw)
+	}
+	// The cleanup waits; the next one ends with the account's key alone.
+	mustOK(t, a.cleanupAccessKey("backup-1"))
+	if canOpen(t, dir, "first") || !canOpen(t, dir, "second") {
+		t.Fatal("the next cleanup did not leave the account's key alone")
 	}
 }

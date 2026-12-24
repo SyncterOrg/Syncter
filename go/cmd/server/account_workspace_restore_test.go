@@ -227,3 +227,13 @@ func TestDeletingWorkspaceRemovesItsRestoreRequests(t *testing.T) {
 		t.Fatalf("restore requests left after delete: %d", count)
 	}
 }
+
+func TestRestoreRequestsAreLimitedPerAccount(t *testing.T) {
+	r := newRestoreTestSetup(t, "24h")
+	for range restoreRequestsPerHour {
+		r.fileRequest(t, r.requester, "backup")
+	}
+	refused := accountTestDo(t, r.s.mux, http.MethodPost, r.path(""), map[string]any{"backupId": "backup", "kind": "restore"}, r.requester.token)
+	accountTestExpectStatus(t, refused, http.StatusTooManyRequests)
+	r.fileRequest(t, r.bystander, "backup")
+}

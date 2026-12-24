@@ -51,6 +51,7 @@ func openTargetRepo(ctx context.Context, t repoTarget, pwd string, opts client_a
 
 	repoStateMu.Lock()
 	entry, parked := parkedRepos[key]
+	forgets := repoForgets
 	if parked && entry.repo != nil && entry.pwd == pwd && entry.compression == compression {
 		storeParkedLocked(key, entry) // most recently used
 		repoStateMu.Unlock()
@@ -78,7 +79,9 @@ func openTargetRepo(ctx context.Context, t repoTarget, pwd string, opts client_a
 			keyHint:     client_adapter.RepositoryKeyID(repo).String(),
 		}
 		repoStateMu.Lock()
-		storeParkedLocked(key, opened)
+		if forgets == repoForgets { // else its key left this device meanwhile
+			storeParkedLocked(key, opened)
+		}
 		repoStateMu.Unlock()
 		return repo, nil
 	})

@@ -215,9 +215,8 @@ class SyncClientService {
        _savedServerUrl = serverUrl ?? _resolveDefaultServerUrl();
 
   /// The embedded web build is served by the sync server itself, so it talks
-  /// to the same origin (e.g. https://api.syncter.com) rather than the
-  /// compile-time localhost default. Non-embedded variants keep the dart-define
-  /// (or its `http://localhost:8080` default).
+  /// to the same origin rather than the compile-time default. Non-embedded
+  /// variants keep [RuntimeConfig.syncServerUrl].
   static String get defaultServerAddress => _resolveDefaultServerUrl();
 
   static String _resolveDefaultServerUrl() {

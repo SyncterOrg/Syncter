@@ -25,6 +25,8 @@ String filesErrorMessage(Object error) {
     'CAPABILITY_DENIED' => "This place doesn't allow that.",
     'NAME_EXISTS' => 'An item with that name is already here.',
     'INVALID_NAME' => "That name can't be used.",
+    'SAME_PLACE' =>
+      'Both places are the same folder, so there is nothing to do.',
     'REPOSITORY_WRITE_BLOCKED' =>
       "Syncter's backups can't be changed from Files.",
     'PROTECTED_FOLDER' => "Syncter's own data can't be changed here.",

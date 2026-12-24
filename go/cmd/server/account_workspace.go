@@ -47,7 +47,10 @@ const (
 	maxWorkspaceNameRunes = 64
 	maxRoleNameRunes      = 40
 	workspaceInviteLimit  = 10 // invites, invite links and accepts, per IP per minute
-	workspaceInviteTTL    = 7 * 24 * time.Hour
+	// workspaceInvitesPerDay is how many invite emails one account sends: they go to any
+	// address, with a workspace name of the sender's choice.
+	workspaceInvitesPerDay = 200
+	workspaceInviteTTL     = 7 * 24 * time.Hour
 )
 
 var workspacePermissionNames = []string{
@@ -777,7 +780,7 @@ func (s *SyncServer) workspaceMemberViews(workspaceID string) ([]workspaceMember
 			emails[user.ID] = user.Email
 		}
 		var bundles []KeyBundle
-		if err := s.db.Where("user_id IN ?", userIDs).Find(&bundles).Error; err != nil {
+		if err := s.db.Select("user_id", "account_public_key").Where("user_id IN ?", userIDs).Find(&bundles).Error; err != nil {
 			return nil, err
 		}
 		for _, bundle := range bundles {
@@ -1129,24 +1132,29 @@ func (s *SyncServer) handleUpdateWorkspaceRole(w http.ResponseWriter, r *http.Re
 		accountWriteError(w, http.StatusInternalServerError, "role_write_failed", "Failed to save role")
 		return
 	}
-	if err := s.db.Model(&row).Updates(map[string]any{"name": name, "permissions": string(raw)}).Error; err != nil {
+	// One transaction: a role saved without the mark below would leave former readers of
+	// the audit log with a working key, and a second try would not set the mark.
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&row).Updates(map[string]any{"name": name, "permissions": string(raw)}).Error; err != nil {
+			return err
+		}
+		// Members of the role who could read the audit log lose that with the edit, so
+		// the audit key must change, as when a member's role changes.
+		if !accountContainsString(before, permViewAuditLog) || accountContainsString(permissions, permViewAuditLog) {
+			return nil
+		}
+		var holders int64
+		if err := tx.Model(&WorkspaceMember{}).Where("workspace_id = ? AND role = ?", access.workspace.ID, roleID).Count(&holders).Error; err != nil {
+			return err
+		}
+		if holders == 0 {
+			return nil
+		}
+		return tx.Model(&Workspace{}).Where("id = ?", access.workspace.ID).Update("audit_key_change_needed", true).Error
+	})
+	if err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "role_write_failed", "Failed to save role")
 		return
-	}
-	// Members of the role who could read the audit log lose that with the edit, so
-	// the audit key must change, as when a member's role changes.
-	if accountContainsString(before, permViewAuditLog) && !accountContainsString(permissions, permViewAuditLog) {
-		var holders int64
-		if err := s.db.Model(&WorkspaceMember{}).Where("workspace_id = ? AND role = ?", access.workspace.ID, roleID).Count(&holders).Error; err != nil {
-			accountWriteError(w, http.StatusInternalServerError, "role_write_failed", "Failed to save role")
-			return
-		}
-		if holders > 0 {
-			if err := s.db.Model(&Workspace{}).Where("id = ?", access.workspace.ID).Update("audit_key_change_needed", true).Error; err != nil {
-				accountWriteError(w, http.StatusInternalServerError, "role_write_failed", "Failed to save role")
-				return
-			}
-		}
 	}
 	s.logAction(access.user.ID, "workspace_role_updated", "Changed a custom role")
 	accountWriteJSON(w, http.StatusOK, map[string]any{"role": map[string]any{"id": row.ID, "name": name, "permissions": permissions}})
@@ -1249,13 +1257,21 @@ func (s *SyncServer) handlePutWorkspacePolicies(w http.ResponseWriter, r *http.R
 		if policy.Version != current.Version {
 			return errWorkspacePolicyChanged
 		}
-		approvers := make([]string, 0, len(policy.RestoreApproval.ApproverIDs))
+		// Read once: a query for each ID of the list would hold SQLite's only write lock
+		// for as long as the list is.
+		var active []string
+		if err := tx.Model(&WorkspaceMember{}).Where("workspace_id = ? AND status = ?", access.workspace.ID, workspaceStatusActive).
+			Pluck("user_id", &active).Error; err != nil {
+			return err
+		}
+		left := make(map[string]bool, len(active))
+		for _, id := range active {
+			left[id] = true
+		}
+		approvers := make([]string, 0, len(active))
 		for _, id := range policy.RestoreApproval.ApproverIDs {
-			member, found, err := loadWorkspaceMembershipFrom(tx, access.workspace.ID, id)
-			if err != nil {
-				return err
-			}
-			if found && member.Status == workspaceStatusActive {
+			if left[id] {
+				delete(left, id)
 				approvers = append(approvers, id)
 			}
 		}

@@ -638,6 +638,16 @@ UiErrorCopy? _copyForCode(
         tone: UiErrorTone.error,
         details: details,
       );
+    case 'LOGIN_NOT_ALLOWED':
+      return UiErrorCopy(
+        code: code,
+        title: "This workspace storage can't be used",
+        message:
+            'Its login has a setting that would act on every member\u2019s '
+            'device. Remove the storage and add it again without that setting.',
+        tone: UiErrorTone.error,
+        details: details,
+      );
     case 'KEY_NOT_FOUND':
       return UiErrorCopy(
         code: code,

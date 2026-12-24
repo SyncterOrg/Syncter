@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/keystore"
+	"github.com/SyncterOrg/Syncter/go/internal/locations"
 	"github.com/SyncterOrg/Syncter/go/internal/logins"
 	syncterrclone "github.com/SyncterOrg/Syncter/go/internal/rclone"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
@@ -363,12 +364,13 @@ func TestSFTPLoginWaitsForTheServerKey(t *testing.T) {
 	srv := startSSHServer(t)
 	host, port, _ := net.SplitHostPort(srv.addr)
 	const remote = "sftp-later"
+	token := locations.ConnectionToken(remote)
 	t.Cleanup(func() { fsconfig.DeleteRemote(remote) })
 	cfg := map[string]string{"type": "sftp", "host": host, "port": "1", "user": "u", "pass": "p", keystore.LoginRemoteName: remote}
-	if err := keyStore().PutLogin("token", cfg); err != nil {
+	if err := keyStore().PutLogin(token, cfg); err != nil {
 		t.Fatal(err)
 	}
-	out := LocationsResolve(mustJSON(map[string]string{"id": "conn:token"}))
+	out := LocationsResolve(mustJSON(map[string]string{"id": "conn:" + token}))
 	code, _ := keyTestEnvelope(t, out)["code"].(string)
 	if code != "HOST_KEY_NOT_READ" || !resticops.Retryable(code, out) {
 		t.Fatalf("server away: %s", out)
@@ -376,17 +378,17 @@ func TestSFTPLoginWaitsForTheServerKey(t *testing.T) {
 	if registered(remote) {
 		t.Fatal("rclone holds a server that nobody checked")
 	}
-	if _, wait, err := resolveOrWait("conn:token"); err == nil || !wait {
+	if _, wait, err := resolveOrWait("conn:" + token); err == nil || !wait {
 		t.Errorf("a transfer to a server that is away does not wait: %v", err)
 	}
 
-	if err := keyStore().UpdateLogin("token", map[string]string{"port": port}); err != nil {
+	if err := keyStore().UpdateLogin(token, map[string]string{"port": port}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := connectLoginRemote("token"); err != nil {
+	if _, err := connectLoginRemote(token); err != nil {
 		t.Fatal(err)
 	}
-	stored, _ := keyStore().Login("token")
+	stored, _ := keyStore().Login(token)
 	if stored[logins.HostKey] == "" || fsconfig.GetValue(remote, "known_hosts_file") == "" {
 		t.Error("the server's key was not kept")
 	}

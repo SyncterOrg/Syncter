@@ -3,7 +3,6 @@ package adapter
 import (
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,22 +10,32 @@ import (
 	"syscall"
 )
 
-// checkLocalDir returns the reason why dir cannot be read, or nil when it can
-// be, does not exist, or is not on a local disk.
-func (a *RESTAdapter) checkLocalDir(dir string) error {
-	name, ok := a.rfs.LocalPath(dir)
-	if !ok {
-		return nil
+// listLocalDir returns the files and folders directly inside dir. A file that cannot
+// be looked at is an error: rclone's local storage leaves it out of the listing without
+// a word, and a clean-up would then take a version or an index file for gone.
+func listLocalDir(dir string) (files []*fileInfo, dirs []string, err error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
 	}
-	f, err := os.Open(name)
-	if err == nil {
-		_, err = f.Readdirnames(1)
-		_ = f.Close()
+	for _, entry := range entries {
+		if entry.IsDir() {
+			dirs = append(dirs, entry.Name())
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			if IsNotFound(err) {
+				continue // deleted since the folder was read
+			}
+			return nil, nil, err
+		}
+		files = append(files, &fileInfo{name: entry.Name(), size: info.Size()})
 	}
-	if err == nil || errors.Is(err, io.EOF) || IsNotFound(err) {
-		return nil
-	}
-	return err
+	return files, dirs, nil
 }
 
 // listLocalTree lists every file below root. A missing root is empty; a

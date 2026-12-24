@@ -111,7 +111,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if compose ps --status running --services 2>/dev/null | grep -qx "$SERVICE"; then
+if grep -qx "$SERVICE" < <(compose ps --status running --services 2>/dev/null); then
   WAS_RUNNING=1
   log "Stopping $SERVICE for a consistent SQLite copy"
   compose stop "$SERVICE" >/dev/null
@@ -136,7 +136,7 @@ copy_if_present() {
   if message="$(docker cp "$CID:$1" "$2" 2>&1 >/dev/null)"; then
     return 0
   fi
-  if printf '%s' "$message" | grep -Eiq 'could not find|no such'; then
+  if grep -Eiq 'could not find|no such' <<< "$message"; then
     return 1
   fi
   die "failed to copy $1: $message"

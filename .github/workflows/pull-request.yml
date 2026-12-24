@@ -96,12 +96,17 @@ jobs:
             e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681 typos
           get lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz \
             1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a lychee
+          get koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz \
+            11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e shellcheck
 
       - name: Mistakes in the workflow files
         run: '"$RUNNER_TEMP/actionlint/actionlint" -no-color'
 
       - name: Unsafe workflow files
         run: '"$RUNNER_TEMP/zizmor/zizmor" --offline --format plain .github/workflows'
+
+      - name: Mistakes in the shell scripts
+        run: git ls-files -z '*.sh' | xargs -0 "$RUNNER_TEMP"/shellcheck/*/shellcheck --severity=warning
 
       - name: Spelling
         run: git ls-files -z '*.md' '*.mdx' | xargs -0 "$RUNNER_TEMP/typos/typos"
@@ -173,6 +178,8 @@ jobs:
         with:
           # go/go.mod replaces github.com/restic/restic with ../restic-fork.
           submodules: recursive
+          # The linter compares with the commit that the branch started from.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Go
@@ -181,8 +188,47 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
-      - name: Vet and test
+      # Files for other systems are not compiled here, so vet reads them too.
+      # cmd/ffi needs a C compiler for that system.
+      - name: Vet for every system
         working-directory: go
         run: |
           go vet ./cmd/... ./internal/... ./tests/accounts
-          go test -timeout 40m ./cmd/... ./internal/... ./tests/accounts
+          mapfile -t packages < <(go list ./cmd/... ./internal/... | grep -v '/cmd/ffi$')
+          CGO_ENABLED=0 GOOS=windows go vet "${packages[@]}"
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet "${packages[@]}"
+          GOOS=js GOARCH=wasm go vet ./cmd/wasm
+
+      - name: Lint the new lines
+        working-directory: go
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/golangci-lint.tar.gz" \
+            https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz
+          echo "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758  $RUNNER_TEMP/golangci-lint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/golangci-lint.tar.gz" -C "$RUNNER_TEMP" --strip-components=1
+          "$RUNNER_TEMP/golangci-lint" run --timeout 10m --new-from-merge-base="$BASE" \
+            ./cmd/... ./internal/... ./tests/accounts
+
+      # main.yml runs the same tests without the race detector.
+      - name: Test with the race detector
+        working-directory: go
+        run: go test -race -timeout 50m ./cmd/... ./internal/... ./tests/accounts
+
+  # The one check that main asks for. A job that the change did not need is
+  # skipped, and that counts as passed.
+  result:
+    name: All checks
+    needs: [changes, docs, site, app, engine]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          ! grep -qE 'failure|cancelled' <<< "$RESULTS"

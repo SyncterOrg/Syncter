@@ -73,8 +73,7 @@ func newSyncSkipList() *syncSkipList {
 // add records path with reason and reports whether it was new. The first
 // reason for a path wins.
 func (s *syncSkipList) add(path, reason string) bool {
-	path = strings.TrimSpace(path)
-	if s == nil || path == "" || reason == "" {
+	if s == nil || strings.TrimSpace(path) == "" || reason == "" {
 		return false
 	}
 	s.mu.Lock()

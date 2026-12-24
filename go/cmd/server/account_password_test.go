@@ -335,3 +335,40 @@ func TestPasswordResetEmailCodeIsTheTwoFactorBackup(t *testing.T) {
 		t.Fatalf("new key after email backup reset = %d, want 200", got)
 	}
 }
+
+func TestPasswordResetIsLimitedPerAddress(t *testing.T) {
+	a := newPasswordTestAccount(t, "reset-limit@example.com")
+	a.fresh()
+	body := a.resetBody(t, "00000000", sessionTestSignInKey(t))
+	body["email"] = "nobody@example.com"
+	for i := range 21 {
+		answer := accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/password/reset", body, "")
+		want := http.StatusBadRequest
+		if i == 20 {
+			want = http.StatusTooManyRequests
+		}
+		accountTestExpectStatus(t, answer, want)
+	}
+}
+
+// Anybody can ask for reset codes for somebody else. That must not push the other alerts
+// out of the list.
+func TestRepeatedResetCodesGiveOneAlertADay(t *testing.T) {
+	a := newPasswordTestAccount(t, "reset-alerts@example.com")
+	for range 3 {
+		a.s.clearCooldowns()
+		accountTestExpectStatus(t, accountTestDo(t, a.s.mux, http.MethodPost, "/api/v1/accounts/password/reset/code",
+			map[string]any{"email": a.email}, ""), http.StatusOK)
+	}
+	a.s.background.Wait()
+	if codes := a.s.mailer.Count(accountOTPPurposePasswordReset); codes != 3 {
+		t.Fatalf("codes sent = %d, want 3", codes)
+	}
+	var alerts int64
+	if err := a.s.db.Model(&AccountAlert{}).Where("kind = ?", alertRecoveryStarted).Count(&alerts).Error; err != nil {
+		t.Fatal(err)
+	}
+	if alerts != 1 {
+		t.Fatalf("alerts = %d, want 1", alerts)
+	}
+}

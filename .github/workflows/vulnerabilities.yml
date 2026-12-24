@@ -1,0 +1,42 @@
+name: Known weaknesses
+
+# Asks the Go vulnerability database whether our code reaches a known weakness,
+# also in the Go version that go/go.mod names. It is not a required check: a new
+# entry in the database must not stop a pull request that has nothing to do with it.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  pull_request:
+    paths:
+      - go/go.mod
+      - go/go.sum
+      - restic-fork
+      - .github/workflows/vulnerabilities.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # go/go.mod replaces github.com/restic/restic with ../restic-fork.
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Look for known weaknesses
+        working-directory: go
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./cmd/... ./internal/...

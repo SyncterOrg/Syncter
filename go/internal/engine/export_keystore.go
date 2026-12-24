@@ -90,7 +90,10 @@ func keyFail(err error) string {
 	var aerr *account.Error
 	var accessErr *AccessError
 	var appErr *logins.OwnAppError
+	var loginErr *keystore.WorkspaceLoginError
 	switch {
+	case errors.As(err, &loginErr):
+		return encodeResponse(false, nil, loginErr.Error(), "LOGIN_NOT_ALLOWED")
 	case errors.As(err, &appErr):
 		return encodeResponse(false, nil, appErr.Message, appErr.Code)
 	case errors.As(err, &accessErr):

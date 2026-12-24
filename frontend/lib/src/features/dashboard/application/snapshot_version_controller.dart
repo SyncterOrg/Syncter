@@ -91,7 +91,7 @@ Future<String?> downloadExtractedResult(Map<String, dynamic> result) async {
       downloadName: (result['archive_name'] as String?)?.trim(),
     );
   }
-  final folder = (result['dest_path'] as String?)?.trim() ?? '';
+  final folder = result['dest_path'] as String? ?? '';
   if (folder.isEmpty) return _nothingSaved;
   if (isDownloadFolder(folder)) {
     await finishDownloadFolder(folder);

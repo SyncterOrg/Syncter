@@ -277,7 +277,11 @@ func (s *SyncServer) handlePasswordResetCode(w http.ResponseWriter, r *http.Requ
 			log.Printf("password reset code send failed: %v", err)
 		}
 	})
-	s.accountRecordAlert(user.ID, alertRecoveryStarted, accountAlertSource{City: s.cityFor(r)})
+	// Anybody can ask for a code. One alert a day is enough: more would push the other
+	// alerts out of the list.
+	if s.accountCheckRateLimit("recovery-alert:"+user.ID, 1, 24*time.Hour) {
+		s.accountRecordAlert(user.ID, alertRecoveryStarted, accountAlertSource{City: s.cityFor(r)})
+	}
 	accountWriteJSON(w, http.StatusOK, generic)
 }
 
@@ -299,6 +303,10 @@ func (s *SyncServer) accountCanReset(user *User) bool {
 // handover. It does not sign in. When nobody had confirmed the address before, the
 // reset is the first proof of who owns it (see proveAddressTx).
 func (s *SyncServer) handlePasswordResetComplete(w http.ResponseWriter, r *http.Request) {
+	if !s.accountCheckRateLimit("password-reset:ip:"+accountRateKey(r), 20, time.Minute) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
+		return
+	}
 	var req passwordResetRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		accountWriteError(w, http.StatusBadRequest, "invalid_request", "Invalid request")

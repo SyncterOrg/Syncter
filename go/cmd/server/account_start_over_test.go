@@ -220,3 +220,36 @@ func (a startOverTestAccount) userIDForTest(t *testing.T) string {
 	}
 	return user.ID
 }
+
+// Previous bundles are never removed, so starting over has a limit. A refused request
+// changes nothing and does not spend the code.
+func TestStartOverIsLimitedPerDay(t *testing.T) {
+	a := newStartOverTestAccount(t, "start-over-limit@example.com")
+	for range startOversPerDay {
+		a.s.resetRateLimits()
+		accountTestExpectStatus(t, a.startOver(t, a.startOverBody(t, a.requestCode(t))), http.StatusOK)
+	}
+	a.s.resetRateLimits()
+	body := a.startOverBody(t, a.requestCode(t))
+	accountTestExpectStatus(t, a.startOver(t, body), http.StatusTooManyRequests)
+
+	var kept []KeyBundleArchive
+	if err := a.s.db.Order("archived_at").Find(&kept).Error; err != nil || len(kept) != startOversPerDay {
+		t.Fatalf("previous bundles = %d, err = %v, want %d", len(kept), err, startOversPerDay)
+	}
+	if err := a.s.db.Model(&KeyBundleArchive{}).Where("id = ?", kept[0].ID).Update("archived_at", time.Now().Add(-25*time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	accountTestExpectStatus(t, a.startOver(t, body), http.StatusOK)
+}
+
+func TestStartOverRefusesALongListOfCopies(t *testing.T) {
+	a := newStartOverTestAccount(t, "start-over-copies@example.com")
+	body := a.startOverBody(t, a.requestCode(t))
+	copies := body["copies"].([]map[string]any)
+	for len(copies) <= maxStartOverCopies {
+		copies = append(copies, copies[0])
+	}
+	body["copies"] = copies
+	accountTestExpectStatus(t, a.startOver(t, body), http.StatusBadRequest)
+}

@@ -34,15 +34,15 @@ func RclonePublicShareLink(inputJSON string) string {
 	if err := json.Unmarshal([]byte(inputJSON), &req); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("invalid rclone link request: %v", err), "INVALID_INPUT")
 	}
-	localPath := strings.TrimSpace(req.LocalPath)
-	if localPath == "" {
+	localPath := req.LocalPath
+	if strings.TrimSpace(localPath) == "" {
 		return encodeResponse(false, nil, "local_path is required", "INVALID_INPUT")
 	}
 	if _, err := os.Stat(localPath); err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("local file: %v", err), "INVALID_INPUT")
 	}
-	remotePath := strings.TrimSpace(req.Path)
-	if remotePath == "" {
+	remotePath := req.Path
+	if strings.TrimSpace(remotePath) == "" {
 		return encodeResponse(false, nil, "path is required", "INVALID_INPUT")
 	}
 	ctx := context.Background()
@@ -85,7 +85,28 @@ func RclonePublicShareLink(inputJSON string) string {
 	if strings.TrimSpace(link) == "" {
 		return encodeResponse(false, nil, "backend returned an empty link", "LINK_ERROR")
 	}
-	return encodeResponse(true, map[string]string{"url": link, "remote_path": path.Join(path.Dir(remotePath), base)}, "", "")
+	return encodeResponse(true, map[string]string{
+		"url":         link,
+		"remote_path": path.Join(path.Dir(remotePath), base),
+		"note":        linkEndNote(target.Backend, time.Duration(expire)),
+	}, "", "")
+}
+
+// linkEndNote says when a public link of the storage type backend ends, where
+// that is not the time asked for. It is empty when the storage keeps that time.
+func linkEndNote(backend string, asked time.Duration) string {
+	const week = 7 * 24 * time.Hour
+	switch {
+	case backend == "drive":
+		return "This link has no end date. To end it, stop sharing the file in Google Drive or delete it there."
+	case backend == "dropbox":
+		return "Dropbox sets the end date only on some plans. Look at the link in Dropbox: without a date there, it works until you delete it."
+	case backend == "b2":
+		return "This link ends after 7 days. If the bucket is public, it never ends."
+	case backend == "s3" && asked > week:
+		return "This link ends after 7 days, the longest time this storage allows."
+	}
+	return ""
 }
 
 // freeRemoteName returns name, or "name (2)" and so on when another file has

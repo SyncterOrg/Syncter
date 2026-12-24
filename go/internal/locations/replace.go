@@ -187,6 +187,11 @@ func Replace(ctx context.Context, src Sources, from, to Resolved) error {
 	if SameEntry(ctx, from, to) {
 		return failf("INVALID_INPUT", "an item cannot replace itself")
 	}
+	if !info.IsDir && !old.IsDir && info.Size == old.Size && strings.EqualFold(from.Name(), to.Name()) {
+		if err := CheckOtherFolder(ctx, from.Parent(), to.Parent()); err != nil {
+			return err
+		}
+	}
 	if err := Check(ActionDelete, to); err != nil {
 		return err
 	}
@@ -274,6 +279,29 @@ func SameEntry(ctx context.Context, a, b Resolved) bool {
 		return strings.EqualFold(a.Path(), b.Path()) && ignoresCase(ctx, a)
 	}
 	return a.Backend == b.Backend && strings.EqualFold(a.Name(), b.Name()) && sameItemID(ctx, a, b)
+}
+
+// CheckOtherFolder refuses two folders that are one and the same although SameEntry sees
+// two places, such as a server saved under its name and under its address. A file that
+// replaces a file of its name and size there would replace itself, and a move would then
+// delete it.
+func CheckOtherFolder(ctx context.Context, a, b Resolved) error {
+	fsA, err := rclone.NewRcloneFS(ctx, a.Remote, a.Path())
+	if err != nil {
+		return ioError(err)
+	}
+	fsB, err := rclone.NewRcloneFS(ctx, b.Remote, b.Path())
+	if err != nil {
+		return ioError(err)
+	}
+	same, err := rclone.SameFolder(fsB.OpContext(ctx), fsA.Fs, fsB.Fs)
+	if err != nil {
+		return ioError(err)
+	}
+	if same {
+		return failf("SAME_PLACE", "both places are the same folder")
+	}
+	return nil
 }
 
 // sameLocalEntry compares two paths on this device. Two hard links in

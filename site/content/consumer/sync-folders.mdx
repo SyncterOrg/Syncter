@@ -32,7 +32,9 @@ Fill in:
   with a **Source connection** and **Source path**.
 - **Connection** and **Destination path** — where the files go. The note
   says **A prefix in backup storage. Never the backup storage path.** A
-  destination inside a backup, or a folder that holds one, is rejected.
+  destination inside a backup, or a folder that holds one, is rejected. A
+  source and a destination that are the same folder, or lie inside each other,
+  are refused too, also when a link leads there.
 - **Run when** — **On change + 15-minute check**, **Every N minutes** with
   **Interval (minutes)**, or **Manual only**.
 - **Mode** — **Copy**, **Mirror**, **Move**, or **Two-way**; see below.

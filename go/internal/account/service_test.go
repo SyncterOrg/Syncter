@@ -480,8 +480,15 @@ func TestRenameAndSignOutAnotherDevice(t *testing.T) {
 	if signedOut != bID {
 		t.Fatalf("signed out %q, want %q", signedOut, bID)
 	}
+	wipedNow := make(chan struct{})
+	b.SetOnWiped(func() { close(wipedNow) })
 	_, err = b.ListDevices()
 	mustErr(t, err, "device_wipe_required")
+	select {
+	case <-wipedNow:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing was told that the keys are gone")
+	}
 	st, err := b.Status()
 	mustOK(t, err)
 	if st.SignedIn {

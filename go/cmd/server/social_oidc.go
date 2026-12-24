@@ -314,8 +314,7 @@ func socialFetchGitHubIdentity(ctx context.Context, cfg socialProviderConfig, ac
 	base := strings.TrimRight(cfg.APIBase, "/")
 
 	var user struct {
-		ID    int64  `json:"id"`
-		Login string `json:"login"`
+		ID int64 `json:"id"`
 	}
 	if err := socialGitHubGet(ctx, base+"/user", accessToken, &user); err != nil {
 		return socialExternalIdentity{}, err
@@ -345,19 +344,14 @@ func socialFetchGitHubIdentity(ctx context.Context, cfg socialProviderConfig, ac
 			}
 		}
 	}
-	subject := ""
-	if user.ID != 0 {
-		subject = strconv.FormatInt(user.ID, 10)
-	} else {
-		subject = user.Login
-	}
-	if subject == "" {
-		return socialExternalIdentity{}, errors.New("github user has no stable subject")
+	// Only the ID is stable: a login name can be given up and taken by somebody else.
+	if user.ID == 0 {
+		return socialExternalIdentity{}, errors.New("github user has no ID")
 	}
 	// No verified address is not an error here: a returning identity signs in
 	// without one. A new account needs an email; the completion call refuses it.
 	return socialExternalIdentity{
-		Subject:       subject,
+		Subject:       strconv.FormatInt(user.ID, 10),
 		Email:         strings.TrimSpace(email),
 		EmailVerified: email != "",
 	}, nil

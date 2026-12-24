@@ -242,12 +242,18 @@ type memSecrets struct {
 	value     string
 	ok        bool
 	failSave  bool
+	failLoads int // this many reads work, the later ones fail; 0 is never
+	loads     int
 	saveCalls int
 }
 
 func (s *memSecrets) Load() (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.loads++
+	if s.failLoads > 0 && s.loads > s.failLoads {
+		return "", false, errors.New("the keychain is locked")
+	}
 	return s.value, s.ok, nil
 }
 
@@ -293,7 +299,7 @@ func newTestDrive(t *testing.T, cat Catalog, files Files) (*Drive, *memSecrets, 
 		Catalog: cat,
 		Secrets: secrets,
 	})
-	t.Cleanup(func() { d.stopServing() })
+	t.Cleanup(func() { d.SetLease(false) })
 	return d, secrets, dbPath
 }
 

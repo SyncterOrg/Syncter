@@ -18,6 +18,9 @@ type stRule struct {
 	dirOnly         bool
 	caseInsensitive bool
 	pattern         *glob.Pattern
+	// segments are the parts of a rooted "!" rule between its slashes. nil means that
+	// the rule can match at any depth.
+	segments []*glob.Pattern
 }
 
 const (
@@ -205,11 +208,12 @@ prefixesDone:
 	if caseInsensitive {
 		translated = strings.ToLower(translated)
 	}
-	compiled, err := glob.Compiler{Separators: []rune{'/'}, Globstar: true}.Compile(translated)
+	compiled, err := stGlob.Compile(translated)
 	if err != nil {
 		return stRule{}, false, err
 	}
 	return stRule{
+		segments:        includeSegments(translated, include && rooted),
 		raw:             line,
 		include:         include,
 		rooted:          rooted,
@@ -243,12 +247,30 @@ func translateStPattern(pattern string, escape rune) string {
 	return out.String()
 }
 
-// matchStRules evaluates a .stignore pattern list with first-match-wins.
-func matchStRules(rules []stRule, rel string, isDir bool) (matched bool, include bool) {
-	if len(rules) == 0 {
-		return false, false
+var stGlob = glob.Compiler{Separators: []rune{'/'}, Globstar: true}
+
+// includeSegments compiles the parts of a rooted "!" pattern. It gives nil when the
+// pattern can reach any depth or its parts cannot be told apart.
+func includeSegments(pattern string, rootedInclude bool) []*glob.Pattern {
+	if !rootedInclude || strings.Contains(pattern, "**") || strings.Contains(pattern, "{") {
+		return nil
 	}
-	for i := range rules {
+	var segments []*glob.Pattern
+	for _, part := range strings.Split(pattern, "/") {
+		segment, err := stGlob.Compile(part)
+		if err != nil {
+			return nil
+		}
+		segments = append(segments, segment)
+	}
+	return segments
+}
+
+// firstStRule returns the index of the first rule that covers rel: the first match
+// wins, and a rule for a folder also covers everything in it. covered is the answer for
+// the folder that holds rel, len(rules) when no rule covers it.
+func firstStRule(rules []stRule, covered int, rel string, isDir bool) int {
+	for i := range rules[:covered] {
 		rule := &rules[i]
 		if rule.dirOnly && !isDir {
 			continue
@@ -258,10 +280,40 @@ func matchStRules(rules []stRule, rel string, isDir bool) (matched bool, include
 			candidate = strings.ToLower(candidate)
 		}
 		if rule.matchPath(candidate) {
-			return true, rule.include
+			return i
 		}
 	}
-	return false, false
+	return covered
+}
+
+// includedBelow reports whether one of the rules can bring back something inside the
+// folder dir. The rules after the one that excludes dir cannot: the first match wins.
+func includedBelow(rules []stRule, dir string) bool {
+	for i := range rules {
+		if rules[i].include && rules[i].reachesBelow(dir) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *stRule) reachesBelow(dir string) bool {
+	if r.segments == nil {
+		return true
+	}
+	if r.caseInsensitive {
+		dir = strings.ToLower(dir)
+	}
+	parts := strings.Split(dir, "/")
+	if len(parts) >= len(r.segments) {
+		return false
+	}
+	for i, part := range parts {
+		if !r.segments[i].Match(part) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *stRule) matchPath(candidate string) bool {

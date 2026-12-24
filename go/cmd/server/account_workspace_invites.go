@@ -135,6 +135,10 @@ func (s *SyncServer) handleCreateWorkspaceInvite(w http.ResponseWriter, r *http.
 	if !s.checkInviteRole(w, access, req.Role) {
 		return
 	}
+	if !s.accountCheckRateLimit("workspace-invite-day:"+access.user.ID, workspaceInvitesPerDay, 24*time.Hour) {
+		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many invites. Try again tomorrow.")
+		return
+	}
 
 	invitee, err := s.accountFindUserByEmail(email)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -395,7 +399,22 @@ func (s *SyncServer) handleAcceptWorkspaceInvite(w http.ResponseWriter, r *http.
 			}
 		}
 		if found {
-			if err := tx.Model(&WorkspaceMember{}).Where("id = ?", existing.ID).Update("status", status).Error; err != nil {
+			updates := map[string]any{"status": status}
+			// An email invite that ended leaves its member entry behind. Its role must not
+			// come back to life through a link that gives another one.
+			if invite.Kind == workspaceInviteKindLink {
+				var open int64
+				if err := tx.Model(&WorkspaceInvite{}).Where(
+					"workspace_id = ? AND kind = ? AND lower(email) = ? AND status = ? AND expires_at > ?",
+					workspaceID, workspaceInviteKindEmail, normalizeAccountEmail(user.Email), workspaceInvitePending, time.Now(),
+				).Count(&open).Error; err != nil {
+					return err
+				}
+				if open == 0 {
+					updates["role"] = invite.Role
+				}
+			}
+			if err := tx.Model(&WorkspaceMember{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
 				return err
 			}
 		} else if err := tx.Create(&WorkspaceMember{
