@@ -223,7 +223,7 @@ func TestCloudSignInServerWithoutAnAccount(t *testing.T) {
 // not take its place.
 func TestLoginUnderAnotherNameIsNotUsed(t *testing.T) {
 	keyTestAppDB(t)
-	VaultCreateLocal(`{"vaultPath":"` + filepath.Join(t.TempDir(), "vault.json") + `","vaultKeyB64":"` + keyTestKey() + `"}`)
+	VaultCreateLocal(`{"vaultPath":"` + filepath.ToSlash(filepath.Join(t.TempDir(), "vault.json")) + `","vaultKeyB64":"` + keyTestKey() + `"}`)
 	const own = "own-storage-test"
 	t.Cleanup(func() { fsconfig.DeleteRemote(own) })
 	token := locations.ConnectionToken("another-name")

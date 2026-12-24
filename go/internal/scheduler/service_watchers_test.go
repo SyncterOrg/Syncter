@@ -236,6 +236,8 @@ func TestServiceFileChangeQueuesAndRunsBackup(t *testing.T) {
 		started <- job.ID
 		return BackupResult{SnapshotID: "snap"}, nil
 	}, true)
+	svc.opts.Logf = t.Logf
+	t.Cleanup(func() { _ = svc.Close() }) // t.Logf must not outlive the test
 	addRepository(t, st, "repo-1")
 	raw, _ := json.Marshal(map[string]any{
 		"trigger":     "onFileChange",
@@ -257,7 +259,7 @@ func TestServiceFileChangeQueuesAndRunsBackup(t *testing.T) {
 	}
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second): // Windows reports one write several times
 		t.Fatal("file change did not run a backup")
 	}
 	var job store.SyncJob
