@@ -39,7 +39,14 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
 
   /// The name the file got when the typed one was taken.
   String? _savedAs;
+
+  /// What the engine says when the link does not end at the chosen time.
+  String _endNote = '';
   String? _error;
+
+  /// A Google Drive link has no end date, so the page asks for none.
+  bool get _linkNeverEnds =>
+      _connections.any((c) => c.id == _connectionId && c.provider == 'google');
 
   @override
   void initState() {
@@ -90,7 +97,7 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
       return;
     }
     final days = int.tryParse(_expire.text.trim()) ?? 0;
-    if (days < 1) {
+    if (days < 1 && !_linkNeverEnds) {
       setState(() => _error = 'Enter at least 1 day.');
       return;
     }
@@ -108,6 +115,7 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
       _error = null;
       _url = null;
       _savedAs = null;
+      _endNote = '';
     });
     try {
       final connection = _connections.firstWhere((c) => c.id == _connectionId);
@@ -131,6 +139,7 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
         _savedAs = p.posix.basename(savedPath) == p.posix.basename(path)
             ? null
             : p.posix.basename(savedPath);
+        _endNote = (result['note'] ?? '').toString();
       });
     } on Object catch (error) {
       if (mounted) {
@@ -237,12 +246,18 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
           readOnly: _busy,
         ),
         const SizedBox(height: 16),
-        ToneField(
-          controller: _expire,
-          label: 'Expires in days',
-          keyboardType: TextInputType.number,
-          readOnly: _busy,
-        ),
+        if (_linkNeverEnds)
+          const ToneNote(
+            'Google Drive links have no end date. To end one, stop sharing the '
+            'file in Google Drive or delete it there.',
+          )
+        else
+          ToneField(
+            controller: _expire,
+            label: 'Expires in days',
+            keyboardType: TextInputType.number,
+            readOnly: _busy,
+          ),
         SizedBox(height: MediaQuery.sizeOf(context).width >= 760 ? 30 : 20),
         ToneButton(
           label: 'Create link',
@@ -263,6 +278,10 @@ class _RcloneShareScreenState extends ConsumerState<RcloneShareScreen> {
               'That name was taken. The file is saved as $_savedAs.',
               style: context.toneBody.copyWith(fontSize: 12.5),
             ),
+          ],
+          if (_endNote.isNotEmpty && !_linkNeverEnds) ...[
+            const SizedBox(height: 10),
+            ToneNote(_endNote),
           ],
         ],
       ],

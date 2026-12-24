@@ -14,3 +14,18 @@ func ForgetRepositories() {
 	repoStateMu.Unlock()
 	clearBrowseCaches()
 }
+
+// closeBackupsOfAccount runs after the account's keys left this device: the
+// WebDAV server stops, and no repository stays open or keeps its password. The
+// current connection stays, without its repository; a backup whose key is still
+// in the vault opens again with the next request.
+func closeBackupsOfAccount() {
+	WebDAVStop()
+	repoStateMu.Lock()
+	repoForgets++
+	parkedRepos = map[string]parkedRepo{}
+	parkedOrder = nil
+	setCurrentLocked(currentBackendRemote, currentBackendPath, parkedRepo{backend: currentRcloneBackend})
+	repoStateMu.Unlock()
+	clearBrowseCaches()
+}

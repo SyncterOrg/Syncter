@@ -34,6 +34,7 @@ const maxParkedRepos = 3
 var (
 	parkedRepos = map[string]parkedRepo{}
 	parkedOrder []string // least recently parked first
+	repoForgets int      // how often closeBackupsOfAccount ran
 )
 
 func repoKey(remote, path string) string { return remote + "\x00" + path }

@@ -31,3 +31,12 @@ There is no public release yet.
 - **[Screen tone: a calmer, sharper interface](https://syncter.com/changelog/2026-12-15-screen-tone/).** Every screen, dialog and toast moves to one quieter visual system, with clearer hierarchy and the same halftone language as the website.
 - **[Repositories use the standard restic layout](https://syncter.com/changelog/2026-11-18-restic-standard-layout/).** Repositories use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key.
 - **[A Files-first three-tab shell](https://syncter.com/changelog/2026-11-18-files-first-shell/).** The app moves to a Files, Backup and Settings shell with per-tab navigation, refreshed repository indexing and browser sync through the platform bridge.
+
+### Fixed
+
+- Signing out also closes every backup and connection that was still open on the device.
+- The app lock asks for the PIN when the clock was set back while the app was in the background.
+- Turning the drive on or off in the app also reaches the Syncter daemon.
+- A public link says when it ends. Google Drive links have no end date, so the app no longer asks for one.
+- Storage sign-in without an account uses the server you chose, else `https://api.syncter.com`.
+- A backup's old access key is removed even when the connection dropped at the wrong moment.

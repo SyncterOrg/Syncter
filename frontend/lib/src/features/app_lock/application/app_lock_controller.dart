@@ -127,7 +127,8 @@ class AppLockController extends _$AppLockController {
       return;
     }
     final idle = now.difference(pausedAt).inSeconds;
-    if (idle >= state.autoLock.seconds) {
+    // Below zero: the clock was set back, so nobody knows how long it was.
+    if (idle < 0 || idle >= state.autoLock.seconds) {
       state = state.copyWith(locked: true);
     }
   }

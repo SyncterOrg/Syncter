@@ -22,7 +22,14 @@ import (
 const (
 	PrefEnabled = "drive.enabled"
 	PrefPort    = "drive.port"
+	// PrefStopped changes each time the drive is turned off. A process that
+	// serves sees from it that the secret is a new one.
+	PrefStopped = "drive.stopped"
 )
+
+// followEvery is how often the process that serves reads the preference, which
+// another process may have changed.
+const followEvery = 10 * time.Second
 
 // DriveUser is the Basic auth user name. The secret is the password.
 const DriveUser = "syncter"
@@ -77,6 +84,9 @@ type Drive struct {
 	serveMu     sync.Mutex
 	mu          sync.Mutex
 	lease       bool
+	followEvery time.Duration
+	followStop  chan struct{} // closed when the lease ends
+	served      setting       // what the server was started with
 	srv         *http.Server
 	ln          net.Listener
 	port        int
@@ -106,7 +116,7 @@ type mountFuncs struct {
 // New returns a drive with the given wiring. Nothing runs until Start or a
 // lease.
 func New(opts Options) *Drive {
-	d := &Drive{opts: opts, files: opts.Files}
+	d := &Drive{opts: opts, files: opts.Files, followEvery: followEvery}
 	d.cat = opts.Catalog
 	if d.cat == nil {
 		d.cat = &storeCatalog{d: d}
@@ -129,6 +139,30 @@ func (d *Drive) withStore(fn func(st *store.Store) error) error {
 func (d *Drive) enabled(st *store.Store) bool {
 	v, err := st.Preference(PrefEnabled)
 	return err == nil && v == "true"
+}
+
+// setting is the saved on or off, and the last time the drive was turned off.
+type setting struct {
+	enabled bool
+	stopped string
+}
+
+// readSetting reads the setting. An error means unknown, not off.
+func (d *Drive) readSetting() (setting, error) {
+	var out setting
+	err := d.withStore(func(st *store.Store) error {
+		v, err := st.Preference(PrefEnabled)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		out.enabled = v == "true"
+		out.stopped, err = st.Preference(PrefStopped)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		return nil
+	})
+	return out, err
 }
 
 // savedPort reads the preference, 0 when none is saved.
@@ -184,17 +218,23 @@ func (d *Drive) Start() (Status, error) {
 		if st.ReadOnly {
 			return errors.New("the database is read-only")
 		}
-		return st.SetPreference(PrefEnabled, "true")
+		return nil
 	})
 	if err != nil {
 		return Status{}, &Error{Code: "STORE_ERROR", Message: err.Error()}
 	}
+	// The secret first: a process that serves makes its own when it reads "on"
+	// and finds none.
 	if _, ok, err := d.opts.Secrets.Load(); err != nil {
 		return Status{}, &Error{Code: "SECRET_UNAVAILABLE", Message: "the drive secret could not be read"}
 	} else if !ok {
-		if err := d.newSecret(); err != nil {
+		if _, err := d.newSecret(); err != nil {
 			return Status{}, err
 		}
+	}
+	err = d.withStore(func(st *store.Store) error { return st.SetPreference(PrefEnabled, "true") })
+	if err != nil {
+		return Status{}, &Error{Code: "STORE_ERROR", Message: err.Error()}
 	}
 	d.mu.Lock()
 	lease := d.lease
@@ -214,6 +254,9 @@ func (d *Drive) Stop() (Status, error) {
 	err := d.withStore(func(st *store.Store) error {
 		if st.ReadOnly {
 			return errors.New("the database is read-only")
+		}
+		if err := st.SetPreference(PrefStopped, strconv.FormatInt(time.Now().UnixNano(), 10)); err != nil {
+			return err
 		}
 		return st.SetPreference(PrefEnabled, "false")
 	})
@@ -237,21 +280,61 @@ func (d *Drive) Stop() (Status, error) {
 }
 
 // SetLease records whether this process holds the scheduler lock. With the
-// lease and the drive on, the server runs; without it, the server stops.
+// lease and the drive on, the server runs; without it, the server stops. While
+// the lease is held, the server follows a change that another process makes.
 func (d *Drive) SetLease(held bool) {
 	d.mu.Lock()
 	d.lease = held
+	if held && d.followStop == nil {
+		d.followStop = make(chan struct{})
+		go d.follow(d.followStop)
+	} else if !held && d.followStop != nil {
+		close(d.followStop)
+		d.followStop = nil
+	}
 	d.mu.Unlock()
 	if !held {
 		d.stopServing()
 		return
 	}
-	var enabled bool
-	_ = d.withStore(func(st *store.Store) error {
-		enabled = d.enabled(st)
-		return nil
-	})
-	if !enabled {
+	if now, err := d.readSetting(); err == nil {
+		d.apply(now)
+	}
+}
+
+// follow applies each change of the setting until stop closes. An unchanged
+// setting does nothing, so a start that failed does not ask the key store again
+// and again.
+func (d *Drive) follow(stop <-chan struct{}) {
+	tick := time.NewTicker(d.followEvery)
+	defer tick.Stop()
+	var last setting
+	known := false
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+		}
+		now, err := d.readSetting()
+		if err != nil || known && now == last {
+			continue
+		}
+		last, known = now, true
+		d.apply(now)
+	}
+}
+
+// apply makes the server match the setting. A drive that was off since the
+// server started has a new secret, so the server starts again.
+func (d *Drive) apply(now setting) {
+	d.mu.Lock()
+	outdated := d.srv != nil && d.served.stopped != now.stopped
+	d.mu.Unlock()
+	if !now.enabled || outdated {
+		d.stopServing()
+	}
+	if !now.enabled {
 		return
 	}
 	if err := d.serve(); err != nil {
@@ -277,16 +360,17 @@ func (d *Drive) setErr(err error) {
 	d.lastErr = err.Error()
 }
 
-// newSecret makes a secret and stores it.
-func (d *Drive) newSecret() error {
+// newSecret makes a secret, stores it and returns it.
+func (d *Drive) newSecret() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
-		return &Error{Code: "SECRET_UNAVAILABLE", Message: "no randomness for the drive secret"}
+		return "", &Error{Code: "SECRET_UNAVAILABLE", Message: "no randomness for the drive secret"}
 	}
-	if err := d.opts.Secrets.Save(hex.EncodeToString(buf)); err != nil {
-		return &Error{Code: "SECRET_UNAVAILABLE", Message: "the drive secret could not be saved"}
+	secret := hex.EncodeToString(buf)
+	if err := d.opts.Secrets.Save(secret); err != nil {
+		return "", &Error{Code: "SECRET_UNAVAILABLE", Message: "the drive secret could not be saved"}
 	}
-	return nil
+	return secret, nil
 }
 
 // serve starts the server on the saved port, or a new free one when the saved
@@ -295,20 +379,28 @@ func (d *Drive) serve() error {
 	d.serveMu.Lock()
 	defer d.serveMu.Unlock()
 	d.mu.Lock()
-	running := d.srv != nil
+	running, lease := d.srv != nil, d.lease
 	d.mu.Unlock()
-	if running {
+	if running || !lease {
+		return nil
+	}
+	// Read before the secret, so a change in between is seen at the next look.
+	now, err := d.readSetting()
+	if err != nil {
+		return &Error{Code: "STORE_ERROR", Message: err.Error()}
+	}
+	if !now.enabled {
 		return nil
 	}
 	secret, ok, err := d.opts.Secrets.Load()
 	if err != nil {
 		return &Error{Code: "SECRET_UNAVAILABLE", Message: "the drive secret could not be read"}
 	}
-	if !ok {
-		if err := d.newSecret(); err != nil {
+	if !ok || secret == "" {
+		// The value just saved, not a second read: an empty secret lets everyone in.
+		if secret, err = d.newSecret(); err != nil {
 			return err
 		}
-		secret, _, _ = d.opts.Secrets.Load()
 	}
 
 	var want int
@@ -338,6 +430,7 @@ func (d *Drive) serve() error {
 	d.refreshNames()
 	d.mu.Lock()
 	d.srv, d.ln = srv, ln
+	d.served = now
 	d.port = port
 	d.portChanged = changed && want != 0
 	d.secret = secret

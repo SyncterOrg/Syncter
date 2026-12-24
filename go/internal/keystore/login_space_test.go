@@ -1,6 +1,7 @@
 package keystore
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -78,5 +79,65 @@ func TestWorkspaceLoginTokenRefreshWritesBack(t *testing.T) {
 	}
 	if _, ok := src.scopes[""].StorageLogins["tok"]; ok {
 		t.Fatal("refreshed workspace login was written to the personal bundle")
+	}
+}
+
+// A workspace's login reaches every member's device, and any member who may add storage
+// writes it. It may not run a program there or use the device's own files and sign-ins.
+func TestWorkspaceLoginRules(t *testing.T) {
+	inline := `:webdav,url="http://127.0.0.1:1/",bearer_token_command="touch x"`
+	refused := map[string]map[string]string{
+		"program for SFTP":    {"type": "sftp", "host": "h", "ssh": "touch x"},
+		"program for a token": {"type": "webdav", "url": "http://h", "bearer_token_command": "touch x"},
+		"name with settings":  {"type": "webdav", "url": "http://h", LoginRemoteName: inline},
+		"name of this disk":   {"type": "webdav", "url": "http://h", LoginRemoteName: "Local"},
+		"wrapper":             {"type": "alias", "remote": inline + ":x"},
+		"this disk":           {"type": "local"},
+		"rclone setting":      {"type": "s3", "override.metadata_mapper": "touch x"},
+		"sign-in of the disk": {"type": "s3", "env_auth": "true"},
+		"file of the disk":    {"type": "s3", "shared_credentials_file": `\\host\share\x`},
+		"local socket":        {"type": "webdav", "url": "http://h", "unix_socket": "/var/run/x.sock"},
+	}
+	allowed := map[string]map[string]string{
+		"S3":      {"type": "s3", "endpoint": "https://h", "secret_access_key": "k", LoginRemoteName: "s3_1a2b"},
+		"SFTP":    {"type": "sftp", "host": "h", "key_file": "/keys/id", "server_command": "sudo sftp-server", LoginRemoteName: "Büro NAS-2"},
+		"own app": {"ownApp": "true", "client_id": "id", "client_secret": "s"},
+	}
+	src := newFakeSource("device-a", "ws-1")
+	s := newSourceStore(src)
+	var wrong *WorkspaceLoginError
+	for name, cfg := range refused {
+		if err := s.PutLoginIn(name, cfg, "ws-1"); !errors.As(err, &wrong) {
+			t.Errorf("%s: saving = %v, want a refusal", name, err)
+		}
+		// Another member's client may have written it anyway.
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.scopes["ws-1"].StorageLogins.Put(name, raw, 1)
+		if got, err := s.Login(name); !errors.As(err, &wrong) {
+			t.Errorf("%s: reading = %v, %v, want a refusal", name, got, err)
+		}
+		if err := s.ForgetLogin(name); err != nil {
+			t.Errorf("%s: it cannot be removed: %v", name, err)
+		}
+		// A person's own login is their own choice.
+		if err := s.PutLoginIn("own "+name, cfg, ""); err != nil {
+			t.Errorf("%s: personal login refused: %v", name, err)
+		} else if _, err := s.Login("own " + name); err != nil {
+			t.Errorf("%s: personal login not read: %v", name, err)
+		}
+	}
+	for name, cfg := range allowed {
+		if err := s.PutLoginIn(name, cfg, "ws-1"); err != nil {
+			t.Errorf("%s: saving = %v", name, err)
+		}
+		if _, err := s.Login(name); err != nil {
+			t.Errorf("%s: reading = %v", name, err)
+		}
+	}
+	if err := s.UpdateLogin("SFTP", map[string]string{"ssh": "touch x"}); !errors.As(err, &wrong) {
+		t.Errorf("a change that adds a program = %v, want a refusal", err)
 	}
 }
