@@ -703,8 +703,12 @@ samp {
   overflow: hidden;
   background: var(--tone-canvas);
 }
-.app-glass img {
-  width: 100%;
+.app-picture {
+  height: 100%;
+  background: top / 100% auto no-repeat;
+}
+.is-dark .app-picture {
+  display: block;
 }
 .app-desktop .app-glass {
   border-radius: 2.5cqw;
