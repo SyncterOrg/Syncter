@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -303,11 +304,11 @@ func TestUnreadableFolderIsLeftOut(t *testing.T) {
 // again, and Close does not wait for the call that broke.
 func TestPanicInTheCallbackKeepsWatching(t *testing.T) {
 	calls := make(chan string, 4)
-	first := true
+	var first atomic.Bool
+	first.Store(true)
 	w, err := New(func(key string) {
 		calls <- key
-		if first {
-			first = false
+		if first.CompareAndSwap(true, false) {
 			panic("callback")
 		}
 	}, t.Logf)

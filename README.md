@@ -47,7 +47,7 @@ The app and the command share the same backups, so you can start in one and carr
 
 ## Build
 
-You need Go 1.26.10 or newer and the Flutter version in [`.flutter-version`](.flutter-version). From the same clone:
+You need Go 1.26.12 or newer and the Flutter version in [`.flutter-version`](.flutter-version). From the same clone:
 
 ```bash
 ./regen_all.sh                  # Go engine and generated code

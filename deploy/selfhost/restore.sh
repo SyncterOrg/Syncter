@@ -125,7 +125,7 @@ if [ -z "$CID" ]; then
   [ -n "$CID" ] || die "failed to create a container for service $SERVICE"
 fi
 
-if compose ps --status running --services 2>/dev/null | grep -qx "$SERVICE"; then
+if grep -qx "$SERVICE" < <(compose ps --status running --services 2>/dev/null); then
   log "Stopping $SERVICE"
   compose stop "$SERVICE" >/dev/null
 fi

@@ -1,0 +1,36 @@
+version: "2"
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - durationcheck
+    - errorlint
+    - nilerr
+    - nilnesserr
+    - nolintlint
+    - rowserrcheck
+    - sqlclosecheck
+  settings:
+    errcheck:
+      # `_ = save()` hides an error too. Say why with //nolint:errcheck // reason
+      check-blank: true
+      exclude-functions:
+        - (*database/sql.Tx).Rollback
+        - (*encoding/json.Encoder).Encode
+        - charm.land/lipgloss/v2.Println
+        - encoding/json.Marshal
+    govet:
+      enable: [nilness]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    staticcheck:
+      checks: ["SA*"] # mistakes only, no style
+  exclusions:
+    presets: [std-error-handling]
+    rules:
+      - path: _test\.go
+        linters: [bodyclose, errcheck, errorlint, rowserrcheck, sqlclosecheck]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

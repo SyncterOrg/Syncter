@@ -38,14 +38,19 @@ Run `./regen_all.sh` first, then the checks of each part you changed:
 ```bash
 (cd frontend && flutter analyze && flutter test)
 (cd go && go vet ./cmd/... ./internal/... ./tests/accounts)
-(cd go && go test -timeout 40m ./cmd/... ./internal/... ./tests/accounts)
+(cd go && golangci-lint run --new-from-merge-base=origin/main ./cmd/... ./internal/... ./tests/accounts)
+(cd go && go test -race -timeout 50m ./cmd/... ./internal/... ./tests/accounts)
 (cd site && bun install && bun run lint && bun run build)
 ```
 
 The same checks run on GitHub's machines for every pull request, only for the
 parts you changed. Every pull request is also checked for secrets, mistakes in the
-workflow files, dead links and spelling. `typos.toml` holds the words that only
-look wrong.
+workflow files and shell scripts, dead links and spelling. `typos.toml` holds the
+words that only look wrong.
+
+[golangci-lint](https://golangci-lint.run) reports only the lines that you
+changed. When it is wrong about one, say why on that line:
+`//nolint:errcheck // the file was only read`.
 
 ## Issues and review
 

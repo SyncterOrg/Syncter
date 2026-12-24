@@ -20,7 +20,7 @@ then check the setup with `flutter doctor`.
 
 - the Flutter version in [`.flutter-version`](../.flutter-version), which CI
   reads too; `frontend/pubspec.yaml` refuses anything older than 3.50
-- Go **1.26.10+** (the `go` module requires 1.26.10)
+- Go **1.26.12+** (the `go` module requires 1.26.12)
 - platform toolchains for the targets you want to build
 - Android NDK **and** the FFI artifacts for Android FFI builds
 
