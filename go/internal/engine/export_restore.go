@@ -155,16 +155,14 @@ func runRestore(req restoreRequest) (out string) {
 	resetExtractProgress()
 	restoreCompletedFiles.Store(0)
 	res := client_adapter.NewRestorer(repo, sn, opts)
-	if len(req.IncludePaths) > 0 {
-		paths := make([]string, 0, len(req.IncludePaths))
-		for _, p := range req.IncludePaths {
-			if strings.TrimSpace(p) != "" {
-				paths = append(paths, p)
-			}
+	paths := make([]string, 0, len(req.IncludePaths))
+	for _, p := range req.IncludePaths {
+		if strings.TrimSpace(p) != "" {
+			paths = append(paths, p)
 		}
-		if len(paths) > 0 {
-			res.SelectFilter = resticops.SelectionFilter(paths)
-		}
+	}
+	if len(paths) > 0 {
+		res.SelectFilter = resticops.SelectionFilter(paths)
 	}
 
 	debuglog.Printf("[DEBUG RcloneRestore] starting RestoreTo dest=%q overwrite=%s dry_run=%v delete=%v", dst, overwrite, req.DryRun, req.Delete)
@@ -184,6 +182,7 @@ func runRestore(req restoreRequest) (out string) {
 			"destination":   dst,
 		}, fmt.Sprintf("restore failed: %v", err))
 	}
+	failMissing(ctx, repo, sn, paths, &outcome)
 	debuglog.Printf("[DEBUG RcloneRestore] RestoreTo OK: dest=%q failed=%d", dst, outcome.FailedCount)
 
 	return encodeRestored(outcome, map[string]interface{}{

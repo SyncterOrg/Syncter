@@ -691,6 +691,13 @@ func checkRestore(ctx context.Context, src, dst locations.Resolved) error {
 	count := &restoreCount{}
 	sized := client_adapter.NewRestorer(repo, sn, client_adapter.RestoreOptions{DryRun: true, Progress: count})
 	sized.SelectFilter = resticops.SelectionFilter([]string{"/" + src.ID.Rel})
+	// The restore itself goes on after such an item and names it.
+	sized.Error = func(_ string, err error) error {
+		if adapter.IsUnreachable(err) {
+			return err
+		}
+		return nil
+	}
 	sizeCtx, cancel := context.WithTimeout(ctx, restoreCheckTime)
 	defer cancel()
 	if _, err := sized.RestoreTo(sizeCtx, filepath.Join(dir, "none")); err != nil && sizeCtx.Err() == nil {

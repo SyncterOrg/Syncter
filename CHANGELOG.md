@@ -72,3 +72,7 @@ There is no public release yet.
 - **Replace** in Files keeps the old item until the new one is there, also on a storage without a trash.
 - Two Syncter programs that start at the same moment no longer disturb each other's data.
 - `syncter daemon --headless --once` ends with exit code 1 when a backup, health check, cleanup or folder sync failed, and an `--interval` below one second is refused.
+- A restore of chosen files names the ones that the version does not hold, and restores the rest. Before, it said nothing about them.
+- On Windows, a restore names files from a Mac or Linux whose names contain a colon. Before, their content went to a place where nobody would find it.
+- A backup of a folder that is only a link says so and names the folder to choose instead.
+- `syncter pair add` and `pair edit` refuse `--max-delete` for a pair that is not a mirror. The other modes never used the limit.

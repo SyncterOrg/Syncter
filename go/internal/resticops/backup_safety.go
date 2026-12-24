@@ -18,6 +18,9 @@ const (
 	SourceReasonInUse      = "in_use"
 	SourceReasonMissing    = "missing"
 	SourceReasonOther      = "other"
+	// SourceReasonLink marks a chosen source that is a symbolic link. A backup
+	// of the link would hold no files, so the person chooses the folder itself.
+	SourceReasonLink = "link"
 )
 
 // ErrSourceUnreadable aborts an archiver run when a chosen source failed.
@@ -31,6 +34,8 @@ const MaxReportedSkippedFiles = 500
 type SourceIssue struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
+	// Target is what a chosen link points to; empty when that does not exist.
+	Target string `json:"target,omitempty"`
 }
 
 // IsPermissionError reports whether err is an access or read-only permission
@@ -213,6 +218,10 @@ func CheckSourceReadable(fsys client_adapter.FileSystem, target string) (*Source
 	info, err := fsys.Lstat(target)
 	if err != nil {
 		return &SourceIssue{Path: target, Reason: ClassifySourceError(err)}, false
+	}
+	if info.Mode&os.ModeSymlink != 0 {
+		real, _ := filepath.EvalSymlinks(target)
+		return &SourceIssue{Path: target, Reason: SourceReasonLink, Target: real}, false
 	}
 	if info.Mode.IsDir() {
 		f, err := fsys.OpenFile(target, client_adapter.O_DIRECTORY|client_adapter.O_NOFOLLOW, false)
@@ -467,7 +476,14 @@ func MergeSourceIssues(groups ...[]SourceIssue) []SourceIssue {
 func DescribeUnreadable(issues []SourceIssue) string {
 	parts := make([]string, 0, len(issues))
 	for _, issue := range issues {
-		parts = append(parts, issue.Path+" ("+issue.Reason+")")
+		reason := issue.Reason
+		if reason == SourceReasonLink {
+			reason = "a link to something that does not exist"
+			if issue.Target != "" {
+				reason = "a link; choose " + issue.Target + " instead"
+			}
+		}
+		parts = append(parts, issue.Path+" ("+reason+")")
 	}
 	return strings.Join(parts, ", ")
 }

@@ -307,3 +307,42 @@ func TestRestoreAgainCompletesTheFailedFiles(t *testing.T) {
 		t.Fatalf("plan file: %v, want it removed", err)
 	}
 }
+
+// Chosen items that the version does not hold are named; the rest is restored.
+func TestRestoreNamesChosenPathsThatAreNotInTheVersion(t *testing.T) {
+	b := newSharedBackup(t, "local")
+	b.write("a.txt", "alpha")
+	b.write("docs/b.txt", "beta")
+	id := b.backup()
+	in := func(name string) string { return filepath.Join(b.src, filepath.FromSlash(name)) }
+
+	dst, plan := t.TempDir(), filepath.Join(t.TempDir(), "plan.json")
+	res := b.call(RcloneRestoreAdvanced, map[string]any{
+		"snapshot_id": id, "destination": dst, "overwrite": "never", "resume_file": plan,
+		"include_paths": []string{in("a.txt"), in("docs"), in("gone.txt")},
+	})
+	wantIncomplete(t, res, 1, "/gone.txt")
+	if reason := res.list("failed_files")[0]["reason"]; reason != "not in this version" {
+		t.Fatalf("reason = %v", reason)
+	}
+	for name, want := range map[string]string{"a.txt": "alpha", "docs/b.txt": "beta"} {
+		if got, _ := os.ReadFile(filepath.Join(dst, inSnapshot(b.src), filepath.FromSlash(name))); string(got) != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
+	if _, err := os.Stat(plan); !os.IsNotExist(err) {
+		t.Fatalf("plan file: %v, want it removed: nothing is left to continue", err)
+	}
+
+	// A folder above it is missing too, and nothing else was chosen.
+	res = b.call(RcloneRestoreAdvanced, map[string]any{
+		"snapshot_id": id, "destination": t.TempDir(), "include_paths": []string{in("no/such/file.txt")},
+	})
+	wantIncomplete(t, res, 1, "/no/such/file.txt")
+
+	// The same for the items chosen in Files.
+	res = b.call(RcloneExtractSelection, map[string]any{
+		"snapshot_id": id, "paths": []string{in("a.txt"), in("gone.txt")}, "dest_path": t.TempDir(),
+	})
+	wantIncomplete(t, res, 1, "/gone.txt")
+}
