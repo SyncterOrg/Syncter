@@ -145,9 +145,11 @@ Future<void> showUnreadableFoldersSheet(
               for (final item in unreadable)
                 ToneListRow(
                   title: friendlyFolderName(item.path),
-                  subtitle:
-                      '${skippedReasonLabel(item.reason)} · '
-                      '${friendlyFolderPath(item.path)}',
+                  subtitle: item.target == null
+                      ? '${skippedReasonLabel(item.reason)} · '
+                            '${friendlyFolderPath(item.path)}'
+                      : 'This is a link. Choose '
+                            '${friendlyFolderPath(item.target!)} instead',
                   leading: const ToneRowGlyph('folder'),
                   showChevron: false,
                   height: 64,

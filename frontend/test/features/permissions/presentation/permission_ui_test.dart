@@ -439,6 +439,11 @@ void main() {
               data: {
                 'unreadable': [
                   {'path': '$home/Work/HR', 'reason': 'permission'},
+                  {
+                    'path': '$home/Shortcut',
+                    'reason': 'link',
+                    'target': '$home/Work/Photos',
+                  },
                 ],
               },
             ),
@@ -454,7 +459,12 @@ void main() {
     await tester.ensureVisible(find.text('VIEW FOLDER'));
     await tester.tap(find.text('VIEW FOLDER'));
     await tester.pumpAndSettle();
-    expect(find.text("1 folder can't be read"), findsOneWidget);
+    expect(find.text("2 folders can't be read"), findsOneWidget);
+    expect(find.text('Shortcut'), findsOneWidget);
+    expect(
+      find.text('This is a link. Choose ~/Work/Photos instead'),
+      findsOneWidget,
+    );
     expect(
       find.text('Nothing was saved, so your last version is safe.'),
       findsOneWidget,

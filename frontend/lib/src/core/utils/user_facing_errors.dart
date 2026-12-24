@@ -445,6 +445,8 @@ String skippedReasonLabel(String reason, {bool sync = false}) {
       return 'Open in another app';
     case 'missing':
       return sync ? 'Deleted during the sync' : 'Deleted during the backup';
+    case 'link':
+      return 'A link to a folder that does not exist';
     default:
       return sync ? "Couldn't be synced" : "Couldn't be backed up";
   }

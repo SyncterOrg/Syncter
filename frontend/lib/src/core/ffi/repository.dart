@@ -368,7 +368,14 @@ class BackupPathIssue {
   final String path;
   final String reason;
 
-  const BackupPathIssue({required this.path, required this.reason});
+  /// What a chosen link points to; null when that does not exist.
+  final String? target;
+
+  const BackupPathIssue({
+    required this.path,
+    required this.reason,
+    this.target,
+  });
 
   factory BackupPathIssue.fromMap(Object? raw) {
     if (raw is! Map) return const BackupPathIssue(path: '', reason: 'other');
@@ -376,6 +383,7 @@ class BackupPathIssue {
     return BackupPathIssue(
       path: (raw['path'] ?? '').toString(),
       reason: reason.isEmpty ? 'other' : reason,
+      target: raw['target'] as String?,
     );
   }
 

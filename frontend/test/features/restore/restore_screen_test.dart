@@ -821,16 +821,21 @@ void main() {
     repo.restoreResult = const {
       'success': true,
       'status': 'incomplete',
-      'failed_count': 3,
+      'failed_count': 4,
       'failed_files': [
         {'path': '/Users/maa/Pictures/a.jpg', 'reason': 'permission denied'},
         {'path': '/Users/maa/Pictures/b.jpg', 'reason': 'damaged data'},
+        {'path': '/Users/maa/Notes/c.txt', 'reason': 'not in this version'},
       ],
     };
     await startRestore(tester);
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('3 files could not be restored'), findsWidgets);
+    expect(find.text('4 files could not be restored'), findsWidgets);
+    expect(
+      find.text('Not in this version · /Users/maa/Notes'),
+      findsOneWidget,
+    );
     expect(find.textContaining('The other files are in'), findsWidgets);
     expect(find.text('a.jpg'), findsOneWidget);
     expect(find.text('b.jpg'), findsOneWidget);
@@ -841,7 +846,7 @@ void main() {
     final history = await container
         .read(activityLedgerServiceProvider)
         .recent(_repository.id);
-    expect(history.single.title, '3 files could not be restored');
+    expect(history.single.title, '4 files could not be restored');
     expect(history.single.status, 'warning');
     await tester.pump(const Duration(seconds: 7));
 

@@ -1830,7 +1830,10 @@ class _MissingFiles extends StatelessWidget {
               for (final file in files)
                 ToneListRow(
                   title: p.posix.basename(file.path),
-                  subtitle: p.posix.dirname(file.path),
+                  subtitle: [
+                    ?IncompleteRestore.explain(file.reason),
+                    p.posix.dirname(file.path),
+                  ].join(' · '),
                   showChevron: false,
                   minHeight: 56,
                 ),
