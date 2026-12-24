@@ -64,3 +64,15 @@ There is no public release yet.
 - On Windows, a transfer or backup tries again later when the storage cannot be reached, and the app says so. Before, it failed.
 - On Windows, `syncter daemon` no longer stops when many files change at once, and Syncter's own temporary files no longer start a backup.
 - Syncter reads the free disk space on Windows too: the warning for low space shows, and a restore that does not fit is refused before it starts.
+- After **Rewrite**, a sheet offers to delete the original version.
+- A list of versions no longer shows deleted ones, and another message no longer ends the time to undo a delete.
+- A restore uses the options you confirmed. **Pause** also holds the restores that wait behind the one that runs.
+- **Restore** says when the version you came from no longer exists. Before, it chose the newest one.
+- Opening or sharing a file waits while a download runs.
+- A new sign-in for a storage replaces the stored one only after it opened the backup. The form keeps the vendor of a WebDAV storage, the domain of an SMB one and the key file of SFTP.
+- After "This wasn't me", leaving the page for a new password asks first.
+- Signing out without a connection says that it reached this device only, and the app shows **Personal** again.
+- Settings of a newer version of the app stay when an older one syncs, and "Sync complete." shows only when the folder pairs synced too.
+- On iPhone, a backup of several folders can read each of them. On a Mac, a folder on a network share that is off no longer blocks the app at its start.
+- **Files** says why a folder cannot be opened in Columns, why an item stays on this device, and when the conflicts of a folder pair cannot be shown.
+- **Retry** shows only for a failed backup, and a backup that cannot be created is told also after **Cancel**.
