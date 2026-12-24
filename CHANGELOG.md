@@ -31,3 +31,8 @@ There is no public release yet.
 - **[Screen tone: a calmer, sharper interface](https://syncter.com/changelog/2026-12-15-screen-tone/).** Every screen, dialog and toast moves to one quieter visual system, with clearer hierarchy and the same halftone language as the website.
 - **[Repositories use the standard restic layout](https://syncter.com/changelog/2026-11-18-restic-standard-layout/).** Repositories use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key.
 - **[A Files-first three-tab shell](https://syncter.com/changelog/2026-11-18-files-first-shell/).** The app moves to a Files, Backup and Settings shell with per-tab navigation, refreshed repository indexing and browser sync through the platform bridge.
+
+### Fixed
+
+- Deleting a local file on Windows moves it to the Recycle Bin. Before, the delete failed or the app could stop. An item that the Recycle Bin cannot take, such as a file on a network share, is not deleted.
+- On Windows, `syncter ls`, `syncter dump`, `syncter rewrite` and `syncter restore --include` find a path such as `C:\Users\me` in a backup.
