@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/features/files/application/file_actions_controller.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/application/transfer_queue.dart';
@@ -76,8 +78,11 @@ FakeEngine _engine() => FakeEngine({
 });
 
 ProviderContainer _container(FakeEngine engine) {
+  final database = AppDatabase.test(NativeDatabase.memory());
+  addTearDown(database.close);
   final container = ProviderContainer(
     overrides: [
+      appDatabaseProvider.overrideWithValue(database),
       locationsServiceProvider.overrideWithValue(
         LocationsService(engine.invoke),
       ),
