@@ -83,6 +83,11 @@ class RetentionPolicy {
     );
   }
 
+  /// What the automatic cleanup keeps, in short.
+  String get cleanupLabel => autoCleanup
+      ? 'Keep $keepDaily ${keepDaily == 1 ? 'day' : 'days'}'
+      : 'Off';
+
   Map<String, dynamic> toJson() => {
     'hourly': keepHourly,
     'daily': keepDaily,

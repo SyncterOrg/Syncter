@@ -8,6 +8,7 @@ import 'package:syncter/src/core/database/app_database.dart' show AppDatabase;
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/features/account/application/workspace_providers.dart';
 import 'package:syncter/src/features/activity/application/activity_jobs.dart';
+import 'package:syncter/src/features/activity/application/job_results.dart';
 import 'package:syncter/src/features/connections/domain/connection.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
@@ -172,6 +173,21 @@ void main() {
     expect(saved.connectionId, 'c1');
     expect(engine.settings.keys, [saved.id]);
     expect(jobs.read(), isEmpty);
+  });
+
+  test('a backup that fails after Cancel is reported', () async {
+    engine.holdInit = Completer();
+    engine.initError = const FfiException('no route to host');
+    final results = container.listen(jobResultsProvider, (_, _) {});
+    final creating = controller().createFromConnection(
+      connection: storage('s3'),
+      path: 'bucket/photos',
+    );
+    await pumpEventQueue();
+    expect(controller().cancel(), isTrue);
+    engine.holdInit!.complete();
+    await creating;
+    expect(results.read(), 1);
   });
 
   test('Cancel while the folders load does not show them later', () async {

@@ -199,58 +199,84 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'desktop sidebar shows Size, Saved and Backup settings',
-    (tester) async {
-      final container = ProviderContainer(
-        overrides: [
-          activityFeedProvider(_repository).overrideWith(
-            (ref) async => [
-              ActivityFeedItem(
-                id: 'backup-1',
-                kind: ActivityKind.backup,
-                title: 'Backup succeeded',
-                detail: 'Scheduled',
-                time: DateTime(2026, 12, 15, 9, 41),
-                snapshotId: 'snapshot-1',
-              ),
-            ],
-          ),
-          repositoryStatsProvider(_repository).overrideWith(
-            (ref) async => const DashboardStats(
-              totalSnapshots: 12,
-              totalSizeBytes: 26413932544,
-              daysSinceLastBackup: 0,
-              compressionSpaceSaving: 68,
-              statsLoaded: true,
+  testWidgets('a failed recovery offers no Retry, which starts a backup', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        activityFeedProvider(_repository).overrideWith(
+          (ref) async => [
+            ActivityFeedItem(
+              id: 'restore-failed',
+              kind: ActivityKind.recovery,
+              title: 'Recovery failed',
+              detail: 'Stopped before it finished.',
+              time: DateTime(2026, 12, 15, 9, 41),
+              bad: true,
             ),
-          ),
-          repositoryPolicyProvider(_repository.id).overrideWith(
-            (ref) async => const SyncPolicy(
-              trigger: SyncTrigger.scheduled,
-              cronExpression: '@daily',
-              network: NetworkConstraint.wifiOnly,
-              retention: RetentionPolicy(autoCleanup: true),
+          ],
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await _pump(tester, container);
+
+    expect(find.text('Recovery failed'), findsNWidgets(2));
+    expect(find.text('RETRY'), findsNothing);
+  });
+
+  testWidgets('desktop sidebar shows Size, Saved and Backup settings', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        activityFeedProvider(_repository).overrideWith(
+          (ref) async => [
+            ActivityFeedItem(
+              id: 'backup-1',
+              kind: ActivityKind.backup,
+              title: 'Backup succeeded',
+              detail: 'Scheduled',
+              time: DateTime(2026, 12, 15, 9, 41),
+              snapshotId: 'snapshot-1',
             ),
+          ],
+        ),
+        repositoryStatsProvider(_repository).overrideWith(
+          (ref) async => const DashboardStats(
+            totalSnapshots: 12,
+            totalSizeBytes: 26413932544,
+            daysSinceLastBackup: 0,
+            compressionSpaceSaving: 68,
+            statsLoaded: true,
           ),
-        ],
-      );
-      addTearDown(container.dispose);
+        ),
+        repositoryPolicyProvider(_repository.id).overrideWith(
+          (ref) async => const SyncPolicy(
+            trigger: SyncTrigger.scheduled,
+            cronExpression: '@daily',
+            network: NetworkConstraint.wifiOnly,
+            retention: RetentionPolicy(autoCleanup: true),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
 
-      await _pump(tester, container, size: const Size(1440, 900));
+    await _pump(tester, container, size: const Size(1440, 900));
 
-      expect(find.text('Size'), findsOneWidget);
-      expect(find.text('Saved'), findsOneWidget);
-      expect(find.text('68%'), findsOneWidget);
-      expect(find.text('BACKUP SETTINGS'), findsOneWidget);
-      expect(find.text('Schedule'), findsOneWidget);
-      expect(find.text('Daily'), findsOneWidget);
-      expect(find.text('Network'), findsOneWidget);
-      expect(find.text('Wi-Fi only'), findsOneWidget);
-      expect(find.text('Cleanup'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(find.text('Size'), findsOneWidget);
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('68%'), findsOneWidget);
+    expect(find.text('BACKUP SETTINGS'), findsOneWidget);
+    expect(find.text('Schedule'), findsOneWidget);
+    expect(find.text('Daily'), findsOneWidget);
+    expect(find.text('Network'), findsOneWidget);
+    expect(find.text('Wi-Fi only'), findsOneWidget);
+    expect(find.text('Cleanup'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('empty activity shows the centred Back up now button with icon', (
     tester,
@@ -277,9 +303,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('has no cut-off labels at 320 px with 1.3x text', (
-    tester,
-  ) async {
+  testWidgets('has no cut-off labels at 320 px with 1.3x text', (tester) async {
     final container = ProviderContainer(
       overrides: [
         activityFeedProvider(_repository).overrideWith(

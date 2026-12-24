@@ -6,9 +6,11 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/ffi/repository.dart';
 import '../../../core/utils/user_facing_errors.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/application/workspace_providers.dart';
 import '../../activity/application/activity_jobs.dart';
+import '../../activity/application/job_results.dart';
 import '../../connections/domain/connection.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
@@ -274,6 +276,7 @@ class RepositorySetupController extends _$RepositorySetupController {
       title: 'Creating encrypted backup',
       detail: 'Preparing the encrypted backup in cloud storage.',
     );
+    final results = ref.read(jobResultsProvider.notifier);
     _finishing = true;
     try {
       await createBackupAt(
@@ -289,6 +292,18 @@ class RepositorySetupController extends _$RepositorySetupController {
         detail: 'Storing the backup configuration locally.',
       );
       await configs.addRepository(backup);
+    } on Object catch (error) {
+      // Cancelled meanwhile: the person was told that it would be ready soon.
+      if (run != _run) {
+        unawaited(
+          results.report(
+            message: "Couldn't create ${backup.name}",
+            sub: uiErrorMessage(error),
+            type: ToneToastType.error,
+          ),
+        );
+      }
+      rethrow;
     } finally {
       _finishing = false;
     }

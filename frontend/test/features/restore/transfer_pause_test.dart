@@ -984,6 +984,29 @@ void main() {
     expect(container.read(restorePausedProvider), isNull);
   });
 
+  test('Pause during a resume leaves the restores after it waiting', () async {
+    for (final (index, name) in ['a', 'b'].indexed) {
+      await store.put(
+        TransferRequest(
+          id: 'paused-$name',
+          kind: TransferKinds.restore,
+          repositoryId: 'repo-1',
+          snapshotId: 'snap-$name',
+          destPath: '/$name',
+          createdAtMillis: index + 1,
+        ),
+      );
+    }
+    final controller = container.read(restoreControllerProvider.notifier);
+    final resuming = controller.resumePending();
+    await _until(() => repo.calls.any((c) => c.startsWith('restore:')));
+    await controller.pause();
+    // The next one would wait for its own end.
+    await resuming.timeout(const Duration(seconds: 2));
+    expect(repo.calls.where((c) => c.startsWith('restore:')), hasLength(1));
+    expect((await store.load()).map((e) => e.id), {'paused-a', 'paused-b'});
+  });
+
   test('cancelling a paused download drops it', () async {
     final extract = container.read(extractProgressControllerProvider.notifier);
     TransferJournal.begin(

@@ -411,6 +411,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     RepositoryConfig repository = _repository,
+    String? snapshotId,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 1400);
@@ -421,7 +422,10 @@ void main() {
         child: MaterialApp(
           home: KeyedSubtree(
             key: rootToastAnchorKey,
-            child: RestoreScreen(repository: repository),
+            child: RestoreScreen(
+              repository: repository,
+              initialSnapshotId: snapshotId,
+            ),
           ),
         ),
       ),
@@ -475,6 +479,23 @@ void main() {
     // Destination is picked with the folder picker, never typed.
     await addDestination(tester);
     expect(find.textContaining('Recovered'), findsWidgets);
+  });
+
+  testWidgets('a version that is gone is not replaced by the newest', (
+    tester,
+  ) async {
+    await pump(tester, snapshotId: 'deleted');
+    await tester.pump();
+    expect(
+      find.text('The version you came from no longer exists.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Choose a version'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Newest first. Times are shown in your local time zone.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('review sheet shows Version, Files and To rows', (tester) async {

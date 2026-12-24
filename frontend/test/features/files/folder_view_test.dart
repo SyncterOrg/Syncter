@@ -31,6 +31,7 @@ import 'package:syncter/src/features/files/domain/file_selection.dart';
 import 'package:syncter/src/features/files/domain/file_view.dart';
 import 'package:syncter/src/features/files/domain/folder_path.dart';
 import 'package:syncter/src/features/files/domain/location_models.dart';
+import 'package:syncter/src/features/files/presentation/files_errors.dart';
 import 'package:syncter/src/features/files/presentation/backup_time_strip.dart';
 import 'package:syncter/src/features/files/presentation/destination_picker.dart';
 import 'package:syncter/src/features/files/presentation/files_batch.dart';
@@ -302,6 +303,33 @@ void main() {
       ]);
     });
 
+    testWidgets('a folder that cannot be read says why', (tester) async {
+      final engine = _engine(
+        _tree(),
+        more: {
+          'listStart': (payload) {
+            final id = jsonDecode(payload)['id'] as String;
+            return id.endsWith('/Documents')
+                ? failEnvelope('NO_PERMISSION')
+                : okEnvelope({'listing_id': id, 'cached': false});
+          },
+        },
+      );
+      await _pump(
+        tester,
+        engine: engine,
+        options: const FileViewOptions(layout: FilesLayout.columns),
+      );
+      await tester.tap(find.text('Documents'));
+      await _settle(tester);
+      expect(
+        find.text(
+          filesErrorMessage(const LocationsException('NO_PERMISSION', '')),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('arrow keys and Select all stay in the column', (tester) async {
       final engine = _engine(_tree());
       await _pumpTwoColumnsDeep(tester, engine);
@@ -438,7 +466,8 @@ void main() {
         done: 'deleted',
         work: (name) async {
           await storage.future;
-          if (name == 'notes.md') throw const LocationsException('IO_ERROR', '');
+          if (name == 'notes.md')
+            throw const LocationsException('IO_ERROR', '');
         },
       );
       inFolder.value = false;

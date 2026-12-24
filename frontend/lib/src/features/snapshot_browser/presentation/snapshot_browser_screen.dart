@@ -52,14 +52,14 @@ import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../files/application/files_providers.dart';
+import '../../files/domain/file_view.dart'
+    show FilesLayout, FilesTypeFilter, extensionMatches, photoExtensions;
 import '../../restore/domain/incomplete_restore.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
 import '../../sharing/presentation/share_file_screen.dart';
 import 'thumbnail_loader.dart';
 import 'tone_controls.dart';
-
-enum FilesLayout { mosaic, list, gallery, columns }
 
 enum SnapshotBrowserSortOption {
   nameAsc,
@@ -69,8 +69,6 @@ enum SnapshotBrowserSortOption {
   sizeAsc,
   sizeDesc,
 }
-
-enum FileTypeFilter { all, photos, documents, audio, video, other }
 
 void _snapshotBrowserLog(String message) {
   if (!kDebugMode) return;
@@ -165,7 +163,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
 
   FilesLayout _layout = FilesLayout.list;
   SnapshotBrowserSortOption _sortOption = SnapshotBrowserSortOption.nameAsc;
-  FileTypeFilter _typeFilter = FileTypeFilter.all;
+  FilesTypeFilter _typeFilter = FilesTypeFilter.all;
   // A thumbnail downloads and decodes the whole original image, so only
   // images up to _maxThumbnailBytes get one, a few downloads at a time.
   static const _maxThumbnailBytes = 8 * 1024 * 1024;
@@ -858,6 +856,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       'webp',
       'bmp',
       'heic',
+      'heif',
       'svg',
     }.contains(ext);
   }
@@ -1920,20 +1919,20 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                   runSpacing: 8,
                   children: [
                     for (final value in [
-                      FileTypeFilter.all,
-                      FileTypeFilter.photos,
-                      FileTypeFilter.documents,
-                      FileTypeFilter.audio,
-                      FileTypeFilter.video,
+                      FilesTypeFilter.all,
+                      FilesTypeFilter.photos,
+                      FilesTypeFilter.documents,
+                      FilesTypeFilter.audio,
+                      FilesTypeFilter.video,
                     ])
                       ToneChoiceChip(
                         label: switch (value) {
-                          FileTypeFilter.all => 'All files',
-                          FileTypeFilter.photos => 'Photos',
-                          FileTypeFilter.documents => 'Documents',
-                          FileTypeFilter.audio => 'Audio',
-                          FileTypeFilter.video => 'Video',
-                          FileTypeFilter.other => 'Other',
+                          FilesTypeFilter.all => 'All files',
+                          FilesTypeFilter.photos => 'Photos',
+                          FilesTypeFilter.documents => 'Documents',
+                          FilesTypeFilter.audio => 'Audio',
+                          FilesTypeFilter.video => 'Video',
+                          FilesTypeFilter.other => 'Other',
                         },
                         selected: filter == value,
                         onTap: () => sheetSetState(() => filter = value),
@@ -2543,20 +2542,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return name.substring(dot + 1).toLowerCase();
   }
 
-  bool _isImageEntry(Map<String, dynamic> entry) {
-    return const {
-      'png',
-      'jpg',
-      'jpeg',
-      'gif',
-      'webp',
-      'heic',
-      'heif',
-      'bmp',
-      'tif',
-      'tiff',
-    }.contains(_extensionOf(entry));
-  }
+  bool _isImageEntry(Map<String, dynamic> entry) =>
+      photoExtensions.contains(_extensionOf(entry));
 
   String _typeLabel(Map<String, dynamic> entry) {
     if ((entry['type'] as String? ?? '') == 'dir') return 'DIR';
@@ -2568,96 +2555,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   bool _matchesFilter(Map<String, dynamic> entry) {
-    if (_typeFilter == FileTypeFilter.all) return true;
+    if (_typeFilter == FilesTypeFilter.all) return true;
     if ((entry['type'] as String? ?? '') == 'dir') return false;
-    final ext = _extensionOf(entry);
-    return switch (_typeFilter) {
-      FileTypeFilter.all => true,
-      FileTypeFilter.photos => const {
-        'png',
-        'jpg',
-        'jpeg',
-        'gif',
-        'webp',
-        'heic',
-        'heif',
-        'bmp',
-        'tif',
-        'tiff',
-      }.contains(ext),
-      FileTypeFilter.documents => const {
-        'pdf',
-        'doc',
-        'docx',
-        'txt',
-        'md',
-        'rtf',
-        'pages',
-        'key',
-        'ppt',
-        'pptx',
-        'xls',
-        'xlsx',
-        'csv',
-        'json',
-        'xml',
-      }.contains(ext),
-      FileTypeFilter.audio => const {
-        'mp3',
-        'wav',
-        'flac',
-        'aac',
-        'ogg',
-        'm4a',
-      }.contains(ext),
-      FileTypeFilter.video => const {
-        'mp4',
-        'mov',
-        'mkv',
-        'avi',
-        'webm',
-        'm4v',
-      }.contains(ext),
-      FileTypeFilter.other => !const {
-        'png',
-        'jpg',
-        'jpeg',
-        'gif',
-        'webp',
-        'heic',
-        'heif',
-        'bmp',
-        'tif',
-        'tiff',
-        'pdf',
-        'doc',
-        'docx',
-        'txt',
-        'md',
-        'rtf',
-        'pages',
-        'key',
-        'ppt',
-        'pptx',
-        'xls',
-        'xlsx',
-        'csv',
-        'json',
-        'xml',
-        'mp3',
-        'wav',
-        'flac',
-        'aac',
-        'ogg',
-        'm4a',
-        'mp4',
-        'mov',
-        'mkv',
-        'avi',
-        'webm',
-        'm4v',
-      }.contains(ext),
-    };
+    return extensionMatches(_extensionOf(entry), _typeFilter);
   }
 
   Future<Uint8List?>? _thumbnailFor(
@@ -2726,18 +2626,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     }.contains(ext)) {
       return 'file-text';
     }
-    if (const {
-      'png',
-      'jpg',
-      'jpeg',
-      'gif',
-      'webp',
-      'heic',
-      'heif',
-      'bmp',
-      'tif',
-      'tiff',
-    }.contains(ext)) {
+    if (photoExtensions.contains(ext)) {
       return 'image';
     }
     return 'file';
@@ -4027,14 +3916,14 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         emptyState(
           subject: ToneIllustrationSubject.search,
           title: 'No files match',
-          body: _typeFilter == FileTypeFilter.all
+          body: _typeFilter == FilesTypeFilter.all
               ? 'Try a different name or clear the search.'
               : 'Try another filter or clear the search.',
         ),
         sorted,
       );
     }
-    if (_typeFilter != FileTypeFilter.all && _isImageEntry(visible.first)) {
+    if (_typeFilter != FilesTypeFilter.all && _isImageEntry(visible.first)) {
       // Keep the selected entry valid when a filter hides it.
       _selectedEntry = null;
     }
@@ -4925,5 +4814,5 @@ class _FilesMenuSelection {
 
   final FilesLayout layout;
   final SnapshotBrowserSortOption sort;
-  final FileTypeFilter filter;
+  final FilesTypeFilter filter;
 }

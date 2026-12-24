@@ -164,6 +164,9 @@ class _DestinationBodyState extends ConsumerState<_DestinationBody> {
           for (final entry in data.items)
             if (entry.isFolder) entry,
         ];
+        if (folders.isEmpty && !data.done) {
+          return const Center(child: ToneLoader());
+        }
         if (folders.isEmpty) {
           return Text('No folders here.', style: context.toneCaption);
         }

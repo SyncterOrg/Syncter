@@ -26,10 +26,9 @@ part 'restore_controller.g.dart';
 /// Builds a safe default destination for a restore: a fresh timestamped
 /// subfolder under [basePath].
 ///
-/// The FFI restore API has no overwrite/skip/merge option, so the UI defaults
-/// to a new subfolder and lets the user opt out explicitly in the confirmation
-/// sheet. Keeping the name deterministic lets the confirmation preview and the
-/// actual restore use the same path.
+/// A new subfolder overwrites nothing, so it is the default; the user can opt
+/// out explicitly in the confirmation sheet. Keeping the name deterministic
+/// lets the confirmation preview and the actual restore use the same path.
 String buildRestoreSubfolderPath(String basePath, {DateTime? now}) {
   final stamp = formatRestoreSubfolderStamp(now ?? DateTime.now());
   return p.join(basePath, 'syncter-restore-$stamp');
@@ -330,6 +329,8 @@ class RestoreController extends _$RestoreController {
         }
         if (!logErrors) rethrow;
         debugPrint('[RestoreController] resume ${entry.id} skipped: $error');
+        // Pause is for all of them, not only for the one that ran.
+        if (cancelled && _pauseRequested) break;
       }
     }
     return results;
@@ -787,10 +788,8 @@ class RestoreController extends _$RestoreController {
   /// Restores [snapshotID] of [repository] into [destPath]. Without a
   /// [repository] the selected backup is used, here and in the calls below.
   ///
-  /// The native restore call takes the snapshot id, destination and backup id.
-  /// There is no overwrite/merge/skip policy exposed by the FFI
-  /// layer: restic writes matching files over whatever already exists at
-  /// [destPath]. The caller must confirm the destination before invoking this.
+  /// [overwrite] says what happens to files that already exist at [destPath].
+  /// The caller must confirm the destination before invoking this.
   Future<void> performRestore(
     String snapshotID,
     String destPath, {

@@ -1528,25 +1528,25 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
 
   Future<void> _renewFolder(String oldPath) async {
     final isIPhone = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-    String? newPath;
-    if (isIPhone) {
-      final status = await ref
-          .read(folderPermissionsControllerProvider.notifier)
-          .pickFolder();
-      newPath = status?.path;
-    } else {
-      final dir = await FilePicker.getDirectoryPath(
-        dialogTitle: 'Choose ${friendlyFolderName(oldPath)}',
-      );
-      if (dir != null && mounted) {
-        newPath = dir;
-        await ref
-            .read(folderPermissionsControllerProvider.notifier)
-            .remember(dir);
-      }
-    }
-    if (newPath == null || !mounted) return;
     try {
+      String? newPath;
+      if (isIPhone) {
+        final status = await ref
+            .read(folderPermissionsControllerProvider.notifier)
+            .pickFolder();
+        newPath = status?.path;
+      } else {
+        final dir = await FilePicker.getDirectoryPath(
+          dialogTitle: 'Choose ${friendlyFolderName(oldPath)}',
+        );
+        if (dir != null && mounted) {
+          newPath = dir;
+          await ref
+              .read(folderPermissionsControllerProvider.notifier)
+              .remember(dir);
+        }
+      }
+      if (newPath == null || !mounted) return;
       final policies = ref.read(syncPolicyServiceProvider);
       final current = await policies.getPolicy(widget.repository.id);
       final sources = [
@@ -1574,6 +1574,12 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
       ref.invalidate(backupPolicyProvider(widget.repository.id));
     } on Object catch (error) {
       debugPrint('[BackupStatus] folder renewal not saved: $error');
+      if (!mounted) return;
+      showToneToast(
+        context,
+        message: "Couldn't save the folder. Choose it again.",
+        type: ToneToastType.error,
+      );
     }
   }
 }

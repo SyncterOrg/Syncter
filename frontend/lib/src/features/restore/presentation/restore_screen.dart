@@ -105,6 +105,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   String? _browserRestoreDirectoryLabel;
   _RestoreAction? _activeAction;
   bool _initialSnapshotApplied = false;
+  bool _initialSnapshotGone = false;
   String? _completedDestination;
 
   /// What the finished restore could not write.
@@ -466,6 +467,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _repositoryResolved = true;
       _selectedSnapshotId = null;
       _selectedSnapshot = null;
+      _initialSnapshotGone = false;
       _operationError = null;
       _operationErrorMessage = null;
       _retryAction = null;
@@ -1064,6 +1066,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   void _applyInitialSnapshot(List<SnapshotSummary> snapshots) {
     if (snapshots.isEmpty) return;
     final wanted = widget.initialSnapshotId;
+    if (_initialSnapshotGone) return;
     if (_initialSnapshotApplied || wanted == null || wanted.isEmpty) {
       // Nothing asked for: start from the latest version (newest first).
       if (_selectedSnapshotId == null) {
@@ -1091,7 +1094,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       }
     }
     final chosenSnapshot = chosen;
-    if (chosenSnapshot == null) return;
+    if (chosenSnapshot == null) {
+      // The newest one in its place could pass unnoticed.
+      _initialSnapshotGone = true;
+      return;
+    }
     _selectedSnapshotId = chosenSnapshot.id;
     _selectedSnapshot = chosenSnapshot;
     _operationError = null;
@@ -1213,7 +1220,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           children: [
             ToneListRow(
               title: 'Choose a version',
-              subtitle: 'Newest first.',
+              subtitle: _initialSnapshotGone
+                  ? 'The version you came from no longer exists.'
+                  : 'Newest first.',
               showChevron: false,
               trailing: ToneLink(
                 label: 'Choose',
@@ -2218,7 +2227,7 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
     final snapshot = widget.snapshot;
     final warningText = _useNewSubfolder
         ? 'Restoring into a new subfolder leaves existing files untouched unless that subfolder already exists, in which case same-named files may be overwritten.'
-        : 'Existing files at the destination may be overwritten. This recovery has no skip, merge, or keep-both option.';
+        : 'Existing files at the destination may be overwritten.';
 
     return Column(
       mainAxisSize: MainAxisSize.min,

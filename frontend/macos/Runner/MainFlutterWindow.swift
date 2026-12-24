@@ -51,9 +51,28 @@ enum DeviceNameChannel {
 /// quits. Security-scoped bookmarks keep backup sources and local backup
 /// locations readable on later launches (scheduled backups need this).
 enum FolderAccessChannel {
+  /// A folder on a network share that is off answers only after a time-out,
+  /// so bookmarks are never opened on the main thread, and one folder never
+  /// waits for another.
+  private static let queue = DispatchQueue(
+    label: "org.syncter.folder-access",
+    qos: .userInitiated,
+    attributes: .concurrent
+  )
+
+  /// Guards [activeURLs], which the calls on [queue] share.
+  private static let lock = NSLock()
   private static var activeURLs: [String: URL] = [:]
 
+  private static func isHeld(_ url: URL) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return activeURLs[url.path] != nil
+  }
+
   private static func access(_ url: URL) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
     if activeURLs[url.path] != nil { return true }
     guard url.startAccessingSecurityScopedResource() else { return false }
     // Access is held for the life of the process on purpose: backups and
@@ -62,152 +81,125 @@ enum FolderAccessChannel {
     return true
   }
 
+  private static func open(
+    _ bookmark: Data,
+    options: URL.BookmarkResolutionOptions = []
+  ) throws -> (url: URL, stale: Bool) {
+    var stale = false
+    let url = try URL(
+      resolvingBookmarkData: bookmark,
+      options: options.union(.withSecurityScope),
+      relativeTo: nil,
+      bookmarkDataIsStale: &stale
+    )
+    return (url, stale)
+  }
+
+  private static func encodedBookmark(_ url: URL) throws -> String {
+    try url.bookmarkData(
+      options: .withSecurityScope,
+      includingResourceValuesForKeys: nil,
+      relativeTo: nil
+    ).base64EncodedString()
+  }
+
+  private static func resolve(_ bookmark: Data) -> Any {
+    do {
+      // Runs at each start, when nobody waits for a password window.
+      let (url, stale) = try open(bookmark, options: .withoutUI)
+      let granted = access(url)
+      let refreshed = stale && granted ? try? encodedBookmark(url) : nil
+      return ["path": url.path, "granted": granted, "bookmark": refreshed as Any]
+    } catch {
+      return FlutterError(code: "resolve_failed", message: error.localizedDescription, details: nil)
+    }
+  }
+
+  private static func status(storedPath: String, bookmark: Data) -> Any {
+    do {
+      let (url, stale) = try open(bookmark, options: .withoutUI)
+      guard FileManager.default.fileExists(atPath: url.path) else {
+        return ["state": "gone", "path": url.path]
+      }
+      return statusPayload(storedPath: storedPath, url: url, stale: stale)
+    } catch {
+      let nsError = error as NSError
+      let cocoaDenied = nsError.domain == NSCocoaErrorDomain &&
+        nsError.code == CocoaError.fileReadNoPermission.rawValue
+      let posixDenied = nsError.domain == NSPOSIXErrorDomain &&
+        (nsError.code == Int(EACCES) || nsError.code == Int(EPERM))
+      return ["state": (cocoaDenied || posixDenied) ? "denied" : "gone", "path": storedPath]
+    }
+  }
+
   private static func statusPayload(
     storedPath: String,
     url: URL,
     stale: Bool
   ) -> [String: Any] {
     let started = url.startAccessingSecurityScopedResource()
-    let alreadyHeld = activeURLs.values.contains(where: { $0.path == url.path })
-    if !started && !alreadyHeld {
+    if !started && !isHeld(url) {
       return ["state": "denied", "path": url.path]
     }
     defer {
       if started { url.stopAccessingSecurityScopedResource() }
     }
     let moved = url.path != storedPath
-    let refreshed: String?
-    if stale || moved {
-      refreshed = try? url.bookmarkData(
-        options: .withSecurityScope,
-        includingResourceValuesForKeys: nil,
-        relativeTo: nil
-      ).base64EncodedString()
-    } else {
-      refreshed = nil
-    }
     let state = moved ? "moved" : (stale ? "stale" : "ok")
     var payload: [String: Any] = ["state": state, "path": url.path]
-    if let refreshed = refreshed { payload["bookmark"] = refreshed }
+    if stale || moved, let refreshed = try? encodedBookmark(url) {
+      payload["bookmark"] = refreshed
+    }
     return payload
+  }
+
+  private static func beginAccess(_ bookmark: Data) -> Any {
+    guard let url = try? open(bookmark).url,
+          FileManager.default.fileExists(atPath: url.path) else {
+      return ["granted": false, "state": "gone"]
+    }
+    let granted = access(url)
+    return ["granted": granted, "state": granted ? "ok" : "denied", "path": url.path]
   }
 
   static func register(with messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "org.syncter/folder_access", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
       let args = call.arguments as? [String: Any] ?? [:]
+      let path = args["path"] as? String
+      let bookmark = (args["bookmark"] as? String).flatMap { Data(base64Encoded: $0) }
+      func answer(_ work: @escaping () -> Any) {
+        queue.async {
+          let value = work()
+          DispatchQueue.main.async { result(value) }
+        }
+      }
+      func badArgs(_ message: String) {
+        result(FlutterError(code: "bad_args", message: message, details: nil))
+      }
       switch call.method {
       case "create":
-        guard let path = args["path"] as? String else {
-          result(FlutterError(code: "bad_args", message: "path is required", details: nil))
-          return
-        }
+        guard let path = path else { return badArgs("path is required") }
         do {
-          let data = try URL(fileURLWithPath: path).bookmarkData(
-            options: .withSecurityScope,
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-          )
-          result(data.base64EncodedString())
+          result(try encodedBookmark(URL(fileURLWithPath: path)))
         } catch {
           result(FlutterError(code: "bookmark_failed", message: error.localizedDescription, details: nil))
         }
       case "resolve":
-        guard let encoded = args["bookmark"] as? String, let data = Data(base64Encoded: encoded) else {
-          result(FlutterError(code: "bad_args", message: "bookmark is required", details: nil))
-          return
-        }
-        do {
-          var stale = false
-          let url = try URL(
-            resolvingBookmarkData: data,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &stale
-          )
-          let granted = access(url)
-          var refreshed: String?
-          if stale, granted {
-            refreshed = try? url.bookmarkData(
-              options: .withSecurityScope,
-              includingResourceValuesForKeys: nil,
-              relativeTo: nil
-            ).base64EncodedString()
-          }
-          result(["path": url.path, "granted": granted, "bookmark": refreshed as Any])
-        } catch {
-          result(FlutterError(code: "resolve_failed", message: error.localizedDescription, details: nil))
-        }
+        guard let bookmark = bookmark else { return badArgs("bookmark is required") }
+        answer { resolve(bookmark) }
       case "status":
-        guard let storedPath = args["path"] as? String,
-              let encoded = args["bookmark"] as? String,
-              let data = Data(base64Encoded: encoded) else {
-          result(FlutterError(code: "bad_args", message: "path and bookmark are required", details: nil))
-          return
+        guard let path = path, let bookmark = bookmark else {
+          return badArgs("path and bookmark are required")
         }
-        do {
-          var stale = false
-          let url = try URL(
-            resolvingBookmarkData: data,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &stale
-          )
-          var isDirectory: ObjCBool = false
-          guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
-            result(["state": "gone", "path": url.path])
-            return
-          }
-          result(statusPayload(storedPath: storedPath, url: url, stale: stale))
-        } catch {
-          let nsError = error as NSError
-          let cocoaDenied = nsError.domain == NSCocoaErrorDomain &&
-            nsError.code == CocoaError.fileReadNoPermission.rawValue
-          let posixDenied = nsError.domain == NSPOSIXErrorDomain &&
-            (nsError.code == Int(EACCES) || nsError.code == Int(EPERM))
-          result(["state": (cocoaDenied || posixDenied) ? "denied" : "gone", "path": storedPath])
-        }
+        answer { status(storedPath: path, bookmark: bookmark) }
       case "beginAccess":
-        guard let path = args["path"] as? String,
-              let encoded = args["bookmark"] as? String,
-              let data = Data(base64Encoded: encoded) else {
-          result(FlutterError(code: "bad_args", message: "path and bookmark are required", details: nil))
-          return
+        guard path != nil, let bookmark = bookmark else {
+          return badArgs("path and bookmark are required")
         }
-        do {
-          var stale = false
-          let url = try URL(
-            resolvingBookmarkData: data,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &stale
-          )
-          guard FileManager.default.fileExists(atPath: url.path) else {
-            result(["granted": false, "state": "gone"])
-            return
-          }
-          if activeURLs[path] != nil {
-            result(["granted": true, "state": "ok", "path": url.path])
-            return
-          }
-          let started = url.startAccessingSecurityScopedResource()
-          if started { activeURLs[path] = url }
-          result([
-            "granted": started,
-            "state": started ? "ok" : "denied",
-            "path": url.path,
-          ])
-        } catch {
-          result(["granted": false, "state": "gone"])
-        }
+        answer { beginAccess(bookmark) }
       case "endAccess":
-        guard let path = args["path"] as? String else {
-          result(FlutterError(code: "bad_args", message: "path is required", details: nil))
-          return
-        }
-        if let url = activeURLs.removeValue(forKey: path) {
-          url.stopAccessingSecurityScopedResource()
-        }
+        // Nothing ends: see access(_:). A backup may read the same folder.
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
