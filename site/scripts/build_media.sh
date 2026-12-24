@@ -36,6 +36,11 @@ tutorial() { # name
   ffmpeg -loglevel error -y -framerate 15 -i "${frames}/%04d.png" -filter_complex \
     '[0]split[a][b];[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle' \
     "${TUTORIALS}/$1.gif" </dev/null
+  # Most browsers show this one; it is a quarter of the size of the GIF.
+  SVT_LOG=1 ffmpeg -loglevel error -y -framerate 15 -i "${frames}/%04d.png" \
+    -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p \
+    -colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 \
+    -c:v libsvtav1 -preset 4 -crf 28 -loop 0 "${TUTORIALS}/$1.avif" </dev/null
   # Shown instead of the GIF to people who ask for less motion.
   magick "$(ls "${frames}"/*.png | tail -1)" -quality 90 "${TUTORIALS}/$1.webp"
 }
