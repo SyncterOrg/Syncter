@@ -269,6 +269,21 @@ func (sl *Slot) AcquireWait(ctx context.Context, kind, owner string) (*SlotOwner
 	return sl.Acquire(ctx, kind, owner, 0, true)
 }
 
+// Wait is AcquireWait for a round of scheduled work, which goes on without a slot that
+// stays busy: that answers ErrDeferred. A stop answers ctx's error.
+func (sl *Slot) Wait(ctx context.Context, kind, owner string) (func(), error) {
+	_, release, err := sl.AcquireWait(ctx, kind, owner)
+	switch {
+	case err == nil:
+		return release, nil
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.Is(err, ErrSlotBusy):
+		return nil, ErrDeferred
+	}
+	return nil, err
+}
+
 func (sl *Slot) releaseFunc(owner string) func() {
 	var once sync.Once
 	return func() {

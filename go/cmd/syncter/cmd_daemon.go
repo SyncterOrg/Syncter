@@ -62,6 +62,9 @@ The vault opens with this device's key.`,
 			}
 			return launchAppHidden(appdirs.DataDir())
 		}
+		if daemonBackupInterval < time.Second {
+			return fmt.Errorf("--interval must be one second or more (got %s)", daemonBackupInterval)
+		}
 		logger := log.New(os.Stderr, "syncter daemon: ", log.LstdFlags)
 		session.Warnf = func(format string, args ...any) { logger.Printf("warning: "+format, args...) }
 
@@ -97,6 +100,10 @@ The vault opens with this device's key.`,
 		dir := appdirs.DataDir()
 		release, err := waitForSchedulerLock(ctx, dir, logger)
 		if err != nil {
+			if ctx.Err() != nil {
+				logger.Print("stopping")
+				return nil
+			}
 			return err
 		}
 		defer release()
@@ -118,7 +125,7 @@ The vault opens with this device's key.`,
 			BackupJob: scheduler.ProgressBackupJob(st, 0, nil,
 				scheduler.EngineBackupJob(v)),
 			AcquireSlot: func(ctx context.Context, job store.SyncJob) (func(), error) {
-				return acquireDaemonSlot(ctx, slot, "scheduled", job.ID)
+				return slot.Wait(ctx, "scheduled", job.ID)
 			},
 			Logf: logger.Printf,
 		}
@@ -176,7 +183,8 @@ The vault opens with this device's key.`,
 			}
 		}
 
-		recovered := false
+		// failed counts what went wrong outside the jobs that count their own failures.
+		failed, recovered := 0, false
 		var lastSync time.Time
 		var lastAccountRefresh time.Time
 		var lastTeamSync time.Time
@@ -227,10 +235,12 @@ The vault opens with this device's key.`,
 				syncAccountPass(accountSvc, logger.Printf)
 			}
 			if err := queue.Evaluate(ctx); err != nil && ctx.Err() == nil {
+				failed++
 				logger.Printf("scheduled backups: %v", err)
 			}
 			if err := runDaemonMaintenance(ctx, slot, maint); err != nil {
 				if ctx.Err() == nil && !errors.Is(err, scheduler.ErrDeferred) {
+					failed++
 					logger.Printf("maintenance: %v", err)
 				}
 			}
@@ -255,6 +265,7 @@ The vault opens with this device's key.`,
 					trig.Drain(ctx)
 				}
 				if err := queue.EvaluateTriggers(ctx, "scheduled"); err != nil && ctx.Err() == nil {
+					failed++
 					logger.Printf("scheduled backups: %v", err)
 				}
 			})
@@ -264,7 +275,15 @@ The vault opens with this device's key.`,
 			if ran > 0 {
 				logger.Printf("ran %d folder syncs", ran)
 			}
-			if daemonOnce || !waitRound() {
+			if daemonOnce {
+				// cron and systemd only see the exit code. A stop is not a failure.
+				failed += len(errs) + runner.WaitBackground() + queue.Failed + maint.Failed
+				if failed > 0 && ctx.Err() == nil {
+					return fmt.Errorf("%d of the scheduled runs failed; the lines above say why", failed)
+				}
+				return nil
+			}
+			if !waitRound() {
 				return nil
 			}
 		}
@@ -275,31 +294,12 @@ The vault opens with this device's key.`,
 // manual backup cannot overlap check/forget/prune on the same repository. The
 // release is deferred so a panic cannot leak the lock.
 func runDaemonMaintenance(ctx context.Context, slot *scheduler.Slot, maint *maintenance.Runner) error {
-	release, err := acquireDaemonSlot(ctx, slot, "maintenance", "maintenance")
+	release, err := slot.Wait(ctx, "maintenance", "maintenance")
 	if err != nil {
 		return err
 	}
 	defer release()
 	return maint.Evaluate(ctx)
-}
-
-// acquireDaemonSlot waits in FIFO order for the shared backup slot, which
-// also holds backup.lock against the app.
-func acquireDaemonSlot(ctx context.Context, slot *scheduler.Slot, kind, owner string) (func(), error) {
-	_, release, err := slot.AcquireWait(ctx, kind, owner)
-	if err != nil {
-		if errors.Is(err, scheduler.ErrSlotBusy) {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, scheduler.ErrDeferred
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, err
-	}
-	return release, nil
 }
 
 // waitForSchedulerLock takes scheduler.lock, waiting while the app or
@@ -334,7 +334,7 @@ func waitForSchedulerLock(ctx context.Context, dir string, logger *log.Logger) (
 
 func init() {
 	daemonCmd.Flags().BoolVar(&daemonHeadless, "headless", false, "run without the app (servers, SSH, or no desktop app installed)")
-	daemonCmd.Flags().BoolVar(&daemonOnce, "once", false, "run due work once and exit (for cron or systemd timers)")
+	daemonCmd.Flags().BoolVar(&daemonOnce, "once", false, "run due work once and exit, with code 1 when a run failed (for cron or systemd timers)")
 	daemonCmd.Flags().DurationVar(&daemonBackupInterval, "interval", time.Minute, "how often to check for due work")
 	daemonCmd.Flags().DurationVar(&daemonSyncInterval, "sync-interval", 15*time.Minute, "how often to check folder pairs that sync when files change")
 }

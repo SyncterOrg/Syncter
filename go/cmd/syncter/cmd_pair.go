@@ -687,9 +687,6 @@ func resolvePairRepo(st *store.Store) (string, error) {
 func newSyncPair(id, repoID, name string, f pairFlags,
 	sources, destinations json.RawMessage, now int64) store.SyncPair {
 	rules := ignore.EmptyRules()
-	if f.clearExcludes {
-		rules = ignore.EmptyRules()
-	}
 	_ = applyExcludeFlags(&rules, f.excludePaths, f.excludePatterns)
 	if f.followGitignore != "" {
 		if answer, err := parseFollowFlag(f.followGitignore, "--follow-gitignore"); err == nil {

@@ -1193,7 +1193,7 @@ func (s *Service) backupsBesideFolderSync(ctx context.Context) error {
 // runMaintenance holds the shared backup slot for the whole maintenance round
 // so a manual backup cannot overlap check/forget/prune on the same repository.
 func (s *Service) runMaintenance(ctx context.Context, maint *maintenance.Runner) error {
-	release, err := s.acquireSlotWait(ctx, "maintenance", "maintenance")
+	release, err := s.slot.Wait(ctx, "maintenance", "maintenance")
 	if err != nil {
 		return err
 	}
@@ -1244,23 +1244,6 @@ func (s *Service) runDueCleanupFirst(ctx context.Context) error {
 	return ctx.Err()
 }
 
-func (s *Service) acquireSlotWait(ctx context.Context, kind, owner string) (func(), error) {
-	_, release, err := s.slot.AcquireWait(ctx, kind, owner)
-	if err != nil {
-		if errors.Is(err, ErrSlotBusy) {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, ErrDeferred
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, err
-	}
-	return release, nil
-}
-
 func (s *Service) workers() (*Queue, *maintenance.Runner, *foldersync.Runner) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1277,7 +1260,7 @@ func (s *Service) buildMissingWorkersLocked() {
 			Now:   s.now,
 			Logf:  s.logf,
 			AcquireSlot: func(ctx context.Context, job store.SyncJob) (func(), error) {
-				return s.acquireSlotWait(ctx, "scheduled", job.ID)
+				return s.slot.Wait(ctx, "scheduled", job.ID)
 			},
 			OnJobStart: s.onJobStart,
 			OnJobEnd:   s.onJobEnd,
@@ -1459,11 +1442,12 @@ func (s *Service) Stop(reason string) (StopResult, error) {
 		maint.ClearWaiting()
 	}
 	constraints.ClearConditions()
+	// The lock goes last: a daemon that takes it starts the transfers and the drive itself.
+	engine.TransfersLeaseReleased()
+	engine.DriveLeaseReleased()
 	if release != nil {
 		release()
 	}
-	engine.TransfersLeaseReleased()
-	engine.DriveLeaseReleased()
 	return StopResult{Stopped: true, Reason: reason}, nil
 }
 

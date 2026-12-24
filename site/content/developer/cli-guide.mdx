@@ -77,9 +77,14 @@ run, so it asks for confirmation (skip with `--yes`).
 Run scheduled backups and folder syncs without the app:
 
 ```bash
-syncter daemon          # keeps running until Ctrl-C or SIGTERM
-syncter daemon --once   # run due work once and exit (cron, systemd timers)
+syncter daemon --headless          # keeps running until Ctrl-C or SIGTERM
+syncter daemon --headless --once   # run due work once and exit (cron, systemd timers)
 ```
+
+Without `--headless`, `syncter daemon` starts the desktop app hidden and exits.
+With `--once` the exit code is 1 when a backup, a health check, a cleanup or a
+folder sync failed. Work that waits, for example for the battery, is not a
+failure.
 
 The daemon (and the app, when it holds the schedules) also:
 
