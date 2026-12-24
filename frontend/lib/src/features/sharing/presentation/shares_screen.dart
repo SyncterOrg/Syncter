@@ -18,6 +18,7 @@ import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/application/job_results.dart';
 import '../data/sharing_service.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 
@@ -154,6 +155,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     final index = _shares.indexWhere((item) => item['id'] == id);
     if (index < 0) return;
     final service = ref.read(sharingServiceProvider);
+    final results = ref.read(jobResultsProvider.notifier);
     _pendingRevokeIds.add(id);
     setState(() {
       _shares = [..._shares]..removeAt(index);
@@ -164,7 +166,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         context,
         message: 'Share revoked.',
         icon: 'trash',
-        onCommit: () => _commitRevoke(service, id, share, index),
+        onCommit: () => _commitRevoke(service, results, id, share, index),
         onUndo: () => _restoreShare(share, index),
         duration: const Duration(seconds: 5),
       ),
@@ -188,6 +190,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
 
   Future<void> _commitRevoke(
     SharingService service,
+    JobResults results,
     String id,
     Map<String, dynamic> share,
     int index,
@@ -199,7 +202,16 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     } on Object catch (error) {
       _restoreShare(share, index);
       final message = await _errorMessage(error);
-      if (mounted) setState(() => _actionError = message);
+      if (mounted) {
+        setState(() => _actionError = message);
+        return;
+      }
+      // The person read "Share revoked." and left.
+      await results.report(
+        message: 'Could not revoke the share',
+        sub: 'It still works. Try again.',
+        type: ToneToastType.error,
+      );
     }
   }
 

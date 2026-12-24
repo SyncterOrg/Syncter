@@ -207,7 +207,7 @@ to free its space, remove it with: syncter forget, then: syncter prune.`,
 		if err != nil {
 			return err
 		}
-		// The engine takes the full path of each entry and passes over others.
+		// The engine takes the full path of each entry.
 		excludes := make([]string, 0, len(rewriteExcludes))
 		for _, p := range rewriteExcludes {
 			full := path.Clean("/" + filepath.ToSlash(p))

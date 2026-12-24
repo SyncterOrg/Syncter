@@ -47,7 +47,7 @@ final class AppLockControllerProvider
   }
 }
 
-String _$appLockControllerHash() => r'6fc7455df848c55e23b25a19ac306e62d28a2f32';
+String _$appLockControllerHash() => r'2d51119a943ff003b0c2817c43d722c912699055';
 
 /// The optional app lock: it covers the app's screens on start and after the
 /// chosen idle time. Background work is not touched.

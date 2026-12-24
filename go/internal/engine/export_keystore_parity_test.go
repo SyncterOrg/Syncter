@@ -215,10 +215,10 @@ func parityCases() []parityCase {
 			}},
 		{"RcloneRewriteSnapshot",
 			func(f *parityFixture) string {
-				return RcloneRewriteSnapshot(f.pJSON(map[string]any{"snapshot_id": f.snapshot, "exclude_paths": []string{"*.tmp"}}))
+				return RcloneRewriteSnapshot(f.pJSON(map[string]any{"snapshot_id": f.snapshot, "exclude_paths": []string{filepath.Join(f.src, "a.txt")}}))
 			},
 			func(f *parityFixture) string {
-				return RcloneRewriteSnapshotByBackup(f.tJSON(map[string]any{"snapshot_id": f.snapshot, "exclude_paths": []string{"*.tmp"}}))
+				return RcloneRewriteSnapshotByBackup(f.tJSON(map[string]any{"snapshot_id": f.snapshot, "exclude_paths": []string{filepath.Join(f.src, "a.txt")}}))
 			}},
 		{"RcloneForgetSnapshots",
 			func(f *parityFixture) string {

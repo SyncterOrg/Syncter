@@ -168,7 +168,8 @@ it.
 Rules apply to future backups and folder sync runs only. Changing a list or an
 ignore file does not rewrite existing versions. To remove paths from one
 existing version, use **Manage** → **Rewrite** → **Exclude paths**, which is a
-separate tool.
+separate tool. It makes a copy without these paths; delete the original version
+to remove them from the backup.
 
 Each backup version records which rules applied, never the contents of ignore
 files and never a list of ignored files. The record uses compact names:

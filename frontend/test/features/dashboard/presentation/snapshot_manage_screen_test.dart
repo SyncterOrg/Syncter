@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
+import 'package:syncter/src/core/notifications/root_navigator_key.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/core/widgets/tone/tone_sheet.dart';
 import 'package:syncter/src/features/dashboard/application/repository_browser_controller.dart';
@@ -31,6 +32,7 @@ class _FakeRepo implements FFIRepository {
   List<String> removedIds = ['snapshot-new', 'snapshot-old'];
   final filters = <Map<String, dynamic>?>[];
   Object? forgetError;
+  Object? rewriteError;
 
   @override
   Future<List<String>> forgetSnapshots({
@@ -57,6 +59,7 @@ class _FakeRepo implements FFIRepository {
       previewCalls++;
     } else {
       applyCalls++;
+      if (forgetError != null) throw forgetError!;
     }
     return {'removed': List<String>.of(removedIds), 'dry_run': dryRun};
   }
@@ -69,6 +72,7 @@ class _FakeRepo implements FFIRepository {
   }) async {
     rewriteCalls++;
     rewrittenPaths = List.of(excludePaths);
+    if (rewriteError != null) throw rewriteError!;
     return {'status': 'ok'};
   }
 
@@ -156,6 +160,7 @@ void main() {
           home: pushed
               ? Builder(
                   builder: (context) => Scaffold(
+                    key: rootToastAnchorKey,
                     body: Center(
                       child: ElevatedButton(
                         onPressed: () => Navigator.of(context).push(
@@ -300,7 +305,10 @@ void main() {
 
     expect(find.text('Rewrite this version?'), findsOneWidget);
     expect(
-      find.text('Paths are removed from this version only.'),
+      find.text(
+        'Makes a copy of this version without these paths. Delete the '
+        'original version to remove them.',
+      ),
       findsOneWidget,
     );
     expect(find.text('Excludes'), findsOneWidget);
@@ -330,7 +338,38 @@ void main() {
 
     expect(fake.rewriteCalls, 1);
     expect(fake.rewrittenPaths, ['/tmp', '/cache']);
-    expect(find.text('Version rewritten'), findsOneWidget);
+    expect(find.text('Copy made without these paths'), findsOneWidget);
+    // Nothing deletes the original.
+    expect(fake.forgetCalls, 0);
+  });
+
+  testWidgets('a path that the version does not have is named', (tester) async {
+    final fake = (await pump(tester)).$2;
+    fake.rewriteError = const FfiException(
+      'Not in this version: /tpm',
+      code: 'PATH_NOT_FOUND',
+    );
+    await tester.tap(find.byTooltip('Rewrite (exclude paths)').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(toneSheetKey),
+        matching: find.byType(TextField),
+      ),
+      '/tpm',
+    );
+    await tester.tap(find.text('REWRITE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('REWRITE').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('No copy was made'), findsOneWidget);
+    expect(find.text('Not in this version: /tpm'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('retention review sheet and undo toast', (tester) async {
@@ -471,6 +510,57 @@ void main() {
     expect(fake.forgetCalls, 1);
     expect(fake.forgottenIds, ['snapshot-new']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a delete that fails after leaving the screen says so', (
+    tester,
+  ) async {
+    final fake = (await pump(tester, pushed: true)).$2;
+    fake.forgetError = Exception('boom');
+    await tester.tap(find.byType(ToneCheckbox).first);
+    await tester.pump();
+    await tester.tap(find.text('Delete 1'));
+    await tester.pump();
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(fake.forgetCalls, 1);
+    expect(
+      find.text('The versions could not be deleted. Try again.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a policy that fails after leaving the screen says so', (
+    tester,
+  ) async {
+    final fake = (await pump(tester, pushed: true)).$2;
+    fake.forgetError = Exception('boom');
+    await tester.enterText(find.byType(TextFormField).first, '1');
+    await tester.pump();
+    await tester.tap(find.text('APPLY POLICY'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('REMOVE'));
+    await tester.pump();
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(fake.applyCalls, 1);
+    expect(
+      find.text('The versions could not be deleted. Try again.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('a second delete replaces the toast and commits the first', (

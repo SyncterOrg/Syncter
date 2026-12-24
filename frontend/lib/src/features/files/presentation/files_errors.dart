@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/ffi/repository.dart' show FfiException;
+import '../../../core/notifications/root_navigator_key.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../account/presentation/account_messages.dart';
@@ -46,17 +47,22 @@ String filesErrorMessage(Object error) {
     'KEPT_WITH_FOLDER' =>
       'This item is kept with its folder. Stop keeping the folder instead.',
     'NOT_ENOUGH_SPACE' => "This device has no room for the copy that a restore to this place needs. Free up some space, then try again.",
+    'PAGE_LEFT' =>
+      "The restore didn't start, because you left the page. Start it again.",
     'JOB_STATE' => 'This transfer has already moved on.',
     _ =>
       uiErrorCopyForCode(code)?.fullText ?? "Couldn't finish that. Try again.",
   };
 }
 
-/// Shows the error of a failed Files action as an error toast.
-void showFilesError(BuildContext context, Object error) {
-  if (!context.mounted) return;
+/// Shows the error of a failed Files action as an error toast. Without a
+/// [context], because the person left that folder meanwhile, it comes up over
+/// the screen they are on now.
+void showFilesError(BuildContext? context, Object error) {
+  final place = context ?? rootToastAnchorKey.currentContext;
+  if (place == null || !place.mounted) return;
   showToneToast(
-    context,
+    place,
     message: filesErrorMessage(error),
     type: ToneToastType.error,
   );

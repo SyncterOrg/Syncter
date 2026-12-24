@@ -51,7 +51,7 @@ Future<void> answerClashFlow(
         );
   } catch (error) {
     debugPrint('[FilesClash] answer failed: ${error.runtimeType}');
-    if (context.mounted) showFilesError(context, error);
+    showFilesError(context.mounted ? context : null, error);
   }
 }
 

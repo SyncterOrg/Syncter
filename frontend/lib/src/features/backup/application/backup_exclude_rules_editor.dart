@@ -29,13 +29,7 @@ class BackupExcludeRulesEditor {
     RepositoryConfig backup,
     Iterable<String> paths,
   ) async {
-    RepositoryConfig latest;
-    try {
-      latest = await _repositories.getRepository(backup.id) ?? backup;
-    } on Object {
-      latest = backup;
-    }
-    final edit = latest.excludeRules.addSkippedPaths(paths);
+    final edit = (await _latest(backup)).addSkippedPaths(paths);
     if (edit.rules != edit.previous) {
       await _repositories.saveExcludeRules(backup.id, edit.rules);
       await _settings.writeSaved(backup.id);
@@ -43,7 +37,22 @@ class BackupExcludeRulesEditor {
     return edit;
   }
 
-  /// Saves the rules after a remove or an Undo committed.
+  /// Undo of a removal, on the rules as they are saved now.
+  Future<void> putBack(
+    RepositoryConfig backup,
+    ExcludeRulesRemoval removal,
+  ) async => save(backup, (await _latest(backup)).undo(removal));
+
+  Future<ExcludeRules> _latest(RepositoryConfig backup) async {
+    try {
+      return (await _repositories.getRepository(backup.id) ?? backup)
+          .excludeRules;
+    } on Object {
+      return backup.excludeRules;
+    }
+  }
+
+  /// Saves the rules after an edit.
   Future<void> save(RepositoryConfig backup, ExcludeRules rules) async {
     await _repositories.saveExcludeRules(backup.id, rules);
     await _settings.writeSaved(backup.id);

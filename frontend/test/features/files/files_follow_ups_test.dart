@@ -295,6 +295,7 @@ void main() {
           folderAccessServiceProvider.overrideWithValue(
             FolderAccessService(database, enabled: true),
           ),
+          filesPreferencesStoreProvider.overrideWithValue(_EmptyStore()),
         ],
       );
       addTearDown(container.dispose);

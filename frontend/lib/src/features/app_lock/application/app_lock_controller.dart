@@ -203,6 +203,16 @@ class AppLockController extends _$AppLockController {
     );
   }
 
+  /// Turns the lock off on a device without a vault: nothing is behind it, and
+  /// nobody could prove who they are. An iPhone keeps the lock in its Keychain
+  /// when the app is deleted, so a new installation starts with it.
+  Future<void> clearWithoutVault() async {
+    await ready;
+    if (state.mode != AppLockMode.off || state.locked) {
+      await clearAfterRecovery();
+    }
+  }
+
   /// Turns the lock on with [mode]. PIN and app password need [secret]; the
   /// biometric mode needs none.
   Future<void> turnOn(AppLockMode mode, {String? secret}) async {
@@ -214,8 +224,9 @@ class AppLockController extends _$AppLockController {
         'a PIN or password is needed',
       );
       await store.writeSecret(mode, secret!);
+    } else {
+      await store.writeMode(mode);
     }
-    await store.writeMode(mode);
     state = state.copyWith(mode: mode);
   }
 

@@ -25,6 +25,7 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_sidebar.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../activity/application/job_results.dart';
 import '../../activity/presentation/desktop_sidebar.dart';
 import '../../snapshot_browser/presentation/snapshot_browser_screen.dart';
 import '../application/repository_browser_controller.dart';
@@ -95,12 +96,6 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       _manageSnapshotsSupport.unavailableReason ??
       RepositoryCapabilities.unsupportedMutationReason;
 
-  Future<void> _invalidateRepositoryStats() async {
-    final container = ProviderScope.containerOf(context, listen: false);
-    final store = ref.read(repositoryMetadataStoreProvider);
-    await _invalidateRepositoryStatsWith(container, store, widget.repository);
-  }
-
   Future<void> _invalidateRepositoryStatsWith(
     ProviderContainer container,
     RepositoryMetadataStore store,
@@ -125,6 +120,24 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
         '[SnapshotManageScreen] snapshots invalidation skipped: $error',
       );
     }
+  }
+
+  /// Says how a job of this screen ended, also when the person left it.
+  void _tell(
+    ProviderContainer container,
+    String message, {
+    String? sub,
+    required ToneToastType type,
+  }) {
+    if (mounted) {
+      showToneToast(context, message: message, sub: sub, type: type);
+      return;
+    }
+    unawaited(
+      container
+          .read(jobResultsProvider.notifier)
+          .report(message: message, sub: sub, type: type),
+    );
   }
 
   void _restoreVersions(List<SnapshotSummary> removed) {
@@ -202,11 +215,10 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       _invalidateSnapshotsWith(container, repository);
     } on Exception catch (e) {
       _invalidateSnapshotsWith(container, repository);
-      if (!mounted) return;
-      setState(() => _restoreVersions(removed));
-      showToneToast(
-        context,
-        message: uiErrorMessage(
+      if (mounted) setState(() => _restoreVersions(removed));
+      _tell(
+        container,
+        uiErrorMessage(
           e,
           fallback: 'The versions could not be deleted. Try again.',
         ),
@@ -498,13 +510,12 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       }
     } on Exception catch (e) {
       _invalidateSnapshotsWith(container, repository);
-      if (!mounted) return;
-      if (optimisticRemoved.isNotEmpty) {
+      if (mounted && optimisticRemoved.isNotEmpty) {
         setState(() => _restoreVersions(optimisticRemoved));
       }
-      showToneToast(
-        context,
-        message: uiErrorMessage(
+      _tell(
+        container,
+        uiErrorMessage(
           e,
           fallback: dryRun
               ? 'The retention preview failed. Nothing was removed.'
@@ -539,7 +550,9 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     final confirmed = await showToneSheet<bool>(
       context,
       title: 'Rewrite this version?',
-      subtitle: 'Paths are removed from this version only.',
+      subtitle:
+          'Makes a copy of this version without these paths. Delete the '
+          'original version to remove them.',
       builder: (sheetContext) {
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -582,6 +595,9 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     );
     if (confirmed != true || !mounted) return;
 
+    final container = ProviderScope.containerOf(context, listen: false);
+    final store = ref.read(repositoryMetadataStoreProvider);
+    final repository = widget.repository;
     setState(() => _busy = true);
     try {
       final ffi = await _thisRepository();
@@ -589,24 +605,28 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       await ffi.rewriteSnapshot(
         snapshotId: snapshot.id,
         excludePaths: paths,
-        backupId: _backupId,
+        backupId: repository.id,
       );
-      await _invalidateRepositoryStats();
-      if (!mounted) return;
-      ref.invalidate(repositorySnapshotsProvider(widget.repository));
-      showToneToast(
-        context,
-        message: 'Version rewritten',
+      await _invalidateRepositoryStatsWith(container, store, repository);
+      _invalidateSnapshotsWith(container, repository);
+      _tell(
+        container,
+        'Copy made without these paths',
+        sub: 'The original version still has them until you delete it.',
         type: ToneToastType.success,
       );
     } on Exception catch (e) {
-      if (!mounted) return;
-      showToneToast(
-        context,
-        message: uiErrorMessage(
-          e,
-          fallback: 'The version could not be rewritten. Try again.',
-        ),
+      // The engine names the paths that this version does not have.
+      final missing = e is FfiException && e.code == 'PATH_NOT_FOUND';
+      _tell(
+        container,
+        missing
+            ? 'No copy was made'
+            : uiErrorMessage(
+                e,
+                fallback: 'The copy could not be made. Try again.',
+              ),
+        sub: missing ? e.message : null,
         type: ToneToastType.error,
       );
     } finally {

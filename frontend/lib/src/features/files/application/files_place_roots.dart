@@ -12,8 +12,12 @@ part 'files_place_roots.g.dart';
 /// it in `LocationsList`.
 @riverpod
 Future<List<LocalPlaceRoot>> localPlaceRoots(Ref ref) async {
+  // Both before the first wait: nobody watches this provider, so it is gone by
+  // the time a slow engine answers.
+  // `ignore` only covers the case that the engine fails first.
+  final preferences = ref.watch(filesPreferencesProvider.future)..ignore();
   final locations = await ref.watch(locationsServiceProvider).list();
-  final saved = await ref.watch(filesPreferencesProvider.future);
+  final saved = await preferences;
   final roots = <LocalPlaceRoot>[];
   for (final location in locations) {
     final folder = location.root;

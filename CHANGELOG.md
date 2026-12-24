@@ -31,3 +31,13 @@ There is no public release yet.
 - **[Screen tone: a calmer, sharper interface](https://syncter.com/changelog/2026-12-15-screen-tone/).** Every screen, dialog and toast moves to one quieter visual system, with clearer hierarchy and the same halftone language as the website.
 - **[Repositories use the standard restic layout](https://syncter.com/changelog/2026-11-18-restic-standard-layout/).** Repositories use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key.
 - **[A Files-first three-tab shell](https://syncter.com/changelog/2026-11-18-files-first-shell/).** The app moves to a Files, Backup and Settings shell with per-tab navigation, refreshed repository indexing and browser sync through the platform bridge.
+
+### Fixed
+
+- **Rewrite** of a backup version says what it does: it makes a copy without the chosen paths, and the original stays until you delete it. A path that is not in the version is named, and no copy is made.
+- An action that fails after you left its page still tells you: restores and other actions in Files, deleted versions, revoked shares, a deleted account, company sign-in and Undo in **Never back up**.
+- Closing **Fetching** no longer empties the app window.
+- The **New sign-in** sheet closes when another device has answered, and has a **Close** button.
+- Leaving a sign-in page while Syncter signs in no longer blocks the next sign-in.
+- **Forgot PIN**: a new installation without any keys starts without the old lock, and signing out turns the app lock off.
+- The app lock says when a change could not be saved, and keeps the old PIN or password.
