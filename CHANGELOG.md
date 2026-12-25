@@ -64,6 +64,9 @@ There is no public release yet.
 - On Windows, a transfer or backup tries again later when the storage cannot be reached, and the app says so. Before, it failed.
 - On Windows, `syncter daemon` no longer stops when many files change at once, and Syncter's own temporary files no longer start a backup.
 - Syncter reads the free disk space on Windows too: the warning for low space shows, and a restore that does not fit is refused before it starts.
+- One account can have up to 200 active shares with one other person.
+- While a workspace requires company sign-in, only the Owner can remove one of its email domains.
+- After "This wasn't me", the page for the new password can be opened again if you leave it by accident.
 - In the browser, what you chose to leave out also applies to the files of a folder you pick, and names keep their spaces and backslashes in a backup.
 - Versions that another device made can be compared, and the storage statistics count the newest backup.
 - A backup version that cannot be read at the moment is no longer called damaged, and one that was saved before **Cancel** counts as done.

@@ -253,3 +253,31 @@ func TestStartOverRefusesALongListOfCopies(t *testing.T) {
 	body["copies"] = copies
 	accountTestExpectStatus(t, a.startOver(t, body), http.StatusBadRequest)
 }
+
+func TestPreviousKeysAreListedNewestFirst(t *testing.T) {
+	a := newStartOverTestAccount(t, "start-over-twice@example.com")
+	list := func() []any {
+		t.Helper()
+		recorder := accountTestDo(t, a.s.mux, http.MethodGet, "/api/v1/accounts/keys/previous", nil, a.token)
+		accountTestExpectStatus(t, recorder, http.StatusOK)
+		if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("Cache-Control = %q", got)
+		}
+		return accountTestMap(t, recorder)["previous"].([]any)
+	}
+	if got := list(); len(got) != 0 {
+		t.Fatalf("previous keys before a start over = %v", got)
+	}
+	for range 2 {
+		accountTestExpectStatus(t, a.startOver(t, a.startOverBody(t, a.requestCode(t))), http.StatusOK)
+	}
+	previous := list()
+	if len(previous) != 2 {
+		t.Fatalf("previous keys = %d, want 2", len(previous))
+	}
+	for i, generation := range []float64{2, 1} {
+		if got := previous[i].(map[string]any); got["generation"] != generation || len(got["copies"].([]any)) == 0 {
+			t.Fatalf("previous keys %d = %v, want generation %v with its copies", i, got, generation)
+		}
+	}
+}

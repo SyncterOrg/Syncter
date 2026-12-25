@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -403,4 +404,52 @@ func TestShareTextIsLimited(t *testing.T) {
 			t.Fatalf("%s: code = %v", field, code)
 		}
 	}
+}
+
+// A person cannot remove what they receive, so one account can only have so many
+// active shares with them.
+func TestActiveSharesWithOnePersonHaveALimit(t *testing.T) {
+	s := newShareAPITestServer(t)
+	owner := s.workspaceTestUser(t, "limit-owner@example.com")
+	friend := s.workspaceTestUser(t, "limit-friend@example.com")
+	other := s.workspaceTestUser(t, "limit-other@example.com")
+	past, later := time.Now().Add(-time.Minute), time.Now().Add(time.Hour)
+	rows := []Share{
+		{ID: "ended", ExpiresAt: &past},
+		{ID: "off", RevokedAt: &past},
+		{ID: "timed", ExpiresAt: &later},
+	}
+	for i := 1; i < shareRecipientLimit; i++ {
+		rows = append(rows, Share{ID: fmt.Sprintf("open-%d", i)})
+	}
+	for i := range rows {
+		rows[i].OwnerID, rows[i].RecipientID, rows[i].Kind = owner.userID, friend.userID, "account"
+	}
+	if err := s.db.CreateInBatches(rows, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := func(email string) map[string]any {
+		return map[string]any{"kind": "account", "file_path": "a.pdf", "recipient_email": email, "wrapped_key": "sealed"}
+	}
+
+	refused := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/shares", body(friend.email), owner.token)
+	accountTestExpectStatus(t, refused, http.StatusConflict)
+	if accountTestMap(t, refused)["code"] != "share_limit" {
+		t.Fatalf("share above the limit: %s", refused.Body.String())
+	}
+	s.createShareForTest(t, owner.token, body(other.email))
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodDelete, "/api/v1/shares/open-1", nil, owner.token), http.StatusOK)
+	s.createShareForTest(t, owner.token, body(friend.email))
+}
+
+func TestAccountShareDownloadTellsNoSessionFromNoRight(t *testing.T) {
+	s := newShareAPITestServer(t)
+	owner := s.workspaceTestUser(t, "download-owner@example.com")
+	friend := s.workspaceTestUser(t, "download-friend@example.com")
+	stranger := s.workspaceTestUser(t, "download-stranger@example.com")
+	id := s.createShareForTest(t, owner.token, map[string]any{
+		"kind": "account", "file_path": "a.pdf", "recipient_email": friend.email, "wrapped_key": "sealed"})
+	path := "/api/v1/shares/" + id + "/download"
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, path, nil, "expired"), http.StatusUnauthorized)
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, path, nil, stranger.token), http.StatusForbidden)
 }

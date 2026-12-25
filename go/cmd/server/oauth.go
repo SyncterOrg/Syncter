@@ -132,11 +132,6 @@ func (s *SyncServer) oauthLimited(w http.ResponseWriter, r *http.Request, route 
 }
 
 func (s *SyncServer) handleStartOAuth(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
-		return
-	}
-
 	if s.oauthLimited(w, r, "start", oauthStartLimit) {
 		return
 	}
@@ -192,11 +187,6 @@ func (s *SyncServer) handleStartOAuth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *SyncServer) handleExchangeOAuth(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
-		return
-	}
-
 	if s.oauthLimited(w, r, "exchange", oauthExchangeLimit) {
 		return
 	}
@@ -243,11 +233,6 @@ func (s *SyncServer) handleExchangeOAuth(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *SyncServer) handleRefreshOAuth(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
-		return
-	}
-
 	if s.oauthLimited(w, r, "refresh", oauthRefreshLimit) {
 		return
 	}

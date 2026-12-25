@@ -9,10 +9,6 @@ type accountEmailRequest struct {
 }
 
 type accountGenericResponse struct {
-	Success         bool   `json:"success"`
-	Message         string `json:"message,omitempty"`
-	ExpiresIn       int    `json:"expiresIn,omitempty"`
-	AlreadyVerified bool   `json:"alreadyVerified,omitempty"`
-	Verified        bool   `json:"verified,omitempty"`
-	Email           string `json:"email,omitempty"`
+	Success   bool `json:"success"`
+	ExpiresIn int  `json:"expiresIn,omitempty"`
 }

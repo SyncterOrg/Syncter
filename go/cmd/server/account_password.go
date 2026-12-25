@@ -202,6 +202,15 @@ func issuePasswordChangeGrant(tx *gorm.DB, userID, deviceID string, now time.Tim
 	}).Error
 }
 
+// hasPasswordChangeGrant reports whether the device may still set a new password.
+func hasPasswordChangeGrant(tx *gorm.DB, deviceID string, now time.Time) (bool, error) {
+	var open int64
+	err := tx.Model(&PasswordChangeGrant{}).
+		Where("device_id = ? AND used_at IS NULL AND expires_at > ?", deviceID, now).
+		Count(&open).Error
+	return open > 0, err
+}
+
 // consumePasswordChangeGrant spends the device's grant. It fails when there is no
 // grant, when it was used, or when its 15 minutes have passed.
 func consumePasswordChangeGrant(tx *gorm.DB, deviceID string, now time.Time) error {

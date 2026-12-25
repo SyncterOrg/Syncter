@@ -247,7 +247,9 @@ losing their keys.
   is recorded. The device wipes itself on its next request. The device that
   answered gets the one-time password change grant described above. It works while
   the handover is open and for 7 days after the keys were sent; after that it
-  answers 409 `handover_resolved`.
+  answers 409 `handover_resolved`. The device that holds an unused grant may ask
+  again and gets the same answer, so its app can open the page for the new password
+  once more.
 
 ## Security alerts
 
@@ -561,7 +563,8 @@ and SCIM are not supported.
   provider: `<SYNC_SERVER_PUBLIC_URL>/api/v1/accounts/sso/callback`.
 - **Domains.** `GET` and `POST .../domains` (`{"domain": "company.com"}`), then
   `POST .../domains/{domain}/verify` (manage policies) and `DELETE
-  .../domains/{domain}`. Verification is a DNS TXT record at
+  .../domains/{domain}`. While `requireSignIn` is on, only the Owner removes a domain
+  (403 `owner_required`), as with the provider itself. Verification is a DNS TXT record at
   `_syncter-verify.<domain>` with the value the response gives as `dnsValue`.
   A domain verified by one workspace cannot be verified by another (409
   `domain_claimed`). The server checks the record again once a day. A missing
@@ -707,7 +710,8 @@ make and receive shares.
 - **Limits.** `SHARE_MAX_BYTES` (10 GiB by default) is the most one account can store
   in all its shares, counting uploads in progress (413 `quota_exceeded`, or
   `too_large` when an upload turns out larger). 120 new shares and 120 key look-ups an
-  hour for each account (429 `rate_limited`). `file_path` takes 1,024 bytes,
+  hour for each account (429 `rate_limited`). One account has at most 200 active shares
+  with one other person (409 `share_limit`). `file_path` takes 1,024 bytes,
   `recipient_email` 254 and `wrapped_key` 256 KiB (400 `invalid_body`). There is no limit
   for the whole server:
   give the folder its own volume when many people use it.
