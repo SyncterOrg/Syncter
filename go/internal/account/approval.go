@@ -225,6 +225,9 @@ func (s *Service) uploadApprovalCopy(st *state, id string, dev approvedDevice) e
 func (s *Service) sendApprovedCopies(st *state) error {
 	var first error
 	for id, dev := range maps.Clone(st.ApprovedDevices) {
+		if s.bundle == nil {
+			return fail("bundle_locked") // a remote wipe took the keys meanwhile
+		}
 		if err := s.uploadApprovalCopy(st, id, dev); err != nil && codeOf(err) != "device_not_found" && first == nil {
 			first = err
 		}

@@ -104,10 +104,6 @@ func (r Rules) PathEntries() []string {
 	return out
 }
 
-// PickedPathEntries returns the non-empty kind:path values for the
-// resticops early-reject seam.
-func PickedPathEntries(r Rules) []string { return r.PathEntries() }
-
 // PatternEntries returns the non-empty kind:pattern values in list order.
 func (r Rules) PatternEntries() []string {
 	var out []string

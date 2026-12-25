@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"path"
 	"sync"
 	"sync/atomic"
 
@@ -77,4 +78,39 @@ func runRestorer(ctx context.Context, repo *client_adapter.Repository, res *clie
 		return nil
 	})
 	return outcome, err
+}
+
+// errNotInVersion is the reason of a chosen item that the version does not
+// hold. The app compares this text.
+var errNotInVersion = errors.New("not in this version")
+
+// failMissing adds the chosen paths that sn does not hold to the outcome, so
+// that a restore of the rest does not read as complete. A folder that cannot
+// be read is left out: the restore has reported it.
+func failMissing(ctx context.Context, repo *client_adapter.Repository, sn *client_adapter.Snapshot, chosen []string, outcome *restoreOutcome) {
+	folders := map[string]map[string]bool{}
+	for _, p := range chosen {
+		location := resticops.SnapshotLocation(p)
+		if location == "." {
+			continue
+		}
+		dir, name := path.Split(location)
+		names, known := folders[dir]
+		if !known {
+			tree, err := snapshotTree(ctx, repo, sn, dir)
+			if err != nil && !errors.Is(err, errNotInSnapshot) {
+				continue
+			}
+			names = map[string]bool{}
+			if err == nil {
+				for _, node := range tree.Nodes {
+					names[node.Name] = true
+				}
+			}
+			folders[dir] = names
+		}
+		if !names[name] {
+			outcome.Fail("/"+location, errNotInVersion)
+		}
+	}
 }

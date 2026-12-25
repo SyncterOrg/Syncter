@@ -306,6 +306,7 @@ func RcloneExtractSelection(inputJSON string) (out string) {
 		}
 		return encodeRestoreError(err, data, fmt.Sprintf("restore: %v", err))
 	}
+	failMissing(ctx, repo, sn, req.Paths, &outcome)
 
 	return encodeRestored(outcome, map[string]interface{}{
 		"dest_path":     destPath,

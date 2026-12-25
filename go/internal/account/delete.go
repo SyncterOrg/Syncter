@@ -22,8 +22,8 @@ func (s *Service) BlockingWorkspaces() ([]Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := s.requireSession()
-	if err != nil {
+	var userID string
+	if err := s.withSession(func(st *state) error { userID = st.UserID; return nil }); err != nil {
 		return nil, err
 	}
 	var blocking []Workspace
@@ -36,7 +36,7 @@ func (s *Service) BlockingWorkspaces() ([]Workspace, error) {
 			return nil, err
 		}
 		for _, m := range members {
-			if m.Status == "active" && m.UserID != st.UserID {
+			if m.Status == "active" && m.UserID != userID {
 				blocking = append(blocking, ws)
 				break
 			}

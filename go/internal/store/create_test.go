@@ -1,9 +1,11 @@
 package store
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -121,5 +123,75 @@ func TestOpenOrCreate(t *testing.T) {
 	}
 	if url != "https://sync.example.com" {
 		t.Errorf("ServerURL after reopen = %q, want %q", url, "https://sync.example.com")
+	}
+}
+
+// Two programs that start at the same time make one database, and both can use it.
+func TestTwoStartsCreateOneDatabase(t *testing.T) {
+	for range 10 {
+		path := filepath.Join(t.TempDir(), "new", "syncter.sqlite")
+		var wg sync.WaitGroup
+		errs := make([]error, 6)
+		for i := range errs {
+			wg.Go(func() {
+				s, err := OpenOrCreate(path, "https://sync.example.com")
+				if err != nil {
+					errs[i] = err
+					return
+				}
+				defer s.Close()
+				if url, err := s.ServerURL(); err != nil || url != "https://sync.example.com" {
+					errs[i] = fmt.Errorf("server %q, %v", url, err)
+				}
+			})
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("start %d: %v", i, err)
+			}
+		}
+	}
+}
+
+// A start that was stopped before it wrote the tables leaves an empty file.
+func TestEmptyDatabaseFileIsFilled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "syncter.sqlite")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenOrCreate(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Preferences(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Signs that have a meaning in the address of a database are part of the folder's name.
+func TestDatabasePathMayHoldAnySign(t *testing.T) {
+	for _, folder := range []string{"a#b", "100%", "a%20b", "a&b=c", "über uns", "a?b"} {
+		if strings.Contains(folder, "?") && os.PathSeparator == '\\' {
+			continue // no such name on Windows
+		}
+		dir := t.TempDir()
+		path := filepath.Join(dir, folder, "syncter.sqlite")
+		s, err := OpenOrCreate(path, "")
+		if err != nil {
+			t.Errorf("%q: %v", folder, err)
+			continue
+		}
+		s.Close()
+		if err := WritePhoneCopy(path, filepath.Join(dir, folder, "copy.sqlite")); err != nil {
+			t.Errorf("%q: phone copy: %v", folder, err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+			t.Errorf("%q: the database is not at its path: %v", folder, err)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+			t.Errorf("%q: files beside the folder: %v", folder, entries)
+		}
 	}
 }

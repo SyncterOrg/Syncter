@@ -100,7 +100,7 @@ func RcloneConnect(remoteName string, path string) string {
 }
 
 func RcloneDisconnect() string {
-	debuglog.Printf("[DEBUG RcloneDisconnect] was_connected=%v", currentRcloneBackend != nil)
+	debuglog.Printf("[DEBUG RcloneDisconnect] was_connected=%v", connectedBackend() != nil)
 	// The repository stays open (parked) for the next connect to it.
 	repoStateMu.Lock()
 	parkCurrentLocked()

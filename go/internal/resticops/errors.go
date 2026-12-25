@@ -8,6 +8,7 @@ package resticops
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/restic/restic/pkg/client_adapter"
@@ -105,11 +106,15 @@ var retryableFragments = []string{
 	"server misbehaving", "i/o timeout", "timed out", "timeout",
 	"deadline exceeded", "tls handshake", "broken pipe", "unexpected eof",
 	"too many requests", "rate limit", "service unavailable", "bad gateway",
-	"gateway timeout", "internal server error", "429", "502", "503", "504",
+	"gateway timeout", "internal server error",
 	"device not configured", "input/output error", "source path not found",
 	"context canceled",                                    // the repository lock could not be refreshed (sleep)
 	"connectex:", "wsarecv:", "wsasend:", "getaddrinfow:", // the same drops on Windows
 }
+
+// retryableStatus finds the HTTP answers of a busy server. Only as whole words: the
+// ID of a file or piece in a message can hold the same digits.
+var retryableStatus = regexp.MustCompile(`\b(429|502|503|504)\b`)
 
 // Retryable reports whether a failed operation is worth retrying on its own
 // with backoff. Permanent problems (wrong password, expired sign-in, bad
@@ -134,5 +139,5 @@ func Retryable(code, message string) bool {
 			return true
 		}
 	}
-	return false
+	return retryableStatus.MatchString(msg)
 }

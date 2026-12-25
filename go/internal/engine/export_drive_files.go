@@ -567,8 +567,11 @@ func resolvePairSide(id locations.ID, level bool) (locations.Resolved, error) {
 	if id.Side[0] == 'b' && p.EncryptionMode != "" && p.EncryptionMode != "none" {
 		index, _ := strconv.Atoi(id.Side[1:]) // PairSide has checked it
 		v := currentDriveVault()
-		if remote, err = PairCryptRemote(v, p.ID, index, remote, folder); err != nil {
+		if remote, err = PairCryptRemote(v, p.ID, index, remote, folder, false); err != nil {
 			debuglog.Printf("[Files] encrypted side of a pair not opened: %v", err)
+			if missing := (*AccessError)(nil); errors.As(err, &missing) && missing.Code == "PAIR_KEY_MISSING" {
+				return locations.Resolved{}, &drive.Error{Code: missing.Code, Message: missing.Message}
+			}
 			if v == nil || !v.Unlocked() {
 				return locations.Resolved{}, &drive.Error{Code: "VAULT_LOCKED", Message: "unlock the vault to open the encrypted side of this pair"}
 			}

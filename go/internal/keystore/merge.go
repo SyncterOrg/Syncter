@@ -22,6 +22,12 @@ type Entry struct {
 // Entries maps an ID (backup ID or connection token) to its entry.
 type Entries map[string]Entry
 
+// Next is the change time for a new value of id: now, but always later than the value
+// it replaces, which a device with a fast clock may have written.
+func (e Entries) Next(id string, now time.Time) int64 {
+	return max(now.UnixMilli(), e[id].At+1)
+}
+
 // Merge combines two copies entry by entry. The entry with the newer change
 // time wins. On equal times the remote copy wins, because the server answered
 // last for the shared state.

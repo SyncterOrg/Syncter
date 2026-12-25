@@ -636,6 +636,23 @@ func TestPairAddEditRemove(t *testing.T) {
 		t.Errorf("conditions after the edit: %+v", edited)
 	}
 
+	// Only a mirror keeps the limit on deletions.
+	for _, args := range [][]string{
+		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:other", "--mode", "twoWay", "--max-delete", "5"},
+		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:other", "--max-delete", "5"},
+		{"pair", "edit", "nightly", "--max-delete", "0"},
+	} {
+		if _, err := runCLI(t, args...); err == nil || !strings.Contains(err.Error(), "--mode mirror") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if out, err := runCLI(t, "pair", "edit", "nightly", "--mode", "mirror", "--max-delete", "7"); err != nil {
+		t.Fatalf("pair edit: %v (out %q)", err, out)
+	}
+	if edited = openPair(t, "nightly"); edited.MaxDeleteCount != 7 {
+		t.Errorf("MaxDeleteCount = %d, want 7", edited.MaxDeleteCount)
+	}
+
 	// A sync into a backup's storage, or over it, can destroy the backup.
 	for _, args := range [][]string{
 		{"pair", "add", "bad", "--from", srcDir, "--to", "conn-1:srv/alpha/data"},

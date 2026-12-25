@@ -612,6 +612,14 @@ func validatePairFlags(f pairFlags) error {
 	return nil
 }
 
+// checkMaxDeleteMode refuses a limit that a run in this mode would not keep.
+func checkMaxDeleteMode(f pairFlags, mode string) error {
+	if f.given["max-delete"] && mode != "mirror" {
+		return fmt.Errorf("--max-delete works only for a pair with --mode mirror (this one is %s)", mode)
+	}
+	return nil
+}
+
 // checkPairSides refuses a pair that would write into a backup's storage or
 // delete there, as the app does. A sync there can destroy the backup.
 func checkPairSides(st *store.Store, p store.SyncPair) error {
@@ -687,9 +695,6 @@ func resolvePairRepo(st *store.Store) (string, error) {
 func newSyncPair(id, repoID, name string, f pairFlags,
 	sources, destinations json.RawMessage, now int64) store.SyncPair {
 	rules := ignore.EmptyRules()
-	if f.clearExcludes {
-		rules = ignore.EmptyRules()
-	}
 	_ = applyExcludeFlags(&rules, f.excludePaths, f.excludePatterns)
 	if f.followGitignore != "" {
 		if answer, err := parseFollowFlag(f.followGitignore, "--follow-gitignore"); err == nil {
@@ -750,6 +755,9 @@ var pairAddCmd = &cobra.Command{
 			return errors.New("--to is required")
 		}
 		if err := validatePairFlags(f); err != nil {
+			return err
+		}
+		if err := checkMaxDeleteMode(f, f.mode); err != nil {
 			return err
 		}
 		st, err := openStore()
@@ -892,6 +900,9 @@ var pairEditCmd = &cobra.Command{
 		}
 		if f.given["charging-only"] {
 			p.ChargingOnly = f.chargingOnly
+		}
+		if err := checkMaxDeleteMode(f, p.Mode); err != nil {
+			return err
 		}
 		if f.given["from"] || f.given["to"] || f.given["mode"] {
 			if err := checkPairSides(st, p); err != nil {
@@ -1157,7 +1168,7 @@ func init() {
 		c.Flags().IntVar(&pairFlagDebounce, "debounce", defaultPairDebounce, "onChange schedule: seconds to wait for changes to settle")
 		c.Flags().StringArrayVar(&pairFlagFilters, "filter", nil, "rclone filter rule, e.g. \"- .git/**\" (repeatable)")
 		c.Flags().BoolVar(&pairFlagNoSource, "no-source-folder", false, "do not sync the source folder itself")
-		c.Flags().IntVar(&pairFlagMaxDelete, "max-delete", defaultPairMaxDelete, "maximum number of files one run may delete")
+		c.Flags().IntVar(&pairFlagMaxDelete, "max-delete", defaultPairMaxDelete, "mirror only: maximum number of files one run may delete, 0 for no limit")
 		c.Flags().BoolVar(&pairFlagNoTrash, "no-trash", false, "delete files instead of moving them to trash")
 		c.Flags().StringArrayVar(&pairFlagExcludePaths, "exclude-path", nil, "exclude a file or folder path (repeatable)")
 		c.Flags().StringArrayVar(&pairFlagExcludePatterns, "exclude-pattern", nil, "exclude a gitignore-style pattern, e.g. \"*.tmp\" or \"build/**\" (repeatable)")

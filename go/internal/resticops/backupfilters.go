@@ -310,7 +310,7 @@ func BuildBackupFilters(req BackupFilterRequest, targets []string, env BackupFil
 	// Picked Never back up paths are exact absolute exclusions; reject them
 	// cheaply in SelectByName too. The ignore matcher still evaluates them
 	// alongside patterns and ignore files in Select.
-	if picked := ignore.PickedPathEntries(req.ExcludeRules); len(picked) > 0 {
+	if picked := req.ExcludeRules.PathEntries(); len(picked) > 0 {
 		if normalized, normErr := env.NormalizePaths(picked); normErr == nil && len(normalized) > 0 {
 			rejectByName = append(rejectByName, env.RejectPaths(normalized))
 		}

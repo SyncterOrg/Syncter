@@ -67,3 +67,15 @@ There is no public release yet.
 - One account can have up to 200 active shares with one other person.
 - While a workspace requires company sign-in, only the Owner can remove one of its email domains.
 - After "This wasn't me", the page for the new password can be opened again if you leave it by accident.
+- In the browser, what you chose to leave out also applies to the files of a folder you pick, and names keep their spaces and backslashes in a backup.
+- Versions that another device made can be compared, and the storage statistics count the newest backup.
+- A backup version that cannot be read at the moment is no longer called damaged, and one that was saved before **Cancel** counts as done.
+- A change to a backup or folder pair on one device is no longer undone by a device whose clock is ahead.
+- An encrypted folder pair whose key is not on this device stops and asks you to sign in. Before, it could make a new key.
+- **Replace** in Files keeps the old item until the new one is there, also on a storage without a trash.
+- Two Syncter programs that start at the same moment no longer disturb each other's data.
+- `syncter daemon --headless --once` ends with exit code 1 when a backup, health check, cleanup or folder sync failed, and an `--interval` below one second is refused.
+- A restore of chosen files names the ones that the version does not hold, and restores the rest. Before, it said nothing about them.
+- On Windows, a restore names files from a Mac or Linux whose names contain a colon. Before, their content went to a place where nobody would find it.
+- A backup of a folder that is only a link says so and names the folder to choose instead.
+- `syncter pair add` and `pair edit` refuse `--max-delete` for a pair that is not a mirror. The other modes never used the limit.

@@ -20,26 +20,29 @@ const DefaultServerURL = "https://api.syncter.com"
 
 // Create builds a fresh current-schema database at path and records serverURL in
 // sync_sessions (DefaultServerURL when serverURL is empty). It fails when a
-// file already exists at path. Any failure after the file was created removes
-// the database and its journal.
+// file already exists at path. A failure leaves an empty file, which OpenOrCreate
+// fills later: another process may be creating the same database.
 func Create(path, serverURL string) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("Syncter database already exists at %s", path)
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("create database: %w", err)
 	}
+	return create(path, serverURL)
+}
+
+// create makes the tables in one transaction, unless another process did it first.
+func create(path, serverURL string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create database: %w", err)
 	}
-	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000")
+	db, err := sql.Open("sqlite3", dsn(path))
 	if err != nil {
 		return fmt.Errorf("create database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
 	fail := func(err error) error {
 		db.Close()
-		os.Remove(path)
-		os.Remove(path + "-journal")
 		return fmt.Errorf("create database: %w", err)
 	}
 
@@ -50,6 +53,15 @@ func Create(path, serverURL string) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return fail(err)
+	}
+	var version int
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		tx.Rollback()
+		return fail(err)
+	}
+	if version > 0 {
+		tx.Rollback()
+		return db.Close()
 	}
 	for _, line := range strings.Split(freshSchema, "\n") {
 		stmt := strings.TrimSpace(line)
@@ -82,13 +94,14 @@ func Create(path, serverURL string) error {
 }
 
 // OpenOrCreate opens the database at path, creating it first when the file is
-// missing.
+// missing or empty.
 func OpenOrCreate(path, serverURL string) (*Store, error) {
-	if _, err := os.Stat(path); err != nil {
-		if !os.IsNotExist(err) {
-			return nil, err
-		}
-		if err := Create(path, serverURL); err != nil {
+	info, err := os.Stat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if err != nil || info.Size() == 0 {
+		if err := create(path, serverURL); err != nil {
 			return nil, err
 		}
 	}

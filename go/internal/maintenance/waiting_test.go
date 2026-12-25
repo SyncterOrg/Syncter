@@ -206,6 +206,34 @@ func TestWaitingListShowsNothingWhileRulesHoldCleanup(t *testing.T) {
 	}
 }
 
+// On macOS each question about the battery starts a process. A round in which nothing is
+// due asks none.
+func TestBatteryIsReadOnlyWhenAStepIsDue(t *testing.T) {
+	st := newStore(t)
+	for _, id := range []string{"repo-1", "repo-2"} {
+		addRepository(t, st, id)
+		setPolicy(t, st, id, duePolicy)
+	}
+	asked := 0
+	runner := &Runner{Store: st, Ops: &fakeOps{}, Allowed: func(json.RawMessage) bool { asked++; return true }}
+	round := func() int {
+		t.Helper()
+		asked = 0
+		if err := runner.Evaluate(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return asked
+	}
+	if got := round(); got == 0 {
+		t.Fatal("the rules of a due step were not asked")
+	}
+	for range 3 {
+		if got := round(); got != 0 {
+			t.Fatalf("a round with nothing due asked %d times", got)
+		}
+	}
+}
+
 // State reads the waiting list while a scan may be reading the store. The read
 // must not wait for that scan.
 func TestWaitingReadDoesNotWaitForScan(t *testing.T) {

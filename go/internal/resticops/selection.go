@@ -7,12 +7,12 @@ import (
 	"strings"
 )
 
-// snapshotLocation normalises one path to the form the restorer reports
+// SnapshotLocation normalises one path to the form the restorer reports
 // inside a snapshot: slash-separated without a leading slash, and on
 // Windows the drive letter without its colon (the archiver stores "C", not
 // "C:" — archiver/tree.go pathComponents), so a native include path matches
 // the snapshot location it selects.
-func snapshotLocation(p string) string {
+func SnapshotLocation(p string) string {
 	p = filepath.ToSlash(p)
 	p = strings.TrimPrefix(p, "/")
 	if runtime.GOOS == "windows" && len(p) >= 2 && p[1] == ':' {
@@ -34,7 +34,7 @@ func SelectionFilter(paths []string) func(item string, isDir bool) (selected boo
 	chosen := make(map[string]bool, len(paths))
 	above := make(map[string]bool)
 	for _, p := range paths {
-		clean := snapshotLocation(p)
+		clean := SnapshotLocation(p)
 		if clean == "" {
 			clean = "."
 		}
@@ -55,7 +55,7 @@ func SelectionFilter(paths []string) func(item string, isDir bool) (selected boo
 		return false
 	}
 	return func(item string, isDir bool) (bool, bool) {
-		item = snapshotLocation(item)
+		item = SnapshotLocation(item)
 		if inChosen(item) {
 			return true, isDir
 		}

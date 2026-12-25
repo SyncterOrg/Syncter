@@ -50,7 +50,7 @@ func Open(path string) (*Store, error) {
 	}
 	// A transaction takes the write lock before it reads, so one that started
 	// beside another process's write waits for it instead of failing.
-	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000&_txlock=immediate")
+	db, err := sql.Open("sqlite3", dsn(path))
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +73,13 @@ func Open(path string) (*Store, error) {
 			version, SupportedSchemaVersion)
 	}
 	return s, nil
+}
+
+// dsnEscaper keeps the signs that end or change a path in the address of a database.
+var dsnEscaper = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
+
+func dsn(path string) string {
+	return "file:" + dsnEscaper.Replace(path) + "?_busy_timeout=5000&_txlock=immediate"
 }
 
 // Close releases the underlying database handle.
