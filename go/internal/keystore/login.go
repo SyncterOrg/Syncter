@@ -104,7 +104,7 @@ func (s *Store) changeLogin(token string, change func(cfg map[string]string) (ma
 			if err != nil {
 				return err
 			}
-			k.StorageLogins.Put(token, raw, nowMillis())
+			k.StorageLogins.Put(token, raw, k.StorageLogins.Next(token, time.Now()))
 			return nil
 		})
 	} else {
@@ -279,7 +279,7 @@ func (s *Store) ForgetLogin(token string) error {
 			return nil
 		}
 		return src.Change(scope, func(k *Keys) error {
-			k.StorageLogins.Delete(token, nowMillis())
+			k.StorageLogins.Delete(token, k.StorageLogins.Next(token, time.Now()))
 			return nil
 		})
 	}
@@ -372,7 +372,7 @@ func (s *Store) PutLoginIn(token string, config map[string]string, workspaceID s
 		return err
 	}
 	return src.Change(workspaceID, func(k *Keys) error {
-		k.StorageLogins.Put(token, raw, nowMillis())
+		k.StorageLogins.Put(token, raw, k.StorageLogins.Next(token, time.Now()))
 		return nil
 	})
 }

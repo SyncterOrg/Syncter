@@ -60,7 +60,7 @@ func TestHeadlessDaemonSurvivesAFailedVaultRead(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		root := newRootCmd()
-		root.SetArgs([]string{"daemon", "--headless", "--interval", "20ms"})
+		root.SetArgs([]string{"daemon", "--headless", "--interval", "1s"})
 		done <- root.ExecuteContext(ctx)
 	}()
 	// The scheduler lock shows that the vault is open and the rounds start.

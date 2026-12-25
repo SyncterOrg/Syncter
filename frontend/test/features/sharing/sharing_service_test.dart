@@ -291,4 +291,11 @@ void main() {
       ShareState.revoked,
     );
   });
+
+  test('the limit of shares with one person keeps the text of the server', () {
+    const text =
+        'You have too many active shares with this person. '
+        'Revoke one you no longer need, then try again.';
+    expect(sharingErrorMessage(const SharingException(text)), text);
+  });
 }

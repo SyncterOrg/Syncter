@@ -239,6 +239,18 @@ func (s *SyncServer) handleRemoveWorkspaceDomain(w http.ResponseWriter, r *http.
 		accountWriteError(w, http.StatusNotFound, "domain_not_found", "Domain not found.")
 		return
 	}
+	// Without its domain, required company sign-in no longer applies to its members.
+	if !access.isOwner() {
+		config, found, err := s.loadWorkspaceSSO(s.db, access.workspace.ID)
+		if err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "domain_save_failed", "Failed to remove domain.")
+			return
+		}
+		if found && config.RequireSignIn {
+			accountWriteError(w, http.StatusForbidden, "owner_required", "Only the Owner can remove a domain while company sign-in is required")
+			return
+		}
+	}
 	res := s.db.Delete(&WorkspaceDomain{}, "workspace_id = ? AND domain = ?", access.workspace.ID, domain)
 	if res.Error != nil {
 		accountWriteError(w, http.StatusInternalServerError, "domain_save_failed", "Failed to remove domain.")

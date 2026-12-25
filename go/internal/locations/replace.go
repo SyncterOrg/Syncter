@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SyncterOrg/Syncter/go/internal/debuglog"
 	"github.com/SyncterOrg/Syncter/go/internal/rclone"
 	fsx "github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/accounting"
@@ -208,6 +209,25 @@ func Replace(ctx context.Context, src Sources, from, to Resolved) error {
 	}
 	if err := moveItem(ctx, info.IsDir, from, tmp); err != nil {
 		return back(err)
+	}
+	if CapabilitiesOf(to).DeleteForever && !rclone.ObjectStore(to.Backend) {
+		// No trash needs the old name, so the old item steps aside and is deleted last. To
+		// delete a folder takes many requests, and a connection lost between them must not
+		// cost the old folder or keep the new one from its name.
+		aside := TempIn(to.Parent())
+		if err := moveItem(ctx, old.IsDir, to, aside); err != nil {
+			return back(err)
+		}
+		if err := moveItem(context.WithoutCancel(ctx), info.IsDir, tmp, to); err != nil {
+			if undo := moveItem(context.WithoutCancel(ctx), old.IsDir, aside, to); undo != nil {
+				debuglog.Printf("[Locations] the item to replace stays as %s: %v", aside.Name(), undo)
+			}
+			return back(err)
+		}
+		if err := Delete(context.WithoutCancel(ctx), src, aside); err != nil {
+			debuglog.Printf("[Locations] the replaced item stays as %s: %v", aside.Name(), err)
+		}
+		return nil
 	}
 	if err := Delete(ctx, src, to); err != nil {
 		return back(err)

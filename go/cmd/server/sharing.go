@@ -45,6 +45,10 @@ const (
 	shareKeyLookupLimit = 120
 )
 
+// shareRecipientLimit is how many active shares one account can have with one other
+// person, who cannot remove them from their list.
+const shareRecipientLimit = 200
+
 // Size limits for the text of a share. The recipient's list carries all of it. The
 // wrapped key holds one entry for each device of the recipient.
 const (
@@ -241,6 +245,17 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		recipientID = recipient.ID
+		var active int64
+		if err := s.db.Model(&Share{}).
+			Where("owner_id = ? AND recipient_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)", owner.ID, recipientID, time.Now().UTC()).
+			Count(&active).Error; err != nil {
+			accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not create share")
+			return
+		}
+		if active >= shareRecipientLimit {
+			accountWriteError(w, http.StatusConflict, "share_limit", "You have too many active shares with this person. Revoke one you no longer need, then try again.")
+			return
+		}
 	}
 	id := uuid.NewString()
 	share := Share{
@@ -458,7 +473,11 @@ func (s *SyncServer) handleDownloadShare(w http.ResponseWriter, r *http.Request)
 	}
 	if share.Kind == "account" {
 		userID := contextUserID(r.Context())
-		if userID == "" || (userID != share.OwnerID && userID != share.RecipientID) {
+		if userID == "" {
+			accountWriteError(w, http.StatusUnauthorized, "unauthorized", "Not authorized")
+			return
+		}
+		if userID != share.OwnerID && userID != share.RecipientID {
 			accountWriteError(w, http.StatusForbidden, "forbidden", "Not authorized")
 			return
 		}

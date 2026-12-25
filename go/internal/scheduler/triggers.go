@@ -19,6 +19,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/engine"
 	"github.com/SyncterOrg/Syncter/go/internal/foldersync"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
+	"github.com/SyncterOrg/Syncter/go/internal/maintenance"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/SyncterOrg/Syncter/go/internal/watch"
 )
@@ -410,7 +411,7 @@ func (t *Triggers) wantedKeys() (map[string]triggerSpec, error) {
 			continue // an unreadable policy is skipped, as in the app
 		}
 		// Only policies with the file-change trigger watch sources.
-		if normaliseTrigger(p.Trigger) != "onFileChange" {
+		if maintenance.NormaliseTrigger(p.Trigger) != "onFileChange" {
 			continue
 		}
 		seconds := p.DebounceSeconds
@@ -580,7 +581,7 @@ func (t *Triggers) handleBackup(
 	if err := json.Unmarshal(raw, &policy); err != nil {
 		return
 	}
-	if normaliseTrigger(policy.Trigger) != "onFileChange" {
+	if maintenance.NormaliseTrigger(policy.Trigger) != "onFileChange" {
 		return
 	}
 	if !backupChangeRelevant(repo, policy.SyncSources, changes) {

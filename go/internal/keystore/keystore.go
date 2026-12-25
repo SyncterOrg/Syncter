@@ -13,6 +13,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/vault"
 	"golang.org/x/crypto/hkdf"
@@ -148,6 +149,9 @@ func (s *Store) password(backupID string, fresh bool) (string, error) {
 		}
 		raw, ok := liveJSON(keys.BackupKeys, backupID)
 		if !found || !ok {
+			if err := maybeElsewhere(src, backupID, ""); err != nil {
+				return "", err
+			}
 			return "", ErrNoKey
 		}
 		var pw string
@@ -200,7 +204,7 @@ func (s *Store) putPassword(backupID, password, workspaceID string, create bool)
 			if create && liveHas(k.BackupKeys, backupID) {
 				return ErrKeyExists
 			}
-			k.BackupKeys.Put(backupID, raw, nowMillis())
+			k.BackupKeys.Put(backupID, raw, k.BackupKeys.Next(backupID, time.Now()))
 			return nil
 		})
 	}
@@ -250,7 +254,7 @@ func (s *Store) Remove(backupID string) error {
 			return err
 		}
 		return src.Change(scope, func(k *Keys) error {
-			k.BackupKeys.Delete(backupID, nowMillis())
+			k.BackupKeys.Delete(backupID, k.BackupKeys.Next(backupID, time.Now()))
 			return nil
 		})
 	}
@@ -279,7 +283,7 @@ func (s *Store) PutLogin(token string, config map[string]string) error {
 			return err
 		}
 		return src.Change(scope, func(k *Keys) error {
-			k.StorageLogins.Put(token, raw, nowMillis())
+			k.StorageLogins.Put(token, raw, k.StorageLogins.Next(token, time.Now()))
 			return nil
 		})
 	}
@@ -448,7 +452,7 @@ func (s *Store) changeSettings(backupID, workspaceID string, change func(old Bac
 			if err != nil {
 				return err
 			}
-			k.BackupSettings.Put(backupID, raw, nowMillis())
+			k.BackupSettings.Put(backupID, raw, k.BackupSettings.Next(backupID, time.Now()))
 			return nil
 		}))
 	}

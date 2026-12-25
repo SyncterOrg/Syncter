@@ -89,12 +89,21 @@ func (s *SyncServer) accountLoadMFAFactor(userID string) (*MFAFactor, error) {
 	return &factor, nil
 }
 
-func (s *SyncServer) accountSaveMFAFactor(factor *MFAFactor) error {
+// The columns of each second step, for accountSaveMFAFactor.
+var (
+	mfaTOTPColumns   = []string{"totp_secret_encrypted", "totp_secret_proven", "totp_enabled"}
+	mfaEmailColumns  = []string{"email_enabled"}
+	mfaDeviceColumns = []string{"device_enabled"}
+)
+
+// accountSaveMFAFactor saves only columns of a row that exists, so that a change made
+// to another second step at the same moment stays.
+func (s *SyncServer) accountSaveMFAFactor(factor *MFAFactor, columns []string) error {
 	if factor.ID == "" {
 		factor.ID = uuid.NewString()
 		return s.db.Create(factor).Error
 	}
-	return s.db.Save(factor).Error
+	return s.db.Model(factor).Select(columns).Updates(factor).Error
 }
 
 // accountMFAMethods lists the second steps that are on, for the settings screens.
@@ -282,7 +291,7 @@ func (s *SyncServer) accountDropSpareRecoveryCodes(userID string, factor *MFAFac
 }
 
 // mfaTurnOff turns one second step off, after a code from a second step.
-func (s *SyncServer) mfaTurnOff(w http.ResponseWriter, r *http.Request, isOn func(*MFAFactor) bool, turnOff func(*MFAFactor), offCode, offMessage, action, detail string) {
+func (s *SyncServer) mfaTurnOff(w http.ResponseWriter, r *http.Request, isOn func(*MFAFactor) bool, turnOff func(*MFAFactor), columns []string, offCode, offMessage, action, detail string) {
 	userID, _ := r.Context().Value("userID").(string)
 	var req accountCodeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -302,7 +311,7 @@ func (s *SyncServer) mfaTurnOff(w http.ResponseWriter, r *http.Request, isOn fun
 		return
 	}
 	turnOff(factor)
-	if err := s.accountSaveMFAFactor(factor); err != nil {
+	if err := s.accountSaveMFAFactor(factor, columns); err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "mfa_disable_failed", "Failed to turn off this second step")
 		return
 	}
@@ -368,7 +377,7 @@ func (s *SyncServer) handleMFATOTPSetup(w http.ResponseWriter, r *http.Request) 
 	factor.TOTPSecretEncrypted = encrypted
 	factor.TOTPSecretProven = on
 	factor.TOTPEnabled = false
-	if err := s.accountSaveMFAFactor(factor); err != nil {
+	if err := s.accountSaveMFAFactor(factor, mfaTOTPColumns); err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "totp_setup_failed", "Failed to save TOTP setup")
 		return
 	}
@@ -431,7 +440,7 @@ func (s *SyncServer) handleMFATOTPEnable(w http.ResponseWriter, r *http.Request)
 	}
 
 	factor.TOTPEnabled = true
-	if err := s.accountSaveMFAFactor(factor); err != nil {
+	if err := s.accountSaveMFAFactor(factor, mfaTOTPColumns); err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "totp_enable_failed", "Failed to enable TOTP")
 		return
 	}
@@ -443,7 +452,7 @@ func (s *SyncServer) handleMFATOTPEnable(w http.ResponseWriter, r *http.Request)
 func (s *SyncServer) handleMFATOTPDisable(w http.ResponseWriter, r *http.Request) {
 	s.mfaTurnOff(w, r,
 		func(f *MFAFactor) bool { return f.TOTPEnabled },
-		func(f *MFAFactor) { f.TOTPEnabled, f.TOTPSecretEncrypted = false, "" },
+		func(f *MFAFactor) { f.TOTPEnabled, f.TOTPSecretEncrypted = false, "" }, mfaTOTPColumns,
 		"totp_not_enabled", "TOTP is not enabled", "mfa_totp_disabled", "TOTP MFA disabled")
 }
 
@@ -545,7 +554,7 @@ func (s *SyncServer) handleMFAEmailEnable(w http.ResponseWriter, r *http.Request
 	}
 
 	factor.EmailEnabled = true
-	if err := s.accountSaveMFAFactor(factor); err != nil {
+	if err := s.accountSaveMFAFactor(factor, mfaEmailColumns); err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "mfa_enable_failed", "Failed to enable email MFA")
 		return
 	}
@@ -557,7 +566,7 @@ func (s *SyncServer) handleMFAEmailEnable(w http.ResponseWriter, r *http.Request
 func (s *SyncServer) handleMFAEmailDisable(w http.ResponseWriter, r *http.Request) {
 	s.mfaTurnOff(w, r,
 		func(f *MFAFactor) bool { return f.EmailEnabled },
-		func(f *MFAFactor) { f.EmailEnabled = false },
+		func(f *MFAFactor) { f.EmailEnabled = false }, mfaEmailColumns,
 		"email_not_enabled", "Email MFA is not enabled", "mfa_email_disabled", "Email OTP MFA disabled")
 }
 
@@ -784,7 +793,7 @@ func (s *SyncServer) handleMFADeviceEnable(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	factor.DeviceEnabled = true
-	if err := s.accountSaveMFAFactor(factor); err != nil {
+	if err := s.accountSaveMFAFactor(factor, mfaDeviceColumns); err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "mfa_enable_failed", "Failed to enable device approval")
 		return
 	}
@@ -797,6 +806,6 @@ func (s *SyncServer) handleMFADeviceEnable(w http.ResponseWriter, r *http.Reques
 func (s *SyncServer) handleMFADeviceDisable(w http.ResponseWriter, r *http.Request) {
 	s.mfaTurnOff(w, r,
 		func(f *MFAFactor) bool { return f.DeviceEnabled },
-		func(f *MFAFactor) { f.DeviceEnabled = false },
+		func(f *MFAFactor) { f.DeviceEnabled = false }, mfaDeviceColumns,
 		"device_not_enabled", "Tap on another device is not enabled", "mfa_device_disabled", "Tap on another device disabled")
 }

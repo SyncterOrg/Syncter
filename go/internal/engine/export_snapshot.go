@@ -19,15 +19,16 @@ import (
 
 func RcloneListSnapshots() string {
 	startedAt := time.Now()
-	debuglog.Printf("[DEBUG RcloneListSnapshots] has_backend=%v", currentRcloneBackend != nil)
-	if currentRcloneBackend == nil {
+	connected := connectedBackend()
+	debuglog.Printf("[DEBUG RcloneListSnapshots] has_backend=%v", connected != nil)
+	if connected == nil {
 		debuglog.Printf("[DEBUG RcloneListSnapshots] ERROR: no backend connected")
 		return encodeResponse(false, nil,
 			"no backend connected", "NOT_CONNECTED")
 	}
 
 	ctx := context.Background()
-	snapshots, err := currentRcloneBackend.ListSnapshots(ctx)
+	snapshots, err := connected.ListSnapshots(ctx)
 	if err != nil {
 		debuglog.Printf("[DEBUG RcloneListSnapshots] ListSnapshots ERROR: %v", err)
 		return encodeResticError(err,
@@ -58,8 +59,9 @@ func rclonePrepareRepository(ctx context.Context, password string) string {
 }
 
 func RcloneGetSnapshot(snapshotID string, password string) string {
-	debuglog.Printf("[DEBUG RcloneGetSnapshot] id=%q has_backend=%v", snapshotID, currentRcloneBackend != nil)
-	if currentRcloneBackend == nil {
+	connected := connectedBackend() != nil
+	debuglog.Printf("[DEBUG RcloneGetSnapshot] id=%q has_backend=%v", snapshotID, connected)
+	if !connected {
 		debuglog.Printf("[DEBUG RcloneGetSnapshot] ERROR: no backend connected")
 		return encodeResponse(false, nil,
 			"no backend connected", "NOT_CONNECTED")

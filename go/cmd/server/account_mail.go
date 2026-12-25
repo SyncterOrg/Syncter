@@ -161,7 +161,7 @@ func accountMailSubject(subject string) string {
 
 func accountOTPSubject(purpose string) string {
 	switch purpose {
-	case accountOTPPurposeEmailVerify, accountOTPPurposeSignupVerify:
+	case accountOTPPurposeSignupVerify:
 		return "Verify your Syncter email"
 	case accountOTPPurposePasswordReset:
 		return "Reset your Syncter sign-in password"
@@ -184,9 +184,6 @@ func accountInviteLink(token string) (string, error) {
 	}
 	return base + "/invite/" + token, nil
 }
-
-// accountInviteExpiryDays is how long an invite email's link works.
-const accountInviteExpiryDays = 7
 
 // accountInviteSubject names the inviter and the workspace.
 func accountInviteSubject(inviter, workspace string) string {
@@ -226,7 +223,7 @@ func accountSendSMTPInvite(to, inviter, workspace, token string) error {
 
 func accountOTPIntro(purpose string) string {
 	switch purpose {
-	case accountOTPPurposeEmailVerify, accountOTPPurposeSignupVerify:
+	case accountOTPPurposeSignupVerify:
 		return "Use this code to verify your Syncter email address:"
 	case accountOTPPurposePasswordReset:
 		return "Use this code to reset your Syncter sign-in password:"
@@ -244,7 +241,7 @@ func accountBuildOTPEmail(from, to, purpose, code string) []byte {
 	subject := accountOTPSubject(purpose)
 	body := accountOTPIntro(purpose) + "\r\n\r\n" +
 		code + "\r\n\r\n" +
-		accountOTPExpiryNote(purpose) +
+		"This code expires in 10 minutes and can be used once.\r\n" +
 		"If you did not request this, you can ignore this email.\r\n"
 	return []byte(
 		"From: " + from + "\r\n" +
@@ -256,9 +253,4 @@ func accountBuildOTPEmail(from, to, purpose, code string) []byte {
 			"\r\n" +
 			body,
 	)
-}
-
-// accountOTPExpiryNote says how long the code in an email works.
-func accountOTPExpiryNote(purpose string) string {
-	return "This code expires in 10 minutes and can be used once.\r\n"
 }

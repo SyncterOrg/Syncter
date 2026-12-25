@@ -97,6 +97,9 @@ type Runner struct {
 	OnStart func(repo store.Repository, cancel context.CancelCauseFunc)
 	OnStep  func(repo store.Repository, step string)
 	OnEnd   func(repo store.Repository)
+	// Failed counts the runs that failed or found damage, for a caller that runs one
+	// round and exits.
+	Failed int
 
 	// scanMu serialises scan, SkipCleanup and noteBlocked. A scan reads due
 	// times under it, so a Cancel cannot be undone by a read that came before
@@ -243,7 +246,7 @@ func (r *Runner) scan(now time.Time, slotBusy bool) ([]candidate, error) {
 		if err := json.Unmarshal(policies[id], &p); err != nil {
 			continue // an unreadable policy is skipped, as in the app
 		}
-		if normaliseTrigger(p.Trigger) == "manual" {
+		if NormaliseTrigger(p.Trigger) == "manual" {
 			continue
 		}
 		repo, ok := byID[id]
@@ -252,10 +255,6 @@ func (r *Runner) scan(now time.Time, slotBusy bool) ([]candidate, error) {
 		}
 		ret := ParseRetention(p.Retention)
 		if !ret.AutoCheck && !ret.AutoCleanup {
-			continue
-		}
-		// Allowed reads the scheduler state: it must not run under waitMu.
-		if r.Allowed != nil && !r.Allowed(policies[id]) {
 			continue
 		}
 		// Each step has its own last run: a cancelled cleanup leaves the
@@ -269,6 +268,11 @@ func (r *Runner) scan(now time.Time, slotBusy bool) ([]candidate, error) {
 			return nil, err
 		}
 		if !checkDue && !cleanupDue {
+			continue
+		}
+		// Allowed reads the scheduler state: it must not run under waitMu. On macOS it
+		// also starts a process, so it is asked only when a step is due.
+		if r.Allowed != nil && !r.Allowed(policies[id]) {
 			continue
 		}
 		// A running backup holds the repository lock: the cleanup waits and runs
@@ -520,6 +524,9 @@ func (r *Runner) run(ctx context.Context, repo store.Repository, ret Retention, 
 	case checkRan && !healthy:
 		status, title, detail = "error", "Health check found problems", problems
 	}
+	if status == "error" {
+		r.Failed++
+	}
 	if err := r.Store.RecordActivity(store.ActivityEntry{
 		RepositoryID: repo.ID,
 		Kind:         "maintenance",
@@ -610,10 +617,10 @@ func successDetail(checkRan, cleanupRan bool, removed int) string {
 	return strings.Join(parts, " ")
 }
 
-// normaliseTrigger mirrors SyncPolicy.fromJson: "scheduled", "onFileChange"
+// NormaliseTrigger mirrors SyncPolicy.fromJson: "scheduled", "onFileChange"
 // and "onAppOpen" survive; anything else — a blank trigger included — is
-// "manual" (scheduler.normaliseTrigger is unexported there).
-func normaliseTrigger(v string) string {
+// "manual".
+func NormaliseTrigger(v string) string {
 	switch v {
 	case "scheduled", "onFileChange", "onAppOpen":
 		return v

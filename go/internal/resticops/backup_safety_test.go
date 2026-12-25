@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 
@@ -173,5 +174,34 @@ func TestInspectBackupSourcesCountsSymlinkAsFile(t *testing.T) {
 	}
 	if len(pre.EmptySources) != 0 || pre.AllExcluded {
 		t.Fatalf("preflight = %+v, want a folder with a symlink treated as non-empty", pre)
+	}
+}
+
+// A chosen link says so, with the folder to choose instead.
+func TestCheckSourceReadableNamesTheTargetOfALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs extra privileges on Windows")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, link, broken := filepath.Join(dir, "photos"), filepath.Join(dir, "link"), filepath.Join(dir, "broken")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{link: "photos", broken: "gone"} {
+		if err := os.Symlink(target, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issues := CheckSourcesReadable(context.Background(), nil, []string{real, link, broken})
+	want := []SourceIssue{{Path: link, Reason: SourceReasonLink, Target: real}, {Path: broken, Reason: SourceReasonLink}}
+	if !slices.Equal(issues, want) {
+		t.Fatalf("issues = %+v, want %+v", issues, want)
+	}
+	text := link + " (a link; choose " + real + " instead), " + broken + " (a link to something that does not exist)"
+	if got := DescribeUnreadable(issues); got != text {
+		t.Fatalf("text = %q, want %q", got, text)
 	}
 }

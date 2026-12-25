@@ -176,7 +176,7 @@ func TestWasntMeSignsTheReceivingDeviceOut(t *testing.T) {
 	if copies != 0 {
 		t.Fatalf("tablet device copies after sign-out = %d, want 0", copies)
 	}
-	accountTestExpectStatus(t, h.notMe(t, h.phoneToken, handoverID), http.StatusConflict)
+	accountTestExpectStatus(t, h.notMe(t, h.laptopToken, handoverID), http.StatusConflict)
 
 	if h.s.mailer.LastAlert(alertRecoveryCancelled) == nil {
 		t.Fatal("no recovery cancelled mail was sent")

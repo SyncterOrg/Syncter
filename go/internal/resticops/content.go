@@ -100,6 +100,15 @@ func reloadIndex(ctx context.Context, repo *client_adapter.Repository) error {
 	return repo.LoadIndex(ctx, nil)
 }
 
+// Diff compares two versions, also when one was made after repo was opened.
+func Diff(ctx context.Context, repo *client_adapter.Repository, from, to *client_adapter.Snapshot) (changes []client_adapter.DiffChange, stats client_adapter.DiffStats, err error) {
+	err = WithIndexReload(ctx, repo, func() (err error) {
+		changes, stats, err = client_adapter.ComputeDiff(ctx, repo, from, to)
+		return err
+	})
+	return changes, stats, err
+}
+
 // IndexOutdated reports whether err can come from an index that is older than
 // the version being read: another device or connection added the version, or
 // cleaned up, since the index was loaded. Reading the index again then helps.

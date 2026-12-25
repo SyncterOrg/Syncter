@@ -16,6 +16,7 @@ import (
 	"github.com/SyncterOrg/Syncter/go/internal/constraints"
 	"github.com/SyncterOrg/Syncter/go/internal/crash"
 	"github.com/SyncterOrg/Syncter/go/internal/ignore"
+	"github.com/SyncterOrg/Syncter/go/internal/maintenance"
 	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/SyncterOrg/Syncter/go/internal/session"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
@@ -89,6 +90,9 @@ type Queue struct {
 	// a ctx error is returned; other failures are the hook's to log.
 	BeforeNext func(ctx context.Context) error
 
+	// Failed counts the jobs that failed, for a caller that runs one round and exits.
+	Failed int
+
 	// blockedLog is the last blocked reason logged per repository, so a
 	// persistent block is not repeated on every evaluation.
 	blockedLog  map[string]string
@@ -160,7 +164,7 @@ func (q *Queue) EvaluateTriggers(ctx context.Context, triggers ...string) error 
 		if err := json.Unmarshal(policies[id], &p); err != nil {
 			continue // an unreadable policy is skipped, as in the app
 		}
-		trigger := normaliseTrigger(p.Trigger)
+		trigger := maintenance.NormaliseTrigger(p.Trigger)
 		if !allowed[trigger] {
 			continue
 		}
@@ -297,12 +301,14 @@ func (q *Queue) backUp(ctx context.Context, job store.SyncJob, repo store.Reposi
 
 func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 	if job.SyncMode != "backup" {
+		q.Failed++
 		return q.Store.MarkSyncJobFailed(job.ID,
 			"Only scheduled backups run outside the Syncter app.", false)
 	}
 	repo, err := q.Store.Repository(job.RepositoryID)
 	if errors.Is(err, store.ErrNotFound) {
 		// Retrying cannot bring a removed location back.
+		q.Failed++
 		return q.Store.MarkSyncJobFailed(job.ID,
 			"This backup location is no longer available.", false)
 	}
@@ -311,6 +317,7 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 	}
 	sources := scheduledSources(q.policy(repo.ID))
 	if len(sources) == 0 {
+		q.Failed++
 		return q.Store.MarkSyncJobFailed(job.ID,
 			"Choose folders to back up first.", true)
 	}
@@ -371,6 +378,7 @@ func (q *Queue) execute(ctx context.Context, job store.SyncJob) error {
 			}
 			return ErrDeferred
 		}
+		q.Failed++
 		var markErr error
 		if permanentSourceFailure(err) {
 			markErr = q.Store.MarkSyncJobFailed(job.ID, err.Error(), false)
@@ -548,17 +556,6 @@ func (q *Queue) policy(repositoryID string) Policy {
 		q.logf("decode sync policy for %s: %v", repositoryID, err)
 	}
 	return p
-}
-
-// normaliseTrigger mirrors SyncPolicy.fromJson: "scheduled", "onFileChange"
-// and "onAppOpen" survive; anything else is "manual".
-func normaliseTrigger(v string) string {
-	switch v {
-	case "scheduled", "onFileChange", "onAppOpen":
-		return v
-	default:
-		return "manual"
-	}
 }
 
 // scheduledSources returns the policy's folders with blank entries dropped. The

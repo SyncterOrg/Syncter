@@ -221,8 +221,11 @@ func (fs *fileSystem) readDir(name string) ([]os.FileInfo, error) {
 	if len(parts) == 1 {
 		var infos []os.FileInfo
 		err := client_adapter.ForAllSnapshots(fs.ctx, fs.repo, nil, func(id client_adapter.ID, sn *client_adapter.Snapshot, err error) error {
-			if err != nil || sn == nil {
+			if client_adapter.IsInvalidData(err) {
 				return nil
+			}
+			if err != nil {
+				return err
 			}
 			infos = append(infos, &fileInfo{name: id.String(), dir: true, mode: 0o555, modTime: sn.Time})
 			return nil

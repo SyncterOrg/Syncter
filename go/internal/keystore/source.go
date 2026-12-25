@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"sort"
-	"time"
 )
 
 // ErrOffline means the account server is not reachable and this device has no
@@ -182,6 +181,3 @@ func liveJSON(e Entries, id string) (json.RawMessage, bool) {
 	}
 	return entry.Value, true
 }
-
-// nowMillis is the change time written with every bundle entry.
-func nowMillis() int64 { return time.Now().UnixMilli() }

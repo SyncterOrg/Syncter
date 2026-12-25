@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	pathpkg "path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -82,8 +83,10 @@ type stageBrowserBackupUploadInput struct {
 }
 
 type browserUploadSession struct {
-	ID         string
-	CreatedAt  time.Time
+	ID        string
+	CreatedAt time.Time
+	// Sources are the picked folders and single files. The files of a picked folder
+	// are not listed: the archiver applies no exclude rule to a source itself.
 	Sources    []string
 	Nodes      map[string]*browserUploadNode
 	TotalFiles uint64
@@ -594,10 +597,16 @@ func trimUniqueStrings(values []string) []string {
 }
 
 func normalizeBrowserPaths(values []string, fileSystem *browserUploadFileSystem) ([]string, error) {
-	paths := trimUniqueStrings(values)
-	out := make([]string, 0, len(paths))
-	for _, value := range paths {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
 		cleaned := fileSystem.Clean(value)
+		if _, staged := fileSystem.session.Nodes[cleaned]; !staged {
+			// Not a picked name as it is, so it was typed.
+			cleaned = fileSystem.Clean(strings.ReplaceAll(strings.TrimSpace(value), "\\", "/"))
+		}
 		if cleaned == "." || cleaned == "" {
 			return nil, fmt.Errorf("invalid path %q", value)
 		}
@@ -690,11 +699,13 @@ func (session *browserUploadSession) addFile(relPath string, content []byte, mod
 			session.Nodes[nextPath] = node
 			// A new path is a new child; storing the session sorts them.
 			currentNode.Children = append(currentNode.Children, part)
+			if index == 0 {
+				session.Sources = append(session.Sources, nextPath)
+			}
 		}
 		currentPath = nextPath
 		currentNode = node
 	}
-	session.Sources = append(session.Sources, relPath)
 	session.TotalFiles++
 }
 
@@ -735,11 +746,13 @@ func (session *browserUploadSession) addBrowserFile(relPath string, browserFileT
 			session.Nodes[nextPath] = node
 			// A new path is a new child; storing the session sorts them.
 			currentNode.Children = append(currentNode.Children, part)
+			if index == 0 {
+				session.Sources = append(session.Sources, nextPath)
+			}
 		}
 		currentPath = nextPath
 		currentNode = node
 	}
-	session.Sources = append(session.Sources, relPath)
 	session.TotalFiles++
 }
 
@@ -910,11 +923,8 @@ func (fs *browserUploadFileSystem) Abs(path string) (string, error) {
 }
 
 func (fs *browserUploadFileSystem) Clean(path string) string {
-	value := strings.ReplaceAll(strings.TrimSpace(path), "\\", "/")
-	if value == "" || value == "/" {
-		return "."
-	}
-	cleaned := pathpkg.Clean(value)
+	// Spaces and backslashes belong to the names, see normalizeBrowserUploadPath.
+	cleaned := pathpkg.Clean(path)
 	cleaned = strings.TrimPrefix(cleaned, "/")
 	if cleaned == "" || cleaned == "." {
 		return "."
@@ -927,7 +937,7 @@ func (fs *browserUploadFileSystem) VolumeName(path string) string {
 }
 
 func (fs *browserUploadFileSystem) IsAbs(path string) bool {
-	return strings.HasPrefix(strings.TrimSpace(path), "/")
+	return strings.HasPrefix(path, "/")
 }
 
 func (fs *browserUploadFileSystem) Dir(path string) string {
@@ -1039,19 +1049,16 @@ func (file *browserUploadOpenFile) Readdirnames(n int) ([]string, error) {
 	if !file.node.IsDir {
 		return nil, fmt.Errorf("not a directory: %s", file.node.Path)
 	}
-	if file.dirOffset >= len(file.node.Children) {
+	// As os.File: a call for all names has no io.EOF at the end.
+	rest := file.node.Children[file.dirOffset:]
+	if n <= 0 {
+		n = len(rest)
+	} else if len(rest) == 0 {
 		return nil, io.EOF
 	}
-	if n <= 0 || file.dirOffset+n > len(file.node.Children) {
-		n = len(file.node.Children) - file.dirOffset
-	}
-	start := file.dirOffset
+	n = min(n, len(rest))
 	file.dirOffset += n
-	entries := append([]string(nil), file.node.Children[start:file.dirOffset]...)
-	if file.dirOffset >= len(file.node.Children) {
-		return entries, io.EOF
-	}
-	return entries, nil
+	return slices.Clone(rest[:n]), nil
 }
 
 func (file *browserUploadOpenFile) Stat() (*client_adapter.ExtendedFileInfo, error) {
