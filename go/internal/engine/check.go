@@ -57,10 +57,7 @@ func ResticCheckAdvanced(inputJSON string) string {
 }
 
 func runCheck(req resticCheckRequest) (out string) {
-	repoStateMu.RLock()
-	connected := currentRcloneBackend != nil
-	repoStateMu.RUnlock()
-	if !connected && req.Path == "" {
+	if connectedBackend() == nil && req.Path == "" {
 		return encodeResponse(false, nil, "no backend connected", "NOT_CONNECTED")
 	}
 	ctx, done := operationOwned(opcancel.Check, req.JobID)

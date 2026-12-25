@@ -368,6 +368,8 @@ class FolderSyncRunner {
       'index': index,
       'remote': baseRemote,
       'path': basePath,
+      // Only the first run makes the key of a pair.
+      'firstRun': pair.lastRunId == null,
     });
     final data = answer['data'];
     final remote = data is Map ? data['remote'] : null;

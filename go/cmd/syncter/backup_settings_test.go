@@ -214,3 +214,16 @@ func TestASavedSnapshotIsASuccessWhateverItsWarnings(t *testing.T) {
 		t.Errorf("stderr = %q, want the pattern named", stderr)
 	}
 }
+
+func TestALinkIsNoBackupSource(t *testing.T) {
+	_, src := newLocalRepo(t, 0)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(src, link); err != nil {
+		t.Skip("no links here:", err)
+	}
+	for _, args := range [][]string{{"policy", "set", "--source", link}, {"backup", link}} {
+		if _, _, err := runCLICapture(t, args...); err == nil || !strings.Contains(err.Error(), "a link; choose ") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}

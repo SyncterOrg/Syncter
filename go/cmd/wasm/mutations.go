@@ -54,7 +54,7 @@ func diffSnapshotsFromJSON(payload string) (out string) {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("load snapshot 2: %v", err), "LOAD_ERROR")
 	}
 
-	changes, stats, err := client_adapter.ComputeDiff(ctx, repo, snapshot1, snapshot2)
+	changes, stats, err := resticops.Diff(ctx, repo, snapshot1, snapshot2)
 	if err != nil {
 		return encodeResponseJSON(false, nil, fmt.Sprintf("diff failed: %v", err), "DIFF_ERROR")
 	}

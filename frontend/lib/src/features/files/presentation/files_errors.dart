@@ -46,6 +46,9 @@ String filesErrorMessage(Object error) {
       "Couldn't read or write that item. Check the disk and the connection.",
     'STORE_ERROR' => "Couldn't save this on your device. Try again.",
     'VAULT_LOCKED' => 'Unlock Syncter, then try again.',
+    'PAIR_KEY_MISSING' =>
+      "This device doesn't have the key of this folder pair. "
+          'Run the pair once, or sign in to your account.',
     'KEPT_WITH_FOLDER' =>
       'This item is kept with its folder. Stop keeping the folder instead.',
     'NOT_ENOUGH_SPACE' => "This device has no room for the copy that a restore to this place needs. Free up some space, then try again.",

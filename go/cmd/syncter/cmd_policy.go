@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/SyncterOrg/Syncter/go/internal/scheduler"
 	"github.com/SyncterOrg/Syncter/go/internal/store"
 	"github.com/spf13/cobra"
@@ -141,6 +142,9 @@ var policySetCmd = &cobra.Command{
 				}
 				if _, err := os.Stat(abs); err != nil {
 					return fmt.Errorf("source %s: %w", src, err)
+				}
+				if issue, _ := resticops.CheckSourceReadable(nil, abs); issue != nil && issue.Reason == resticops.SourceReasonLink {
+					return fmt.Errorf("cannot back up %s", resticops.DescribeUnreadable([]resticops.SourceIssue{*issue}))
 				}
 				sources = append(sources, abs)
 			}

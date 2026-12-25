@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	stdsync "sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/appdirs"
@@ -75,7 +76,8 @@ type Runner struct {
 
 	// bg counts the runs that stepped aside into the empty-side wait and
 	// keep polling in the background.
-	bg stdsync.WaitGroup
+	bg       stdsync.WaitGroup
+	bgFailed atomic.Int32
 
 	// notStarted holds when a due pair last failed before its run was stored.
 	// Nothing in the database says so, and rounds come every minute.
@@ -152,15 +154,18 @@ func (r *Runner) startBackground(ctx context.Context, pair store.SyncPair, run s
 			defer done()
 		}
 		if _, _, err := r.poll(ctx, pair, run, nil); err != nil {
+			r.bgFailed.Add(1)
 			session.Warnf("folder sync %s: %v", pair.Name, err)
 		}
 	}()
 }
 
 // WaitBackground waits for the runs that stepped aside into the empty-side
-// wait to finish, so a caller that owns the store can close it after them.
-func (r *Runner) WaitBackground() {
+// wait to finish, so a caller that owns the store can close it after them. It answers
+// how many of them failed.
+func (r *Runner) WaitBackground() int {
 	r.bg.Wait()
+	return int(r.bgFailed.Load())
 }
 
 // run is Run with a step-aside hook: stepAside, when set, is called once with

@@ -15,9 +15,11 @@ void main() {
   AppDatabase open() => AppDatabase.test(
     NativeDatabase.createInBackground(
       File('${folder.path}/syncter.sqlite'),
-      // Longer than in the app: these tests write without a pause, so on a slow
-      // disk one side can wait for all writes of the other.
-      setup: (db) => db.execute('PRAGMA busy_timeout = 25000;'),
+      // On Linux the profiler of a test run sends a signal about every
+      // millisecond. Each one ends a sleep of SQLite, which still counts the
+      // whole sleep: 25 seconds are over after a quarter of a second. This
+      // value waits at least ten. A release build has no profiler.
+      setup: (db) => db.execute('PRAGMA busy_timeout = 1000000;'),
     ),
   );
 

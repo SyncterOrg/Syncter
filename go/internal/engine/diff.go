@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/opcancel"
+	"github.com/SyncterOrg/Syncter/go/internal/resticops"
 	"github.com/restic/restic/pkg/client_adapter"
 )
 
@@ -55,7 +56,7 @@ func RcloneDiffSnapshots(inputJSON string) (out string) {
 		return encodeResponse(false, nil, fmt.Sprintf("load snapshot 2: %v", err), "LOAD_ERROR")
 	}
 
-	changes, stats, err := client_adapter.ComputeDiff(ctx, repo, sn1, sn2)
+	changes, stats, err := resticops.Diff(ctx, repo, sn1, sn2)
 	if err != nil {
 		return encodeResponse(false, nil, fmt.Sprintf("diff failed: %v", err), "DIFF_ERROR")
 	}

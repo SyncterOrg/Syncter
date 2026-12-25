@@ -247,7 +247,7 @@ func (r *Runner) encodeDestination(
 			Message: "Encrypted sync requires a remote backend connection.",
 		}
 	}
-	cryptRemote, err := engine.PairCryptRemote(r.Vault, pair.ID, index, baseRemote, basePath)
+	cryptRemote, err := engine.PairCryptRemote(r.Vault, pair.ID, index, baseRemote, basePath, pair.LastRunID == "")
 	if err != nil {
 		return nil, engineError("ENCRYPTION_SETUP_FAILED", err)
 	}

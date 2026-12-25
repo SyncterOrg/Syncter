@@ -42,9 +42,8 @@ func (s *Service) DocumentSet(kind string, value json.RawMessage, now time.Time)
 	if !isJSONObject(value) {
 		return fail("document_invalid")
 	}
-	at := now.UnixMilli()
 	return s.changeKeys("", func(b *Bundle) error {
-		b.Documents.Put(kind, append(json.RawMessage(nil), value...), at)
+		b.Documents.Put(kind, append(json.RawMessage(nil), value...), b.Documents.Next(kind, now))
 		return nil
 	})
 }

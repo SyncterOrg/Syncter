@@ -69,22 +69,7 @@ func TestVersionCarriesTheUploadHostname(t *testing.T) {
 	})
 	ctx := context.Background()
 	const password = "test-password"
-	be, err := backend.NewRcloneBackend(ctx, "", t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := resticops.InitRepository(ctx, be, password); err != nil {
-		t.Fatal(err)
-	}
-	repoStateMu.Lock()
-	currentRcloneBackend = be
-	repoStateMu.Unlock()
-	t.Cleanup(func() {
-		invalidateConnectedRepositoryState()
-		repoStateMu.Lock()
-		currentRcloneBackend = nil
-		repoStateMu.Unlock()
-	})
+	connectTestRepository(t, password)
 
 	payload, _ := json.Marshal(map[string]any{"files": []map[string]any{{
 		"name": "a.txt", "relativePath": "docs/a.txt", "size": 1,
@@ -125,4 +110,26 @@ func TestVersionCarriesTheUploadHostname(t *testing.T) {
 	if got := fmt.Sprint(list[0]["hostname"]); got != uploadHostname() || !strings.HasPrefix(got, "Kim's laptop-") {
 		t.Fatalf("host name of the version = %q, want the browser's name", got)
 	}
+}
+
+// connectTestRepository connects the module to a new backup.
+func connectTestRepository(t *testing.T, password string) {
+	t.Helper()
+	ctx := context.Background()
+	be, err := backend.NewRcloneBackend(ctx, "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resticops.InitRepository(ctx, be, password); err != nil {
+		t.Fatal(err)
+	}
+	repoStateMu.Lock()
+	currentRcloneBackend = be
+	repoStateMu.Unlock()
+	t.Cleanup(func() {
+		invalidateConnectedRepositoryState()
+		repoStateMu.Lock()
+		currentRcloneBackend = nil
+		repoStateMu.Unlock()
+	})
 }

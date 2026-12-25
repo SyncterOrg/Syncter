@@ -48,7 +48,11 @@ var repairSnapshotsCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		defer cancelOnInterrupt()()
 		if !repairDryRun {
-			if err := confirmFlag(repairYes, "repair snapshots rewrites snapshot data"); err != nil {
+			what := "repair snapshots rewrites snapshot data"
+			if repairForget {
+				what += " and removes the damaged originals"
+			}
+			if err := confirmFlag(repairYes, what); err != nil {
 				return err
 			}
 		}
@@ -81,7 +85,7 @@ func init() {
 	repairCmd.AddCommand(repairIndexCmd, repairSnapshotsCmd)
 	repairIndexCmd.Flags().BoolVar(&repairReadAllPacks, "read-all-packs", false, "read all packs instead of trusting the index")
 	repairIndexCmd.Flags().BoolVar(&repairYes, "yes", false, "confirm rewriting the index")
-	repairSnapshotsCmd.Flags().BoolVar(&repairForget, "forget", false, "forget snapshots that cannot be repaired")
+	repairSnapshotsCmd.Flags().BoolVar(&repairForget, "forget", false, "remove the damaged originals too: repaired ones after their new copy is saved, and those that cannot be repaired")
 	repairSnapshotsCmd.Flags().BoolVar(&repairDryRun, "dry-run", false, "show what repairing would change")
 	repairSnapshotsCmd.Flags().BoolVar(&repairYes, "yes", false, "confirm rewriting snapshot data")
 }

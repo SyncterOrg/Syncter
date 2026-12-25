@@ -256,6 +256,11 @@ jobs:
           SYNCTER_TRASH_TEST: 1
         run: go test -timeout 20m ./cmd/syncter ./internal/...
 
+      # The part of the restic fork that writes files.
+      - name: Test the restorer
+        working-directory: restic-fork
+        run: go test -timeout 10m ./internal/restorer
+
   # The one check that main asks for. A job that the change did not need is
   # skipped, and that counts as passed.
   result:
