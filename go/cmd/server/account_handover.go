@@ -273,6 +273,7 @@ func (s *SyncServer) handleKeyHandoverNotMe(w http.ResponseWriter, r *http.Reque
 	id := r.PathValue("id")
 
 	var receiver string
+	var again bool
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var row KeyHandover
 		if err := tx.First(&row, "id = ? AND user_id = ?", id, user.ID).Error; err != nil {
@@ -286,6 +287,15 @@ func (s *SyncServer) handleKeyHandoverNotMe(w http.ResponseWriter, r *http.Reque
 		}
 		if row.DeviceID == deviceID {
 			return errHandoverOwnDevice
+		}
+		if row.Status == keyHandoverCancel {
+			// Asked again, by somebody who left the page for the new password.
+			open, err := hasPasswordChangeGrant(tx, deviceID, time.Now())
+			if err == nil && !open {
+				err = errHandoverResolved
+			}
+			receiver, again = row.DeviceID, true
+			return err
 		}
 		if row.Status != keyHandoverPending && row.Status != keyHandoverDone {
 			return errHandoverResolved
@@ -329,7 +339,9 @@ func (s *SyncServer) handleKeyHandoverNotMe(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	s.accountRecordAlert(user.ID, alertRecoveryCancelled, s.accountSourceForDevice(deviceID))
-	s.logAction(user.ID, "key_handover_cancelled", "Cancelled a key handover")
+	if !again {
+		s.accountRecordAlert(user.ID, alertRecoveryCancelled, s.accountSourceForDevice(deviceID))
+		s.logAction(user.ID, "key_handover_cancelled", "Cancelled a key handover")
+	}
 	accountWriteJSON(w, http.StatusOK, map[string]any{"success": true, "deviceId": receiver})
 }

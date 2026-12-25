@@ -235,8 +235,12 @@ func (s *SyncServer) accountNoteFailedSignIn(userID, city string) {
 	s.db.Where("user_id = ? AND created_at <= ?", userID, now.Add(-accountFailedSignInWindow)).
 		Delete(&AccountSignInFailure{})
 	var count int64
-	// One transaction, so failures at the same moment do not both count past the fifth.
+	// One after the other for each account, so failures at the same moment do not both
+	// count past the fifth.
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&User{}, "id = ?", userID).Error; err != nil {
+			return err
+		}
 		if err := tx.Create(&AccountSignInFailure{ID: uuid.NewString(), UserID: userID, CreatedAt: now}).Error; err != nil {
 			return err
 		}

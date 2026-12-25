@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -341,41 +343,77 @@ func (s *SyncServer) handleListPreviousKeys(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	var rows []KeyBundleArchive
-	if err := s.db.Where("user_id = ?", user.ID).Order("archived_at DESC").Find(&rows).Error; err != nil {
+	var ids []string
+	if err := s.db.Model(&KeyBundleArchive{}).Where("user_id = ?", user.ID).Order("archived_at DESC").Pluck("id", &ids).Error; err != nil {
 		accountWriteError(w, http.StatusInternalServerError, "bundle_read_failed", "Failed to read previous keys")
 		return
 	}
-	type previousView struct {
-		ID               string        `json:"id"`
-		ArchivedAt       string        `json:"archivedAt"`
-		Generation       int64         `json:"generation"`
-		AccountPublicKey string        `json:"accountPublicKey"`
-		Ciphertext       []byte        `json:"ciphertext"`
-		Copies           []keyCopyView `json:"copies"`
+	if len(ids) == 0 {
+		accountWriteJSON(w, http.StatusOK, map[string]any{"previous": []any{}})
+		return
 	}
-	views := make([]previousView, 0, len(rows))
-	for _, row := range rows {
-		var archived []archivedKeyCopy
-		if err := json.Unmarshal([]byte(row.Copies), &archived); err != nil {
+	// One bundle at a time: each can be several MiB, and all of them are kept.
+	encoder := json.NewEncoder(w)
+	for i, id := range ids {
+		view, err := s.previousKeysView(id)
+		if err != nil && i == 0 {
 			accountWriteError(w, http.StatusInternalServerError, "bundle_read_failed", "Failed to read previous keys")
 			return
 		}
-		copies := make([]keyCopyView, 0, len(archived))
-		for _, copyRow := range archived {
-			copies = append(copies, keyCopyViewOf(KeyCopy{
-				Kind: copyRow.Kind, Subject: copyRow.Subject, WrappedKey: copyRow.WrappedKey,
-				Salt: copyRow.Salt, KDFParams: copyRow.KDFParams,
-			}))
+		if err != nil {
+			// The answer has begun. Cut it off, so that nobody takes it for the whole list.
+			log.Printf("[keys] read previous keys failed: %v", err)
+			panic(http.ErrAbortHandler)
 		}
-		views = append(views, previousView{
-			ID:               row.ID,
-			ArchivedAt:       row.ArchivedAt.UTC().Format(time.RFC3339),
-			Generation:       row.Generation,
-			AccountPublicKey: row.AccountPublicKey,
-			Ciphertext:       row.Ciphertext,
-			Copies:           copies,
-		})
+		separator := ","
+		if i == 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			separator = `{"previous":[`
+		}
+		if _, err := io.WriteString(w, separator); err != nil {
+			return
+		}
+		if err := encoder.Encode(view); err != nil {
+			return
+		}
 	}
-	accountWriteJSON(w, http.StatusOK, map[string]any{"previous": views})
+	if _, err := io.WriteString(w, "]}\n"); err != nil {
+		log.Printf("[keys] write previous keys failed: %v", err)
+	}
+}
+
+type previousKeysView struct {
+	ID               string        `json:"id"`
+	ArchivedAt       string        `json:"archivedAt"`
+	Generation       int64         `json:"generation"`
+	AccountPublicKey string        `json:"accountPublicKey"`
+	Ciphertext       []byte        `json:"ciphertext"`
+	Copies           []keyCopyView `json:"copies"`
+}
+
+func (s *SyncServer) previousKeysView(id string) (previousKeysView, error) {
+	var row KeyBundleArchive
+	if err := s.db.First(&row, "id = ?", id).Error; err != nil {
+		return previousKeysView{}, err
+	}
+	var archived []archivedKeyCopy
+	if err := json.Unmarshal([]byte(row.Copies), &archived); err != nil {
+		return previousKeysView{}, err
+	}
+	copies := make([]keyCopyView, 0, len(archived))
+	for _, copyRow := range archived {
+		copies = append(copies, keyCopyViewOf(KeyCopy{
+			Kind: copyRow.Kind, Subject: copyRow.Subject, WrappedKey: copyRow.WrappedKey,
+			Salt: copyRow.Salt, KDFParams: copyRow.KDFParams,
+		}))
+	}
+	return previousKeysView{
+		ID:               row.ID,
+		ArchivedAt:       row.ArchivedAt.UTC().Format(time.RFC3339),
+		Generation:       row.Generation,
+		AccountPublicKey: row.AccountPublicKey,
+		Ciphertext:       row.Ciphertext,
+		Copies:           copies,
+	}, nil
 }

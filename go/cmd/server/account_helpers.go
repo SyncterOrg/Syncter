@@ -30,7 +30,6 @@ const (
 	accountOTPMaxAttempts  = 5
 	accountOTPSendCooldown = 60 * time.Second
 
-	accountOTPPurposeEmailVerify   = "email_verify"
 	accountOTPPurposePasswordReset = "password_reset"
 	accountOTPPurposeMFAEmail      = "mfa_email"
 	accountOTPPurposeMFARecovery   = "mfa_recovery"

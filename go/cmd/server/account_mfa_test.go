@@ -295,7 +295,7 @@ func TestEmailMFALifecycleAndPurposeBinding(t *testing.T) {
 	// An email-verification code must not satisfy the mfa_email purpose.
 	ts.clearCooldowns()
 	// A code of another purpose must not pass the MFA step.
-	verifyCode, err := ts.accountCreateOTP(user.ID, accountOTPPurposeEmailVerify)
+	verifyCode, err := ts.accountCreateOTP(user.ID, accountOTPPurposeSignupVerify)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -714,4 +714,42 @@ func TestSecondStepAtSignInIsLimitedPerAccount(t *testing.T) {
 		t.Fatalf("code = %v, want too_many_attempts", got)
 	}
 	accountTestExpectStatus(t, answer(101, "email", ""), http.StatusOK)
+}
+
+// Two devices can change two second steps at the same moment.
+func TestSavingOneSecondStepLeavesTheOthers(t *testing.T) {
+	s := newAccountTestServer(t)
+	user := s.workspaceTestUser(t, "two-steps-at-once@example.com")
+	if err := s.accountSaveMFAFactor(&MFAFactor{UserID: user.userID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	load := func() *MFAFactor {
+		t.Helper()
+		factor, err := s.accountLoadMFAFactor(user.userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return factor
+	}
+	first, second := load(), load()
+	first.TOTPSecretEncrypted, first.TOTPEnabled = "sealed", true
+	if err := s.accountSaveMFAFactor(first, mfaTOTPColumns); err != nil {
+		t.Fatal(err)
+	}
+	second.EmailEnabled = true
+	if err := s.accountSaveMFAFactor(second, mfaEmailColumns); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(); !got.TOTPEnabled || got.TOTPSecretEncrypted != "sealed" || !got.EmailEnabled {
+		t.Fatalf("second steps = %+v, want both on", got)
+	}
+	// Turning a step off is saved too.
+	third := load()
+	third.EmailEnabled = false
+	if err := s.accountSaveMFAFactor(third, mfaEmailColumns); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(); got.EmailEnabled || !got.TOTPEnabled {
+		t.Fatalf("second steps = %+v, want only the authenticator", got)
+	}
 }
