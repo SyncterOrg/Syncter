@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UniformTypeIdentifiers
 import workmanager_apple
 
 @main
@@ -58,6 +59,30 @@ import workmanager_apple
         return
       }
       result(UIDevice.current.name)
+    }
+    let clipboardChannel = FlutterMethodChannel(
+      name: "org.syncter/clipboard",
+      binaryMessenger: messenger
+    )
+    clipboardChannel.setMethodCallHandler { call, result in
+      guard call.method == "copySecret",
+        let arguments = call.arguments as? [String: Any],
+        let text = arguments["text"] as? String,
+        let milliseconds = arguments["milliseconds"] as? Int
+      else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      // iOS removes it by itself, also while Syncter is closed, and sends it
+      // to no other device.
+      UIPasteboard.general.setItems(
+        [[UTType.utf8PlainText.identifier: text]],
+        options: [
+          .localOnly: true,
+          .expirationDate: Date(timeIntervalSinceNow: Double(milliseconds) / 1000),
+        ]
+      )
+      result(nil)
     }
   }
 }

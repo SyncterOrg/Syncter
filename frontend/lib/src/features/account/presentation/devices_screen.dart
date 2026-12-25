@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_field.dart';
@@ -238,21 +239,6 @@ String _subtitle(AccountDevice device) {
   return parts.join(' · ');
 }
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 String _activity(DateTime? seen) {
   if (seen == null) return '';
   final age = DateTime.now().difference(seen.toLocal());
@@ -260,7 +246,7 @@ String _activity(DateTime? seen) {
   if (age.inMinutes < 60) return '${age.inMinutes} minutes ago';
   if (age.inHours < 24) return '${age.inHours} hours ago';
   final local = seen.toLocal();
-  return '${local.day} ${_months[local.month - 1]}';
+  return '${local.day} ${monthNames[local.month - 1]}';
 }
 
 /// The rename sheet. It owns its controller and trims the name before saving.

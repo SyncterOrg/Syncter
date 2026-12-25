@@ -138,8 +138,9 @@ class SyncedSettingsSyncService {
         continue;
       }
 
-      final remoteKey = _canonicalPayload(remotePayload);
-      if (remoteKey == localKey) {
+      // Settings of a newer version of the app stay in the document.
+      final merged = {...remotePayload, ...localPayload};
+      if (_payloadsEqual(merged, remotePayload)) {
         await _writeLastSynced(descriptor.kind, localKey);
         continue;
       }
@@ -153,12 +154,17 @@ class SyncedSettingsSyncService {
           : lastSynced != localKey;
 
       if (pushLocal) {
-        await _account.documentSet(descriptor.kind, localPayload);
+        await _account.documentSet(descriptor.kind, merged);
         await _writeLastSynced(descriptor.kind, localKey);
         pushedCount += 1;
       } else {
         await descriptor.writeLocal(remotePayload);
-        await _writeLastSynced(descriptor.kind, remoteKey);
+        // As this version keeps it: compared with the document itself, a
+        // setting that this version does not know would look like a change here.
+        await _writeLastSynced(
+          descriptor.kind,
+          _canonicalPayload(await descriptor.readLocal()),
+        );
         pulledCount += 1;
       }
     }

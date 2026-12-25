@@ -207,6 +207,8 @@ class ConnectController extends _$ConnectController {
             provider: provider,
             reconnectRepositoryId: reconnect?.id,
             own: own,
+            state: auth.state,
+            startedAt: DateTime.now(),
           ),
         );
       }
@@ -247,12 +249,15 @@ class ConnectController extends _$ConnectController {
       // The answer is used once: a reload must not send its code again.
       await sessions.clear();
       if (pending == null || attempt != _attempt) return;
+      if (pending.expired) {
+        throw Exception('Storage sign-in session expired');
+      }
       _provider = pending.provider;
       await _finishOAuth(
         attempt,
         pending.provider,
         answer,
-        sentState: pending.own?.state,
+        sentState: pending.state,
         own: pending.own,
         reconnect: reconnect,
       );
@@ -334,8 +339,8 @@ class ConnectController extends _$ConnectController {
     if (server != null) unawaited(server.close());
   }
 
-  /// The code and state in [answer]. After its reload the web app has no
-  /// [sentState] for a sign-in with Syncter's app; there the server checks it.
+  /// The code and state in [answer], which must belong to the sign-in that sent
+  /// [sentState].
   ({String code, String state}) _codeFrom(Uri answer, String? sentState) {
     final query = answer.queryParameters;
     final error = query['error'];
@@ -347,7 +352,7 @@ class ConnectController extends _$ConnectController {
     }
     final returnedState = query['state'] ?? '';
     final code = query['code'] ?? '';
-    if (sentState != null && returnedState != sentState) {
+    if (returnedState != sentState) {
       throw Exception('OAuth state mismatch — possible CSRF attempt');
     }
     if (returnedState.isEmpty || code.isEmpty) {
@@ -519,28 +524,28 @@ class ConnectController extends _$ConnectController {
     _show(
       attempt,
       ConnectStep.verifyingAccess,
-      title: 'Updating cloud connection',
-      detail: 'Writing the refreshed cloud credentials locally.',
-    );
-    final storedConfig = await repository.registerRemote(
-      backup.remoteName.trim(),
-      rcloneConfig,
-      workspaceId: await _workspaceOf(repository, backup.id),
-      reconnect: true,
-    );
-    if (attempt != _attempt) return;
-
-    _show(
-      attempt,
-      ConnectStep.verifyingAccess,
       title: 'Verifying backup access',
-      detail: 'Reconnecting to the existing backup and verifying access.',
+      detail: 'Opening the existing backup with the new sign-in.',
     );
-    final session = await sessions.connectRepository(
-      backup,
-      serializedRemoteConfig: storedConfig,
+    final workspaceId = await _workspaceOf(repository, backup.id);
+    // The new login opens the backup under a name of its own first. The stored
+    // one serves every device until then, so a wrong account breaks nothing.
+    final trialName = const Uuid().v4();
+    final trial = await repository.registerRemote(
+      trialName,
+      rcloneConfig,
+      workspaceId: workspaceId,
     );
-    await session.ffiRepository.check(backup.id);
+    try {
+      if (attempt != _attempt) return;
+      final session = await sessions.connectRepository(
+        backup.copyWith(remoteName: trialName, rcloneConfig: trial),
+        serializedRemoteConfig: trial,
+      );
+      await session.ffiRepository.check(backup.id);
+    } finally {
+      await _forgetLogin(repository, trial);
+    }
     if (attempt != _attempt) return;
 
     _show(
@@ -549,9 +554,19 @@ class ConnectController extends _$ConnectController {
       title: 'Saving existing backup',
       detail: 'The existing backup was verified and is being stored locally.',
     );
+    final storedConfig = await repository.registerRemote(
+      backup.remoteName.trim(),
+      rcloneConfig,
+      workspaceId: workspaceId,
+      reconnect: true,
+    );
     await backups.updateRepository(
       backup.id,
       (row) => row.copyWith(rcloneConfig: storedConfig),
+    );
+    await sessions.connectRepository(
+      backup,
+      serializedRemoteConfig: storedConfig,
     );
     _show(
       attempt,

@@ -6,23 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// What an inspection of the private key file answers.
-enum KeyFileState {
-  /// No file at all: the state of a device that has not stored a key yet.
-  missing,
-
-  /// The file is there and reads as a JSON object of values.
-  readable,
-
-  /// The file is there and cannot be read: content that is not a JSON
-  /// object, or an I/O error a second read did not fix. Only Start over
-  /// recovers from it.
-  damaged,
-
-  /// The file could not even be inspected, so nothing is proven about it.
-  unknown,
-}
-
 /// The one private file every secure value on Linux lives in.
 ///
 /// Syncter never uses the system keyring there: every read, write and delete
@@ -48,11 +31,6 @@ class FileSecureStorage extends FlutterSecureStorage {
   /// One queue per file path, so every store in this isolate takes its turn
   /// at the shared file.
   static final _inProcessLocks = <String, Future<void>>{};
-
-  /// The exact text this process last wrote to the file, per path. Start over
-  /// removes a record only when it is this text: a record another app
-  /// instance wrote meanwhile is never deleted.
-  static final _lastWritten = <String, String>{};
 
   final Future<File> Function()? _file;
   final Future<void> Function(String path)? _restrictToOwnerOverride;
@@ -152,100 +130,13 @@ class FileSecureStorage extends FlutterSecureStorage {
     );
   }
 
-  /// Classifies the private file for the Settings page and the sharing
-  /// screens.
-  ///
-  /// "Damaged" means the file is there and a read did not heal it. Content
-  /// that is not a JSON object never becomes one, so that answer is
-  /// immediate; an I/O error is read once more, because an error a retry
-  /// fixes is not damage. A file that cannot even be inspected proves
-  /// nothing and answers [KeyFileState.unknown], which no screen treats as
-  /// damaged. Runs without the write lock: the file is only ever replaced
-  /// by a rename, so a reader sees a whole generation or none.
-  Future<KeyFileState> probeState() async => _stateOf(await _resolveFile());
-
-  Future<KeyFileState> _stateOf(File file) async {
-    final bool exists;
-    try {
-      exists = await file.exists();
-    } on Object {
-      return KeyFileState.unknown;
-    }
-    if (!exists) return KeyFileState.missing;
-    for (var attempt = 0; attempt < 2; attempt++) {
-      try {
-        final decoded = jsonDecode(await file.readAsString());
-        return decoded is Map ? KeyFileState.readable : KeyFileState.damaged;
-      } on FormatException {
-        // Corrupt content cannot heal on a second read.
-        return KeyFileState.damaged;
-      } on Object {
-        if (attempt > 0) return KeyFileState.damaged;
-      }
-    }
-    return KeyFileState.unknown;
-  }
-
-  /// Moves a damaged file aside so new keys can take its place. Never deletes: the bytes are renamed next to the original and
-  /// kept owner-only, and a name already taken gets a numbered one. The
-  /// owner-only mode is set before the rename, so the bytes are never
-  /// readable under the new name with a looser mode. The rename runs under
-  /// the file lock and re-checks the state there, so a second Start over
-  /// finds nothing to move. Returns the new path; any failure leaves the
-  /// damaged file exactly where it was.
-  Future<String> setDamagedAside() {
-    return _withFileLock<String>(() async {
-      final file = await _resolveFile();
-      if (await _stateOf(file) != KeyFileState.damaged) {
-        throw StateError('The private key file is not damaged.');
-      }
-      var aside = File('${file.path}.damaged');
-      var suffix = 2;
-      while (await aside.exists()) {
-        aside = File('${file.path}.damaged-$suffix');
-        suffix += 1;
-      }
-      await _restrictToOwner(file.path);
-      await file.rename(aside.path);
-      return aside.path;
-    });
-  }
-
-  /// Puts an aside file back after the new keys could not be made
-  /// The path is free again, so the damaged bytes return to
-  /// it. The record the failed attempt wrote is removed only when this
-  /// process wrote it; a record another app instance wrote meanwhile stays,
-  /// and the damaged bytes stay at their aside name, so nothing is erased.
-  Future<void> restoreAside(String asidePath) {
-    return _withFileLock<void>(() async {
-      final aside = File(asidePath);
-      if (!await aside.exists()) {
-        throw FileSystemException('The damaged key file is gone.', asidePath);
-      }
-      final file = await _resolveFile();
-      if (await file.exists()) {
-        final written = _lastWritten[file.path];
-        if (written == null || await file.readAsString() != written) {
-          throw FileSystemException(
-            'A new key file was written meanwhile; the damaged file is kept.',
-            asidePath,
-          );
-        }
-        await file.delete();
-      }
-      await aside.rename(file.path);
-      _lastWritten.remove(file.path);
-    });
-  }
-
   /// Takes a turn at the shared file: every store in this isolate queues
   /// behind the one already writing, and a sidecar lock file does the same
   /// for a second app instance. Without it a read-merge-write by one store
   /// can start before the other's rename and drop its value.
   ///
   /// The lock is not reentrant: a body that writes to this same file would
-  /// queue behind itself, so Start over renames under one turn and makes the
-  /// new keys under another, with a rollback in between.
+  /// queue behind itself.
   Future<T> _withFileLock<T>(Future<T> Function() body) async {
     final path = (await _resolveFile()).path;
     final previous = _inProcessLocks[path] ?? Future<void>.value();
@@ -393,7 +284,6 @@ class FileSecureStorage extends FlutterSecureStorage {
       if (await file.exists()) await file.delete();
       await temp.rename(file.path);
     }
-    _lastWritten[file.path] = encoded;
   }
 
   Future<void> _deleteQuietly(File target) async {

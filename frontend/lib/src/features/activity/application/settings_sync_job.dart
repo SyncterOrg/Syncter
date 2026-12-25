@@ -63,7 +63,9 @@ class SettingsSyncJob extends _$SettingsSyncJob {
       final settingsResult = await ref
           .read(syncedSettingsSyncServiceProvider)
           .syncDocuments();
-      await ref.read(folderSyncMetadataSyncServiceProvider).sync();
+      final pairs = await ref
+          .read(folderSyncMetadataSyncServiceProvider)
+          .sync();
       try {
         await ref.read(sharingServiceProvider).publishIdentity();
       } catch (_) {
@@ -76,6 +78,8 @@ class SettingsSyncJob extends _$SettingsSyncJob {
       if (settingsResult.skipped) {
         message = 'Log in to the sync backend before syncing.';
         type = ToneToastType.warning;
+      } else if (pairs.cloudUnavailable) {
+        throw StateError('folder pairs not synced');
       } else {
         final changes = settingsResult.pulledCount + settingsResult.pushedCount;
         message = 'Sync complete.';

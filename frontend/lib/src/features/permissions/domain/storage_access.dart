@@ -66,9 +66,6 @@ class StorageAccessStatus {
   /// The label for the Android folder-protection notice.
   static const protectedFolderTitle = "This folder can't be backed up";
 
-  static String protectedFolderMessage(String folder) =>
-      'Android does not let apps read “$folder”. Choose another folder.';
-
   @override
   bool operator ==(Object other) =>
       other is StorageAccessStatus &&

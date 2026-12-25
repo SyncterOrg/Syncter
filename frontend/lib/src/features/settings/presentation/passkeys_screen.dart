@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
@@ -437,23 +438,9 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
   }
 
   String _addedText(DateTime when) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
     final local = when.toLocal();
     final year = local.year == DateTime.now().year ? '' : ' ${local.year}';
-    return '${local.day} ${months[local.month - 1]}$year';
+    return '${local.day} ${monthNames[local.month - 1]}$year';
   }
 }
 

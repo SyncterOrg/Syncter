@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/vault/vault_providers.dart';
+import '../../../core/widgets/tone/tone_toast.dart';
+import '../../activity/application/job_results.dart';
 import '../../app_lock/application/app_lock_controller.dart';
 import '../../auth/data/sync_client_service.dart';
 import '../../files/application/files_providers.dart';
@@ -23,6 +25,17 @@ Future<void> forgetFilesOfAccount(LocationsService files) async {
     await files.forgetAll();
   } on Object catch (error) {
     debugPrint('[AccountSignOut] files not forgotten: ${error.runtimeType}');
+  }
+}
+
+/// Shows Personal again once no account is left: its workspaces are gone, and
+/// a new storage or backup would still go into the one shown last.
+Future<void> leaveSpaceOfAccount(ActiveSpace space) async {
+  try {
+    await space.select('');
+  } on Object catch (error) {
+    // The account has ended: a choice that was not saved is no failure.
+    debugPrint('[AccountSignOut] space not reset: ${error.runtimeType}');
   }
 }
 
@@ -50,15 +63,12 @@ class AccountSignOut extends _$AccountSignOut {
     if (state) return;
     state = true;
     try {
-      await ref.read(engineAccountProvider).signOutThisDevice();
+      final toldServer = await ref
+          .read(engineAccountProvider)
+          .signOutThisDevice();
       // The engine stopped the server; this drops its address from the app.
       ref.read(webDavServerProvider.notifier).stop().ignore();
-      try {
-        await ref.read(activeSpaceProvider.notifier).select('');
-      } on Object catch (error) {
-        // The device is signed out: a choice that was not saved is no failure.
-        debugPrint('[AccountSignOut] space not reset: ${error.runtimeType}');
-      }
+      await leaveSpaceOfAccount(ref.read(activeSpaceProvider.notifier));
       await ref.read(vaultGateControllerProvider.notifier).refresh();
       ref.invalidate(engineAccountStatusProvider);
       ref.invalidate(syncServerUrlProvider);
@@ -66,6 +76,18 @@ class AccountSignOut extends _$AccountSignOut {
       unawaited(
         turnOffLockOfAccount(ref.read(appLockControllerProvider.notifier)),
       );
+      if (!toldServer) {
+        unawaited(
+          ref
+              .read(jobResultsProvider.notifier)
+              .report(
+                message: 'Signed out on this device only',
+                sub: 'The server could not be reached. Your other devices may '
+                    'still list this one: sign it out there too.',
+                type: ToneToastType.warning,
+              ),
+        );
+      }
     } finally {
       state = false;
     }

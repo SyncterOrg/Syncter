@@ -62,14 +62,6 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     super.dispose();
   }
 
-  /// The failure's text with the key file checked first: an
-  /// 'Identity missing' failure re-probes the private file, and confirmed
-  /// damage returns null so the banner shows instead of error text. Every
-  /// other failure maps exactly as [sharingErrorMessage] does.
-  Future<String?> _errorMessage(Object error) async {
-    return sharingErrorMessage(error);
-  }
-
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -89,7 +81,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         });
       }
     } on Object catch (error) {
-      final message = await _errorMessage(error);
+      final message = sharingErrorMessage(error);
       if (mounted) setState(() => _loadError = message);
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -113,7 +105,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
           .openAccountShare(share);
       await _save(opened.name, opened.bytes);
     } on Object catch (error) {
-      final message = await _errorMessage(error);
+      final message = sharingErrorMessage(error);
       if (mounted) setState(() => _actionError = message);
     } finally {
       if (mounted) {
@@ -141,7 +133,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
           .importPublicLink(link);
       await _save(result.name, result.bytes);
     } on Object catch (error) {
-      final message = await _errorMessage(error);
+      final message = sharingErrorMessage(error);
       if (mounted) setState(() => _actionError = message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -201,7 +193,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
       if (mounted) await _load();
     } on Object catch (error) {
       _restoreShare(share, index);
-      final message = await _errorMessage(error);
+      final message = sharingErrorMessage(error);
       if (mounted) {
         setState(() => _actionError = message);
         return;

@@ -26,7 +26,8 @@ String filesTypeLabel(FilesTypeFilter filter) => switch (filter) {
   FilesTypeFilter.other => 'Other',
 };
 
-const _photoExts = {
+/// The pictures of the "Photos" filter; each gets a picture icon.
+const photoExtensions = {
   'png',
   'jpg',
   'jpeg',
@@ -69,15 +70,19 @@ String fileExtensionOf(String name) {
 bool matchesTypeFilter(FileEntry entry, FilesTypeFilter filter) {
   if (filter == FilesTypeFilter.all) return true;
   if (entry.isFolder) return false;
-  final ext = fileExtensionOf(entry.name);
+  return extensionMatches(fileExtensionOf(entry.name), filter);
+}
+
+/// Whether files with the extension [ext] belong to [filter].
+bool extensionMatches(String ext, FilesTypeFilter filter) {
   return switch (filter) {
     FilesTypeFilter.all => true,
-    FilesTypeFilter.photos => _photoExts.contains(ext),
+    FilesTypeFilter.photos => photoExtensions.contains(ext),
     FilesTypeFilter.documents => _documentExts.contains(ext),
     FilesTypeFilter.audio => _audioExts.contains(ext),
     FilesTypeFilter.video => _videoExts.contains(ext),
     FilesTypeFilter.other =>
-      !_photoExts.contains(ext) &&
+      !photoExtensions.contains(ext) &&
           !_documentExts.contains(ext) &&
           !_audioExts.contains(ext) &&
           !_videoExts.contains(ext),

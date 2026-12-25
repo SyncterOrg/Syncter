@@ -18,7 +18,7 @@ import '../../dashboard/data/activity_ledger_service.dart';
 import '../../dashboard/application/other_device_backups.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
-import '../../permissions/application/folder_permissions_controller.dart';
+import '../../permissions/data/folder_permission_service.dart';
 import '../domain/incomplete_restore.dart';
 
 part 'restore_controller.g.dart';
@@ -26,10 +26,9 @@ part 'restore_controller.g.dart';
 /// Builds a safe default destination for a restore: a fresh timestamped
 /// subfolder under [basePath].
 ///
-/// The FFI restore API has no overwrite/skip/merge option, so the UI defaults
-/// to a new subfolder and lets the user opt out explicitly in the confirmation
-/// sheet. Keeping the name deterministic lets the confirmation preview and the
-/// actual restore use the same path.
+/// A new subfolder overwrites nothing, so it is the default; the user can opt
+/// out explicitly in the confirmation sheet. Keeping the name deterministic
+/// lets the confirmation preview and the actual restore use the same path.
 String buildRestoreSubfolderPath(String basePath, {DateTime? now}) {
   final stamp = formatRestoreSubfolderStamp(now ?? DateTime.now());
   return p.join(basePath, 'syncter-restore-$stamp');
@@ -330,6 +329,8 @@ class RestoreController extends _$RestoreController {
         }
         if (!logErrors) rethrow;
         debugPrint('[RestoreController] resume ${entry.id} skipped: $error');
+        // Pause is for all of them, not only for the one that ran.
+        if (cancelled && _pauseRequested) break;
       }
     }
     return results;
@@ -413,9 +414,7 @@ class RestoreController extends _$RestoreController {
   }) async {
     final heldAccess = <String>[];
     try {
-      final permissions = ref.read(
-        folderPermissionsControllerProvider.notifier,
-      );
+      final permissions = ref.read(folderPermissionServiceProvider);
       for (final path in _chosenFolderPaths(entry)) {
         if (await permissions.beginAccess(path)) {
           heldAccess.add(path);
@@ -517,9 +516,7 @@ class RestoreController extends _$RestoreController {
       rethrow;
     } finally {
       if (heldAccess.isNotEmpty && ref.mounted) {
-        final permissions = ref.read(
-          folderPermissionsControllerProvider.notifier,
-        );
+        final permissions = ref.read(folderPermissionServiceProvider);
         for (final path in heldAccess) {
           await permissions.endAccess(path);
         }
@@ -791,10 +788,8 @@ class RestoreController extends _$RestoreController {
   /// Restores [snapshotID] of [repository] into [destPath]. Without a
   /// [repository] the selected backup is used, here and in the calls below.
   ///
-  /// The native restore call takes the snapshot id, destination and backup id.
-  /// There is no overwrite/merge/skip policy exposed by the FFI
-  /// layer: restic writes matching files over whatever already exists at
-  /// [destPath]. The caller must confirm the destination before invoking this.
+  /// [overwrite] says what happens to files that already exist at [destPath].
+  /// The caller must confirm the destination before invoking this.
   Future<void> performRestore(
     String snapshotID,
     String destPath, {
@@ -944,20 +939,4 @@ class RestoreController extends _$RestoreController {
       return null;
     }
   }
-}
-
-/// Snapshot ids for the selected repository.
-///
-/// This is the cheap list used by callers that only need ids. Screens that show
-/// restore points should watch `repositorySnapshotsProvider` instead, which
-/// carries the local timestamp and tags needed for a human-readable picker.
-@riverpod
-Future<List<String>> availableSnapshots(Ref ref) async {
-  final session = await ref
-      .watch(selectedRepositorySessionFacadeProvider)
-      .maybeConnectSelectedRepository();
-  if (session == null) {
-    return [];
-  }
-  return session.ffiRepository.listSnapshots();
 }

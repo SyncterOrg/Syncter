@@ -146,9 +146,73 @@ void main() {
     await loadToneTestFonts();
   });
 
-  testWidgets('shows the loading skeleton while versions load', (
-    tester,
-  ) async {
+  testWidgets('the list follows the backup in every grouping', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    SnapshotSummary version(String id, int day) => SnapshotSummary(
+      id: id,
+      time: DateTime(2026, 12, day, 9),
+      paths: const ['/Users/maa/Pictures'],
+      hostname: 'MacBook Pro',
+      tags: const ['work'],
+    );
+    final deleted = version('deleted', 13);
+    final kept = version('kept', 14);
+    final added = version('added', 15);
+    for (final groupBy in SnapshotGroupBy.values) {
+      for (final (stored, days) in [
+        ([added, kept], {15, 14}),
+        (<SnapshotSummary>[], <int>{}),
+      ]) {
+        final database = AppDatabase.test(NativeDatabase.memory());
+        final group = SnapshotGroup.groupSnapshots([
+          kept,
+          deleted,
+        ], groupBy: groupBy).last;
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(database),
+              selectedRepositorySessionFacadeProvider.overrideWithValue(
+                _Facade(),
+              ),
+              repositorySnapshotsProvider(_repository)
+                  .overrideWith((ref) async => stored),
+            ],
+            child: MaterialApp(
+              home: VersionHistoryScreen(
+                repository: _repository,
+                group: group,
+                groupBy: groupBy,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        // A list of single versions keeps its one version, which is deleted.
+        final want = groupBy == SnapshotGroupBy.none ? <int>{} : days;
+        expect(tester.takeException(), isNull);
+        for (final day in [13, 14, 15]) {
+          expect(
+            find.textContaining('Dec $day'),
+            want.contains(day) ? findsWidgets : findsNothing,
+            reason: '$groupBy, Dec $day, stored $days',
+          );
+        }
+        expect(
+          find.text('No versions'),
+          want.isEmpty ? findsOneWidget : findsNothing,
+        );
+        await tester.pumpWidget(const SizedBox());
+        await database.close();
+      }
+    }
+  });
+
+  testWidgets('shows the loading skeleton while versions load', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.reset);
@@ -160,9 +224,8 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
-        repositorySnapshotsProvider(
-          _repository,
-        ).overrideWith((ref) => completer.future),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) => completer.future),
       ],
     );
     addTearDown(container.dispose);
@@ -201,9 +264,8 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
-        repositorySnapshotsProvider(
-          _repository,
-        ).overrideWith((ref) async => _snapshots),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) async => _snapshots),
       ],
     );
     addTearDown(container.dispose);
@@ -217,9 +279,8 @@ void main() {
             brightness: Brightness.dark,
           ),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
             child: child!,
           ),
           home: VersionHistoryScreen(repository: _repository, group: group),
@@ -251,12 +312,10 @@ void main() {
             statsLoaded: true,
           ),
         ),
-        activityFeedProvider(
-          _repository,
-        ).overrideWith((ref) async => const <ActivityFeedItem>[]),
-        backupPolicyProvider(
-          _repository.id,
-        ).overrideWith((ref) async => const SyncPolicy()),
+        activityFeedProvider(_repository)
+            .overrideWith((ref) async => const <ActivityFeedItem>[]),
+        backupPolicyProvider(_repository.id)
+            .overrideWith((ref) async => const SyncPolicy()),
       ],
     );
     addTearDown(container.dispose);
@@ -296,7 +355,9 @@ void main() {
     int unreadable = 0,
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = desktop ? const Size(1440, 900) : const Size(390, 844);
+    tester.view.physicalSize = desktop
+        ? const Size(1440, 900)
+        : const Size(390, 844);
     addTearDown(tester.view.reset);
     final db = AppDatabase.test(NativeDatabase.memory());
     addTearDown(db.close);
@@ -309,13 +370,12 @@ void main() {
         selectedRepositorySessionFacadeProvider.overrideWithValue(
           _Facade(repo),
         ),
-        repositorySnapshotsProvider(_repository).overrideWith((ref) async => list),
-        activityFeedProvider(_repository).overrideWith(
-          (ref) async => const <ActivityFeedItem>[],
-        ),
-        backupPolicyProvider(_repository.id).overrideWith(
-          (ref) async => const SyncPolicy(),
-        ),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) async => list),
+        activityFeedProvider(_repository)
+            .overrideWith((ref) async => const <ActivityFeedItem>[]),
+        backupPolicyProvider(_repository.id)
+            .overrideWith((ref) async => const SyncPolicy()),
       ],
     );
     if (unreadable > 0) {
@@ -342,17 +402,18 @@ void main() {
     }
   }
 
-  testWidgets('right list shows the selected version diff and Manage is accent', (
-    tester,
-  ) async {
-    await pumpHistory(tester, repo: _DiffRepo());
-    expect(find.text('/Users/maa/Pictures/IMG_1.jpg'), findsOneWidget);
-    final manage = tester.widget<Text>(find.text('Manage'));
-    expect(manage.style?.color, ToneRole.device.accent(Brightness.dark));
-    expect(manage.style?.fontWeight, FontWeight.w600);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 100));
-  });
+  testWidgets(
+    'right list shows the selected version diff and Manage is accent',
+    (tester) async {
+      await pumpHistory(tester, repo: _DiffRepo());
+      expect(find.text('/Users/maa/Pictures/IMG_1.jpg'), findsOneWidget);
+      final manage = tester.widget<Text>(find.text('Manage'));
+      expect(manage.style?.color, ToneRole.device.accent(Brightness.dark));
+      expect(manage.style?.fontWeight, FontWeight.w600);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+    },
+  );
 
   testWidgets('versions that cannot be read are named under the list', (
     tester,
@@ -384,7 +445,8 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         selectedRepositorySessionFacadeProvider.overrideWithValue(facade),
-        repositorySnapshotsProvider(_repository).overrideWith((ref) async => only),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) async => only),
       ],
     );
     addTearDown(container.dispose);
@@ -437,7 +499,10 @@ void main() {
   testWidgets('file list shows the error state', (tester) async {
     await pumpHistory(tester, repo: _ErrorDiffRepo());
     expect(find.text('Could not compute diff'), findsOneWidget);
-    expect(find.text('The versions could not be compared. Try again.'), findsOneWidget);
+    expect(
+      find.text('The versions could not be compared. Try again.'),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));
   });
@@ -481,12 +546,10 @@ void main() {
             statsLoaded: true,
           ),
         ),
-        activityFeedProvider(_repository).overrideWith(
-          (ref) async => const <ActivityFeedItem>[],
-        ),
-        backupPolicyProvider(_repository.id).overrideWith(
-          (ref) async => const SyncPolicy(),
-        ),
+        activityFeedProvider(_repository)
+            .overrideWith((ref) async => const <ActivityFeedItem>[]),
+        backupPolicyProvider(_repository.id)
+            .overrideWith((ref) async => const SyncPolicy()),
       ],
     );
     addTearDown(container.dispose);

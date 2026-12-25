@@ -67,8 +67,8 @@ class EngineAccount {
   final Future<String> Function() _serverUrl;
   final AccountCall _call;
   final WebDeviceIdStore? _webDeviceIds;
-  final StreamController<void> _sessionEnds =
-      StreamController<void>.broadcast();
+  final StreamController<({bool wiped})> _sessionEnds =
+      StreamController<({bool wiped})>.broadcast();
 
   /// The engine's platform name: `macos`, `windows`, `linux`, `android`,
   /// `ios` or `web`.
@@ -76,8 +76,9 @@ class EngineAccount {
 
   /// Fires for each answer that says this device's session is over
   /// (`session_ended`, `device_wipe_required`). [status] tells whether the keys
-  /// are still here. The answer's caller still gets the error.
-  Stream<void> get sessionEnds => _sessionEnds.stream;
+  /// are still here. `wiped` when another device signed this one out and the
+  /// engine cleared the account's keys. The answer's caller still gets the error.
+  Stream<({bool wiped})> get sessionEnds => _sessionEnds.stream;
 
   void dispose() {
     unawaited(_sessionEnds.close());
@@ -390,9 +391,11 @@ class EngineAccount {
   }
 
   /// Signs this device out. Used when a new device gives up waiting for its
-  /// keys, so the person can sign in again.
-  Future<void> signOutThisDevice() async {
-    await _run('AccountSignOutThisDevice', const {});
+  /// keys, so the person can sign in again. False when the server could not be
+  /// told: this device has signed out, but the account may still list it.
+  Future<bool> signOutThisDevice() async {
+    final data = await _run('AccountSignOutThisDevice', const {});
+    return data['serverSignedOut'] != false;
   }
 
   /// Sends the password reset code. No session needed; the server answers the
@@ -1127,7 +1130,7 @@ class EngineAccount {
     debugPrint('[EngineAccount] $export failed: $code');
     if ((code == 'session_ended' || code == 'device_wipe_required') &&
         !_sessionEnds.isClosed) {
-      _sessionEnds.add(null);
+      _sessionEnds.add((wiped: code == 'device_wipe_required'));
     }
     throw FfiException(
       raw == null || raw.isEmpty ? "Couldn't finish that. Try again." : raw,

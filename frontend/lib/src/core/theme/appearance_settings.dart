@@ -108,13 +108,6 @@ class AppearanceSettingsController extends AsyncNotifier<AppearanceSettings> {
     return _service.getSettings();
   }
 
-  Future<void> updatePreset(AppThemePresetId presetId) async {
-    final current = state.asData?.value ?? await future;
-    final next = current.copyWith(presetId: presetId);
-    state = AsyncData(next);
-    await _service.updateSettings(next);
-  }
-
   Future<void> updateThemeMode(ThemeMode themeMode) async {
     final current = state.asData?.value ?? await future;
     final next = current.copyWith(themeMode: themeMode);

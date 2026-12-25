@@ -2,11 +2,17 @@ package org.syncter.app
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,6 +27,9 @@ class MainActivity : FlutterFragmentActivity() {
     private val askedKey = "permission_asked"
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingSettingsResult: MethodChannel.Result? = null
+    private val secretLabel = "org.syncter.secret"
+    private val clipboardHandler = Handler(Looper.getMainLooper())
+    private var secretEndsAt = 0L
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -45,6 +54,53 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.syncter/clipboard")
+            .setMethodCallHandler { call, result ->
+                val text = call.argument<String>("text")
+                val milliseconds = call.argument<Int>("milliseconds")
+                if (call.method != "copySecret" || text == null || milliseconds == null) {
+                    result.notImplemented()
+                } else {
+                    copySecret(text, milliseconds.toLong())
+                    result.success(null)
+                }
+            }
+    }
+
+    private val clipboard: ClipboardManager
+        get() = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+    /// Copies a recovery key or code. Android hides it in its preview, and it goes
+    /// after the given time.
+    private fun copySecret(text: String, milliseconds: Long) {
+        val clip = ClipData.newPlainText(secretLabel, text)
+        clip.description.extras = PersistableBundle().apply {
+            // ClipDescription.EXTRA_IS_SENSITIVE, which older systems ignore.
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        clipboard.setPrimaryClip(clip)
+        secretEndsAt = SystemClock.elapsedRealtime() + milliseconds
+        clipboardHandler.removeCallbacksAndMessages(null)
+        clipboardHandler.postDelayed({ clearSecret() }, milliseconds)
+    }
+
+    /// Android tells only the app in front what is on the clipboard. While another
+    /// app is, the secret goes when the person comes back.
+    private fun clearSecret() {
+        if (secretEndsAt == 0L || SystemClock.elapsedRealtime() < secretEndsAt) return
+        val description = clipboard.primaryClipDescription ?: return
+        secretEndsAt = 0L
+        if (description.label != secretLabel) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            clipboard.clearPrimaryClip()
+        } else {
+            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) clearSecret()
     }
 
     private fun deviceDisplayName(): String? {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/platform/folder_display.dart';
 import '../../../core/theme/app_theme.dart';
@@ -36,10 +37,14 @@ class VersionHistoryScreen extends ConsumerStatefulWidget {
   final RepositoryConfig repository;
   final SnapshotGroup group;
 
+  /// The grouping that made [group], to find it again in a newer list.
+  final SnapshotGroupBy groupBy;
+
   const VersionHistoryScreen({
     super.key,
     required this.repository,
     required this.group,
+    this.groupBy = SnapshotGroupBy.hostPath,
   });
 
   @override
@@ -65,12 +70,11 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
     var group = widget.group;
     final loadedSnapshots = snapshotsAsync.asData?.value;
     if (loadedSnapshots != null) {
-      for (final candidate in SnapshotGroup.groupSnapshots(loadedSnapshots)) {
-        if (candidate.groupKey == widget.group.groupKey) {
-          group = candidate;
-          break;
-        }
-      }
+      group =
+          SnapshotGroup.groupSnapshots(loadedSnapshots, groupBy: widget.groupBy)
+              .where((found) => found.groupKey == widget.group.groupKey)
+              .firstOrNull ??
+          widget.group.copyWith(versions: const []);
     }
     final unreadable = ref.watch(
       storageCheckProvider(repository.id).select((check) => check.unreadable),
@@ -494,24 +498,10 @@ class _SelectedVersionPaneState extends ConsumerState<_SelectedVersionPane> {
 /// Design dates read "Dec 14, 9:41 AM": month, day, clock — no weekday (the
 /// medium-date format adds one, and every design omits it).
 String _dateLabel(BuildContext context, DateTime time) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
   final local = time.toLocal();
   final clock = MaterialLocalizations.of(context)
       .formatTimeOfDay(TimeOfDay.fromDateTime(local));
-  return '${months[local.month - 1]} ${local.day}, $clock';
+  return '${monthNames[local.month - 1]} ${local.day}, $clock';
 }
 
 /// Gap between a date and the LATEST badge. The designs put the badge on a

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -989,6 +990,19 @@ void main() {
       expect(find.text('Save your recovery key'), findsOneWidget);
       expect(find.text(formatRecoveryKey(_accountKey)), findsOneWidget);
       expect(find.text('app content'), findsNothing);
+
+      // A copied key leaves the clipboard soon, and the page says so.
+      const clipboard = MethodChannel('org.syncter/clipboard');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Object? copied;
+      messenger.setMockMethodCallHandler(clipboard, (call) async {
+        copied = (call.arguments as Map)['text'];
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(clipboard, null));
+      await _tapLabel(tester, 'Copy');
+      expect(copied, _accountKey);
+      expect(find.text('Copied for 1 minute'), findsOneWidget);
 
       await _tapKey(tester, const ValueKey('recovery-key-continue'));
       expect(engine.called('AccountConfirmRecoveryKeySaved'), isFalse);

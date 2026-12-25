@@ -57,6 +57,9 @@ class _FakeEngine {
   int signInFailures = 0;
   bool newKeyAfterSignIn = false;
   Completer<void>? passGate;
+  /// Whether a sign-out reaches the server.
+  bool serverReached = true;
+
   final List<(String, Map<String, dynamic>)> calls = [];
 
   List<String> exports() => [for (final c in calls) c.$1];
@@ -176,7 +179,7 @@ class _FakeEngine {
           );
         }
         signedIn = false;
-        return _ok({'success': true, 'serverSignedOut': true});
+        return _ok({'success': true, 'serverSignedOut': serverReached});
       case 'AccountAlertsList':
         return _ok({
           'alerts': [
@@ -757,6 +760,28 @@ void main() {
       expect(engine.exports(), contains('AccountSignOutThisDevice'));
     });
 
+    testWidgets('a sign-out that the server did not hear of says so', (
+      tester,
+    ) async {
+      final engine = _FakeEngine()..serverReached = false;
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(
+        tester,
+        container,
+        KeyedSubtree(key: rootToastAnchorKey, child: const DevicesScreen()),
+      );
+
+      await _tapKey(tester, DeviceKeys.signOutThis);
+      await tester.tap(find.byKey(SignOutKeys.confirm));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.text('Signed out on this device only'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    });
+
     testWidgets('a sign-out turns the app lock off, and says so before', (
       tester,
     ) async {
@@ -849,6 +874,34 @@ void main() {
 
       final read = engine.calls.firstWhere((c) => c.$1 == 'AccountAlertsRead');
       expect(read.$2['ids'], ['alert-1']);
+    });
+
+    testWidgets('leaving without a new password asks first', (tester) async {
+      final engine = _FakeEngine();
+      final container = _container(engine);
+      addTearDown(container.dispose);
+      await _pumpScreen(tester, container, const AlertsScreen());
+      await tester.tap(find.text('Your password was reset'));
+      await tester.pumpAndSettle();
+      await _tapKey(tester, AlertKeys.wasnt);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Leave without a new password?'), findsOneWidget);
+      await _tapLabel(tester, 'Set a new password');
+      expect(find.byKey(AlertKeys.newPassword), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tapLabel(tester, 'Leave');
+      expect(find.byKey(AlertKeys.newPassword), findsNothing);
+      expect(find.byType(AlertsScreen), findsOneWidget);
+
+      // The page can be opened again while the server allows the change.
+      await tester.tap(find.text('Your password was reset'));
+      await tester.pumpAndSettle();
+      await _tapKey(tester, AlertKeys.wasnt);
+      expect(find.byKey(AlertKeys.newPassword), findsOneWidget);
     });
 
     testWidgets('"This wasn\'t me" then a new password after the grant', (

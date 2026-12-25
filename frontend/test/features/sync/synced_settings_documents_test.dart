@@ -116,6 +116,32 @@ void main() {
     );
   });
 
+  test('an older app keeps what a newer one changed and added', () async {
+    await service().syncDocuments();
+    const key = 'global_backup_defaults';
+    Map<String, dynamic> stored() => bundle.documents[key]!;
+    stored()['compression'] = 'max';
+    stored()['addedLater'] = 1;
+    expect((await service().syncDocuments()).pulledCount, 1);
+
+    // Nothing changed on this device: a second sync changes nothing either.
+    stored()['compression'] = 'off';
+    await service().syncDocuments();
+    expect(stored()['compression'], 'off');
+    expect(stored()['addedLater'], 1);
+    bundle.exports.clear();
+    await service().syncDocuments();
+    expect(bundle.exports, isNot(contains('AccountDocumentSet')));
+
+    // A change made here goes up, next to the setting this app cannot read.
+    await defaults.updateGlobalDefaults(
+      const GlobalBackupDefaults(compression: 'max'),
+    );
+    await service().syncDocuments();
+    expect(stored()['compression'], 'max');
+    expect(stored()['addedLater'], 1);
+  });
+
   test('a newer copy in the bundle is read back onto this device', () async {
     // The first sync sends this device's settings and records them as synced.
     final first = await service().syncDocuments();

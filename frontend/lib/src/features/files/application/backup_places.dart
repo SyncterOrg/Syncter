@@ -21,8 +21,10 @@ BackupVersionsService backupVersionsService(Ref ref) =>
 /// engine cannot open is left out.
 @riverpod
 Future<Map<String, RepositoryConfig>> backupsByToken(Ref ref) async {
-  final repositories = await ref.watch(repositoriesProvider.future);
+  // Every watch comes before the first wait: a provider that nobody listens to
+  // can end during it.
   final service = ref.watch(backupVersionsServiceProvider);
+  final repositories = await ref.watch(repositoriesProvider.future);
   final byToken = <String, RepositoryConfig>{};
   for (final repository in repositories) {
     try {

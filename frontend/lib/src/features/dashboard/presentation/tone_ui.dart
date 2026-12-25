@@ -24,15 +24,13 @@ class ToneBackupSettingsCard extends ConsumerWidget {
     final policyAsync = ref.watch(backupPolicyProvider(repository.id));
     return policyAsync.when(
       data: (policy) {
-        final retention = policy.retention;
-        final keepDays = retention.keepDaily;
         final schedule = BackupFrequency.of(policy).label;
         final network = switch (policy.network) {
           NetworkConstraint.wifiOnly => 'Wi-Fi only',
           NetworkConstraint.unmeteredOnly => 'Unmetered only',
           NetworkConstraint.any => 'Any network',
         };
-        final cleanup = 'Keep $keepDays ${keepDays == 1 ? 'day' : 'days'}';
+        final cleanup = policy.retention.cleanupLabel;
         return ToneGroupCard(
           children: [
             ToneListRow(

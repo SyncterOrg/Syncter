@@ -660,7 +660,10 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
         if (stop) {
           final pin = (await container.read(keptPinsProvider.future))
               .forLocation(entry.id);
-          if (pin != null) await pins.unpin(pin.id);
+          if (pin == null) {
+            throw const LocationsException('KEPT_WITH_FOLDER', '');
+          }
+          await pins.unpin(pin.id);
         } else if (!entry.pinned) {
           await pins.pin(entry.id);
         }
@@ -673,22 +676,29 @@ class _FolderEntriesViewState extends ConsumerState<FolderEntriesView> {
 
   /// The existing conflict screen of the pair at [parent].
   Future<void> _openPairConflicts(FolderPath parent) async {
-    final pairId = pairIdOf(parent.locationId);
-    final pair = await ref.read(syncPairPlaceProvider(pairId).future);
-    final repositories = await ref.read(repositoriesProvider.future);
-    if (pair == null || !mounted) return;
-    RepositoryConfig? repository;
-    for (final candidate in repositories) {
-      if (candidate.id == pair.repositoryId) repository = candidate;
+    try {
+      final pairId = pairIdOf(parent.locationId);
+      final pair = await ref.read(syncPairPlaceProvider(pairId).future);
+      final repositories = await ref.read(repositoriesProvider.future);
+      if (!mounted) return;
+      RepositoryConfig? repository;
+      for (final candidate in repositories) {
+        if (candidate.id == pair?.repositoryId) repository = candidate;
+      }
+      if (pair == null || repository == null) {
+        throw const LocationsException('UNKNOWN_LOCATION', '');
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              FolderSyncPairDetailScreen(pair: pair, repository: repository!),
+        ),
+      );
+      if (mounted) await _refresh();
+    } on Object catch (error) {
+      debugPrint('[FilesConflicts] failed: ${error.runtimeType}');
+      if (mounted) showFilesError(context, error);
     }
-    if (repository == null) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            FolderSyncPairDetailScreen(pair: pair, repository: repository!),
-      ),
-    );
-    if (mounted) await _refresh();
   }
 
   /// The backup a backup item belongs to, or null when it is not in one.

@@ -31,8 +31,6 @@ class _Host implements DesktopShellHost {
     required String body,
   }) async => true;
   @override
-  Future<void> pauseAll() async {}
-  @override
   Future<void> resumeAll() async {}
   @override
   Future<void> pauseJob(String jobId) async {}

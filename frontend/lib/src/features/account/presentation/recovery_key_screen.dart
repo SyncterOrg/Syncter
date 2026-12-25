@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/platform/secret_clipboard.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_checkbox.dart';
@@ -54,14 +55,14 @@ class RecoveryKeyScreen extends StatefulWidget {
 
 class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
   bool _saved = false;
-  bool _copied = false;
+  String _copied = 'Copy';
   bool _busy = false;
 
   Future<void> _copyKey() async {
     try {
-      await Clipboard.setData(ClipboardData(text: widget.recoveryKey));
+      final cleared = await copySecret(widget.recoveryKey);
       if (!mounted) return;
-      setState(() => _copied = true);
+      setState(() => _copied = cleared ? 'Copied for 1 minute' : 'Copied');
     } on Object {
       if (!mounted) return;
       showToneToast(
@@ -162,7 +163,7 @@ class _RecoveryKeyScreenState extends State<RecoveryKeyScreen> {
             alignment: WrapAlignment.center,
             spacing: 24,
             children: [
-              ToneGateLink(label: _copied ? 'Copied' : 'Copy', onTap: _copyKey),
+              ToneGateLink(label: _copied, onTap: _copyKey),
               ToneGateLink(label: 'Save as file', onTap: _saveKey),
             ],
           ),

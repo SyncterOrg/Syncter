@@ -79,3 +79,19 @@ There is no public release yet.
 - On Windows, a restore names files from a Mac or Linux whose names contain a colon. Before, their content went to a place where nobody would find it.
 - A backup of a folder that is only a link says so and names the folder to choose instead.
 - `syncter pair add` and `pair edit` refuse `--max-delete` for a pair that is not a mirror. The other modes never used the limit.
+- After **Rewrite**, a sheet offers to delete the original version.
+- A list of versions no longer shows deleted ones, and another message no longer ends the time to undo a delete.
+- A restore uses the options you confirmed. **Pause** also holds the restores that wait behind the one that runs.
+- **Restore** says when the version you came from no longer exists. Before, it chose the newest one.
+- Opening or sharing a file waits while a download runs.
+- A new sign-in for a storage replaces the stored one only after it opened the backup. The form keeps the vendor of a WebDAV storage, the domain of an SMB one and the key file of SFTP.
+- After "This wasn't me", leaving the page for a new password asks first.
+- Signing out without a connection says that it reached this device only, and the app shows **Personal** again.
+- Settings of a newer version of the app stay when an older one syncs, and "Sync complete." shows only when the folder pairs synced too.
+- On iPhone, a backup of several folders can read each of them. On a Mac, a folder on a network share that is off no longer blocks the app at its start.
+- **Files** says why a folder cannot be opened in Columns, why an item stays on this device, and when the conflicts of a folder pair cannot be shown.
+- **Retry** shows only for a failed backup, and a backup that cannot be created is told also after **Cancel**.
+- Windows and Linux show notifications for finished and failed work, and the notice when you close the window for the first time.
+- The menu of the tray icon offers **Pause** only while a backup runs. **Pause backups** did nothing at other times.
+- A copied recovery key or recovery code leaves the clipboard after one minute. On Android, it leaves when you come back to Syncter after that minute; in the browser, it stays.
+- When a chosen folder is only a link, the app names the folder to choose instead.

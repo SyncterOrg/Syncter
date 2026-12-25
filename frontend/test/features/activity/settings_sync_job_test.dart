@@ -29,9 +29,13 @@ class _FakeSettings implements SyncedSettingsSyncService {
 }
 
 class _FakeFolderSync implements FolderSyncMetadataSyncService {
+  _FakeFolderSync({this.unavailable = false});
+
+  final bool unavailable;
+
   @override
   Future<FolderSyncMetadataSyncResult> sync() async =>
-      const FolderSyncMetadataSyncResult();
+      FolderSyncMetadataSyncResult(cloudUnavailable: unavailable);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -117,16 +121,28 @@ void main() {
     expect(find.text('2 changes'), findsOneWidget);
   });
 
-  testWidgets(
-    'Syncing settings warns when signed out and stays silent on nothing',
-    (tester) async {
+  for (final (name, settings, pairsUnavailable, text) in [
+    (
+      'warns when signed out and stays silent on nothing',
+      const SyncedSettingsSyncResult.skipped(),
+      true,
+      'Log in to the sync backend before syncing.',
+    ),
+    (
+      'fails when the folder pairs did not sync',
+      const SyncedSettingsSyncResult(pulledCount: 0, pushedCount: 0),
+      true,
+      'Sync failed. Check your connection and try again.',
+    ),
+  ]) {
+    testWidgets('Syncing settings $name', (tester) async {
       final container = ProviderContainer(
         overrides: [
           syncedSettingsSyncServiceProvider.overrideWithValue(
-            _FakeSettings(const SyncedSettingsSyncResult.skipped()),
+            _FakeSettings(settings),
           ),
           folderSyncMetadataSyncServiceProvider.overrideWithValue(
-            _FakeFolderSync(),
+            _FakeFolderSync(unavailable: pairsUnavailable),
           ),
           sharingServiceProvider.overrideWithValue(_FakeSharing()),
         ],
@@ -153,11 +169,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
 
-      expect(
-        find.text('Log in to the sync backend before syncing.'),
-        findsOneWidget,
-      );
+      expect(find.text(text), findsOneWidget);
       expect(container.read(activityJobsProvider), isEmpty);
-    },
-  );
+    });
+  }
 }

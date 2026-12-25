@@ -29,6 +29,9 @@ class _IoBrowserSignInTransport implements BrowserSignInTransport {
 
   final bool _phone = Platform.isAndroid || Platform.isIOS;
   OAuthLoopbackServer? _server;
+
+  /// Goes up with each [close], so a server that starts late is not kept.
+  int _closed = 0;
   StreamSubscription<Uri>? _links;
 
   @override
@@ -44,12 +47,17 @@ class _IoBrowserSignInTransport implements BrowserSignInTransport {
     }
     // It listens until [close]: a refused answer lets the person try again in
     // the browser, and that answer must still arrive.
+    final closed = _closed;
     final server = await startOAuthLoopbackServer(
       callbackPath: _loopbackPath,
       keepListening: true,
       onCallback: (uri) async => onAnswer(uri),
     );
-    _server = server;
+    if (closed == _closed) {
+      _server = server;
+    } else {
+      await server.close();
+    }
     return 'http://127.0.0.1:${server.port}$_loopbackPath';
   }
 
@@ -61,6 +69,7 @@ class _IoBrowserSignInTransport implements BrowserSignInTransport {
 
   @override
   Future<void> close() async {
+    _closed++;
     await _links?.cancel();
     _links = null;
     await _server?.close();

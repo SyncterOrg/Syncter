@@ -318,6 +318,8 @@ void main() {
   late List<SnapshotSummary> theirSnapshots;
   late int approvalChecks;
   FfiException? approvalError;
+  var approvalRequired = true;
+  Completer<void>? approvalGate;
   final stats = const DashboardStats(
     totalSnapshots: 2,
     totalSizeBytes: 4402341478,
@@ -338,6 +340,8 @@ void main() {
     theirSnapshots = _snapshots;
     approvalChecks = 0;
     approvalError = null;
+    approvalRequired = true;
+    approvalGate = null;
     folderStatuses = <String, FolderAccessStatus>{};
     folderPermissions = _FakeFolderPermissions(database, folderStatuses);
     container = ProviderContainer(
@@ -357,11 +361,12 @@ void main() {
               if (export == 'AccountRestoreApprovers') {
                 approvalChecks++;
                 if (approvalError case final error?) throw error;
+                await approvalGate?.future;
               }
               return {
                 'success': true,
                 'data': {
-                  'required': true,
+                  'required': approvalRequired,
                   'approvers': [
                     {'userId': 'u-1', 'email': 'approver@example.test'},
                   ],
@@ -406,6 +411,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     RepositoryConfig repository = _repository,
+    String? snapshotId,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 1400);
@@ -416,7 +422,10 @@ void main() {
         child: MaterialApp(
           home: KeyedSubtree(
             key: rootToastAnchorKey,
-            child: RestoreScreen(repository: repository),
+            child: RestoreScreen(
+              repository: repository,
+              initialSnapshotId: snapshotId,
+            ),
           ),
         ),
       ),
@@ -470,6 +479,23 @@ void main() {
     // Destination is picked with the folder picker, never typed.
     await addDestination(tester);
     expect(find.textContaining('Recovered'), findsWidgets);
+  });
+
+  testWidgets('a version that is gone is not replaced by the newest', (
+    tester,
+  ) async {
+    await pump(tester, snapshotId: 'deleted');
+    await tester.pump();
+    expect(
+      find.text('The version you came from no longer exists.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Choose a version'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Newest first. Times are shown in your local time zone.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('review sheet shows Version, Files and To rows', (tester) async {
@@ -795,16 +821,21 @@ void main() {
     repo.restoreResult = const {
       'success': true,
       'status': 'incomplete',
-      'failed_count': 3,
+      'failed_count': 4,
       'failed_files': [
         {'path': '/Users/maa/Pictures/a.jpg', 'reason': 'permission denied'},
         {'path': '/Users/maa/Pictures/b.jpg', 'reason': 'damaged data'},
+        {'path': '/Users/maa/Notes/c.txt', 'reason': 'not in this version'},
       ],
     };
     await startRestore(tester);
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('3 files could not be restored'), findsWidgets);
+    expect(find.text('4 files could not be restored'), findsWidgets);
+    expect(
+      find.text('Not in this version · /Users/maa/Notes'),
+      findsOneWidget,
+    );
     expect(find.textContaining('The other files are in'), findsWidgets);
     expect(find.text('a.jpg'), findsOneWidget);
     expect(find.text('b.jpg'), findsOneWidget);
@@ -815,7 +846,7 @@ void main() {
     final history = await container
         .read(activityLedgerServiceProvider)
         .recent(_repository.id);
-    expect(history.single.title, '3 files could not be restored');
+    expect(history.single.title, '4 files could not be restored');
     expect(history.single.status, 'warning');
     await tester.pump(const Duration(seconds: 7));
 
@@ -849,6 +880,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RestoreApprovalScreen), findsOneWidget);
       expect(repo.calls, isEmpty);
+    });
+
+    testWidgets('options changed while the approval is checked do not count', (
+      tester,
+    ) async {
+      approvalRequired = false;
+      approvalGate = Completer<void>();
+      await openReview(tester);
+      await tester.tap(find.text('RECOVER'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(approvalChecks, 1);
+
+      final delete = find.text('Delete files not in this version');
+      await tester.ensureVisible(find.text('Advanced options'));
+      await tester.tap(find.text('Advanced options'));
+      await tester.pump();
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
+      await tester.ensureVisible(find.text('Dry run'));
+      await tester.tap(find.text('Dry run'));
+      await tester.pump();
+      expect(repo.calls, isEmpty);
+
+      approvalGate!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(repo.calls.single, endsWith(':if-changed:false:false:false'));
+      await tester.pump(const Duration(seconds: 7));
     });
 
     testWidgets('a running restore is said before the approval', (

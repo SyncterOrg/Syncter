@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
@@ -73,7 +74,7 @@ class _FakeRepo implements FFIRepository {
     rewriteCalls++;
     rewrittenPaths = List.of(excludePaths);
     if (rewriteError != null) throw rewriteError!;
-    return {'status': 'ok'};
+    return {'new_snapshot_id': 'copy-of-$snapshotId'};
   }
 
   @override
@@ -124,6 +125,7 @@ void main() {
     bool pushed = false,
     Size size = const Size(390, 844),
     SnapshotGroup? shown,
+    List<Override> more = const [],
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -146,6 +148,7 @@ void main() {
           (ref) async =>
               const DashboardStats(totalSnapshots: 2, daysSinceLastBackup: 0),
         ),
+        ...more,
       ],
     );
     addTearDown(container.dispose);
@@ -280,6 +283,43 @@ void main() {
     expect(fake.forgottenIds, ['snapshot-new']);
   });
 
+  testWidgets(
+    'a delete reaches screens that hold the backup under other rules',
+    (tester) async {
+      const renamed = RepositoryConfig(
+        id: 'local-repository',
+        name: 'New name',
+        path: '/Users/maa/Backups',
+      );
+      var loads = 0;
+      final container = (await pump(
+        tester,
+        more: [
+          repositorySnapshotsProvider(renamed).overrideWith((ref) async {
+            loads++;
+            return snapshots;
+          }),
+        ],
+      )).$1;
+      final dashboard = container.listen(
+        repositorySnapshotsProvider(renamed),
+        (_, _) {},
+      );
+      addTearDown(dashboard.close);
+      await tester.pump();
+      expect(loads, 1);
+
+      await tester.tap(find.byType(ToneCheckbox).first);
+      await tester.pump();
+      await tester.tap(find.text('Delete 1'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(loads, 2);
+    },
+  );
+
   testWidgets('exclude paths opens an input sheet then a review sheet', (
     tester,
   ) async {
@@ -338,9 +378,51 @@ void main() {
 
     expect(fake.rewriteCalls, 1);
     expect(fake.rewrittenPaths, ['/tmp', '/cache']);
-    expect(find.text('Copy made without these paths'), findsOneWidget);
-    // Nothing deletes the original.
+    expect(find.text('Delete the original version?'), findsOneWidget);
+    // Nothing deletes the original without an answer.
+    await tester.tap(find.text('KEEP BOTH'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
     expect(fake.forgetCalls, 0);
+    expect(find.byTooltip('Rewrite (exclude paths)'), findsNWidgets(3));
+  });
+
+  testWidgets('after a rewrite the original can be deleted at once', (
+    tester,
+  ) async {
+    final fake = (await pump(
+      tester,
+      shown: SnapshotGroup.groupSnapshots([snapshots.first]).single,
+    )).$2;
+    await tester.tap(find.byTooltip('Rewrite (exclude paths)'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(toneSheetKey),
+        matching: find.byType(TextField),
+      ),
+      '/secret',
+    );
+    await tester.tap(find.text('REWRITE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('REWRITE').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('DELETE ORIGINAL'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // The copy stays in the list, and Undo works as for every delete.
+    expect(find.text('This backup has no versions.'), findsNothing);
+    expect(find.byTooltip('Rewrite (exclude paths)'), findsOneWidget);
+    expect(find.text('Versions deleted'), findsOneWidget);
+    expect(fake.forgetCalls, 0);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.forgottenIds, ['snapshot-new']);
   });
 
   testWidgets('a path that the version does not have is named', (tester) async {

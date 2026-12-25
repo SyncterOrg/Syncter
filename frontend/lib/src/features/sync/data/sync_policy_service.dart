@@ -53,27 +53,6 @@ class SyncPolicyService {
     }
   }
 
-  Future<List<String>> getRepositoryIdsWithTrigger(SyncTrigger trigger) async {
-    final rows = await (_database.select(_database.appPreferences)).get();
-
-    final ids = <String>[];
-    for (final row in rows) {
-      if (!row.key.startsWith(_policyKeyPrefix)) continue;
-      try {
-        final repoId = row.key.substring(_policyKeyPrefix.length);
-        final policy = SyncPolicy.fromJson(
-          Map<String, dynamic>.from(jsonDecode(row.value) as Map),
-        );
-        if (policy.trigger == trigger) {
-          ids.add(repoId);
-        }
-      } catch (_) {
-        continue;
-      }
-    }
-    return ids;
-  }
-
   /// Every stored policy that runs on its own — anything but a manual
   /// trigger. Folder sync pairs come back too; callers filter by mode.
   Future<List<(String, SyncPolicy)>> getRepositoriesWithAutomaticSync() async {

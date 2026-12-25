@@ -9,6 +9,8 @@ import '../../files/application/files_providers.dart';
 import '../data/engine_account.dart';
 import 'account_sign_out.dart';
 import 'account_status_provider.dart';
+import 'backup_list_cleaner.dart';
+import 'workspace_providers.dart';
 
 part 'account_session_ended.g.dart';
 
@@ -31,7 +33,7 @@ class AccountSessionEnded extends _$AccountSessionEnded {
     final subscription = ref
         .watch(engineAccountProvider)
         .sessionEnds
-        .listen((_) => _end());
+        .listen((end) => _end(wiped: end.wiped));
     ref.onDispose(subscription.cancel);
     ref.listen(vaultGateControllerProvider, (previous, next) {
       if (next != VaultGateState.uninitialized) state = false;
@@ -39,7 +41,7 @@ class AccountSessionEnded extends _$AccountSessionEnded {
     return false;
   }
 
-  Future<void> _end() async {
+  Future<void> _end({required bool wiped}) async {
     if (_checking ||
         ref.read(vaultGateControllerProvider) == VaultGateState.uninitialized) {
       return;
@@ -61,5 +63,16 @@ class AccountSessionEnded extends _$AccountSessionEnded {
     rootNavigatorKey.currentState?.popUntil((route) => route.isFirst);
     ref.read(vaultGateControllerProvider.notifier).showFirstRun();
     unawaited(forgetFilesOfAccount(ref.read(locationsServiceProvider)));
+    unawaited(leaveSpaceOfAccount(ref.read(activeSpaceProvider.notifier)));
+    if (wiped) unawaited(_forgetBackups(ref.read(backupListCleanerProvider)));
+  }
+
+  /// Another device wiped this one: the names of the account's backups go too.
+  Future<void> _forgetBackups(BackupListCleaner cleaner) async {
+    try {
+      await cleaner.forgetWithoutKeys();
+    } on Object catch (error) {
+      debugPrint('[AccountSessionEnded] list stays: ${error.runtimeType}');
+    }
   }
 }

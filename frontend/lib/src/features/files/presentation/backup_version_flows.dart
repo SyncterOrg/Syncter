@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/notifications/root_navigator_key.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/tone/tone_button.dart';
@@ -654,25 +655,10 @@ class _FindVersionsState extends ConsumerState<_FindVersions> {
   }
 }
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 /// "2 Nov", the day and month the restore copy uses.
 String dayMonth(DateTime time) {
   final local = time.toLocal();
-  return '${local.day} ${_months[local.month - 1]}';
+  return '${local.day} ${monthNames[local.month - 1]}';
 }
 
 /// The date in a restored item's name: "28 Nov", with the year added when the

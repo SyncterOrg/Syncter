@@ -90,7 +90,7 @@ final class RestoreControllerProvider
   RestoreController create() => RestoreController();
 }
 
-String _$restoreControllerHash() => r'7a12ecd5598ca0ac54eca72960d162994ec6688a';
+String _$restoreControllerHash() => r'3a7c878fb1da9d511b695b4cdfaa2d14094edddb';
 
 abstract class _$RestoreController extends $AsyncNotifier<void> {
   FutureOr<void> build();
@@ -109,60 +109,3 @@ abstract class _$RestoreController extends $AsyncNotifier<void> {
     return element.handleCreate(ref, build);
   }
 }
-
-/// Snapshot ids for the selected repository.
-///
-/// This is the cheap list used by callers that only need ids. Screens that show
-/// restore points should watch `repositorySnapshotsProvider` instead, which
-/// carries the local timestamp and tags needed for a human-readable picker.
-
-@ProviderFor(availableSnapshots)
-final availableSnapshotsProvider = AvailableSnapshotsProvider._();
-
-/// Snapshot ids for the selected repository.
-///
-/// This is the cheap list used by callers that only need ids. Screens that show
-/// restore points should watch `repositorySnapshotsProvider` instead, which
-/// carries the local timestamp and tags needed for a human-readable picker.
-
-final class AvailableSnapshotsProvider
-    extends
-        $FunctionalProvider<
-          AsyncValue<List<String>>,
-          List<String>,
-          FutureOr<List<String>>
-        >
-    with $FutureModifier<List<String>>, $FutureProvider<List<String>> {
-  /// Snapshot ids for the selected repository.
-  ///
-  /// This is the cheap list used by callers that only need ids. Screens that show
-  /// restore points should watch `repositorySnapshotsProvider` instead, which
-  /// carries the local timestamp and tags needed for a human-readable picker.
-  AvailableSnapshotsProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'availableSnapshotsProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$availableSnapshotsHash();
-
-  @$internal
-  @override
-  $FutureProviderElement<List<String>> $createElement(
-    $ProviderPointer pointer,
-  ) => $FutureProviderElement(pointer);
-
-  @override
-  FutureOr<List<String>> create(Ref ref) {
-    return availableSnapshots(ref);
-  }
-}
-
-String _$availableSnapshotsHash() =>
-    r'e3a1e0a1c863f121c72c457153d413a7d0c7df9a';

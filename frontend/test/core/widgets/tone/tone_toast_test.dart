@@ -252,6 +252,47 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a plain message waits for the undo toast', (tester) async {
+    final context = await _pumpHost(tester);
+    var commits = 0;
+    unawaited(
+      showUndoToast(context, message: 'Deleted', onCommit: () => commits++),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    showToneToast(context, message: 'first', type: ToneToastType.success);
+    showToneToast(context, message: 'second', type: ToneToastType.success);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(commits, 0);
+    expect(find.text('Deleted'), findsOneWidget);
+    expect(find.text('second'), findsNothing);
+
+    // Undo still works, and only the newest message shows after it.
+    await tester.tap(find.text('UNDO'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(commits, 0);
+    expect(find.text('Deleted'), findsNothing);
+    expect(find.text('first'), findsNothing);
+    expect(find.text('second'), findsOneWidget);
+
+    // The end of the countdown brings the message too.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump(const Duration(milliseconds: 240));
+    unawaited(
+      showUndoToast(context, message: 'Deleted', onCommit: () => commits++),
+    );
+    showToneToast(context, message: 'third', type: ToneToastType.success);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(commits, 1);
+    expect(find.text('third'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('phone toast without a tab bar sits 24 px above the bottom', (
     tester,
   ) async {

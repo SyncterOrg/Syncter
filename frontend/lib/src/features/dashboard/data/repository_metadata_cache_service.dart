@@ -428,12 +428,6 @@ class RepositoryMetadataStore {
     bool includeDescendants = true,
   }) async {
     final normalizedPath = _normalizePath(path);
-    final removedTreeIds = await _collectDirectoryTreeIdsForPathRemoval(
-      repositoryId,
-      snapshotId,
-      normalizedPath,
-      includeDescendants: includeDescendants,
-    );
     await (_database.delete(_database.snapshotDirectoryRecords)
           ..where((table) => table.repositoryId.equals(repositoryId))
           ..where((table) => table.snapshotId.equals(snapshotId))
@@ -447,7 +441,7 @@ class RepositoryMetadataStore {
                 : table.path.equals(normalizedPath),
           ))
         .go();
-    await _deleteUnreferencedDirectoryTrees(repositoryId, removedTreeIds);
+    await _deleteUnreferencedDirectoryTrees(repositoryId);
   }
 
   Future<void> pruneSnapshotDirectoryEntries(
@@ -458,10 +452,6 @@ class RepositoryMetadataStore {
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
         .toSet();
-    final removedTreeIds = await _collectDirectoryTreeIdsForSnapshotPrune(
-      repositoryId,
-      ids,
-    );
     await (_database.delete(_database.snapshotDirectoryRecords)
           ..where((table) => table.repositoryId.equals(repositoryId))
           ..where(
@@ -470,97 +460,23 @@ class RepositoryMetadataStore {
                 : table.snapshotId.isNotIn(ids),
           ))
         .go();
-    await _deleteUnreferencedDirectoryTrees(repositoryId, removedTreeIds);
+    await _deleteUnreferencedDirectoryTrees(repositoryId);
   }
 
-  Future<Set<String>> _collectDirectoryTreeIdsForPathRemoval(
-    String repositoryId,
-    String snapshotId,
-    String normalizedPath, {
-    required bool includeDescendants,
-  }) async {
-    final rows =
-        await (_database.select(_database.snapshotDirectoryRecords)
-              ..where((table) => table.repositoryId.equals(repositoryId))
-              ..where((table) => table.snapshotId.equals(snapshotId))
-              ..where(
-                (table) => includeDescendants
-                    ? table.path.equals(normalizedPath) |
-                          table.path.like(
-                            '${_escapeLike(normalizedPath)}/%',
-                            escapeChar: '\\',
-                          )
-                    : table.path.equals(normalizedPath),
-              ))
-            .get();
-
-    return rows
-        .map((row) => row.treeId?.trim())
-        .whereType<String>()
-        .where((treeId) => treeId.isNotEmpty)
-        .toSet();
-  }
-
-  Future<Set<String>> _collectDirectoryTreeIdsForSnapshotPrune(
-    String repositoryId,
-    Set<String> activeSnapshotIds,
-  ) async {
-    final rows =
-        await (_database.select(_database.snapshotDirectoryRecords)
-              ..where((table) => table.repositoryId.equals(repositoryId))
-              ..where(
-                (table) => activeSnapshotIds.isEmpty
-                    ? const drift.Constant(true)
-                    : table.snapshotId.isNotIn(activeSnapshotIds),
-              ))
-            .get();
-
-    return rows
-        .map((row) => row.treeId?.trim())
-        .whereType<String>()
-        .where((treeId) => treeId.isNotEmpty)
-        .toSet();
-  }
-
-  Future<void> _deleteUnreferencedDirectoryTrees(
-    String repositoryId,
-    Set<String> candidateTreeIds,
-  ) async {
-    if (candidateTreeIds.isEmpty) {
-      return;
-    }
-
-    final referencedRows =
-        await (_database.selectOnly(_database.snapshotDirectoryRecords)
-              ..addColumns([_database.snapshotDirectoryRecords.treeId])
-              ..where(
-                _database.snapshotDirectoryRecords.repositoryId.equals(
-                  repositoryId,
-                ),
-              )
-              ..where(
-                _database.snapshotDirectoryRecords.treeId.isIn(
-                  candidateTreeIds,
-                ),
-              ))
-            .get();
-
-    final referencedTreeIds = referencedRows
-        .map(
-          (row) => row.read(_database.snapshotDirectoryRecords.treeId)?.trim(),
-        )
-        .whereType<String>()
-        .where((treeId) => treeId.isNotEmpty)
-        .toSet();
-
-    final orphanedTreeIds = candidateTreeIds.difference(referencedTreeIds);
-    if (orphanedTreeIds.isEmpty) {
-      return;
-    }
-
-    await (_database.delete(_database.snapshotDirectoryTrees)
-          ..where((table) => table.repositoryId.equals(repositoryId))
-          ..where((table) => table.treeId.isIn(orphanedTreeIds)))
+  /// Deletes the folder trees that no stored path names any more. One statement: a list
+  /// of the tree ids would be too long for the database after a large backup.
+  Future<void> _deleteUnreferencedDirectoryTrees(String repositoryId) async {
+    final records = _database.snapshotDirectoryRecords;
+    final named = _database.selectOnly(records)
+      ..addColumns([records.treeId])
+      ..where(
+        records.repositoryId.equals(repositoryId) & records.treeId.isNotNull(),
+      );
+    await (_database.delete(_database.snapshotDirectoryTrees)..where(
+          (table) =>
+              table.repositoryId.equals(repositoryId) &
+              table.treeId.isNotInQuery(named),
+        ))
         .go();
   }
 

@@ -36,7 +36,7 @@ class NotificationPermissionStatus {
       case NotificationPermissionState.allowed:
         return 'On. Progress and results while backups run.';
       case NotificationPermissionState.notNeeded:
-        return 'Off. See progress and results.';
+        return 'On. Results when backups finish.';
     }
   }
 

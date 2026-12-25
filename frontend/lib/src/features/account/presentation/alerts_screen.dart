@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -63,22 +65,24 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
     }
   }
 
-  Future<void> _open(AccountAlert alert) async {
-    if (!alert.read) {
-      try {
-        await _account.alertsRead(ids: [alert.id]);
-        if (!mounted) return;
-        setState(() {
-          _alerts = [
-            for (final item in _alerts ?? const <AccountAlert>[])
-              item.id == alert.id ? item.withRead() : item,
-          ];
-        });
-      } on Object catch (error) {
-        debugPrint('[AlertsScreen] mark read failed: $error');
-      }
+  Future<void> _markRead(AccountAlert alert) async {
+    try {
+      await _account.alertsRead(ids: [alert.id]);
+      if (!mounted) return;
+      setState(() {
+        _alerts = [
+          for (final item in _alerts ?? const <AccountAlert>[])
+            item.id == alert.id ? item.withRead() : item,
+        ];
+      });
+    } on Object catch (error) {
+      debugPrint('[AlertsScreen] mark read failed: $error');
     }
-    if (!mounted) return;
+  }
+
+  Future<void> _open(AccountAlert alert) async {
+    // The sheet opens at once, so a second tap cannot open another one.
+    if (!alert.read) unawaited(_markRead(alert));
     await showToneSheet<void>(
       context,
       title: alertTitle(alert.kind),
@@ -259,8 +263,33 @@ class _NewPasswordScreenState extends ConsumerState<_NewPasswordScreen> {
     }
   }
 
+  /// Until a new password is set, whoever reset the old one can sign in again.
+  Future<void> _leave() async {
+    if (_busy) return;
+    final leave = await showReviewSheet(
+      context,
+      title: 'Leave without a new password?',
+      subtitle: 'Your old password still works for the other person.',
+      rows: const [],
+      commitLabel: 'Leave',
+      cancelLabel: 'Set a new password',
+      danger: true,
+    );
+    if (leave && mounted) Navigator.of(context).pop(false);
+  }
+
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_leave());
+      },
+      child: _form(context),
+    );
+  }
+
+  Widget _form(BuildContext context) {
     return ToneGateScaffold(
       title: 'Set a new password',
       subtitle: 'The device that received your keys is signed out. Set a new password.',

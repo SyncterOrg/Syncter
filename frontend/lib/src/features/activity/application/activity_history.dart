@@ -70,8 +70,6 @@ class ActivityHistoryCuts extends _$ActivityHistoryCuts {
     }
   }
 
-  DateTime? cutoffFor(String repositoryId) => state[repositoryId];
-
   /// Hides entries older than [before] immediately and returns the previous
   /// cutoff so Undo can restore it.
   DateTime? hideOlderThan(String repositoryId, DateTime before) {

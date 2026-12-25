@@ -417,13 +417,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     unawaited(_cancelEngineJob(jobId));
   }
 
-  /// Pauses every pausable job (Pause all).
-  void pauseAll() {
-    for (final job in [...state.jobs]) {
-      if (!job.isTerminal && !job.isPaused) pause(job.id);
-    }
-  }
-
   /// Resumes a paused job where it stopped.
   void resume(String jobId) {
     final job = _jobById(jobId);
@@ -568,14 +561,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     state = state.copyWith(
       jobs: state.jobs.where((job) => !job.isTerminal).toList(),
     );
-  }
-
-  /// Remove a queued job if it hasn't started processing yet.
-  void cancelQueuedJob(String jobId) {
-    final index = state.jobs.indexWhere((item) => item.id == jobId);
-    if (index < 0) return;
-    if (state.jobs[index].status != BackupQueueJobStatus.queued) return;
-    state = state.copyWith(jobs: [...state.jobs]..removeAt(index));
   }
 
   void _ensureProcessing() {
@@ -821,9 +806,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         ),
       );
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-        final permissions = ref.read(
-          folderPermissionsControllerProvider.notifier,
-        );
+        final permissions = ref.read(folderPermissionServiceProvider);
         for (final source in job.request.sources) {
           if (await permissions.beginAccess(source)) {
             grantedAccess.add(source);
@@ -1100,9 +1083,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         await connectedRepository.disconnect();
       }
       if (grantedAccess.isNotEmpty && ref.mounted) {
-        final permissions = ref.read(
-          folderPermissionsControllerProvider.notifier,
-        );
+        final permissions = ref.read(folderPermissionServiceProvider);
         for (final path in grantedAccess) {
           await permissions.endAccess(path);
         }

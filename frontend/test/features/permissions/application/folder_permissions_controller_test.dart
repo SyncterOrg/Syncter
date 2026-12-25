@@ -163,17 +163,6 @@ void main() {
     expect(status?.bookmark, 'bm:new2');
   });
 
-  test('beginAccess and endAccess delegate to the service', () async {
-    final c = container(TargetPlatform.iOS);
-    c.listen(folderPermissionsControllerProvider, (_, _) {});
-    await c.read(folderPermissionsControllerProvider.future);
-    final notifier = c.read(folderPermissionsControllerProvider.notifier);
-    expect(await notifier.beginAccess('/Work'), isTrue);
-    await notifier.endAccess('/Work');
-    expect(calls.where((call) => call.method == 'beginAccess'), isNotEmpty);
-    expect(calls.where((call) => call.method == 'endAccess'), isNotEmpty);
-  });
-
   test('iCloud controller exposes failed downloads and cancel', () async {
     final c = container(TargetPlatform.iOS);
     c.listen(icloudDownloadControllerProvider, (_, _) {});

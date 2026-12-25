@@ -103,7 +103,8 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
   ) async {
     await store.removeRepositoryStats(repository.id);
     try {
-      container.invalidate(repositoryStatsProvider(repository));
+      // All of them: another screen can hold this backup under an older name or rules.
+      container.invalidate(repositoryStatsProvider);
     } on Object catch (error) {
       debugPrint('[SnapshotManageScreen] stats invalidation skipped: $error');
     }
@@ -114,7 +115,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     RepositoryConfig repository,
   ) {
     try {
-      container.invalidate(repositorySnapshotsProvider(repository));
+      container.invalidate(repositorySnapshotsProvider);
     } on Object catch (error) {
       debugPrint(
         '[SnapshotManageScreen] snapshots invalidation skipped: $error',
@@ -161,10 +162,13 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
       return;
     }
     if (_selectedIds.isEmpty) return;
-    final ids = _selectedIds.toList();
-    final removed = _versions
-        .where((version) => _selectedIds.contains(version.id))
-        .toList();
+    await _forget(
+      _versions.where((version) => _selectedIds.contains(version.id)).toList(),
+    );
+  }
+
+  Future<void> _forget(List<SnapshotSummary> removed) async {
+    final ids = [for (final version in removed) version.id];
     final facade = ref.read(selectedRepositorySessionFacadeProvider);
     final container = ProviderScope.containerOf(context, listen: false);
     final store = ref.read(repositoryMetadataStoreProvider);
@@ -173,7 +177,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     // The UI acts at once; the irreversible call waits for the toast
     // window to expire, and Undo puts the rows back without touching storage.
     setState(() {
-      _selectedIds.clear();
+      _selectedIds.removeAll(ids);
       _versions.removeWhere((version) => ids.contains(version.id));
     });
     await showUndoToast(
@@ -598,23 +602,33 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     final container = ProviderScope.containerOf(context, listen: false);
     final store = ref.read(repositoryMetadataStoreProvider);
     final repository = widget.repository;
+    var offerDelete = false;
     setState(() => _busy = true);
     try {
       final ffi = await _thisRepository();
       _running = (ffi, EngineOperation.rewrite);
-      await ffi.rewriteSnapshot(
+      final result = await ffi.rewriteSnapshot(
         snapshotId: snapshot.id,
         excludePaths: paths,
         backupId: repository.id,
       );
       await _invalidateRepositoryStatsWith(container, store, repository);
       _invalidateSnapshotsWith(container, repository);
-      _tell(
-        container,
-        'Copy made without these paths',
-        sub: 'The original version still has them until you delete it.',
-        type: ToneToastType.success,
-      );
+      if (mounted) {
+        offerDelete = true;
+        final copyId = result['new_snapshot_id'] as String? ?? '';
+        if (copyId.isNotEmpty) {
+          _initialVersionCount++;
+          _restoreVersions([snapshot.copyWith(id: copyId)]);
+        }
+      } else {
+        _tell(
+          container,
+          'Copy made without these paths',
+          sub: 'The original version still has them until you delete it.',
+          type: ToneToastType.success,
+        );
+      }
     } on Exception catch (e) {
       // The engine names the paths that this version does not have.
       final missing = e is FfiException && e.code == 'PATH_NOT_FOUND';
@@ -632,6 +646,48 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (offerDelete && mounted) await _offerToDeleteOriginal(snapshot);
+  }
+
+  /// The copy and the original look the same in the list, so the question comes now,
+  /// while it is known which one is the original.
+  Future<void> _offerToDeleteOriginal(SnapshotSummary original) async {
+    final delete = await showToneSheet<bool>(
+      context,
+      title: 'Delete the original version?',
+      subtitle:
+          'The copy without these paths is saved. The original version still '
+          'has them.',
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ToneGroupCard(
+            children: [
+              ToneValueRow(
+                label: 'Original version',
+                value: formatVersionTime(sheetContext, original.time),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          ToneButton(
+            label: 'Delete original',
+            kind: ToneButtonKind.danger,
+            expand: true,
+            onPressed: () => Navigator.of(sheetContext).pop(true),
+          ),
+          const SizedBox(height: 8),
+          ToneButton(
+            label: 'Keep both',
+            kind: ToneButtonKind.quiet,
+            expand: true,
+            onPressed: () => Navigator.of(sheetContext).pop(false),
+          ),
+        ],
+      ),
+    );
+    if (delete == true && mounted) await _forget([original]);
   }
 
   // ── Build ─────────────────────────────────────────────────────────────

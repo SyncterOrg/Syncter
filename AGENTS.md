@@ -93,7 +93,7 @@ Platform E2E commands are in `docs/platform-e2e.md`; signing details are in
 
 | State Type              | Preferred Provider         | Example                                        |
 |-------------------------|----------------------------|-------------------------------------------------|
-| Async with methods      | `@riverpod` `AsyncNotifier` | `AuthController`, `BackupController`           |
+| Async with methods      | `@riverpod` `AsyncNotifier` | `ConnectController`, `RestoreController`       |
 | Sync with methods       | `@riverpod` `Notifier`      | `ExtractProgressController`                    |
 | Read-only async data    | `FutureProvider` or `@riverpod` function | `repositoriesProvider`          |
 | Service singleton       | `Provider`                   | `authRepositoryProvider`                        |

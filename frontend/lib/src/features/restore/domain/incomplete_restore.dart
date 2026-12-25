@@ -25,15 +25,24 @@ class IncompleteRestore {
   /// The first of the missing files; the engine sends at most 200.
   final List<({String path, String reason})> files;
 
+  /// Why a file is missing, for the reasons that the person can act on. The
+  /// texts are those of the engine.
+  static String? explain(String reason) => switch (reason) {
+    'not in this version' => 'Not in this version',
+    'Windows does not allow a colon in a name' =>
+      'Windows does not allow “:” in a name',
+    _ => null,
+  };
+
   String get title =>
       '$failedCount ${failedCount == 1 ? 'file' : 'files'} could not be '
       'restored';
 
   /// The names that fit in one line, "a.txt, b.txt and 3 more".
   String get names {
-    final shown = [
-      for (final file in files.take(3)) file.path.split('/').last,
-    ].where((name) => name.isNotEmpty).toList();
+    final shown = [for (final file in files.take(3)) file.path.split('/').last]
+        .where((name) => name.isNotEmpty)
+        .toList();
     final more = failedCount - shown.length;
     if (shown.isEmpty) return '';
     return more > 0 ? '${shown.join(', ')} and $more more' : shown.join(', ');

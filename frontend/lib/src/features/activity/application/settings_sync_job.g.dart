@@ -47,7 +47,7 @@ final class SettingsSyncJobProvider
   }
 }
 
-String _$settingsSyncJobHash() => r'958684be3818c0f143b64a9279e47e3c4060d765';
+String _$settingsSyncJobHash() => r'19b5e75c9442df04102314f3d30dfc1e935c3fe9';
 
 /// Runs the account sync as a job ("Syncing settings") and reports its
 /// result through [jobResultsProvider].

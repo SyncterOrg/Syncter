@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
+import 'package:syncter/src/core/ffi/transfer_journal.dart';
+import 'package:syncter/src/core/utils/user_facing_errors.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
 import 'package:syncter/src/features/account/application/workspace_admin_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
@@ -269,6 +271,17 @@ void main() {
     }
   }
 
+  /// A busy computer needs more time than [settle] gives.
+  Future<void> appears(WidgetTester tester, String text) async {
+    for (var i = 0; i < 60 && find.text(text).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(find.text(text), findsOneWidget);
+  }
+
   Future<void> download(WidgetTester tester, List<String> names) async {
     await tester.longPress(find.text(names.first));
     await tester.pumpAndSettle();
@@ -306,7 +319,7 @@ void main() {
 
     expect(pickerCalls, 1);
     expect(p.dirname(engine.selections.single.destPath!), picked.path);
-    expect(find.text('2 files saved to Documents'), findsOneWidget);
+    await appears(tester, '2 files saved to Documents');
     expect(picked.listSync().map((entry) => p.basename(entry.path)).toSet(), {
       'Taxes.pdf',
       'Taxes (2).pdf',
@@ -326,8 +339,8 @@ void main() {
     };
     await pump(tester);
     await download(tester, ['Taxes.pdf', 'Notes.txt']);
-    expect(find.text('1 of 2 files could not be saved'), findsOneWidget);
-    expect(find.text('Missing: Notes.txt'), findsOneWidget);
+    await appears(tester, '1 of 2 files could not be saved');
+    await appears(tester, 'Missing: Notes.txt');
     await end(tester);
   }, variant: _mac);
 
@@ -337,7 +350,7 @@ void main() {
     await download(tester, ['Taxes.pdf']);
     expect(find.byType(RestoreApprovalScreen), findsNothing);
     expect(engine.selections, isEmpty);
-    expect(find.text('DOWNLOAD'), findsOneWidget);
+    await appears(tester, 'DOWNLOAD');
     await end(tester);
   }, variant: _mac);
 
@@ -365,6 +378,27 @@ void main() {
     container.read(extractProgressControllerProvider.notifier).stopPolling();
     await end(tester);
   }, variant: _mac);
+
+  // Cancel stops every one of them in the engine, so a second one does not start.
+  testWidgets('a file is not opened or shared while a download runs', (
+    tester,
+  ) async {
+    final container = await pump(tester);
+    final progress = container.read(extractProgressControllerProvider.notifier)
+      ..startPolling();
+    await tester.tap(find.text('Taxes.pdf'));
+    await settle(tester);
+    expect(engine.extracted, isEmpty);
+    expect(opened, isEmpty);
+    expect(progress.isBusy, isTrue, reason: 'the download goes on');
+    expect(find.text(uiErrorMessage(transferBusy)), findsOneWidget);
+
+    progress.stopPolling();
+    await tester.tap(find.text('Taxes.pdf'));
+    await settle(tester);
+    expect(opened, hasLength(1));
+    await end(tester);
+  });
 
   testWidgets('a phone refuses a download too large for its dialog', (
     tester,

@@ -131,6 +131,8 @@ Future<bool> startDesktopShell(
       iconPath: trayIconAsset,
       registerLoginItem: kReleaseMode,
     );
+    container.read(localNotificationServiceProvider).onActivated =
+        shell.showWindow;
     return true;
   } on Object catch (error) {
     debugPrint('[DesktopShell] start failed: ${error.runtimeType}');
@@ -250,14 +252,6 @@ class ProviderDesktopHost implements DesktopShellHost {
       .read(backupQueueControllerProvider)
       .jobs
       .any((job) => job.id == jobId);
-
-  @override
-  Future<void> pauseAll() {
-    _queue.pauseAll();
-    return _schedulerCall(
-      () => _ref.read(schedulerTransportProvider).pause(all: true),
-    );
-  }
 
   @override
   Future<void> resumeAll() async {

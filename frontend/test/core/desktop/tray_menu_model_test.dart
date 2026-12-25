@@ -77,7 +77,6 @@ void main() {
     expect(model.percentTitle, isNull);
     expect(_actions(model), [
       'Back up now',
-      'Pause backups',
       'Open Syncter',
       'Settings…',
       'Quit Syncter',

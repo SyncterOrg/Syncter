@@ -16,6 +16,7 @@ import '../domain/file_selection.dart';
 import '../domain/file_view.dart';
 import '../domain/location_models.dart';
 import 'files_drag.dart';
+import 'files_errors.dart';
 import 'files_format.dart';
 import 'files_thumbnail.dart';
 
@@ -205,13 +206,13 @@ class _FilesColumnsViewState extends ConsumerState<FilesColumnsView> {
     // lands in its folder too.
     final rest = width - _opened.length * (_columnWidth + 1) - 1;
     for (var index = 0; index <= _opened.length; index++) {
-      final items = index == 0
+      final listing = index == 0
+          ? null
+          : ref.watch(folderEntriesProvider(_opened[index - 1].id));
+      final items = listing == null
           ? widget.items
-          : ref
-                    .watch(folderEntriesProvider(_opened[index - 1].id))
-                    .value
-                    ?.items ??
-                const <FileEntry>[];
+          : listing.value?.items ?? const <FileEntry>[];
+      final failure = items.isEmpty ? listing?.error : null;
       final parent = _pathAt(index);
       final visible = _sorted
           .putIfAbsent(parent.locationId, VisibleEntriesCache.new)
@@ -234,22 +235,30 @@ class _FilesColumnsViewState extends ConsumerState<FilesColumnsView> {
               children: [
                 SizedBox(
                   width: _columnWidth,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: visible.length,
-                    itemBuilder: (context, row) {
-                      final entry = visible[row];
-                      return _ColumnRow(
-                        entry: entry,
-                        drag: widget.dragOf(entry, parent),
-                        selected: widget.selection.contains(entry.id),
-                        opened: !last && _opened[index].id == entry.id,
-                        onTap: () => _tap(entry, index, parent, visible),
-                        onMenu: (anchor) =>
-                            widget.onMenu(entry, parent, anchor),
-                      );
-                    },
-                  ),
+                  child: failure != null
+                      ? Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            filesErrorMessage(failure),
+                            style: context.toneCaption,
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          itemCount: visible.length,
+                          itemBuilder: (context, row) {
+                            final entry = visible[row];
+                            return _ColumnRow(
+                              entry: entry,
+                              drag: widget.dragOf(entry, parent),
+                              selected: widget.selection.contains(entry.id),
+                              opened: !last && _opened[index].id == entry.id,
+                              onTap: () => _tap(entry, index, parent, visible),
+                              onMenu: (anchor) =>
+                                  widget.onMenu(entry, parent, anchor),
+                            );
+                          },
+                        ),
                 ),
                 if (last) VerticalDivider(width: 1, color: context.quietHair),
               ],

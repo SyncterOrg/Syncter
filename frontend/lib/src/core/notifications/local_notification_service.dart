@@ -27,6 +27,9 @@ class LocalNotificationService {
   /// tap arrives, not when the handler was registered.
   void Function(String? payload)? _onNotificationTap;
 
+  /// Called on every tap. Windows and Linux do not bring a hidden window back.
+  void Function()? onActivated;
+
   /// A tap that arrived before a handler was registered — the launch tap of
   /// an app that was not running. Held until one is set.
   String? _pendingTapPayload;
@@ -62,9 +65,7 @@ class LocalNotificationService {
     if (kIsWeb) return false;
 
     final platform = defaultTargetPlatform;
-    return platform == TargetPlatform.android ||
-        platform == TargetPlatform.iOS ||
-        platform == TargetPlatform.macOS;
+    return platform != TargetPlatform.fuchsia;
   }
 
   Future<void> ensureInitialized() async {
@@ -86,8 +87,6 @@ class LocalNotificationService {
         requestBadgePermission: false,
         requestSoundPermission: false,
       ),
-      // Windows and Linux settings are set up now so the plugin initializes
-      // there; posting stays limited to the platforms in _isSupported.
       windows: WindowsInitializationSettings(
         appName: 'Syncter',
         appUserModelId: 'org.syncter.app',
@@ -97,12 +96,17 @@ class LocalNotificationService {
       linux: LinuxInitializationSettings(defaultActionName: 'Open'),
     );
 
-    await _plugin.initialize(
+    final ready = await _plugin.initialize(
       settings: initializationSettings,
       onDidReceiveNotificationResponse: (response) {
+        onActivated?.call();
         _deliverTap(response.payload);
       },
     );
+
+    if (platform == TargetPlatform.windows && ready != true) {
+      throw StateError('Windows refused the notifications');
+    }
 
     // A notification tapped while the app was not running is reported
     // through the launch details rather than the tap callback on some
@@ -139,9 +143,9 @@ class LocalNotificationService {
   /// respecting the user's system notification settings.
   Future<bool> canPostNotifications() async {
     if (!_isSupported) return false;
-    await ensureInitialized();
     final platform = defaultTargetPlatform;
     try {
+      await ensureInitialized();
       if (platform == TargetPlatform.android) {
         final android = _plugin
             .resolvePlatformSpecificImplementation<
@@ -167,7 +171,15 @@ class LocalNotificationService {
         return options != null &&
             (options.isEnabled || options.isProvisionalEnabled);
       }
-      return false;
+      if (platform == TargetPlatform.linux) {
+        // Throws when no program on this desktop shows notifications.
+        final linux = _plugin
+            .resolvePlatformSpecificImplementation<
+              LinuxFlutterLocalNotificationsPlugin
+            >();
+        return await linux?.getCapabilities() != null;
+      }
+      return true;
     } on Object catch (error) {
       debugPrint('[LocalNotificationService] permission check failed: $error');
       return false;
@@ -261,9 +273,15 @@ class LocalNotificationService {
           presentSound: false,
           presentBadge: false,
         ),
+        windows: _quietWindows,
+        linux: const LinuxNotificationDetails(suppressSound: true),
       ),
     );
   }
+
+  static final _quietWindows = WindowsNotificationDetails(
+    audio: WindowsNotificationAudio.silent(),
+  );
 
   /// Updates its entry in the list without a banner: progress comes every
   /// second, and Apple has no "alert only once".
@@ -283,6 +301,12 @@ class LocalNotificationService {
     required bool indeterminate,
     required int progress,
   }) async {
+    // Windows and Linux would show a new banner every second. The tray icon
+    // shows the progress there.
+    if (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux) {
+      return;
+    }
     await _post(
       id: notificationId,
       title: title,
@@ -339,6 +363,8 @@ class LocalNotificationService {
           presentSound: false,
           presentBadge: false,
         ),
+        windows: _quietWindows,
+        linux: const LinuxNotificationDetails(suppressSound: true),
       ),
     );
   }

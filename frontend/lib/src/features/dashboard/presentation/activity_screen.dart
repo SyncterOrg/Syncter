@@ -64,22 +64,8 @@ String _historyWhen(DateTime time) {
       local.day == yesterday.day) {
     return 'Yesterday';
   }
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
   if (local.year == now.year) {
-    return '${months[local.month - 1]} ${local.day}';
+    return '${monthNames[local.month - 1]} ${local.day}';
   }
   return '${local.year}-${local.month.toString().padLeft(2, '0')}-'
       '${local.day.toString().padLeft(2, '0')}';
@@ -1375,12 +1361,6 @@ class _BackupSettingsCard extends StatelessWidget {
     };
   }
 
-  static String _cleanupLabel(RetentionPolicy retention) {
-    if (!retention.autoCleanup) return 'Off';
-    final days = retention.keepDaily;
-    return 'Keep $days ${days == 1 ? 'day' : 'days'}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
@@ -1391,7 +1371,7 @@ class _BackupSettingsCard extends StatelessWidget {
         ToneRole.violet,
         'brush-cleaning',
         'Cleanup',
-        _cleanupLabel(policy.retention),
+        policy.retention.cleanupLabel,
       ),
     ];
     return Container(
@@ -1835,18 +1815,21 @@ class _FailedJobCard extends StatelessWidget {
                     height: 17 / 12,
                   ),
                 ),
-                const SizedBox(height: 8),
-                _CardRetryButton(
-                  width: wide ? 110 : 96,
-                  height: wide ? 32 : 30,
-                  onPressed: repo == null
-                      ? null
-                      : () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => BackupScreen(repository: repo!),
+                // The page it opens starts a backup, so only a backup has it.
+                if (item.kind == ActivityKind.backup) ...[
+                  const SizedBox(height: 8),
+                  _CardRetryButton(
+                    width: wide ? 110 : 96,
+                    height: wide ? 32 : 30,
+                    onPressed: repo == null
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => BackupScreen(repository: repo!),
+                            ),
                           ),
-                        ),
-                ),
+                  ),
+                ],
               ],
             ),
           ),

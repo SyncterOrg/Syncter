@@ -39,19 +39,12 @@ class RestoreUiCapabilities {
   final bool usesBrowserDownloadMode;
   final bool supportsDirectBrowserRestore;
   final bool supportsNativeZipExport;
-  final String destinationFieldHelperText;
-  final String browserRestoreSummary;
 
   const RestoreUiCapabilities({
     required this.usesBrowserDownloadMode,
     required this.supportsDirectBrowserRestore,
     required this.supportsNativeZipExport,
-    required this.destinationFieldHelperText,
-    required this.browserRestoreSummary,
   });
-
-  bool get isBrowserDownloadOnly =>
-      usesBrowserDownloadMode && !supportsDirectBrowserRestore;
 }
 
 class BackupUiCapabilities {
@@ -109,9 +102,6 @@ final class RepositoryCapabilities {
   static bool get canCreateLocalRepository =>
       AppRuntime.profile.supportsLocalRepositoryCreation;
 
-  static bool get _supportsBrowserRemoteRepositoryOperations =>
-      AppRuntime.profile.supportsBrowserRemoteRepositoryOperations;
-
   static LocalRepositoryCreationSupport get localRepositoryCreationSupport =>
       localRepositoryCreationSupportForProfile(AppRuntime.profile);
 
@@ -132,21 +122,6 @@ final class RepositoryCapabilities {
   static const localRepositoryCreationUnavailableReason =
       'A browser cannot keep backups on this device. Use cloud or remote '
       'storage here, or the desktop or mobile app.';
-
-  static bool get supportsMutatingRepositoryOperations =>
-      AppRuntime.isNative || _supportsBrowserRemoteRepositoryOperations;
-
-  static bool get supportsBackupAndRestore =>
-      AppRuntime.isNative || AppRuntime.isWeb;
-
-  static bool get supportsRepositoryMaintenance =>
-      AppRuntime.isNative || _supportsBrowserRemoteRepositoryOperations;
-
-  static bool get supportsSnapshotManagement =>
-      AppRuntime.isNative || _supportsBrowserRemoteRepositoryOperations;
-
-  static bool get supportsMultiExtract =>
-      AppRuntime.isNative || _supportsBrowserRemoteRepositoryOperations;
 
   static RepositoryOperationCapabilities operationsFor(
     RepositoryConfig repository,
@@ -192,9 +167,6 @@ final class RepositoryCapabilities {
     );
   }
 
-  static BackupUiCapabilities backupUiFor(RepositoryConfig? repository) =>
-      backupUiForProfile(repository, AppRuntime.profile);
-
   static BackupUiCapabilities backupUiForProfile(
     RepositoryConfig? repository,
     AppRuntimeProfile runtime,
@@ -211,9 +183,6 @@ final class RepositoryCapabilities {
     );
   }
 
-  static RestoreUiCapabilities restoreUiFor(RepositoryConfig? repository) =>
-      restoreUiForProfile(repository, AppRuntime.profile);
-
   static RestoreUiCapabilities restoreUiForProfile(
     RepositoryConfig? repository,
     AppRuntimeProfile runtime,
@@ -228,12 +197,6 @@ final class RepositoryCapabilities {
       usesBrowserDownloadMode: usesBrowserDownloadMode,
       supportsDirectBrowserRestore: supportsDirectBrowserRestore,
       supportsNativeZipExport: supportsNativeZipExport,
-      destinationFieldHelperText: supportsNativeZipExport
-          ? 'Use the picker above for folders, or type a destination path here. Native ZIP export writes the archive into this folder.'
-          : 'Use the picker above for folders, or type a destination path here.',
-      browserRestoreSummary: supportsDirectBrowserRestore
-          ? 'Download the full snapshot as a ZIP, or browse individual files in the browser. Direct restore to a chosen folder is available below.'
-          : 'Remote web restores download snapshot content instead of writing to a local path. Full snapshot archives are prepared in Wasm in the browser, and selective downloads stay available through the snapshot browser.',
     );
   }
 
@@ -295,24 +258,12 @@ final class RepositoryCapabilities {
     return operationsFor(repository).availability.isAvailable;
   }
 
-  static bool canRunBackup(RepositoryConfig repository) {
-    return operationsFor(repository).backup.isAvailable;
-  }
-
   static bool canRunRestore(RepositoryConfig repository) {
     return operationsFor(repository).restore.isAvailable;
   }
 
-  static bool canRunPrune(RepositoryConfig repository) {
-    return operationsFor(repository).prune.isAvailable;
-  }
-
   static bool canManageSnapshots(RepositoryConfig repository) {
     return operationsFor(repository).manageSnapshots.isAvailable;
-  }
-
-  static bool canExtractMultipleEntries(RepositoryConfig repository) {
-    return operationsFor(repository).multiExtract.isAvailable;
   }
 
   static RepositoryConfig? firstUsableRepository(

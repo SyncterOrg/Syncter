@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../core/utils/time_formatters.dart';
 import '../../../core/ffi/repository.dart';
 import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/transfer_journal.dart';
@@ -105,6 +106,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   String? _browserRestoreDirectoryLabel;
   _RestoreAction? _activeAction;
   bool _initialSnapshotApplied = false;
+  bool _initialSnapshotGone = false;
   String? _completedDestination;
 
   /// What the finished restore could not write.
@@ -466,6 +468,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       _repositoryResolved = true;
       _selectedSnapshotId = null;
       _selectedSnapshot = null;
+      _initialSnapshotGone = false;
       _operationError = null;
       _operationErrorMessage = null;
       _retryAction = null;
@@ -902,6 +905,13 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       return;
     }
 
+    // Read once: the switches can change while the start waits for an approval.
+    final options = (
+      overwrite: _overwrite,
+      dryRun: _dryRun,
+      delete: _deleteNotInVersion,
+      sparse: _sparse,
+    );
     final confirmation = await _confirmRestore(
       repository: repository,
       snapshot: snapshot,
@@ -917,6 +927,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       repository: repository,
       snapshot: snapshot,
       confirmation: confirmation,
+      options: options,
     );
   }
 
@@ -945,6 +956,8 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
     required RepositoryConfig repository,
     required SnapshotSummary snapshot,
     required _RestoreConfirmation confirmation,
+    required ({String overwrite, bool dryRun, bool delete, bool sparse})
+    options,
   }) async {
     final progressController = ref.read(
       extractProgressControllerProvider.notifier,
@@ -956,11 +969,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           .performRestore(
             snapshot.id,
             confirmation.destinationPath,
-            overwrite: _overwrite,
-            dryRun: _dryRun,
-            delete: _deleteNotInVersion,
-            confirmDelete: _deleteNotInVersion,
-            sparse: _sparse,
+            overwrite: options.overwrite,
+            dryRun: options.dryRun,
+            delete: options.delete,
+            confirmDelete: options.delete,
+            sparse: options.sparse,
             repository: repository,
           );
       _showCompleted();
@@ -1054,6 +1067,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   void _applyInitialSnapshot(List<SnapshotSummary> snapshots) {
     if (snapshots.isEmpty) return;
     final wanted = widget.initialSnapshotId;
+    if (_initialSnapshotGone) return;
     if (_initialSnapshotApplied || wanted == null || wanted.isEmpty) {
       // Nothing asked for: start from the latest version (newest first).
       if (_selectedSnapshotId == null) {
@@ -1081,7 +1095,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       }
     }
     final chosenSnapshot = chosen;
-    if (chosenSnapshot == null) return;
+    if (chosenSnapshot == null) {
+      // The newest one in its place could pass unnoticed.
+      _initialSnapshotGone = true;
+      return;
+    }
     _selectedSnapshotId = chosenSnapshot.id;
     _selectedSnapshot = chosenSnapshot;
     _operationError = null;
@@ -1203,7 +1221,9 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           children: [
             ToneListRow(
               title: 'Choose a version',
-              subtitle: 'Newest first.',
+              subtitle: _initialSnapshotGone
+                  ? 'The version you came from no longer exists.'
+                  : 'Newest first.',
               showChevron: false,
               trailing: ToneLink(
                 label: 'Choose',
@@ -1810,7 +1830,10 @@ class _MissingFiles extends StatelessWidget {
               for (final file in files)
                 ToneListRow(
                   title: p.posix.basename(file.path),
-                  subtitle: p.posix.dirname(file.path),
+                  subtitle: [
+                    ?IncompleteRestore.explain(file.reason),
+                    p.posix.dirname(file.path),
+                  ].join(' · '),
                   showChevron: false,
                   minHeight: 56,
                 ),
@@ -2208,7 +2231,7 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
     final snapshot = widget.snapshot;
     final warningText = _useNewSubfolder
         ? 'Restoring into a new subfolder leaves existing files untouched unless that subfolder already exists, in which case same-named files may be overwritten.'
-        : 'Existing files at the destination may be overwritten. This recovery has no skip, merge, or keep-both option.';
+        : 'Existing files at the destination may be overwritten.';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -2431,24 +2454,10 @@ String _repositoryLocationLabel(RepositoryConfig repository) {
 
 String _formatRestorePointDateTime(DateTime time) {
   final local = time.toLocal();
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
   final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
   final minute = local.minute.toString().padLeft(2, '0');
   final period = local.hour < 12 ? 'AM' : 'PM';
-  return '${months[local.month - 1]} ${local.day}, ${local.year} at '
+  return '${monthNames[local.month - 1]} ${local.day}, ${local.year} at '
       '$hour:$minute $period';
 }
 
