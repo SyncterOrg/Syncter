@@ -36,7 +36,7 @@ Before you open a pull request:
 Run `./regen_all.sh` first, then the checks of each part you changed:
 
 ```bash
-(cd frontend && flutter analyze && flutter test)
+(cd frontend && dart format . && flutter analyze && flutter test)
 (cd go && go vet ./cmd/... ./internal/... ./tests/accounts)
 (cd go && golangci-lint run --new-from-merge-base=origin/main ./cmd/... ./internal/... ./tests/accounts)
 (cd go && go test -race -timeout 50m ./cmd/... ./internal/... ./tests/accounts)

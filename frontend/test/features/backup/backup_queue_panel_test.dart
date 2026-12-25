@@ -23,7 +23,10 @@ class _Queue extends BackupQueueController {
       BackupQueueJob(
         id: 'job-1',
         repository: _repository,
-        request: const BackupRequest(sources: ['/Users/me/Docs'], backupId: 'pw'),
+        request: const BackupRequest(
+          sources: ['/Users/me/Docs'],
+          backupId: 'pw',
+        ),
         status: BackupQueueJobStatus.cancelled,
         paused: true,
         progress: const BackupProgress(
@@ -46,42 +49,46 @@ class _Queue extends BackupQueueController {
 }
 
 void main() {
-  testWidgets('backup queue panel draws the paused row with Resume and Cancel', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 800);
-    addTearDown(tester.view.reset);
-    final queue = _Queue();
-    final container = ProviderContainer(
-      overrides: [backupQueueControllerProvider.overrideWith(() => queue)],
-    );
-    addTearDown(container.dispose);
+  testWidgets(
+    'backup queue panel draws the paused row with Resume and Cancel',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 800);
+      addTearDown(tester.view.reset);
+      final queue = _Queue();
+      final container = ProviderContainer(
+        overrides: [backupQueueControllerProvider.overrideWith(() => queue)],
+      );
+      addTearDown(container.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(child: BackupQueuePanel()),
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(child: BackupQueuePanel()),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
+      );
+      await tester.pump();
+      await tester.pump();
 
-    expect(find.text('Paused · /Users/me/Backups'), findsOneWidget);
-    expect(find.byTooltip('Resume backup'), findsOneWidget);
-    expect(find.byTooltip('Cancel'), findsOneWidget);
-    expect(container.read(inlineActivityJobIdsProvider), contains('backup-job-1'));
+      expect(find.text('Paused · /Users/me/Backups'), findsOneWidget);
+      expect(find.byTooltip('Resume backup'), findsOneWidget);
+      expect(find.byTooltip('Cancel'), findsOneWidget);
+      expect(
+        container.read(inlineActivityJobIdsProvider),
+        contains('backup-job-1'),
+      );
 
-    await tester.tap(find.byTooltip('Resume backup'));
-    await tester.pump();
-    expect(queue.resumed, ['job-1']);
+      await tester.tap(find.byTooltip('Resume backup'));
+      await tester.pump();
+      expect(queue.resumed, ['job-1']);
 
-    await tester.tap(find.byTooltip('Cancel'));
-    await tester.pump();
-    expect(queue.cancelled, ['job-1']);
-  });
+      await tester.tap(find.byTooltip('Cancel'));
+      await tester.pump();
+      expect(queue.cancelled, ['job-1']);
+    },
+  );
 }

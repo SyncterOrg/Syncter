@@ -40,9 +40,7 @@ class _NoopMetadata implements FolderSyncMetadataSyncService {
 
 class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-      );
+    : super(connections: _UnusedConnections());
 
   final List<({String pairId, bool dryRun})> starts = [];
 
@@ -312,10 +310,7 @@ void main() {
       );
     });
     await pumpDetail(tester, pair);
-    await _waitFor(
-      tester,
-      () => find.text('TRY AGAIN').evaluate().isNotEmpty,
-    );
+    await _waitFor(tester, () => find.text('TRY AGAIN').evaluate().isNotEmpty);
     await tester.tap(find.text('TRY AGAIN'));
     await tester.pump();
     await _waitFor(tester, () => runner.starts.isNotEmpty);
@@ -341,10 +336,7 @@ void main() {
           'path': '/Users/me/Pictures/Edits/HR/salaries.xlsx',
           'reason': 'permission',
         },
-        {
-          'path': '/Users/me/Pictures/Edits/draft.docx',
-          'reason': 'missing',
-        },
+        {'path': '/Users/me/Pictures/Edits/draft.docx', 'reason': 'missing'},
       ],
     };
     await tester.runAsync(() async {
@@ -403,18 +395,12 @@ void main() {
     expect(saved, isNotNull);
     final entries = saved!.excludeRules.entries;
     expect(entries, hasLength(3));
-    expect(
-      entries.map((entry) => entry.kind).toSet(),
-      {ExcludeEntryKind.path},
-    );
-    expect(
-      entries.map((entry) => entry.value).toSet(),
-      {
-        '/Users/me/Pictures/Edits/Mail/Outlook.pst',
-        '/Users/me/Pictures/Edits/HR/salaries.xlsx',
-        '/Users/me/Pictures/Edits/draft.docx',
-      },
-    );
+    expect(entries.map((entry) => entry.kind).toSet(), {ExcludeEntryKind.path});
+    expect(entries.map((entry) => entry.value).toSet(), {
+      '/Users/me/Pictures/Edits/Mail/Outlook.pst',
+      '/Users/me/Pictures/Edits/HR/salaries.xlsx',
+      '/Users/me/Pictures/Edits/draft.docx',
+    });
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 50));
   });
@@ -431,7 +417,11 @@ void main() {
         {'path': '/Users/me/Pictures/Edits/draft.docx', 'reason': 'missing'},
       ],
       'ignore_problems': [
-        {'file': '/Users/me/Pictures/Edits/.stignore', 'kind': 'invalid_line', 'line': 3},
+        {
+          'file': '/Users/me/Pictures/Edits/.stignore',
+          'kind': 'invalid_line',
+          'line': 3,
+        },
         {'file': '/Users/me/Pictures/Edits/.gitignore', 'kind': 'unreadable'},
         {
           'file': '/Users/me/Pictures/Edits/sub/.stignore',
@@ -507,9 +497,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   });
 
-  testWidgets('stopped pair row reads the rose status line', (
-    tester,
-  ) async {
+  testWidgets('stopped pair row reads the rose status line', (tester) async {
     final stopped = _pair(
       id: 'pair-stopped',
       name: 'Documents mirror',
@@ -571,11 +559,10 @@ void main() {
     );
     await _waitFor(
       tester,
-      () =>
-          find
-              .text("Sync stopped · Can't read Documents")
-              .evaluate()
-              .isNotEmpty,
+      () => find
+          .text("Sync stopped · Can't read Documents")
+          .evaluate()
+          .isNotEmpty,
     );
     final status = tester.widget<Text>(
       find.text("Sync stopped · Can't read Documents"),

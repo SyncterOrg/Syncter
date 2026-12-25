@@ -71,7 +71,7 @@ class SyncEmptySideReview {
       name: (json['name'] ?? '').toString(),
       files: rawFiles is List
           ? rawFiles
-                .whereType<Map>()
+                .whereType<Map<Object?, Object?>>()
                 .map(
                   (item) => SyncReviewFile.fromJson(
                     item.map((key, value) => MapEntry(key.toString(), value)),

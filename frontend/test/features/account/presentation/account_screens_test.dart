@@ -57,6 +57,7 @@ class _FakeEngine {
   int signInFailures = 0;
   bool newKeyAfterSignIn = false;
   Completer<void>? passGate;
+
   /// Whether a sign-out reaches the server.
   bool serverReached = true;
 

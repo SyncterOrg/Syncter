@@ -26,12 +26,7 @@ class _FakeNotifications extends LocalNotificationService {
     required bool success,
     String? payload,
   }) async {
-    shown.add((
-      id: notificationId,
-      title: title,
-      body: body,
-      success: success,
-    ));
+    shown.add((id: notificationId, title: title, body: body, success: success));
   }
 }
 
@@ -65,7 +60,8 @@ Future<void> _waitUntil(bool Function() condition, {int tries = 200}) async {
   }
 }
 
-Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 400));
+Future<void> _settle() =>
+    Future<void>.delayed(const Duration(milliseconds: 400));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

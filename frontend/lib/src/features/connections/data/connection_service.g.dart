@@ -26,7 +26,7 @@ final class ConnectionServiceProvider
         argument: null,
         retry: null,
         name: r'connectionServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -54,4 +54,4 @@ final class ConnectionServiceProvider
   }
 }
 
-String _$connectionServiceHash() => r'fb029fa85309d3a9b9de508122e185e7fc16dee8';
+String _$connectionServiceHash() => r'2189e5337c8dd5fde8cfc8bf186a632c79be949c';

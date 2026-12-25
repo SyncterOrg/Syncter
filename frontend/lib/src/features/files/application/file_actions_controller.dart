@@ -24,13 +24,12 @@ class ActionDenied implements Exception {
 /// New folder, rename, delete, and copy or move. Each call reads the
 /// place's capabilities first, then runs the engine call, then refreshes the
 /// folders it changed.
-@riverpod
+///
+/// Kept alive: the screen may leave before an engine call ends.
+@Riverpod(keepAlive: true)
 class FileActionsController extends _$FileActionsController {
   @override
-  void build() {
-    // Calls span engine round trips; the screen may leave before they end.
-    ref.keepAlive();
-  }
+  void build() {}
 
   Future<FileEntry> newFolder({
     required String parentId,
@@ -91,6 +90,8 @@ class FileActionsController extends _$FileActionsController {
     required TransferPlaces places,
   }) async {
     await checkTransfer(entry: entry, destFolderId: destFolderId, move: move);
+    // The activity list keeps the queue.
+    // ignore: riverpod_lint/only_use_keep_alive_inside_keep_alive
     return ref
         .read(transferQueueProvider.notifier)
         .add(

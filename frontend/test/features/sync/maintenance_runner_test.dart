@@ -29,7 +29,6 @@ class _AllowConditions extends DeviceConditions {
 }
 
 class _Configs implements RepositoryConfigService {
-
   _Configs(this.repositories);
   final List<RepositoryConfig> repositories;
 
@@ -469,11 +468,7 @@ void main() {
         busy.clear();
         await runner.evaluateMaintenance();
 
-        expect(behaviour.calls, [
-          'check /a a',
-          'forget /a a',
-          'prune /a a 5',
-        ]);
+        expect(behaviour.calls, ['check /a a', 'forget /a a', 'prune /a a 5']);
         expect(runner.waitingCleanups.value, isEmpty);
       },
     );
@@ -516,11 +511,7 @@ void main() {
 
         await runner.evaluateMaintenance();
 
-        expect(behaviour.calls, [
-          'check /a a',
-          'forget /a a',
-          'prune /a a 5',
-        ]);
+        expect(behaviour.calls, ['check /a a', 'forget /a a', 'prune /a a 5']);
         expect(runner.waitingCleanups.value, isEmpty);
 
         await (database.delete(database.syncJobs)).go();

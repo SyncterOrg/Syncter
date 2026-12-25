@@ -21,7 +21,7 @@ final class SharingServiceProvider
         argument: null,
         retry: null,
         name: r'sharingServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -48,4 +48,4 @@ final class SharingServiceProvider
   }
 }
 
-String _$sharingServiceHash() => r'24a5548ad14b37c6e5c30598a66bbc1d01df8e64';
+String _$sharingServiceHash() => r'9d7997db9f2772d31cd422e43649b9213f3d2c9e';

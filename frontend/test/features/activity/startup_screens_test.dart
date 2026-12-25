@@ -61,24 +61,23 @@ void main() {
     expectNoEllipsizedText(tester, context: 'startup loading 320/1.3x');
   });
 
-  testWidgets('startup loading desktop uses the gate layout with a 560 px bar', (
-    tester,
-  ) async {
-    await _pump(
-      tester,
-      const StartupLoadingView(),
-      size: const Size(1440, 900),
-    );
+  testWidgets(
+    'startup loading desktop uses the gate layout with a 560 px bar',
+    (tester) async {
+      await _pump(
+        tester,
+        const StartupLoadingView(),
+        size: const Size(1440, 900),
+      );
 
-    expect(find.text('Opening Syncter…'), findsOneWidget);
-    final bar = tester.getSize(find.byType(ToneProgressBar));
-    expect(bar.width, 560);
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.text('Opening Syncter…'), findsOneWidget);
+      final bar = tester.getSize(find.byType(ToneProgressBar));
+      expect(bar.width, 560);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('startup error retries and discloses details', (
-    tester,
-  ) async {
+  testWidgets('startup error retries and discloses details', (tester) async {
     var retried = 0;
     await _pump(
       tester,

@@ -619,7 +619,7 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
       final raw = data['keys'];
       if (raw is! List) return const [];
       return raw
-          .whereType<Map>()
+          .whereType<Map<Object?, Object?>>()
           .map(
             (entry) =>
                 RepositoryKeyInfo.fromMap(Map<String, dynamic>.from(entry)),
@@ -757,7 +757,9 @@ final class _BridgeRepositoryTransport extends _RepositoryTransport {
         backupId: backupId,
       );
       _require(result, 'forgetSnapshots');
-      return List<String>.from(_resultDataMap(result)['forgotten'] ?? const []);
+      return List<String>.from(
+        _resultDataMap(result)['forgotten'] as List? ?? const [],
+      );
     });
   }
 

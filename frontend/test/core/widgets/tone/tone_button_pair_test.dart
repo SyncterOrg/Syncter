@@ -22,9 +22,8 @@ Future<void> _pump(
         brightness: Brightness.dark,
       ),
       builder: (context, appChild) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: TextScaler.linear(textScale),
-        ),
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
         child: appChild!,
       ),
       home: Scaffold(

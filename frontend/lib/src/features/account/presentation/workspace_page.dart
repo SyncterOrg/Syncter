@@ -305,7 +305,8 @@ class WorkspacePage extends ConsumerWidget {
     _confirm(
       context,
       title: 'Delete ${workspace.name}?',
-      subtitle: "Nobody can open the team's backups any more. This cannot be undone.",
+      subtitle:
+          "Nobody can open the team's backups any more. This cannot be undone.",
       label: 'Delete workspace',
       done: (container, host) async {
         await _endWorkspace(

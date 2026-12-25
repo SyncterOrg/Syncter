@@ -301,27 +301,30 @@ void main() {
     ]);
   });
 
-  test('scheduled work keeps every chosen folder open, also new ones', () async {
-    mockChannel((call) async {
-      if (call.method == 'create') return 'bm:${call.arguments['path']}';
-      if (call.method == 'beginAccess') return {'granted': true};
-      return null;
-    });
-    List<Object?> opened() => [
-      for (final call in calls)
-        if (call.method == 'beginAccess') call.arguments['path'],
-    ];
-    final s = service(TargetPlatform.iOS);
-    await s.remember('/a');
-    expect(opened(), isEmpty);
+  test(
+    'scheduled work keeps every chosen folder open, also new ones',
+    () async {
+      mockChannel((call) async {
+        if (call.method == 'create') return 'bm:${call.arguments['path']}';
+        if (call.method == 'beginAccess') return {'granted': true};
+        return null;
+      });
+      List<Object?> opened() => [
+        for (final call in calls)
+          if (call.method == 'beginAccess') call.arguments['path'],
+      ];
+      final s = service(TargetPlatform.iOS);
+      await s.remember('/a');
+      expect(opened(), isEmpty);
 
-    await s.holdAll();
-    await s.holdAll();
-    expect(opened(), ['/a']);
+      await s.holdAll();
+      await s.holdAll();
+      expect(opened(), ['/a']);
 
-    await s.remember('/b');
-    expect(opened(), ['/a', '/b']);
-  });
+      await s.remember('/b');
+      expect(opened(), ['/a', '/b']);
+    },
+  );
 
   test(
     'iCloud channel failure throws a typed failure, not whole folders',

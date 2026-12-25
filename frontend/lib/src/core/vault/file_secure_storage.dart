@@ -147,7 +147,7 @@ class FileSecureStorage extends FlutterSecureStorage {
       return await _exclusively(path, body);
     } finally {
       if (identical(_inProcessLocks[path], turn.future)) {
-        _inProcessLocks.remove(path);
+        unawaited(_inProcessLocks.remove(path));
       }
       turn.complete();
     }

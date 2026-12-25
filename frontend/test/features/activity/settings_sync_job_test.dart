@@ -60,10 +60,7 @@ void main() {
   ) async {
     final gate = Completer<void>();
     final settings = _FakeSettings(
-      const SyncedSettingsSyncResult(
-        pulledCount: 1,
-        pushedCount: 1,
-      ),
+      const SyncedSettingsSyncResult(pulledCount: 1, pushedCount: 1),
     )..gate = gate;
     final container = ProviderContainer(
       overrides: [

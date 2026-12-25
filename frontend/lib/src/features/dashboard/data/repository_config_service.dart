@@ -12,7 +12,7 @@ import '../domain/repository_config.dart';
 
 part 'repository_config_service.g.dart';
 
-@riverpod
+@Riverpod(keepAlive: true)
 RepositoryConfigService repositoryConfigService(Ref ref) {
   return RepositoryConfigService(
     ref.watch(appDatabaseProvider),

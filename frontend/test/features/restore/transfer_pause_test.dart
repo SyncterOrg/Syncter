@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1005,6 +1006,23 @@ void main() {
     await resuming.timeout(const Duration(seconds: 2));
     expect(repo.calls.where((c) => c.startsWith('restore:')), hasLength(1));
     expect((await store.load()).map((e) => e.id), {'paused-a', 'paused-b'});
+  });
+
+  test('one unreadable entry does not drop the other paused jobs', () async {
+    await store.put(
+      const TransferRequest(
+        id: 'paused-a',
+        kind: TransferKinds.restore,
+        snapshotId: 'snap-a',
+        destPath: '/a',
+      ),
+    );
+    final row = await database.select(database.appPreferences).getSingle();
+    final saved = [null, ...jsonDecode(row.value) as List];
+    await database
+        .update(database.appPreferences)
+        .write(AppPreferencesCompanion(value: Value(jsonEncode(saved))));
+    expect((await store.load()).single.id, 'paused-a');
   });
 
   test('cancelling a paused download drops it', () async {

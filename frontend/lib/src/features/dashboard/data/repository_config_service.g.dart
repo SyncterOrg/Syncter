@@ -26,7 +26,7 @@ final class RepositoryConfigServiceProvider
         argument: null,
         retry: null,
         name: r'repositoryConfigServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -55,4 +55,4 @@ final class RepositoryConfigServiceProvider
 }
 
 String _$repositoryConfigServiceHash() =>
-    r'5f1c92abdb17b427ab6ae251c7c23e464b01bf7a';
+    r'0e9d82457ccea5c1b2d1703dd9062eb6f173a02e';

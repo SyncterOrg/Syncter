@@ -23,7 +23,6 @@ const _repository = RepositoryConfig(
 );
 
 class _Repositories implements RepositoryConfigService {
-
   @override
   Future<List<RepositoryConfig>> getRepositories() async => const [_repository];
 
@@ -309,7 +308,10 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  Future<void> startFirstRunThatFails(WidgetTester tester, Object failure) async {
+  Future<void> startFirstRunThatFails(
+    WidgetTester tester,
+    Object failure,
+  ) async {
     backups.failWith = failure;
     await tester.runAsync(
       () => container
@@ -356,7 +358,9 @@ void main() {
     );
 
     expect(
-      find.text('This folder has no files. Choose a folder that contains files.'),
+      find.text(
+        'This folder has no files. Choose a folder that contains files.',
+      ),
       findsOneWidget,
     );
     expect(find.textContaining("didn't start"), findsNothing);
@@ -367,24 +371,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('filters that exclude every file do not say the folder is empty', (
-    tester,
-  ) async {
-    await startFirstRunThatFails(
-      tester,
-      const FfiException(
-        'filters exclude every file in the selected folders',
-        code: 'SOURCE_EMPTY',
-        exitCode: 1,
-      ),
-    );
+  testWidgets(
+    'filters that exclude every file do not say the folder is empty',
+    (tester) async {
+      await startFirstRunThatFails(
+        tester,
+        const FfiException(
+          'filters exclude every file in the selected folders',
+          code: 'SOURCE_EMPTY',
+          exitCode: 1,
+        ),
+      );
 
-    expect(
-      find.text('Your filters exclude every file. Change the filters to back up.'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('This folder has no files'), findsNothing);
-  });
+      expect(
+        find.text(
+          'Your filters exclude every file. Change the filters to back up.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('This folder has no files'), findsNothing);
+    },
+  );
 
   testWidgets('other start failures keep the generic line', (tester) async {
     await startFirstRunThatFails(

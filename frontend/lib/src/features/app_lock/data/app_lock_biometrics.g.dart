@@ -26,7 +26,7 @@ final class AppLockBiometricsProvider
         argument: null,
         retry: null,
         name: r'appLockBiometricsProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -54,4 +54,4 @@ final class AppLockBiometricsProvider
   }
 }
 
-String _$appLockBiometricsHash() => r'ad9c934b59a31db169d7e28fd49df9523cb79c0c';
+String _$appLockBiometricsHash() => r'94a544cfcedb673e402d28208c772dce343c3963';

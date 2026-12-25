@@ -1,4 +1,3 @@
-
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +24,6 @@ import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_e
 class _UnusedRepositories implements RepositoryConfigService {
   @override
   Future<List<RepositoryConfig>> getRepositories() async => const [];
-
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -59,9 +57,7 @@ class _FixedConnections extends ConnectionService {
 
 class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-      );
+    : super(connections: _UnusedConnections());
 
   @override
   Future<SyncRun> start(
@@ -205,10 +201,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: _theme(),
-          home: FolderSyncPairEditScreen(
-            repository: _repository,
-            pair: pair,
-          ),
+          home: FolderSyncPairEditScreen(repository: _repository, pair: pair),
         ),
       ),
     );
@@ -254,9 +247,7 @@ void main() {
     await pumpEdit(
       tester,
       pair: _pair(),
-      detection: _FakeDetection(
-        const IgnoreDetectionResult(hasStignore: true),
-      ),
+      detection: _FakeDetection(const IgnoreDetectionResult(hasStignore: true)),
     );
     expect(find.text('Follow .stignore rules'), findsOneWidget);
     expect(find.text('Follow .gitignore rules'), findsNothing);
@@ -294,10 +285,9 @@ void main() {
     await tester.tap(find.byKey(folderSyncSavePairKey));
     await tester.pumpAndSettle();
     final saved = await pairs.get('pair-1');
-    expect(
-      saved!.excludeRules.entries,
-      const [ExcludeEntry.pattern('node_modules')],
-    );
+    expect(saved!.excludeRules.entries, const [
+      ExcludeEntry.pattern('node_modules'),
+    ]);
   });
 
   testWidgets('Add path → Type a pattern adds it to the pair form', (
@@ -323,9 +313,7 @@ void main() {
     await pumpEdit(
       tester,
       pair: pair,
-      detection: _FakeDetection(
-        const IgnoreDetectionResult(hasStignore: true),
-      ),
+      detection: _FakeDetection(const IgnoreDetectionResult(hasStignore: true)),
     );
     await tester.tap(find.text('Follow .stignore rules'));
     await tester.pump();
@@ -371,9 +359,8 @@ void main() {
         child: MaterialApp(
           theme: _theme(),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
             child: child!,
           ),
           home: FolderSyncPairEditScreen(

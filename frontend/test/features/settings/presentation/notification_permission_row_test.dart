@@ -94,9 +94,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   }
 
-  testWidgets('notifications row: not asked, refused, allowed', (
-    tester,
-  ) async {
+  testWidgets('notifications row: not asked, refused, allowed', (tester) async {
     final notAsked = _FakeNotificationPermissionService(
       database,
       NotificationPermissionState.notAsked,
@@ -161,9 +159,8 @@ void main() {
             brightness: Brightness.dark,
           ),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: const TextScaler.linear(1.3),
-            ),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
             child: child!,
           ),
           home: const SettingsScreen(),

@@ -832,10 +832,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('4 files could not be restored'), findsWidgets);
-    expect(
-      find.text('Not in this version · /Users/maa/Notes'),
-      findsOneWidget,
-    );
+    expect(find.text('Not in this version · /Users/maa/Notes'), findsOneWidget);
     expect(find.textContaining('The other files are in'), findsWidgets);
     expect(find.text('a.jpg'), findsOneWidget);
     expect(find.text('b.jpg'), findsOneWidget);

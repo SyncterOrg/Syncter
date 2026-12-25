@@ -31,9 +31,7 @@ class _UnusedConnections implements ConnectionService {
 
 class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-      );
+    : super(connections: _UnusedConnections());
 
   final List<String> started = <String>[];
 

@@ -5,7 +5,6 @@ import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:test/test.dart';
 
 class _FakeRepositoryConfigService implements RepositoryConfigService {
-
   _FakeRepositoryConfigService(this.selectedRepository);
 
   RepositoryConfig? selectedRepository;

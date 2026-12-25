@@ -39,9 +39,7 @@ class _NoopMetadata implements FolderSyncMetadataSyncService {
 /// Records every start so a test can read the confirm id the sheet passed.
 class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-      );
+    : super(connections: _UnusedConnections());
 
   final List<({String pairId, bool dryRun, String? confirmReviewId})> starts =
       [];
@@ -121,9 +119,7 @@ Map<String, Object?> _review({
   'id': id,
   'kind': kind,
   'side': side,
-  'path': side == 'source'
-      ? '/Users/me/Pictures/Edits'
-      : 'workfiles/Backup',
+  'path': side == 'source' ? '/Users/me/Pictures/Edits' : 'workfiles/Backup',
   'name': name,
   'reason': ?reason,
   'files': _reviewFiles,
@@ -300,9 +296,7 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('copy case stopped names the empty destination', (
-    tester,
-  ) async {
+  testWidgets('copy case stopped names the empty destination', (tester) async {
     final pair = _pair(
       mode: SyncMode.mirror,
       status: SyncPairStatus.error,
@@ -356,7 +350,10 @@ void main() {
     ) async {
       final pair = _pair(status: SyncPairStatus.error);
       await tester.runAsync(() async {
-        await seedStop(pair, review: _review(kind: kind, reason: reason));
+        await seedStop(
+          pair,
+          review: _review(kind: kind, reason: reason),
+        );
       });
       await pumpDetail(tester, pair);
       await _waitFor(tester, () => find.text(title).evaluate().isNotEmpty);
@@ -418,10 +415,7 @@ void main() {
       await seedStop(pair, review: _review());
     });
     await pumpDetail(tester, pair);
-    await _waitFor(
-      tester,
-      () => find.text('REVIEW').evaluate().isNotEmpty,
-    );
+    await _waitFor(tester, () => find.text('REVIEW').evaluate().isNotEmpty);
     await tester.tap(find.text('REVIEW'));
     await tester.pumpAndSettle();
 
@@ -555,46 +549,47 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('a stop the app did not run reads the review through the engine', (
-    tester,
-  ) async {
-    final pair = _pair(status: SyncPairStatus.error);
-    await tester.runAsync(() async {
-      await pairs.save(pair.copyWith(lastRunId: 'run-1'));
-      await pairs.saveRun(
-        SyncRun(
-          id: 'run-1',
-          pairId: pair.id,
-          // A scheduled run the Go scheduler started: its own stats carry no
-          // review block here, so the pair page loads the saved file.
-          triggerType: 'scheduled',
-          mode: pair.mode,
-          status: SyncRunStatus.failed,
-          startedAt: DateTime(2026, 12, 16, 9, 40),
-          finishedAt: DateTime(2026, 12, 16, 9, 41),
-          statsJson: '{}',
-          errorMessage:
-              'SOURCE_EMPTY: source folder is empty; nothing was changed',
-        ),
+  testWidgets(
+    'a stop the app did not run reads the review through the engine',
+    (tester) async {
+      final pair = _pair(status: SyncPairStatus.error);
+      await tester.runAsync(() async {
+        await pairs.save(pair.copyWith(lastRunId: 'run-1'));
+        await pairs.saveRun(
+          SyncRun(
+            id: 'run-1',
+            pairId: pair.id,
+            // A scheduled run the Go scheduler started: its own stats carry no
+            // review block here, so the pair page loads the saved file.
+            triggerType: 'scheduled',
+            mode: pair.mode,
+            status: SyncRunStatus.failed,
+            startedAt: DateTime(2026, 12, 16, 9, 40),
+            finishedAt: DateTime(2026, 12, 16, 9, 41),
+            statsJson: '{}',
+            errorMessage:
+                'SOURCE_EMPTY: source folder is empty; nothing was changed',
+          ),
+        );
+      });
+      runner.loadedReview = SyncEmptySideReview.fromJson(
+        Map<String, dynamic>.from(_review(id: 'bb22cc33dd44ee55', count: 7)),
       );
-    });
-    runner.loadedReview = SyncEmptySideReview.fromJson(
-      Map<String, dynamic>.from(_review(id: 'bb22cc33dd44ee55', count: 7)),
-    );
 
-    await pumpDetail(tester, pair);
-    await _waitFor(
-      tester,
-      () => find.text('“Edits” is empty').evaluate().isNotEmpty,
-    );
-    await tester.tap(find.text('REVIEW'));
-    await tester.pumpAndSettle();
+      await pumpDetail(tester, pair);
+      await _waitFor(
+        tester,
+        () => find.text('“Edits” is empty').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.text('REVIEW'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Delete 7 files?'), findsOneWidget);
-    expect(find.text('Edits/IMG_0412.jpg'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await settle(tester);
-  });
+      expect(find.text('Delete 7 files?'), findsOneWidget);
+      expect(find.text('Edits/IMG_0412.jpg'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await settle(tester);
+    },
+  );
 
   testWidgets('the desktop side panel carries the same REVIEW sheet', (
     tester,

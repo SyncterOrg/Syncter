@@ -50,7 +50,9 @@ void main() {
 
   test('the times of a pair keep their zone for other devices', () {
     final instant = DateTime.fromMillisecondsSinceEpoch(1798096800000);
-    final json = _pair().copyWith(createdAt: instant, updatedAt: instant).toJson();
+    final json = _pair()
+        .copyWith(createdAt: instant, updatedAt: instant)
+        .toJson();
     for (final field in ['createdAt', 'updatedAt']) {
       expect(json[field], endsWith('Z'));
     }

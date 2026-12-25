@@ -11,6 +11,7 @@ import 'package:syncter/src/core/theme/app_theme.dart';
 ///   /?screen=cloud   calm provider picker
 void main() {
   final screen = Uri.base.queryParameters['screen'] ?? 'doors';
+  // ignore: riverpod_lint/missing_provider_scope, it has no providers.
   runApp(DesignPreviewApp(screen: screen));
 }
 

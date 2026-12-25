@@ -132,11 +132,13 @@ void main() {
           (ref) async => _repository.id,
         ),
         repositoryStatsProvider(_repository).overrideWith((ref) async => stats),
-        repositorySnapshotsProvider(
-          _repository,
-        ).overrideWith((ref) async => snapshots),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) async => snapshots),
         recentFilesProvider(_repository).overrideWith((ref) async => const []),
-        deviceNameLookupProvider.overrideWith((ref) => () async => 'MacBook Pro'),
+        deviceNameLookupProvider.overrideWith(
+          (ref) =>
+              () async => 'MacBook Pro',
+        ),
       ],
     );
     c.read(selectedRepositoryIdProvider.notifier).set(_repository.id);
@@ -247,8 +249,14 @@ void main() {
     }
     expect(find.text('—'), findsNWidgets(4));
     final cards = find.byType(ToneCard);
-    expect(tester.getRect(cards.at(0)), const Rect.fromLTWH(848, 150, 400, 256));
-    expect(tester.getRect(cards.at(1)), const Rect.fromLTWH(848, 452, 400, 240));
+    expect(
+      tester.getRect(cards.at(0)),
+      const Rect.fromLTWH(848, 150, 400, 256),
+    );
+    expect(
+      tester.getRect(cards.at(1)),
+      const Rect.fromLTWH(848, 452, 400, 240),
+    );
     final contextCard = tester.getRect(cards.at(1));
     final deviceTitle = tester.getRect(find.text('MacBook Pro'));
     expect(deviceTitle.left - contextCard.left, 68);
@@ -292,9 +300,7 @@ void main() {
     expect(find.text('This device'), findsNothing);
   });
 
-  testWidgets('empty Backup card falls back to This device', (
-    tester,
-  ) async {
+  testWidgets('empty Backup card falls back to This device', (tester) async {
     final container = _emptyContainer(deviceNameLookup: () async => null);
     addTearDown(container.dispose);
     await _pump(
@@ -306,9 +312,7 @@ void main() {
     expect(find.text('This device'), findsOneWidget);
   });
 
-  testWidgets('empty Quick actions open the real screens', (
-    tester,
-  ) async {
+  testWidgets('empty Quick actions open the real screens', (tester) async {
     final container = _emptyContainer();
     addTearDown(container.dispose);
     await _pump(
@@ -380,9 +384,8 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
         repositoryStatsProvider(_repository).overrideWith((ref) async => stats),
-        repositorySnapshotsProvider(
-          _repository,
-        ).overrideWith((ref) async => snapshots),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) async => snapshots),
       ],
     );
     addTearDown(container.dispose);
@@ -472,9 +475,7 @@ void main() {
     final title = tester.widget<Text>(find.text('Backup succeeded')).style!;
     expect(title.fontSize, 14);
     expect(title.fontWeight, FontWeight.w600);
-    final sub = tester
-        .widget<Text>(find.textContaining('Documents'))
-        .style!;
+    final sub = tester.widget<Text>(find.textContaining('Documents')).style!;
     expect(sub.fontSize, 12);
   });
 }

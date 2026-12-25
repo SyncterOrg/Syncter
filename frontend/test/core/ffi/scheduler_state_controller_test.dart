@@ -60,7 +60,10 @@ void main() {
   test('polls away from the UI thread, and refresh reads again', () async {
     var active = false;
     final ffi = _BackgroundFfi()
-      ..on('SyncterSchedulerState', (_) => schedulerOk(_stateJson(active: active)));
+      ..on(
+        'SyncterSchedulerState',
+        (_) => schedulerOk(_stateJson(active: active)),
+      );
     final container = ProviderContainer(
       overrides: [
         schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
@@ -101,9 +104,7 @@ void main() {
       });
     final container = ProviderContainer(
       overrides: [
-        schedulerTransportProvider.overrideWithValue(
-          SchedulerTransport(ffi),
-        ),
+        schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
         schedulerPollConfigProvider.overrideWithValue(
           const SchedulerPollConfig(
             activeInterval: Duration(milliseconds: 5),
@@ -114,10 +115,7 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    expect(
-      container.read(schedulerStateControllerProvider).running,
-      isFalse,
-    );
+    expect(container.read(schedulerStateControllerProvider).running, isFalse);
     await _until(() => calls >= 3);
     final state = container.read(schedulerStateControllerProvider);
     expect(state.running, isTrue);
@@ -140,9 +138,7 @@ void main() {
       });
     final container = ProviderContainer(
       overrides: [
-        schedulerTransportProvider.overrideWithValue(
-          SchedulerTransport(ffi),
-        ),
+        schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
         schedulerPollConfigProvider.overrideWithValue(
           const SchedulerPollConfig(
             activeInterval: Duration(milliseconds: 5),
@@ -176,9 +172,7 @@ void main() {
       });
     final container = ProviderContainer(
       overrides: [
-        schedulerTransportProvider.overrideWithValue(
-          SchedulerTransport(ffi),
-        ),
+        schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
         schedulerPollConfigProvider.overrideWithValue(
           const SchedulerPollConfig(
             activeInterval: Duration(milliseconds: 10),
@@ -191,46 +185,44 @@ void main() {
 
     container.read(schedulerStateControllerProvider);
     await _until(() => calls >= 2);
-    expect(
-      container.read(schedulerStateControllerProvider).running,
-      isFalse,
-    );
+    expect(container.read(schedulerStateControllerProvider).running, isFalse);
     expect(logs.join('\n'), contains('INTERNAL'));
     expect(logs.join('\n'), isNot(contains('/home/me')));
   });
 
-  test('stopPolling stops future polls and startPolling resumes them', () async {
-    var calls = 0;
-    final ffi = FakeSchedulerFfi()
-      ..on('SyncterSchedulerState', (_) {
-        calls++;
-        return schedulerOk(_stateJson());
-      });
-    final container = ProviderContainer(
-      overrides: [
-        schedulerTransportProvider.overrideWithValue(
-          SchedulerTransport(ffi),
-        ),
-        schedulerPollConfigProvider.overrideWithValue(
-          const SchedulerPollConfig(
-            activeInterval: Duration(milliseconds: 5),
-            idleInterval: Duration(milliseconds: 5),
+  test(
+    'stopPolling stops future polls and startPolling resumes them',
+    () async {
+      var calls = 0;
+      final ffi = FakeSchedulerFfi()
+        ..on('SyncterSchedulerState', (_) {
+          calls++;
+          return schedulerOk(_stateJson());
+        });
+      final container = ProviderContainer(
+        overrides: [
+          schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
+          schedulerPollConfigProvider.overrideWithValue(
+            const SchedulerPollConfig(
+              activeInterval: Duration(milliseconds: 5),
+              idleInterval: Duration(milliseconds: 5),
+            ),
           ),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
+        ],
+      );
+      addTearDown(container.dispose);
 
-    final controller = container.read(
-      schedulerStateControllerProvider.notifier,
-    );
-    await _until(() => calls >= 2);
-    controller.stopPolling();
-    final stopped = calls;
-    await Future<void>.delayed(const Duration(milliseconds: 40));
-    expect(calls, stopped);
+      final controller = container.read(
+        schedulerStateControllerProvider.notifier,
+      );
+      await _until(() => calls >= 2);
+      controller.stopPolling();
+      final stopped = calls;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(calls, stopped);
 
-    controller.startPolling();
-    await _until(() => calls > stopped);
-  });
+      controller.startPolling();
+      await _until(() => calls > stopped);
+    },
+  );
 }

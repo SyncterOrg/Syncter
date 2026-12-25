@@ -47,7 +47,6 @@ class _MemoryStore implements PendingTransferStore {
 }
 
 class _FakeConfigService implements RepositoryConfigService {
-
   _FakeConfigService(this.repository);
 
   final RepositoryConfig repository;
@@ -410,9 +409,7 @@ void main() {
     expect(find.textContaining('Dec 11, 2026'), findsOneWidget);
   });
 
-  testWidgets('expired auth shows banner and reconnect sheet', (
-    tester,
-  ) async {
+  testWidgets('expired auth shows banner and reconnect sheet', (tester) async {
     final ffi = _FakeFfi(
       listError: const FfiException('expired', code: 'REMOTE_AUTH_EXPIRED'),
     );
@@ -473,9 +470,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('paused download shows Resume and Cancel inline', (
-    tester,
-  ) async {
+  testWidgets('paused download shows Resume and Cancel inline', (tester) async {
     final ffi = _FakeFfi()..selectionCompleter = Completer();
     final container = await pumpBrowser(tester, ffi: ffi);
     await tester.longPress(find.text('IMG_2041.HEIC'));
@@ -519,11 +514,7 @@ void main() {
     tester,
   ) async {
     final ffi = _FakeFfi()..selectionCompleter = Completer();
-    final container = await pumpBrowser(
-      tester,
-      ffi: ffi,
-      overrides: [_saved],
-    );
+    final container = await pumpBrowser(tester, ffi: ffi, overrides: [_saved]);
     await tester.longPress(find.text('IMG_2041.HEIC'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('DOWNLOAD'));

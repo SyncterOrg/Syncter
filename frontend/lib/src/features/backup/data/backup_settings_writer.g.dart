@@ -33,7 +33,7 @@ final class BackupSettingsWriterProvider
         argument: null,
         retry: null,
         name: r'backupSettingsWriterProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -62,4 +62,4 @@ final class BackupSettingsWriterProvider
 }
 
 String _$backupSettingsWriterHash() =>
-    r'93094acf987ad3b473680ecabf9ce91b014cb8b9';
+    r'15af734ccb92cc6aeff3f28e06aec77a4dfe0833';

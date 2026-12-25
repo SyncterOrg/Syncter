@@ -31,9 +31,8 @@ Future<void> _pump(
         brightness: Brightness.dark,
       ),
       builder: (context, appChild) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: TextScaler.linear(textScale),
-        ),
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
         child: appChild!,
       ),
       home: Scaffold(
@@ -165,41 +164,44 @@ void main() {
     expect(checked, isTrue);
   });
 
-  testWidgets('busy button keeps its label clear of the loader and ignores taps', (
-    tester,
-  ) async {
-    var taps = 0;
-    await _pump(
-      tester,
-      Padding(
-        padding: const EdgeInsets.all(24),
-        child: ToneButton(
-          label: 'Recover into a new subfolder',
-          icon: 'rotate-ccw',
-          expand: true,
-          loading: true,
-          onPressed: () => taps++,
+  testWidgets(
+    'busy button keeps its label clear of the loader and ignores taps',
+    (tester) async {
+      var taps = 0;
+      await _pump(
+        tester,
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: ToneButton(
+            label: 'Recover into a new subfolder',
+            icon: 'rotate-ccw',
+            expand: true,
+            loading: true,
+            onPressed: () => taps++,
+          ),
         ),
-      ),
-      size: const Size(320, 844),
-      textScale: 1.3,
-    );
-    expect(tester.takeException(), isNull);
-    final label = tester.getRect(find.text('RECOVER INTO A NEW SUBFOLDER'));
-    final loader = tester.getRect(find.byType(ToneLoader));
-    expect(label.overlaps(loader), isFalse);
-    final paragraph = tester.renderObject<RenderParagraph>(
-      find.descendant(
-        of: find.text('RECOVER INTO A NEW SUBFOLDER'),
-        matching: find.byType(RichText),
-      ).first,
-    );
-    expect(paragraph.didExceedMaxLines, isFalse);
-    await tester.tap(find.byType(ToneButton));
-    await tester.tap(find.byType(ToneButton));
-    await tester.pump();
-    expect(taps, 0);
-  });
+        size: const Size(320, 844),
+        textScale: 1.3,
+      );
+      expect(tester.takeException(), isNull);
+      final label = tester.getRect(find.text('RECOVER INTO A NEW SUBFOLDER'));
+      final loader = tester.getRect(find.byType(ToneLoader));
+      expect(label.overlaps(loader), isFalse);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find
+            .descendant(
+              of: find.text('RECOVER INTO A NEW SUBFOLDER'),
+              matching: find.byType(RichText),
+            )
+            .first,
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      await tester.tap(find.byType(ToneButton));
+      await tester.tap(find.byType(ToneButton));
+      await tester.pump();
+      expect(taps, 0);
+    },
+  );
 
   testWidgets('ToneLink wraps to two lines and keeps a 44 px target', (
     tester,

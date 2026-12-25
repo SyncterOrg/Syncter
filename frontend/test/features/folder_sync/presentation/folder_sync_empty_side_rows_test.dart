@@ -29,8 +29,7 @@ import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_detail_screen.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_screen.dart';
-import 'package:syncter/src/features/sync/domain/sync_types.dart'
-    show SyncJob;
+import 'package:syncter/src/features/sync/domain/sync_types.dart' show SyncJob;
 import 'package:syncter/src/features/sync/presentation/sync_activity_section.dart';
 
 class _UnusedConnections implements ConnectionService {
@@ -49,9 +48,7 @@ class _NoopMetadata implements FolderSyncMetadataSyncService {
 
 class _UnusedRunner extends FolderSyncRunner {
   _UnusedRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-      );
+    : super(connections: _UnusedConnections());
 
   @override
   Future<SyncRun> start(
@@ -82,13 +79,9 @@ class _UnusedRunner extends FolderSyncRunner {
 
 class _FakeNotifications extends LocalNotificationService {
   bool allowed = true;
-  final List<({
-    int id,
-    String title,
-    String body,
-    bool success,
-    String? payload,
-  })>
+  final List<
+    ({int id, String title, String body, bool success, String? payload})
+  >
   shown = [];
 
   @override
@@ -246,7 +239,10 @@ void main() {
     syncPairServiceProvider.overrideWithValue(pairs),
     folderSyncRunnerProvider.overrideWithValue(_UnusedRunner(pairs: pairs)),
     folderSyncSchedulerProvider.overrideWithValue(
-      FolderSyncScheduler(pairs: pairs, runner: _UnusedRunner(pairs: pairs)),
+      FolderSyncScheduler(
+        pairs: pairs,
+        runner: _UnusedRunner(pairs: pairs),
+      ),
     ),
     folderSyncMetadataSyncServiceProvider.overrideWithValue(_NoopMetadata()),
     // The row's pair-page action resolves the repository through this.
@@ -276,9 +272,7 @@ void main() {
     testWidgets('the empty-side row reads the amber stop line', (tester) async {
       setSize(tester, const Size(390, 844));
       await tester.runAsync(() async {
-        await pairs.save(
-          _pair(id: 'pair-empty', status: SyncPairStatus.error),
-        );
+        await pairs.save(_pair(id: 'pair-empty', status: SyncPairStatus.error));
         await pairs.save(
           _pair(
             id: 'pair-docs',
@@ -299,10 +293,8 @@ void main() {
       await pumpHost(tester, const FolderSyncScreen(repository: _repository));
       await _waitFor(
         tester,
-        () => find
-            .text('Sync stopped · “Edits” is empty')
-            .evaluate()
-            .isNotEmpty,
+        () =>
+            find.text('Sync stopped · “Edits” is empty').evaluate().isNotEmpty,
       );
 
       expect(find.text('Copy · Up to date'), findsOneWidget);
@@ -395,12 +387,12 @@ void main() {
             stats: {'waiting': _waiting()},
           ),
         );
-        final emptyRow = await (database.select(database.syncPairs)
-              ..where((table) => table.id.equals('pair-empty')))
-            .getSingle();
-        final waitingRow = await (database.select(database.syncPairs)
-              ..where((table) => table.id.equals('pair-waiting')))
-            .getSingle();
+        final emptyRow = await (database.select(
+          database.syncPairs,
+        )..where((table) => table.id.equals('pair-empty'))).getSingle();
+        final waitingRow = await (database.select(
+          database.syncPairs,
+        )..where((table) => table.id.equals('pair-waiting'))).getSingle();
         emptySide = folderSyncRunJob(
           run: _run(
             pairId: 'pair-empty',
@@ -462,9 +454,7 @@ void main() {
         sourceFolder: 'Edits',
         destinationFolder: 'photo-edits',
         stopReview: SyncEmptySideReview.tryParse(_review()),
-        stats: activity.folderRunStats(
-          jsonEncode({'review': _review()}),
-        ),
+        stats: activity.folderRunStats(jsonEncode({'review': _review()})),
       );
       expect(item.title, 'Sync stopped');
       expect(item.subtitle, 'Photo edits · “Edits” is empty');
@@ -496,9 +486,7 @@ void main() {
     ) async {
       setSize(tester, const Size(390, 844));
       await tester.runAsync(() async {
-        await pairs.save(
-          _pair(id: 'pair-empty', status: SyncPairStatus.error),
-        );
+        await pairs.save(_pair(id: 'pair-empty', status: SyncPairStatus.error));
         await pairs.saveRun(
           _run(
             pairId: 'pair-empty',
@@ -512,23 +500,25 @@ void main() {
         ProviderScope(
           overrides: [
             ...overrides(),
-            activity.activityFeedProvider(_repository).overrideWith(
-              (ref) async => [
-                activity.folderRunActivityItem(
-                  id: 'run-1',
-                  pairId: 'pair-empty',
-                  status: 'failed',
-                  startedAt: 1797442800000,
-                  finishedAt: 1797442860000,
-                  errorMessage: _emptySideError,
-                  pairName: 'Photo edits',
-                  stopReview: SyncEmptySideReview.tryParse(_review()),
-                  stats: activity.folderRunStats(
-                    jsonEncode({'review': _review()}),
-                  ),
+            activity
+                .activityFeedProvider(_repository)
+                .overrideWith(
+                  (ref) async => [
+                    activity.folderRunActivityItem(
+                      id: 'run-1',
+                      pairId: 'pair-empty',
+                      status: 'failed',
+                      startedAt: 1797442800000,
+                      finishedAt: 1797442860000,
+                      errorMessage: _emptySideError,
+                      pairName: 'Photo edits',
+                      stopReview: SyncEmptySideReview.tryParse(_review()),
+                      stats: activity.folderRunStats(
+                        jsonEncode({'review': _review()}),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
           ],
           child: MaterialApp(
             theme: _theme(),
@@ -541,10 +531,7 @@ void main() {
       );
       await _waitFor(
         tester,
-        () => find
-            .text('Photo edits · “Edits” is empty')
-            .evaluate()
-            .isNotEmpty,
+        () => find.text('Photo edits · “Edits” is empty').evaluate().isNotEmpty,
       );
 
       await tester.tap(find.text('Photo edits · “Edits” is empty'));
@@ -577,30 +564,33 @@ void main() {
       stopWatcher();
     });
 
-    test('the delete case posts the empty-side copy with the pair payload', () async {
-      await pairs.save(_pair(id: 'pair-1'));
-      await startWatcher();
-      await pairs.saveRun(
-        _run(
-          pairId: 'pair-1',
-          status: SyncRunStatus.failed,
-          finishedAt: DateTime.now(),
-          stats: {'review': _review()},
-          errorMessage: _emptySideError,
-        ),
-      );
-      await _waitForNotifications(() => notifications.shown.isNotEmpty);
+    test(
+      'the delete case posts the empty-side copy with the pair payload',
+      () async {
+        await pairs.save(_pair(id: 'pair-1'));
+        await startWatcher();
+        await pairs.saveRun(
+          _run(
+            pairId: 'pair-1',
+            status: SyncRunStatus.failed,
+            finishedAt: DateTime.now(),
+            stats: {'review': _review()},
+            errorMessage: _emptySideError,
+          ),
+        );
+        await _waitForNotifications(() => notifications.shown.isNotEmpty);
 
-      final note = notifications.shown.single;
-      expect(note.title, 'Sync stopped, nothing was deleted');
-      expect(
-        note.body,
-        '“Edits” is empty on this device. Check the folder, or review what '
-        'a sync would delete.',
-      );
-      expect(note.payload, 'folder-sync:pair-1');
-      expect(notifications.onNotificationTap, isNotNull);
-    });
+        final note = notifications.shown.single;
+        expect(note.title, 'Sync stopped, nothing was deleted');
+        expect(
+          note.body,
+          '“Edits” is empty on this device. Check the folder, or review what '
+          'a sync would delete.',
+        );
+        expect(note.payload, 'folder-sync:pair-1');
+        expect(notifications.onNotificationTap, isNotNull);
+      },
+    );
 
     test('the copy case posts the copy wording', () async {
       await pairs.save(
@@ -616,7 +606,13 @@ void main() {
           pairId: 'pair-1',
           status: SyncRunStatus.failed,
           finishedAt: DateTime.now(),
-          stats: {'review': _review(kind: 'copy', side: 'destination', name: 'Backup')},
+          stats: {
+            'review': _review(
+              kind: 'copy',
+              side: 'destination',
+              name: 'Backup',
+            ),
+          },
           errorMessage: _emptySideError,
         ),
       );
@@ -656,23 +652,23 @@ void main() {
     openFolderSyncPairPage = (pair, repository) {
       rootNavigatorKey.currentState?.push(
         MaterialPageRoute<void>(
-          builder: (_) => FolderSyncPairDetailScreen(
-            pair: pair,
-            repository: repository,
-          ),
+          builder: (_) =>
+              FolderSyncPairDetailScreen(pair: pair, repository: repository),
         ),
       );
     };
     addTearDown(() => openFolderSyncPairPage = null);
     await tester.runAsync(() async {
-      await database.into(database.repositories).insert(
-        RepositoriesCompanion.insert(
-          id: _repository.id,
-          name: _repository.name,
-          path: _repository.path,
-          password: '',
-        ),
-      );
+      await database
+          .into(database.repositories)
+          .insert(
+            RepositoriesCompanion.insert(
+              id: _repository.id,
+              name: _repository.name,
+              path: _repository.path,
+              password: '',
+            ),
+          );
       await pairs.save(_pair(id: 'pair-1', status: SyncPairStatus.error));
       await pairs.saveRun(
         _run(
@@ -690,7 +686,9 @@ void main() {
       notifications: notifications,
     );
     addTearDown(stopWatcher);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
     await pumpHost(tester, const SizedBox.shrink());
 
     expect(notifications.onNotificationTap, isNotNull);

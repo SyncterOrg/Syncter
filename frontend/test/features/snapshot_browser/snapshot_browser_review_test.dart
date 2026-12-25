@@ -14,7 +14,6 @@ import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/snapshot_browser/presentation/snapshot_browser_screen.dart';
 
 class _FakeConfigService implements RepositoryConfigService {
-
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

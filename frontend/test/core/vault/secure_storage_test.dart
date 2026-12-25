@@ -121,23 +121,25 @@ void main() {
       jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
 
   group('createSecureStorage', () {
-    test('Linux mode answers from the file and never calls the keyring', () async {
-      final keyring = _FailsIfCalled();
-      final storage = createSecureStorage(
-        linux: true,
-        keyring: keyring,
-        file: () async => file,
-        restrictToOwner:
-            Platform.isWindows ? _noOwnerStepOnWindows : null,
-      );
+    test(
+      'Linux mode answers from the file and never calls the keyring',
+      () async {
+        final keyring = _FailsIfCalled();
+        final storage = createSecureStorage(
+          linux: true,
+          keyring: keyring,
+          file: () async => file,
+          restrictToOwner: Platform.isWindows ? _noOwnerStepOnWindows : null,
+        );
 
-      expect(storage, isA<FileSecureStorage>());
-      await storage.write(key: keyA, value: 'value-a');
-      expect(await storage.read(key: keyA), 'value-a');
-      await storage.delete(key: keyA);
+        expect(storage, isA<FileSecureStorage>());
+        await storage.write(key: keyA, value: 'value-a');
+        expect(await storage.read(key: keyA), 'value-a');
+        await storage.delete(key: keyA);
 
-      expect(keyring.calls, 0, reason: 'no keyring call at all');
-    });
+        expect(keyring.calls, 0, reason: 'no keyring call at all');
+      },
+    );
 
     test('off Linux the caller\'s keyring is returned unchanged', () {
       final keyring = _FailsIfCalled();
@@ -189,7 +191,9 @@ void main() {
           reason: 'the file must be readable only by the owner',
         );
       },
-      skip: Platform.isWindows ? 'POSIX mode bits do not exist on Windows' : false,
+      skip: Platform.isWindows
+          ? 'POSIX mode bits do not exist on Windows'
+          : false,
     );
 
     test('a missing file reads as no values', () async {
@@ -230,67 +234,72 @@ void main() {
       expect(fileValues(), {keyA: 'value-a', keyB: 'value-b'});
     });
 
-    test('a damaged file is an error, never empty, and is not replaced', () async {
-      await file.writeAsString('not json at all');
-      final storage = fileStorage();
+    test(
+      'a damaged file is an error, never empty, and is not replaced',
+      () async {
+        await file.writeAsString('not json at all');
+        final storage = fileStorage();
 
-      await expectLater(
-        storage.read(key: keyA),
-        throwsA(isA<FileSystemException>()),
-      );
-      await expectLater(
-        storage.write(key: keyA, value: 'value-a'),
-        throwsA(isA<FileSystemException>()),
-      );
-      await expectLater(
-        storage.delete(key: keyA),
-        throwsA(isA<FileSystemException>()),
-      );
-      await expectLater(
-        storage.readAll(),
-        throwsA(isA<FileSystemException>()),
-      );
-      await expectLater(
-        storage.containsKey(key: keyA),
-        throwsA(isA<FileSystemException>()),
-      );
+        await expectLater(
+          storage.read(key: keyA),
+          throwsA(isA<FileSystemException>()),
+        );
+        await expectLater(
+          storage.write(key: keyA, value: 'value-a'),
+          throwsA(isA<FileSystemException>()),
+        );
+        await expectLater(
+          storage.delete(key: keyA),
+          throwsA(isA<FileSystemException>()),
+        );
+        await expectLater(
+          storage.readAll(),
+          throwsA(isA<FileSystemException>()),
+        );
+        await expectLater(
+          storage.containsKey(key: keyA),
+          throwsA(isA<FileSystemException>()),
+        );
 
-      expect(await file.readAsString(), 'not json at all');
-      expect(File('${file.path}.tmp').existsSync(), isFalse);
-    });
+        expect(await file.readAsString(), 'not json at all');
+        expect(File('${file.path}.tmp').existsSync(), isFalse);
+      },
+    );
 
     test('deleteAll has no owner and never reaches the keyring', () async {
       final storage = fileStorage();
 
-      await expectLater(
-        storage.deleteAll(),
-        throwsA(isA<UnsupportedError>()),
-      );
+      await expectLater(storage.deleteAll(), throwsA(isA<UnsupportedError>()));
     });
 
-    test('a refused owner-only restriction fails the write and leaves no temp',
-        () async {
-      final storage = fileStorage(
-        restrictToOwner: (path) async => throw FileSystemException(
-          'The background key file could not be made private.',
-          path,
-        ),
-      );
+    test(
+      'a refused owner-only restriction fails the write and leaves no temp',
+      () async {
+        final storage = fileStorage(
+          restrictToOwner: (path) async => throw FileSystemException(
+            'The background key file could not be made private.',
+            path,
+          ),
+        );
 
-      await expectLater(
-        storage.write(key: keyA, value: 'value-a'),
-        throwsA(isA<FileSystemException>()),
-      );
-      expect(file.existsSync(), isFalse, reason: 'no record was committed');
-      expect(
-        File('${file.path}.tmp').existsSync(),
-        isFalse,
-        reason: 'a failed write must not leave a half-written temp file',
-      );
-    });
+        await expectLater(
+          storage.write(key: keyA, value: 'value-a'),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(file.existsSync(), isFalse, reason: 'no record was committed');
+        expect(
+          File('${file.path}.tmp').existsSync(),
+          isFalse,
+          reason: 'a failed write must not leave a half-written temp file',
+        );
+      },
+    );
 
     test('off Linux a keyring error is rethrown unchanged', () async {
-      final storage = createSecureStorage(linux: false, keyring: _LockedStorage());
+      final storage = createSecureStorage(
+        linux: false,
+        keyring: _LockedStorage(),
+      );
 
       await expectLater(
         storage.write(key: keyA, value: 'value-a'),

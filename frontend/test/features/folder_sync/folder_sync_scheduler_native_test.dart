@@ -21,9 +21,7 @@ class _UnusedConnections implements ConnectionService {
 
 class _UnusedRunner extends FolderSyncRunner {
   _UnusedRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-      );
+    : super(connections: _UnusedConnections());
 
   @override
   Future<SyncRun> start(

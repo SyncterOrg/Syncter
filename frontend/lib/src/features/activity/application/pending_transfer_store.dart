@@ -59,15 +59,26 @@ class PendingTransferStore {
       _database.appPreferences,
     )..where((t) => t.key.equals(_key))).getSingleOrNull();
     if (row == null) return const [];
+    final List<dynamic> saved;
     try {
-      return (jsonDecode(row.value) as List)
-          .map((e) => TransferRequest.fromJson(Map<String, dynamic>.from(e)))
-          .where((entry) => entry.persistable)
-          .toList();
+      saved = jsonDecode(row.value) as List;
     } on Object catch (error) {
-      debugPrint('[PendingTransferStore] unreadable entry dropped: $error');
+      debugPrint('[PendingTransferStore] unreadable list dropped: $error');
       return const [];
     }
+    final entries = <TransferRequest>[];
+    for (final value in saved) {
+      try {
+        final entry = TransferRequest.fromJson(
+          Map<String, dynamic>.from(value as Map),
+        );
+        if (entry.persistable) entries.add(entry);
+      } on Object catch (error) {
+        // The others can still go on.
+        debugPrint('[PendingTransferStore] unreadable entry dropped: $error');
+      }
+    }
+    return entries;
   }
 
   Future<void> put(TransferRequest request) async {

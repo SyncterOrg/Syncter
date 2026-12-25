@@ -44,8 +44,9 @@ Future<bool> copySecret(String text) async {
 Future<void> _clearIf(String text) async {
   try {
     final now = await Clipboard.getData(Clipboard.kTextPlain);
-    if (now?.text == text)
+    if (now?.text == text) {
       await Clipboard.setData(const ClipboardData(text: ''));
+    }
   } on Object catch (error) {
     debugPrint('[copySecret] not cleared: ${error.runtimeType}');
   }

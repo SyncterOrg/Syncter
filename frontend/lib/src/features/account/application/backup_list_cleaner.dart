@@ -29,7 +29,9 @@ class BackupListCleaner {
 
   /// Every backup on the list that this device holds no key for any more.
   Future<void> forgetWithoutKeys() async {
-    final settings = await _ref.read(ffiRepositoryProvider).listBackupSettings();
+    final settings = await _ref
+        .read(ffiRepositoryProvider)
+        .listBackupSettings();
     final kept = {for (final row in settings) '${row['id']}'};
     final rows = await _ref
         .read(repositoryConfigServiceProvider)

@@ -26,7 +26,7 @@ final class SyncClientServiceProvider
         argument: null,
         retry: null,
         name: r'syncClientServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -54,7 +54,7 @@ final class SyncClientServiceProvider
   }
 }
 
-String _$syncClientServiceHash() => r'178f5974c92007100daaad7310ace67cf6b67dc4';
+String _$syncClientServiceHash() => r'7be69408e2a09846c096b3603d3d6b970d2c771e';
 
 @ProviderFor(syncServerUrl)
 final syncServerUrlProvider = SyncServerUrlProvider._();

@@ -38,7 +38,6 @@ class _AllowConditions extends DeviceConditions {
 }
 
 class _OneRepository implements RepositoryConfigService {
-
   @override
   Future<List<RepositoryConfig>> getRepositories() async => const [
     RepositoryConfig(id: 'repo-1', name: 'Home', path: '/r'),
@@ -348,32 +347,35 @@ void main() {
     expect(backups.requests, isEmpty);
   });
 
-  test('the outcome of a backup is written again after a failed write', () async {
-    final previous = retryWriteDelay;
-    retryWriteDelay = Duration.zero;
-    addTearDown(() => retryWriteDelay = previous);
-    final failing = AppDatabase.test(
-      NativeDatabase.memory().interceptWith(_FailFirstOutcomes(2)),
-    );
-    final local = ProviderContainer(
-      overrides: [
-        appDatabaseProvider.overrideWithValue(failing),
-        repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
-        backupQueueControllerProvider.overrideWith(() => backups),
-      ],
-    );
-    addTearDown(() async {
-      local.dispose();
-      await failing.close();
-    });
-    await local
-        .read(syncPolicyServiceProvider)
-        .savePolicy('repo-1', const SyncPolicy(syncSources: ['/docs']));
-    final job = await local
-        .read(syncJobQueueProvider)
-        .triggerManualJob(repositoryId: 'repo-1');
-    expect(job.status, SyncJobStatus.done);
-  });
+  test(
+    'the outcome of a backup is written again after a failed write',
+    () async {
+      final previous = retryWriteDelay;
+      retryWriteDelay = Duration.zero;
+      addTearDown(() => retryWriteDelay = previous);
+      final failing = AppDatabase.test(
+        NativeDatabase.memory().interceptWith(_FailFirstOutcomes(2)),
+      );
+      final local = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(failing),
+          repositoryConfigServiceProvider.overrideWithValue(_OneRepository()),
+          backupQueueControllerProvider.overrideWith(() => backups),
+        ],
+      );
+      addTearDown(() async {
+        local.dispose();
+        await failing.close();
+      });
+      await local
+          .read(syncPolicyServiceProvider)
+          .savePolicy('repo-1', const SyncPolicy(syncSources: ['/docs']));
+      final job = await local
+          .read(syncJobQueueProvider)
+          .triggerManualJob(repositoryId: 'repo-1');
+      expect(job.status, SyncJobStatus.done);
+    },
+  );
 
   test('jobs orphaned as active by a previous run are re-queued', () async {
     await database
@@ -418,7 +420,10 @@ void main() {
       ]
       ..emptySources = const ['/data/empty']
       ..ignoreProblems = const [
-        IgnoreProblem(file: '/data/.gitignore', kind: IgnoreProblemKind.unreadable),
+        IgnoreProblem(
+          file: '/data/.gitignore',
+          kind: IgnoreProblemKind.unreadable,
+        ),
       ]
       ..ignoreProblemsCount = 340;
     final queue = container.read(syncJobQueueProvider);

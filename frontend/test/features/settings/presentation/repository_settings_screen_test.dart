@@ -698,6 +698,7 @@ void main() {
           child: ProviderScope(
             overrides: [
               ...env.overrides,
+              // ignore: riverpod_lint/scoped_providers_should_specify_dependencies
               ignoreDetectionServiceProvider.overrideWithValue(
                 const _CaptureDetection(),
               ),

@@ -18,11 +18,7 @@ import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 
 import '../../support/fake_scheduler_ffi.dart';
 
-const _repo = RepositoryConfig(
-  id: 'repo-1',
-  name: 'Home',
-  path: '/r',
-);
+const _repo = RepositoryConfig(id: 'repo-1', name: 'Home', path: '/r');
 
 class _FakeRepo implements FFIRepository {
   Future<Map<String, dynamic>> Function(BackupRequest)? onBackup;
@@ -104,7 +100,6 @@ class _FailsOnce extends _Quiet {
 }
 
 class _Repositories implements RepositoryConfigService {
-
   @override
   Future<List<RepositoryConfig>> getRepositories() async => const [_repo];
 
@@ -162,10 +157,7 @@ void main() {
       })
       ..on('SyncterSchedulerReleaseBackupSlot', (input) {
         final json = decodeSchedulerInput(input)!;
-        return schedulerOk({
-          'released': true,
-          'jobId': json['jobId'],
-        });
+        return schedulerOk({'released': true, 'jobId': json['jobId']});
       })
       ..on('SyncterCancelBackupJob', (_) {
         if (repo.requests.isEmpty) {
@@ -258,32 +250,32 @@ void main() {
     expect(job(second).status, BackupQueueJobStatus.succeeded);
   });
 
-  test('acquires before the engine call, passes job_id, releases on success', () async {
-    repo.onBackup = (_) async => {'snapshot_id': '', 'tree_by_path': {}};
-    final id = await controller().enqueue(request, repository: _repo);
-    await _until(() => job(id).status == BackupQueueJobStatus.succeeded);
+  test(
+    'acquires before the engine call, passes job_id, releases on success',
+    () async {
+      repo.onBackup = (_) async => {'snapshot_id': '', 'tree_by_path': {}};
+      final id = await controller().enqueue(request, repository: _repo);
+      await _until(() => job(id).status == BackupQueueJobStatus.succeeded);
 
-    final acquire = schedulerFfi.callsFor(
-      'SyncterSchedulerAcquireBackupSlot',
-    ).single;
-    expect(decodeSchedulerInput(acquire.input), {
-      'jobId': id,
-      'wait_ms': 0,
-    });
-    expect(repo.requests, hasLength(1));
-    expect(repo.requests.single.jobId, id);
-    expect(repo.requests.single.toMap()['job_id'], id);
-    final release = schedulerFfi.callsFor(
-      'SyncterSchedulerReleaseBackupSlot',
-    ).single;
-    expect(decodeSchedulerInput(release.input), {'jobId': id});
+      final acquire = schedulerFfi
+          .callsFor('SyncterSchedulerAcquireBackupSlot')
+          .single;
+      expect(decodeSchedulerInput(acquire.input), {'jobId': id, 'wait_ms': 0});
+      expect(repo.requests, hasLength(1));
+      expect(repo.requests.single.jobId, id);
+      expect(repo.requests.single.toMap()['job_id'], id);
+      final release = schedulerFfi
+          .callsFor('SyncterSchedulerReleaseBackupSlot')
+          .single;
+      expect(decodeSchedulerInput(release.input), {'jobId': id});
 
-    final exports = schedulerFfi.calls.map((call) => call.export).toList();
-    expect(
-      exports.indexOf('SyncterSchedulerAcquireBackupSlot'),
-      lessThan(exports.indexOf('SyncterSchedulerReleaseBackupSlot')),
-    );
-  });
+      final exports = schedulerFfi.calls.map((call) => call.export).toList();
+      expect(
+        exports.indexOf('SyncterSchedulerAcquireBackupSlot'),
+        lessThan(exports.indexOf('SyncterSchedulerReleaseBackupSlot')),
+      );
+    },
+  );
 
   test('releases the slot when the engine backup fails', () async {
     repo.onBackup = (_) async =>
@@ -291,8 +283,14 @@ void main() {
     final id = await controller().enqueue(request, repository: _repo);
     await _until(() => job(id).status == BackupQueueJobStatus.failed);
 
-    expect(schedulerFfi.callsFor('SyncterSchedulerAcquireBackupSlot'), hasLength(1));
-    expect(schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot'), hasLength(1));
+    expect(
+      schedulerFfi.callsFor('SyncterSchedulerAcquireBackupSlot'),
+      hasLength(1),
+    );
+    expect(
+      schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot'),
+      hasLength(1),
+    );
   });
 
   test('cancel uses job-scoped cancel and releases the slot', () async {
@@ -302,7 +300,8 @@ void main() {
     controller().cancel(id);
     await _until(() => job(id).isTerminal);
     await _until(
-      () => schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot').isNotEmpty,
+      () =>
+          schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot').isNotEmpty,
     );
 
     expect(job(id).status, BackupQueueJobStatus.cancelled);
@@ -319,7 +318,9 @@ void main() {
     slotBusy = true;
     final id = await controller().enqueue(request, repository: _repo);
     await _until(
-      () => schedulerFfi.callsFor('SyncterSchedulerAcquireBackupSlot').length >= 2,
+      () =>
+          schedulerFfi.callsFor('SyncterSchedulerAcquireBackupSlot').length >=
+          2,
     );
     expect(job(id).status, BackupQueueJobStatus.queued);
     expect(job(id).attempt, 0);
@@ -332,14 +333,18 @@ void main() {
     await _until(() => job(id).status == BackupQueueJobStatus.succeeded);
     expect(repo.requests, hasLength(1));
     expect(repo.requests.single.jobId, id);
-    expect(schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot'), hasLength(1));
+    expect(
+      schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot'),
+      hasLength(1),
+    );
   });
 
   test('cancel while waiting for the slot makes no engine call', () async {
     slotBusy = true;
     final id = await controller().enqueue(request, repository: _repo);
     await _until(
-      () => schedulerFfi.callsFor('SyncterSchedulerAcquireBackupSlot').isNotEmpty,
+      () =>
+          schedulerFfi.callsFor('SyncterSchedulerAcquireBackupSlot').isNotEmpty,
     );
     controller().cancel(id);
     await _until(() => job(id).isTerminal);
@@ -352,44 +357,55 @@ void main() {
     expect(schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot'), isEmpty);
   });
 
-  test('pause while waiting for the slot keeps it queued and starts nothing', () async {
-    slotBusy = true;
-    final id = await controller().enqueue(request, repository: _repo);
-    await _until(
-      () => schedulerFfi.callsFor('SyncterSchedulerAcquireBackupSlot').isNotEmpty,
-    );
-    controller().pause(id);
-    await _until(() => job(id).isPaused);
-    await Future<void>.delayed(const Duration(milliseconds: 30));
+  test(
+    'pause while waiting for the slot keeps it queued and starts nothing',
+    () async {
+      slotBusy = true;
+      final id = await controller().enqueue(request, repository: _repo);
+      await _until(
+        () => schedulerFfi
+            .callsFor('SyncterSchedulerAcquireBackupSlot')
+            .isNotEmpty,
+      );
+      controller().pause(id);
+      await _until(() => job(id).isPaused);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
 
-    expect(facade.connectCalls, 0);
-    expect(repo.requests, isEmpty);
-    expect(schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot'), isEmpty);
-  });
+      expect(facade.connectCalls, 0);
+      expect(repo.requests, isEmpty);
+      expect(
+        schedulerFfi.callsFor('SyncterSchedulerReleaseBackupSlot'),
+        isEmpty,
+      );
+    },
+  );
 
-  test('progress from another job is never attributed to the manual job', () async {
-    final id = await controller().enqueue(request, repository: _repo);
-    await _until(() => job(id).status == BackupQueueJobStatus.archiving);
+  test(
+    'progress from another job is never attributed to the manual job',
+    () async {
+      final id = await controller().enqueue(request, repository: _repo);
+      await _until(() => job(id).status == BackupQueueJobStatus.archiving);
 
-    repo.onProgress = () async => const BackupProgress(
-      running: true,
-      percentDone: 0.9,
-      filesDone: 90,
-      totalFiles: 100,
-      jobId: 'scheduled-1',
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-    expect(job(id).progress.percentDone, isNot(0.9));
-    expect(job(id).progress.filesDone, isNot(90));
+      repo.onProgress = () async => const BackupProgress(
+        running: true,
+        percentDone: 0.9,
+        filesDone: 90,
+        totalFiles: 100,
+        jobId: 'scheduled-1',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(job(id).progress.percentDone, isNot(0.9));
+      expect(job(id).progress.filesDone, isNot(90));
 
-    repo.onProgress = () async => BackupProgress(
-      running: true,
-      percentDone: 0.4,
-      filesDone: 40,
-      totalFiles: 100,
-      jobId: id,
-    );
-    await _until(() => job(id).progress.percentDone == 0.4, tries: 1200);
-    expect(job(id).progress.filesDone, 40);
-  });
+      repo.onProgress = () async => BackupProgress(
+        running: true,
+        percentDone: 0.4,
+        filesDone: 40,
+        totalFiles: 100,
+        jobId: id,
+      );
+      await _until(() => job(id).progress.percentDone == 0.4, tries: 1200);
+      expect(job(id).progress.filesDone, 40);
+    },
+  );
 }

@@ -923,7 +923,7 @@ class _RepositorySettingsScreenState
       _checkFfi = ffi;
 
       final result = await ffi.check(session.repository.id, readData: readData);
-      final healthy = result['healthy'] ?? result['data']?['healthy'] ?? false;
+      final healthy = result['healthy'] == true;
       if (mounted) {
         setState(() {
           _isCheckingHealth = false;

@@ -176,8 +176,9 @@ Map<String, dynamic> _withField(
 };
 
 /// One change, applied to the policy as it is when its turn comes.
-typedef _PolicyEdit =
-    Map<String, dynamic> Function(Map<String, dynamic> current);
+typedef _PolicyEdit = Map<String, dynamic> Function(
+  Map<String, dynamic> current,
+);
 
 /// Saves one change of the policies. Errors stay on the page as a toast; the
 /// page keeps showing the saved policy.
@@ -188,7 +189,9 @@ Future<void> _savePolicies(
   _PolicyEdit edit,
 ) async {
   try {
-    await ref.read(workspacePoliciesProvider(workspaceId).notifier).change(edit);
+    await ref
+        .read(workspacePoliciesProvider(workspaceId).notifier)
+        .change(edit);
     if (!context.mounted) return;
     showToneToast(
       context,

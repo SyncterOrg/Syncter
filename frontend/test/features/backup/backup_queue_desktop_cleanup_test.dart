@@ -71,9 +71,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         waitingCleanupsFromSchedulerProvider.overrideWithValue(true),
-        schedulerTransportProvider.overrideWithValue(
-          SchedulerTransport(ffi),
-        ),
+        schedulerTransportProvider.overrideWithValue(SchedulerTransport(ffi)),
         schedulerStateControllerProvider.overrideWith(
           () => _DesktopSchedulerState(),
         ),

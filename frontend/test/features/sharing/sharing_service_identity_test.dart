@@ -201,17 +201,15 @@ void main() {
     await database.close();
   });
 
-  SharingService fileService({FlutterSecureStorage? keyring}) =>
-      SharingService(
-        SyncClientService(database: database),
-        storage: createSecureStorage(
-          linux: true,
-          keyring: keyring,
-          file: () async => identityFile(),
-          restrictToOwner:
-              Platform.isWindows ? _noOwnerStepOnWindows : null,
-        ),
-      );
+  SharingService fileService({FlutterSecureStorage? keyring}) => SharingService(
+    SyncClientService(database: database),
+    storage: createSecureStorage(
+      linux: true,
+      keyring: keyring,
+      file: () async => identityFile(),
+      restrictToOwner: Platform.isWindows ? _noOwnerStepOnWindows : null,
+    ),
+  );
 
   SharingService keyringService(FlutterSecureStorage storage) =>
       SharingService(SyncClientService(database: database), storage: storage);
@@ -249,22 +247,27 @@ void main() {
         reason: 'the identity file must be readable only by the owner',
       );
     },
-    skip: Platform.isWindows ? 'POSIX mode bits do not exist on Windows' : false,
+    skip: Platform.isWindows
+        ? 'POSIX mode bits do not exist on Windows'
+        : false,
   );
 
-  test('a fresh file makes one identity and later starts read the same one',
-      () async {
-    final first = await fileService().ensureIdentity();
+  test(
+    'a fresh file makes one identity and later starts read the same one',
+    () async {
+      final first = await fileService().ensureIdentity();
 
-    // A new service instance over the same file: the next start.
-    final second = await fileService().ensureIdentity();
+      // A new service instance over the same file: the next start.
+      final second = await fileService().ensureIdentity();
 
-    expect(second, first);
-    final raw =
-        jsonDecode(await identityFile().readAsString()) as Map<String, dynamic>;
-    expect(raw[_publicKey], first);
-    expect(raw[_privateKey], isNotEmpty);
-  });
+      expect(second, first);
+      final raw = jsonDecode(
+        await identityFile().readAsString(),
+      ) as Map<String, dynamic>;
+      expect(raw[_publicKey], first);
+      expect(raw[_privateKey], isNotEmpty);
+    },
+  );
 
   test('a damaged file is an error, never a missing identity, and is not '
       'replaced', () async {
@@ -328,32 +331,36 @@ void main() {
     expect(identityFile().existsSync(), isFalse);
   });
 
-  test('off Linux a locked keyring reads as a missing identity when wrapping',
-      () async {
-    final service = keyringService(_LockedSecureStorage());
+  test(
+    'off Linux a locked keyring reads as a missing identity when wrapping',
+    () async {
+      final service = keyringService(_LockedSecureStorage());
 
-    await expectLater(
-      service.wrapForRecipient(List<int>.filled(32, 1), ['recipient-key']),
-      throwsIdentityMissing(),
-    );
-    await expectLater(
-      service.unwrapForRecipient('{"sender":""}'),
-      throwsIdentityMissing(),
-    );
-    expect(identityFile().existsSync(), isFalse);
-  });
+      await expectLater(
+        service.wrapForRecipient(List<int>.filled(32, 1), ['recipient-key']),
+        throwsIdentityMissing(),
+      );
+      await expectLater(
+        service.unwrapForRecipient('{"sender":""}'),
+        throwsIdentityMissing(),
+      );
+      expect(identityFile().existsSync(), isFalse);
+    },
+  );
 
-  test('off Linux a working keyring keeps the identity and creates no file',
-      () async {
-    final storage = _WorkingSecureStorage();
-    final first = await keyringService(storage).ensureIdentity();
+  test(
+    'off Linux a working keyring keeps the identity and creates no file',
+    () async {
+      final storage = _WorkingSecureStorage();
+      final first = await keyringService(storage).ensureIdentity();
 
-    expect(storage.values[_publicKey], first);
-    expect(storage.values[_privateKey], isNotEmpty);
-    expect(identityFile().existsSync(), isFalse);
+      expect(storage.values[_publicKey], first);
+      expect(storage.values[_privateKey], isNotEmpty);
+      expect(identityFile().existsSync(), isFalse);
 
-    // A second service over the same keyring reads the same identity.
-    final second = await keyringService(storage).ensureIdentity();
-    expect(second, first);
-  });
+      // A second service over the same keyring reads the same identity.
+      final second = await keyringService(storage).ensureIdentity();
+      expect(second, first);
+    },
+  );
 }

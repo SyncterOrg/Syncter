@@ -66,9 +66,8 @@ class _TeamWaitScreenState extends ConsumerState<TeamWaitScreen> {
   }
 
   Future<void> _openTwoStep() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const TwoStepScreen()),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const TwoStepScreen()));
     if (mounted) ref.invalidate(accountWorkspacesProvider);
   }
 
@@ -107,7 +106,8 @@ class _TeamWaitScreenState extends ConsumerState<TeamWaitScreen> {
       body = _Message(
         illustration: ToneIllustrationSubject.protected,
         title: 'Turn on two-step verification',
-        text: '$name asks every member for it. Its backups open here after you turn it on.',
+        text:
+            '$name asks every member for it. Its backups open here after you turn it on.',
         action: ToneButton(
           key: JoinKeys.twoStep,
           label: 'Turn it on',
@@ -222,9 +222,8 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
   }
 
   Future<void> _turnOnTwoStep() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const TwoStepScreen()),
-    );
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const TwoStepScreen()));
     if (!mounted) return;
     await _join();
   }
@@ -237,9 +236,7 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
   /// The way on after a refusal. An invite that is used up or meant for
   /// another address has none: the text says what to do.
   Widget? _wayOn() => switch (_errorCode) {
-    'invite_not_found' ||
-    'invite_expired' ||
-    'invite_email_mismatch' => null,
+    'invite_not_found' || 'invite_expired' || 'invite_email_mismatch' => null,
     'already_member' => ToneButton(
       key: JoinKeys.workspaces,
       label: 'Show my workspaces',

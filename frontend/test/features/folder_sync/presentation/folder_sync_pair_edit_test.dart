@@ -61,9 +61,7 @@ class _FixedConnections extends ConnectionService {
 
 class _RecordingRunner extends FolderSyncRunner {
   _RecordingRunner({required super.pairs})
-    : super(
-        connections: _UnusedConnections(),
-      );
+    : super(connections: _UnusedConnections());
 
   @override
   Future<SyncRun> start(
@@ -363,7 +361,10 @@ void main() {
         SyncEndpoint(path: '/data/b', localPath: '/data/b'),
       ],
       destinations: const [
-        SyncEndpoint(path: '/Volumes/Disk/copy', localPath: '/Volumes/Disk/copy'),
+        SyncEndpoint(
+          path: '/Volumes/Disk/copy',
+          localPath: '/Volumes/Disk/copy',
+        ),
       ],
     );
     await tester.runAsync(() => pairs.save(pair));

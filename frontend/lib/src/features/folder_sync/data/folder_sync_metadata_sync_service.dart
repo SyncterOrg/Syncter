@@ -404,7 +404,7 @@ class FolderSyncMetadataSyncService {
   }
 }
 
-@riverpod
+@Riverpod(keepAlive: true)
 FolderSyncMetadataSyncService folderSyncMetadataSyncService(Ref ref) {
   return FolderSyncMetadataSyncService(
     ref.watch(engineAccountProvider),

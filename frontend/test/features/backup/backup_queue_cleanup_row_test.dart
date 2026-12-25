@@ -23,9 +23,7 @@ void main() {
     addTearDown(tester.view.reset);
     final container = ProviderContainer(
       overrides: [
-        backupQueueControllerProvider.overrideWith(
-          () => _EmptyQueue(),
-        ),
+        backupQueueControllerProvider.overrideWith(() => _EmptyQueue()),
         waitingCleanupsProvider.overrideWith(() => _Waiting()),
       ],
     );

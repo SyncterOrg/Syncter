@@ -53,7 +53,8 @@ void main() {
             .overrideWith((ref) async => const []),
         recentFilesProvider(repository).overrideWith((ref) async => const []),
         deviceNameLookupProvider.overrideWith(
-          (ref) => () async => repository.name,
+          (ref) =>
+              () async => repository.name,
         ),
       ],
     );
@@ -185,9 +186,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     semantics.dispose();
   });
-  testWidgets('embedded Backup title fits 320 px at 1.3x text', (
-    tester,
-  ) async {
+  testWidgets('embedded Backup title fits 320 px at 1.3x text', (tester) async {
     final container = ProviderContainer(
       overrides: [
         repositoriesProvider.overrideWith((ref) async => [repository]),
@@ -213,9 +212,7 @@ void main() {
     expectLabelNotEllipsized(tester, 'Backup');
   });
 
-  testWidgets('Recover and Back up fit 320 px at 1.3x text', (
-    tester,
-  ) async {
+  testWidgets('Recover and Back up fit 320 px at 1.3x text', (tester) async {
     final database = AppDatabase.test(NativeDatabase.memory());
     addTearDown(database.close);
     final container = ProviderContainer(

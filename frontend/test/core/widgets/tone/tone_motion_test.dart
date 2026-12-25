@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
@@ -145,10 +147,12 @@ void main() {
 
   testWidgets('a phone sheet slides up over 240 ms', (tester) async {
     final context = await _pumpHost(tester);
-    showToneSheet<void>(
-      context,
-      title: 'Sheet',
-      builder: (_) => const Text('sheet body'),
+    unawaited(
+      showToneSheet<void>(
+        context,
+        title: 'Sheet',
+        builder: (_) => const Text('sheet body'),
+      ),
     );
     await tester.pump();
     final startTop = tester.getTopLeft(find.byKey(toneSheetKey)).dy;
@@ -178,10 +182,12 @@ void main() {
         home: const Scaffold(body: Center(child: Text('host'))),
       ),
     );
-    showToneSheet<void>(
-      tester.element(find.byType(Scaffold)),
-      title: 'Sheet',
-      builder: (_) => const Text('sheet body'),
+    unawaited(
+      showToneSheet<void>(
+        tester.element(find.byType(Scaffold)),
+        title: 'Sheet',
+        builder: (_) => const Text('sheet body'),
+      ),
     );
     await tester.pump();
     final startTop = tester.getTopLeft(find.byKey(toneSheetKey)).dy;
@@ -202,10 +208,12 @@ void main() {
 
   testWidgets('a phone sheet dismisses faster than it opens', (tester) async {
     final context = await _pumpHost(tester);
-    showToneSheet<void>(
-      context,
-      title: 'Sheet',
-      builder: (_) => const Text('sheet body'),
+    unawaited(
+      showToneSheet<void>(
+        context,
+        title: 'Sheet',
+        builder: (_) => const Text('sheet body'),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -225,10 +233,12 @@ void main() {
     tester,
   ) async {
     final context = await _pumpHost(tester, size: const Size(1200, 800));
-    showToneSheet<void>(
-      context,
-      title: 'Panel',
-      builder: (_) => const Text('panel body'),
+    unawaited(
+      showToneSheet<void>(
+        context,
+        title: 'Panel',
+        builder: (_) => const Text('panel body'),
+      ),
     );
     await tester.pump();
     final startLeft = tester.getTopLeft(find.byKey(toneSidePanelKey)).dx;

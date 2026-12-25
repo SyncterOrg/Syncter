@@ -25,10 +25,7 @@ void setLayoutSurface(
 }) {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
-  tester.view.padding = FakeViewPadding(
-    top: topPadding,
-    bottom: bottomPadding,
-  );
+  tester.view.padding = FakeViewPadding(top: topPadding, bottom: bottomPadding);
   addTearDown(tester.view.reset);
 }
 
@@ -56,7 +53,8 @@ Future<void> dumpLayout(WidgetTester tester, String path) async {
       final decoration = widget.decoration;
       if (decoration is BoxDecoration) {
         final paint = decoration.color ?? _borderColor(decoration.border);
-        final visible = paint != null ||
+        final visible =
+            paint != null ||
             decoration.gradient != null ||
             decoration.border != null;
         if (visible) {
@@ -86,7 +84,12 @@ Future<void> dumpLayout(WidgetTester tester, String path) async {
     } else if (widget is ClipRRect) {
       final radius = _uniformRadius(widget.borderRadius);
       if (radius != null && radius > 0) {
-        shape = _shapeEntry(element, type: 'ClipRRect', color: null, radius: radius);
+        shape = _shapeEntry(
+          element,
+          type: 'ClipRRect',
+          color: null,
+          radius: radius,
+        );
       }
     }
     if (shape != null) shapes.add(shape);
@@ -94,11 +97,15 @@ Future<void> dumpLayout(WidgetTester tester, String path) async {
 
   texts.sort((a, b) {
     final byY = (a['y'] as double? ?? 0).compareTo(b['y'] as double? ?? 0);
-    return byY != 0 ? byY : (a['x'] as double? ?? 0).compareTo(b['x'] as double? ?? 0);
+    return byY != 0
+        ? byY
+        : (a['x'] as double? ?? 0).compareTo(b['x'] as double? ?? 0);
   });
   shapes.sort((a, b) {
     final byY = (a['y'] as double? ?? 0).compareTo(b['y'] as double? ?? 0);
-    return byY != 0 ? byY : (a['x'] as double? ?? 0).compareTo(b['x'] as double? ?? 0);
+    return byY != 0
+        ? byY
+        : (a['x'] as double? ?? 0).compareTo(b['x'] as double? ?? 0);
   });
 
   final view = tester.view;
@@ -140,7 +147,8 @@ Map<String, Object?>? _textEntry(Element element, RichText richText) {
     return true;
   });
   if (inherited != null) style = style.merge(inherited!.style);
-  if (inline is TextSpan && inline.style != null) style = style.merge(inline.style);
+  if (inline is TextSpan && inline.style != null)
+    style = style.merge(inline.style);
 
   final fontSize = style.fontSize ?? 14.0;
   final rect = _boxRect(element);
@@ -187,8 +195,12 @@ Rect? _boxRect(Element element) {
   final renderObject = element.renderObject;
   if (renderObject is! RenderBox || !renderObject.hasSize) return null;
   final topLeft = renderObject.localToGlobal(Offset.zero);
-  return Rect.fromLTWH(topLeft.dx, topLeft.dy, renderObject.size.width,
-      renderObject.size.height);
+  return Rect.fromLTWH(
+    topLeft.dx,
+    topLeft.dy,
+    renderObject.size.width,
+    renderObject.size.height,
+  );
 }
 
 /// The border's paint when the box has no fill: hairlines in the app are a
@@ -206,7 +218,8 @@ double? _uniformRadius(BorderRadiusGeometry? borderRadius) {
   if (borderRadius == null) return null;
   final resolved = borderRadius.resolve(TextDirection.ltr);
   final tl = resolved.topLeft.x;
-  final uniform = resolved.topLeft == resolved.topRight &&
+  final uniform =
+      resolved.topLeft == resolved.topRight &&
       resolved.topLeft == resolved.bottomLeft &&
       resolved.topLeft == resolved.bottomRight;
   return uniform ? tl : null;
@@ -215,7 +228,8 @@ double? _uniformRadius(BorderRadiusGeometry? borderRadius) {
 /// `#RRGGBBAA`, the same order the design paints use.
 String _hex(Color color) {
   int channel(double value) => (value * 255).round().clamp(0, 255);
-  final rgba = (channel(color.r) << 24) |
+  final rgba =
+      (channel(color.r) << 24) |
       (channel(color.g) << 16) |
       (channel(color.b) << 8) |
       channel(color.a);

@@ -85,33 +85,30 @@ void main() {
     Size(1440, 900),
     Size(1920, 1080),
   ]) {
-    testWidgets(
-      'desktop gate keeps the wordmark and band at '
-      '${size.width.toInt()}x${size.height.toInt()}',
-      (tester) async {
-        await _pumpGate(
-          tester,
-          width: size.width,
-          height: size.height,
-          art: ToneIllustrationSubject.first,
-        );
+    testWidgets('desktop gate keeps the wordmark and band at '
+        '${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+      await _pumpGate(
+        tester,
+        width: size.width,
+        height: size.height,
+        art: ToneIllustrationSubject.first,
+      );
 
-        final wordmark = tester.getRect(find.byType(ToneGateWordmark));
-        expect(wordmark.top, 140);
-        expect(wordmark.left, greaterThanOrEqualTo(40));
-        if (size.width == 1440) expect(wordmark.left, 130);
-        final title = tester.getRect(find.text('Create your Syncter password'));
-        final form = tester.getRect(find.byKey(const ValueKey('gate.form')));
-        expect(
-          (title.top + form.bottom) / 2,
-          closeTo(_bandCenter(size.height), 1.5),
-        );
-        expect(title.overlaps(wordmark), isFalse);
-        expect(form.overlaps(wordmark), isFalse);
-        final art = _artRect(tester);
-        if (art != null) expect(art.overlaps(wordmark), isFalse);
-      },
-    );
+      final wordmark = tester.getRect(find.byType(ToneGateWordmark));
+      expect(wordmark.top, 140);
+      expect(wordmark.left, greaterThanOrEqualTo(40));
+      if (size.width == 1440) expect(wordmark.left, 130);
+      final title = tester.getRect(find.text('Create your Syncter password'));
+      final form = tester.getRect(find.byKey(const ValueKey('gate.form')));
+      expect(
+        (title.top + form.bottom) / 2,
+        closeTo(_bandCenter(size.height), 1.5),
+      );
+      expect(title.overlaps(wordmark), isFalse);
+      expect(form.overlaps(wordmark), isFalse);
+      final art = _artRect(tester);
+      if (art != null) expect(art.overlaps(wordmark), isFalse);
+    });
   }
 
   testWidgets('short desktop window scrolls and never overlaps the wordmark', (
@@ -147,7 +144,9 @@ void main() {
     final scrolledTitle = tester.getRect(
       find.text('Create your Syncter password'),
     );
-    final scrolledForm = tester.getRect(find.byKey(const ValueKey('gate.form')));
+    final scrolledForm = tester.getRect(
+      find.byKey(const ValueKey('gate.form')),
+    );
     expect(scrolledTitle.overlaps(scrolledWordmark), isFalse);
     expect(scrolledForm.overlaps(scrolledWordmark), isFalse);
     expect(_artRect(tester)!.overlaps(scrolledWordmark), isFalse);
@@ -174,10 +173,7 @@ void main() {
                 subtitle: 'Sign in on this device, then unlock your backups.',
                 onBack: () {},
                 art: ToneIllustrationSubject.signin,
-                child: const SizedBox(
-                  key: ValueKey('gate.form'),
-                  height: 240,
-                ),
+                child: const SizedBox(key: ValueKey('gate.form'), height: 240),
               ),
             ),
           ],

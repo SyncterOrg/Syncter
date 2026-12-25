@@ -228,94 +228,86 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   });
 
-  testWidgets(
-    'Sync activity has Activity and Backup settings sidebars',
-    (tester) async {
-      final container = ProviderContainer(
-        overrides: [
-          selectedRepositoryProvider.overrideWithValue(
-            const AsyncValue.data(_repository),
-          ),
-          activityFeedProvider(_repository)
-              .overrideWith((ref) async => [_feedItem()]),
-          repositoryStatsProvider(_repository)
-              .overrideWith((ref) async => _stats()),
-          backupPolicyProvider(_repository.id)
-              .overrideWith((ref) async => _policy()),
-          syncJobHistoryProvider.overrideWith((ref) async => [_job()]),
-        ],
+  testWidgets('Sync activity has Activity and Backup settings sidebars', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        selectedRepositoryProvider.overrideWithValue(
+          const AsyncValue.data(_repository),
+        ),
+        activityFeedProvider(_repository)
+            .overrideWith((ref) async => [_feedItem()]),
+        repositoryStatsProvider(_repository)
+            .overrideWith((ref) async => _stats()),
+        backupPolicyProvider(_repository.id)
+            .overrideWith((ref) async => _policy()),
+        syncJobHistoryProvider.overrideWith((ref) async => [_job()]),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    for (final size in const [Size(1440, 900), Size(1100, 800)]) {
+      await _pumpAtSize(tester, container, const SyncSettingsScreen(), size);
+      await _waitFor(tester, () => find.text('ACTIVITY').evaluate().isNotEmpty);
+      await _waitFor(
+        tester,
+        () => find.text('RECENT JOBS').evaluate().isNotEmpty,
       );
-      addTearDown(container.dispose);
+      await _waitFor(tester, () => find.text('Schedule').evaluate().isNotEmpty);
+      expect(find.text('RECENT JOBS'), findsOneWidget);
+      expect(find.text('Two-way · File change'), findsOneWidget);
+      expect(find.text('Versions'), findsOneWidget);
+      expect(find.text('Last backup'), findsOneWidget);
+      expect(find.text('Size'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('68%'), findsOneWidget);
+      expect(find.text('ACTIVITY'), findsOneWidget);
+      expect(find.text('BACKUP SETTINGS'), findsOneWidget);
+      expect(find.text('Schedule'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
 
-      for (final size in const [Size(1440, 900), Size(1100, 800)]) {
-        await _pumpAtSize(tester, container, const SyncSettingsScreen(), size);
-        await _waitFor(
-          tester,
-          () => find.text('ACTIVITY').evaluate().isNotEmpty,
-        );
-        await _waitFor(
-          tester,
-          () => find.text('RECENT JOBS').evaluate().isNotEmpty,
-        );
-        await _waitFor(
-          tester,
-          () => find.text('Schedule').evaluate().isNotEmpty,
-        );
-        expect(find.text('RECENT JOBS'), findsOneWidget);
-        expect(find.text('Two-way · File change'), findsOneWidget);
-        expect(find.text('Versions'), findsOneWidget);
-        expect(find.text('Last backup'), findsOneWidget);
-        expect(find.text('Size'), findsOneWidget);
-        expect(find.text('Saved'), findsOneWidget);
-        expect(find.text('68%'), findsOneWidget);
-        expect(find.text('ACTIVITY'), findsOneWidget);
-        expect(find.text('BACKUP SETTINGS'), findsOneWidget);
-        expect(find.text('Schedule'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      }
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 100));
-    },
-  );
+  testWidgets('Sync conflicts has Activity and Backup settings sidebars', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        selectedRepositoryProvider.overrideWithValue(
+          const AsyncValue.data(_repository),
+        ),
+        syncedSettingsSyncServiceProvider.overrideWithValue(_NoopSettings()),
+        unresolvedConflictGroupsProvider.overrideWith((ref) async => const []),
+        activityFeedProvider(_repository)
+            .overrideWith((ref) async => [_feedItem()]),
+        repositoryStatsProvider(_repository)
+            .overrideWith((ref) async => _stats()),
+        backupPolicyProvider(_repository.id)
+            .overrideWith((ref) async => _policy()),
+        syncJobHistoryProvider.overrideWith((ref) async => [_job()]),
+      ],
+    );
+    addTearDown(container.dispose);
 
-  testWidgets(
-    'Sync conflicts has Activity and Backup settings sidebars',
-    (tester) async {
-      final container = ProviderContainer(
-        overrides: [
-          selectedRepositoryProvider.overrideWithValue(
-            const AsyncValue.data(_repository),
-          ),
-          syncedSettingsSyncServiceProvider.overrideWithValue(_NoopSettings()),
-          unresolvedConflictGroupsProvider.overrideWith((ref) async => const []),
-          activityFeedProvider(_repository)
-              .overrideWith((ref) async => [_feedItem()]),
-          repositoryStatsProvider(_repository)
-              .overrideWith((ref) async => _stats()),
-          backupPolicyProvider(_repository.id)
-              .overrideWith((ref) async => _policy()),
-          syncJobHistoryProvider.overrideWith((ref) async => [_job()]),
-        ],
+    for (final size in const [Size(1440, 900), Size(1100, 800)]) {
+      await _pumpAtSize(tester, container, const SyncConflictsScreen(), size);
+      await _waitFor(
+        tester,
+        () =>
+            find.text('ACTIVITY').evaluate().isNotEmpty &&
+            find.text('Schedule').evaluate().isNotEmpty,
       );
-      addTearDown(container.dispose);
-
-      for (final size in const [Size(1440, 900), Size(1100, 800)]) {
-        await _pumpAtSize(tester, container, const SyncConflictsScreen(), size);
-        await _waitFor(
-          tester,
-          () =>
-              find.text('ACTIVITY').evaluate().isNotEmpty &&
-              find.text('Schedule').evaluate().isNotEmpty,
-        );
-        expect(find.text('Sync conflicts'), findsOneWidget);
-        expect(find.text('No conflicts waiting'), findsWidgets);
-        expect(find.text('ACTIVITY'), findsOneWidget);
-        expect(find.text('BACKUP SETTINGS'), findsOneWidget);
-        expect(find.text('Schedule'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      }
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 100));
-    },
-  );
+      expect(find.text('Sync conflicts'), findsOneWidget);
+      expect(find.text('No conflicts waiting'), findsWidgets);
+      expect(find.text('ACTIVITY'), findsOneWidget);
+      expect(find.text('BACKUP SETTINGS'), findsOneWidget);
+      expect(find.text('Schedule'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
 }

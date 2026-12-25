@@ -99,8 +99,7 @@ class _Conditions extends DeviceConditions {
 }
 
 class _FakeStorage extends StorageAccessService {
-  _FakeStorage(this.value)
-    : super(platform: TargetPlatform.android);
+  _FakeStorage(this.value) : super(platform: TargetPlatform.android);
 
   StorageAccessStatus value;
   int requests = 0;
@@ -127,11 +126,8 @@ class _FakeStorage extends StorageAccessService {
 
 class _FakeFolderPermissions extends FolderPermissionService {
   // ignore: use_super_parameters
-  _FakeFolderPermissions(
-    AppDatabase database,
-    this.statuses, {
-    this.picked,
-  }) : super(database, platform: TargetPlatform.iOS);
+  _FakeFolderPermissions(AppDatabase database, this.statuses, {this.picked})
+    : super(database, platform: TargetPlatform.iOS);
 
   final Map<String, FolderAccessStatus> statuses;
   String? picked;
@@ -247,26 +243,23 @@ void main() {
           if (statsError != null) throw statsError;
           return _stats;
         }),
-        repositorySnapshotsProvider(
-          _repository,
-        ).overrideWith((ref) async => const <SnapshotSummary>[]),
+        repositorySnapshotsProvider(_repository)
+            .overrideWith((ref) async => const <SnapshotSummary>[]),
         recentFilesProvider(_repository).overrideWith((ref) async => const []),
-        activityFeedProvider(
-          _repository,
-        ).overrideWith((ref) async => const <ActivityFeedItem>[]),
+        activityFeedProvider(_repository)
+            .overrideWith((ref) async => const <ActivityFeedItem>[]),
         backupQueueControllerProvider.overrideWith(() => queue),
-        latestBackupRunProvider(
-          _repository.id,
-        ).overrideWith((ref) async => latestRun),
-        backupPolicyProvider(
-          _repository.id,
-        ).overrideWith((ref) async => policy),
+        latestBackupRunProvider(_repository.id)
+            .overrideWith((ref) async => latestRun),
+        backupPolicyProvider(_repository.id)
+            .overrideWith((ref) async => policy),
         deviceConditionsProvider.overrideWithValue(_Conditions()),
         deviceConditionChangesProvider.overrideWith(
           (ref) => const Stream<int>.empty(),
         ),
         deviceNameLookupProvider.overrideWith(
-          (ref) => () async => deviceName,
+          (ref) =>
+              () async => deviceName,
         ),
         if (storage != null)
           storageAccessServiceProvider.overrideWithValue(storage),
@@ -287,9 +280,8 @@ void main() {
             brightness: brightness,
           ),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
           home: const DashboardScreen(embedded: true),
@@ -307,7 +299,10 @@ void main() {
     final home = userHomeDirectory() ?? '/Users/alex';
     final skipped = [
       BackupPathIssue(path: '$home/Work/Mail/Outlook.pst', reason: 'in_use'),
-      BackupPathIssue(path: '$home/Work/HR/salaries.xlsx', reason: 'permission'),
+      BackupPathIssue(
+        path: '$home/Work/HR/salaries.xlsx',
+        reason: 'permission',
+      ),
       BackupPathIssue(path: '$home/Work/draft.docx', reason: 'missing'),
     ];
     final queue = _FakeQueue(
@@ -343,12 +338,14 @@ void main() {
     final viewFiles = tester.getRect(find.text('VIEW FILES'));
     expect(viewFiles.height, greaterThan(0));
     expect(
-      tester.getSize(
-        find.ancestor(
-          of: find.text('VIEW FILES'),
-          matching: find.byType(ToneButton),
-        ),
-      ).width,
+      tester
+          .getSize(
+            find.ancestor(
+              of: find.text('VIEW FILES'),
+              matching: find.byType(ToneButton),
+            ),
+          )
+          .width,
       closeTo(138, 1),
     );
     expect(find.text('VIEW FILES'), findsOneWidget);
@@ -368,9 +365,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('desktop skipped list opens in the side panel', (
-    tester,
-  ) async {
+  testWidgets('desktop skipped list opens in the side panel', (tester) async {
     final queue = _FakeQueue(
       BackupQueueState(
         jobs: [
@@ -406,12 +401,14 @@ void main() {
     expect(find.text('Backed up,\n3 files skipped'), findsOneWidget);
     expect(tester.getSize(find.byType(ToneGlowCard)), const Size(520, 200));
     expect(
-      tester.getSize(
-        find.ancestor(
-          of: find.text('VIEW FILES'),
-          matching: find.byType(ToneButton),
-        ),
-      ).width,
+      tester
+          .getSize(
+            find.ancestor(
+              of: find.text('VIEW FILES'),
+              matching: find.byType(ToneButton),
+            ),
+          )
+          .width,
       closeTo(152, 1),
     );
     await tester.tap(find.text('VIEW FILES'));
@@ -424,9 +421,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('unreadable folder card opens the folder sheet', (
-    tester,
-  ) async {
+  testWidgets('unreadable folder card opens the folder sheet', (tester) async {
     final home = userHomeDirectory() ?? '/Users/alex';
     final queue = _FakeQueue(
       BackupQueueState(
@@ -476,9 +471,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('empty folder and filters-excluded cards', (
-    tester,
-  ) async {
+  testWidgets('empty folder and filters-excluded cards', (tester) async {
     final emptyQueue = _FakeQueue(
       BackupQueueState(
         jobs: [
@@ -499,7 +492,10 @@ void main() {
     expect(find.text('NOTHING SAVED'), findsOneWidget);
     expect(find.text('This folder\nhas no files'), findsOneWidget);
     expect(find.text('CHOOSE FOLDER'), findsOneWidget);
-    expect(tester.getRect(find.text('This folder\nhas no files')).height, greaterThan(40));
+    expect(
+      tester.getRect(find.text('This folder\nhas no files')).height,
+      greaterThan(40),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
 
     final filterQueue = _FakeQueue(
@@ -524,9 +520,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Android file access notice and still-off state', (
-    tester,
-  ) async {
+  testWidgets('Android file access notice and still-off state', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final storage = _FakeStorage(
@@ -582,24 +576,18 @@ void main() {
     expect(storage.requests, 1);
     expect(find.text('File access is still off'), findsOneWidget);
     expect(
-      find.text(
-        'In Android settings, turn on “All files access” for Syncter.',
-      ),
+      find.text('In Android settings, turn on “All files access” for Syncter.'),
       findsOneWidget,
     );
     expect(find.text('SETTINGS'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('protected Android folder cannot be added', (
-    tester,
-  ) async {
+  testWidgets('protected Android folder cannot be added', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final previousPicker = FilePickerPlatform.instance;
-    FilePickerPlatform.instance = _Picker([
-      '/storage/emulated/0/Android/data',
-    ]);
+    FilePickerPlatform.instance = _Picker(['/storage/emulated/0/Android/data']);
     addTearDown(() => FilePickerPlatform.instance = previousPicker);
     final storage = _FakeStorage(const StorageAccessStatus.granted());
     final container = ProviderContainer(
@@ -644,13 +632,15 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('waiting for file access card and row subtitle', (
-    tester,
-  ) async {
+  testWidgets('waiting for file access card and row subtitle', (tester) async {
     final storage = _FakeStorage(
       const StorageAccessStatus.denied(usesAllFilesSettings: true),
     );
-    await pumpDashboard(tester, queue: _FakeQueue(const BackupQueueState()), storage: storage);
+    await pumpDashboard(
+      tester,
+      queue: _FakeQueue(const BackupQueueState()),
+      storage: storage,
+    );
 
     expect(find.text('BACKUPS STOPPED'), findsOneWidget);
     expect(find.text('File access\nis off'), findsOneWidget);
@@ -670,17 +660,13 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     const source = '/Users/alex/Work';
-    final fake = _FakeFolderPermissions(
-      database,
-      {
-        source: const FolderAccessStatus(
-          path: source,
-          state: FolderAccessState.gone,
-          needsRepick: true,
-        ),
-      },
-      picked: '/Users/alex/WorkRenewed',
-    );
+    final fake = _FakeFolderPermissions(database, {
+      source: const FolderAccessStatus(
+        path: source,
+        state: FolderAccessState.gone,
+        needsRepick: true,
+      ),
+    }, picked: '/Users/alex/WorkRenewed');
     await pumpDashboard(
       tester,
       queue: _FakeQueue(const BackupQueueState()),
@@ -705,9 +691,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('iCloud card shows download progress and Pause', (
-    tester,
-  ) async {
+  testWidgets('iCloud card shows download progress and Pause', (tester) async {
     await pumpDashboard(
       tester,
       queue: _FakeQueue(const BackupQueueState()),
@@ -734,11 +718,7 @@ void main() {
     final queue = _FakeQueue(
       BackupQueueState(
         activeJobId: 'job-1',
-        jobs: [
-          _job(
-            status: BackupQueueJobStatus.connecting,
-          ),
-        ],
+        jobs: [_job(status: BackupQueueJobStatus.connecting)],
       ),
     );
     await pumpDashboard(
@@ -824,9 +804,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('local network off card and row subtitle', (
-    tester,
-  ) async {
+  testWidgets('local network off card and row subtitle', (tester) async {
     await pumpDashboard(
       tester,
       queue: _FakeQueue(const BackupQueueState()),
@@ -916,9 +894,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('iPhone first run uses the native folder picker', (
-    tester,
-  ) async {
+  testWidgets('iPhone first run uses the native folder picker', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final fake = _FakeFolderPermissions(
@@ -966,9 +942,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('skipped card fits 320 px at 1.3x text scale', (
-    tester,
-  ) async {
+  testWidgets('skipped card fits 320 px at 1.3x text scale', (tester) async {
     final queue = _FakeQueue(
       BackupQueueState(
         jobs: [
@@ -1034,9 +1008,8 @@ void main() {
         container: container,
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.3)),
             child: child!,
           ),
           home: BackupPlanScreen(

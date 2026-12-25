@@ -70,10 +70,7 @@ void main() {
       {'file': '/a/.stignore', 'kind': 'unreadable'},
     ]);
     expect(uncapped.count, 1);
-    final cappedIgnored = IgnoreProblemReport.fromJson(
-      const [],
-      count: 3,
-    );
+    final cappedIgnored = IgnoreProblemReport.fromJson(const [], count: 3);
     expect(cappedIgnored.count, 3);
     expect(const IgnoreProblemReport.empty().count, 0);
   });

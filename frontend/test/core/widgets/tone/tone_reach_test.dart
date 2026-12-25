@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
@@ -201,10 +203,12 @@ void main() {
     testWidgets('has time for Undo, and can close the toast', (tester) async {
       await _pump(tester, const Text('host'), accessibleNavigation: true);
       var commits = 0;
-      showUndoToast(
-        tester.element(find.text('host')),
-        message: 'Versions deleted',
-        onCommit: () => commits++,
+      unawaited(
+        showUndoToast(
+          tester.element(find.text('host')),
+          message: 'Versions deleted',
+          onCommit: () => commits++,
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 30));
@@ -254,10 +258,12 @@ void main() {
         (const Size(1440, 900), toneSidePanelKey),
       ]) {
         await _pump(tester, const Text('host'), size: size);
-        showToneSheet<void>(
-          tester.element(find.text('host')),
-          title: 'Choose',
-          builder: (_) => ToneListRow(title: 'row', onTap: () {}),
+        unawaited(
+          showToneSheet<void>(
+            tester.element(find.text('host')),
+            title: 'Choose',
+            builder: (_) => ToneListRow(title: 'row', onTap: () {}),
+          ),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));

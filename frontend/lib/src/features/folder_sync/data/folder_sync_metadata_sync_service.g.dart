@@ -27,7 +27,7 @@ final class FolderSyncMetadataSyncServiceProvider
         argument: null,
         retry: null,
         name: r'folderSyncMetadataSyncServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -58,4 +58,4 @@ final class FolderSyncMetadataSyncServiceProvider
 }
 
 String _$folderSyncMetadataSyncServiceHash() =>
-    r'bac7ae1af0e56b15b6b2f7aca884cf4099876282';
+    r'0b584a4579c9c88517bf3fcea68ca6cfa9b934a7';

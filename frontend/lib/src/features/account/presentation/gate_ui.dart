@@ -742,7 +742,11 @@ class _DottedRulePainter extends CustomPainter {
 
 /// What a page shows when it could not load: the reason and "Try again".
 class ToneGateRetry extends StatelessWidget {
-  const ToneGateRetry({super.key, required this.message, required this.onRetry});
+  const ToneGateRetry({
+    super.key,
+    required this.message,
+    required this.onRetry,
+  });
 
   final String message;
   final VoidCallback onRetry;

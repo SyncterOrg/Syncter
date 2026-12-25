@@ -580,8 +580,10 @@ class _InviteEmailBodyState extends ConsumerState<_InviteEmailBody> {
 
   @override
   Widget build(BuildContext context) {
-    final custom =
-        ref.watch(workspaceRolesForProvider(widget.workspaceId)).value?.custom;
+    final custom = ref
+        .watch(workspaceRolesForProvider(widget.workspaceId))
+        .value
+        ?.custom;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

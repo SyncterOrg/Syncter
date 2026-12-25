@@ -210,7 +210,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   }
 
   /// Closes this page with the backup as it is stored now.
-  Future<void> _backTo(NavigatorState navigator, RepositoryConfig backup) async {
+  Future<void> _backTo(
+    NavigatorState navigator,
+    RepositoryConfig backup,
+  ) async {
     RepositoryConfig? saved;
     try {
       saved = await ref

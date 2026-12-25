@@ -15,7 +15,11 @@ void main() {
           ],
           'ignore_problems_count': 300,
           'ignore_problems': [
-            {'file': '/Users/me/Work/.stignore', 'kind': 'invalid_line', 'line': 3},
+            {
+              'file': '/Users/me/Work/.stignore',
+              'kind': 'invalid_line',
+              'line': 3,
+            },
             {'file': '/Users/me/Work/.gitignore', 'kind': 'unreadable'},
           ],
         }),

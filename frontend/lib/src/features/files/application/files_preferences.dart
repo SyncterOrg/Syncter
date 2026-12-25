@@ -11,12 +11,13 @@ import 'files_providers.dart';
 part 'files_preferences.g.dart';
 
 /// Favourites, Recent and the last desktop tabs, kept in the app's preferences.
-@riverpod
+///
+/// Kept alive: it outlives the screens that read it, and a write must not race
+/// a dispose.
+@Riverpod(keepAlive: true)
 class FilesPreferences extends _$FilesPreferences {
   @override
   Future<FilesSavedState> build() async {
-    // Saved state outlives the screens that read it; writes must not race a dispose.
-    ref.keepAlive();
     final raw = await ref.watch(filesPreferencesStoreProvider).read();
     return _decode(raw);
   }
