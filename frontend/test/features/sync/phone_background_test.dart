@@ -10,6 +10,9 @@ import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/core/notifications/local_notification_service.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
+import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
 import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
 import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 import 'package:syncter/src/features/permissions/domain/folder_access.dart';
@@ -204,6 +207,28 @@ void main() {
         'network': 'cellular',
         'permission_blocked': false,
       });
+    });
+
+    test('also syncs a pair of two connections', () async {
+      const end = SyncEndpoint(kind: 'remote', connectionId: 'c', path: 'a');
+      await container
+          .read(syncPairServiceProvider)
+          .save(
+            SyncPair(
+              id: 'pair-1',
+              repositoryId: 'repo-1',
+              name: 'Clouds',
+              sources: const [end],
+              destinations: const [end],
+              scheduleType: 'interval',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+          );
+
+      await runBackgroundWork(container);
+
+      expect(engine.calls, hasLength(1));
     });
 
     test('does nothing when all work is by hand', () async {
