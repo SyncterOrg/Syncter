@@ -25,11 +25,15 @@ import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_detail_screen.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_screen.dart';
+import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart' hide SyncMode;
 import 'package:syncter/src/features/sync/domain/sync_types.dart'
     as sync_types
     show SyncMode;
 import 'package:syncter/src/features/sync/presentation/sync_activity_section.dart';
+
+import '../../../support/fake_storage_access.dart';
+import '../../../support/text_fit.dart';
 
 class _UnusedConnections implements ConnectionService {
   @override
@@ -49,6 +53,7 @@ class _Picker extends FilePickerPlatform {
   _Picker(this.directory);
 
   String? directory;
+  int calls = 0;
 
   @override
   Future<String?> getDirectoryPath({
@@ -58,7 +63,10 @@ class _Picker extends FilePickerPlatform {
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
-  }) async => directory;
+  }) async {
+    calls++;
+    return directory;
+  }
 }
 
 class _ErrorPairs implements SyncPairService {
@@ -177,6 +185,7 @@ Future<void> _waitFor(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadToneTestFonts);
 
   late AppDatabase database;
   late SyncPairService pairs;
@@ -192,7 +201,13 @@ void main() {
     await database.close();
   });
 
-  List<Override> overrides({SyncPairService? service}) => [
+  List<Override> overrides({
+    SyncPairService? service,
+    StorageAccessService? storage,
+  }) => [
+    storageAccessServiceProvider.overrideWithValue(
+      storage ?? FakeStorageAccess(allowed: true),
+    ),
     appDatabaseProvider.overrideWithValue(database),
     syncPairServiceProvider.overrideWithValue(service ?? pairs),
     folderSyncRunnerProvider.overrideWithValue(runner),
@@ -289,6 +304,43 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     },
   );
+
+  testWidgets('Android without file access opens no folder picker', (
+    tester,
+  ) async {
+    final pair = _pair().copyWith(
+      enabled: false,
+      sources: const [SyncEndpoint(setUpOn: 'MacBook Pro')],
+    );
+    final previousPicker = FilePickerPlatform.instance;
+    final picker = _Picker('/storage/emulated/0/Edits');
+    FilePickerPlatform.instance = picker;
+    addTearDown(() => FilePickerPlatform.instance = previousPicker);
+    final storage = FakeStorageAccess();
+    setSize(tester, const Size(390, 1400));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: overrides(storage: storage),
+        child: MaterialApp(
+          theme: _theme(),
+          home: FolderSyncPairDetailScreen(pair: pair, repository: _repository),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('TURN ON FOR THIS DEVICE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(storage.requests, 1);
+    expect(picker.calls, 0);
+    expectLabelNotEllipsized(
+      tester,
+      'Allow file access for Syncter in Android settings.',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 6));
+  });
 
   testWidgets('"Always skip" keeps what changed since the page opened', (
     tester,

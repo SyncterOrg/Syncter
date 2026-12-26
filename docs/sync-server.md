@@ -373,8 +373,8 @@ A passkey or security key (WebAuthn) is a second step for sign-in. It can also
 open the locked key bundle, when the device registers a PRF secret for it.
 
 - **Relying party.** The host of `SYNC_SERVER_PUBLIC_URL` is the RP ID. `WEBAUTHN_RP_ID`
-  replaces the host. Allowed origins are the public address plus each entry of the
-  comma list `WEBAUTHN_ORIGINS` (for the apps). Without a public address the routes
+  replaces the host. Allowed origins are the public address, `https://<RP ID>` (the
+  iPhone app) and each entry of the comma list `WEBAUTHN_ORIGINS`. Without a public address the routes
   answer 503 `passkeys_unavailable`.
 - **Routes.** `POST /api/v1/accounts/passkeys/register/begin` (`{"kind", "name", "prfSalt"?, "code"?}`,
   kind `passkey` or `security_key`; `code` as in "Changing the steps" above) then `.../register/finish` (`{"ceremonyId", "credential"}`,

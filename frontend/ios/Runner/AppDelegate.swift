@@ -11,6 +11,8 @@ import workmanager_apple
   ) -> Bool {
     keepDataFolderOutOfBackups()
     registerBackgroundWork()
+    // Without it a tap on a notification only opens the app.
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -45,10 +47,35 @@ import workmanager_apple
     }
   }
 
+  private var hasWork = false
+  private var extraTime = UIBackgroundTaskIdentifier.invalid
+
+  /// While a job runs, the screen stays on: iOS stops Syncter when it locks. After
+  /// the app is left, iOS gives a short time, often enough to finish a small job.
+  private func keepRunning(_ working: Bool) {
+    hasWork = working
+    UIApplication.shared.isIdleTimerDisabled = working
+    if !working { endExtraTime() }
+  }
+
+  @objc private func leftTheApp() {
+    guard hasWork, extraTime == .invalid else { return }
+    extraTime = UIApplication.shared.beginBackgroundTask(withName: "org.syncter.job") {
+      [weak self] in self?.endExtraTime()
+    }
+  }
+
+  @objc private func endExtraTime() {
+    guard extraTime != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(extraTime)
+    extraTime = .invalid
+  }
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
     FolderAccessChannel.shared.register(with: messenger)
+    PasskeyChannel.shared.register(with: messenger)
     let deviceNameChannel = FlutterMethodChannel(
       name: "org.syncter/device_name",
       binaryMessenger: messenger
@@ -60,6 +87,25 @@ import workmanager_apple
       }
       result(UIDevice.current.name)
     }
+    let keepRunningChannel = FlutterMethodChannel(
+      name: "org.syncter/keep_running",
+      binaryMessenger: messenger
+    )
+    keepRunningChannel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "set" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self?.keepRunning((call.arguments as? [String: Any])?["work"] is String)
+      result(false)
+    }
+    let center = NotificationCenter.default
+    center.addObserver(
+      self, selector: #selector(leftTheApp),
+      name: UIApplication.didEnterBackgroundNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(endExtraTime),
+      name: UIApplication.willEnterForegroundNotification, object: nil)
     let clipboardChannel = FlutterMethodChannel(
       name: "org.syncter/clipboard",
       binaryMessenger: messenger

@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/notifications/local_notification_service.dart';
+import '../../../core/platform_detection.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../data/sync_pair_service.dart';
@@ -41,7 +42,7 @@ const _pairPayloadPrefix = 'folder-sync:';
 ///
 /// The Go scheduler starts runs as often as the app does, so the watcher
 /// reads the stored runs instead of listening to the runner. Every matching
-/// run notifies once; the runs that already existed when the watcher started
+/// run notifies once, on a phone only the first of a row; the runs that already existed when the watcher started
 /// are counted as seen, so an old failure never notifies late. Returns the
 /// disposer.
 VoidCallback startFolderSyncStopWatcher({
@@ -62,6 +63,7 @@ VoidCallback startFolderSyncStopWatcher({
       notifications: notifications,
       since: startedAtMs,
       seen: seen,
+      firstOnly: isPhonePlatform(),
     );
   }
 
@@ -87,8 +89,8 @@ VoidCallback startFolderSyncStopWatcher({
 }
 
 /// Names the background folder syncs that stopped after [since] and are not in
-/// [seen]. With [firstOnly], a sync that keeps failing is named at its first
-/// failure: a phone's worker starts from nothing many times a day.
+/// [seen]. With [firstOnly], a sync that keeps failing the same way is named at
+/// its first failure: a phone's worker starts from nothing many times a day.
 Future<void> reportStoppedFolderSyncs({
   required AppDatabase database,
   required SyncPairService pairs,
@@ -125,7 +127,7 @@ Future<void> reportStoppedFolderSyncs({
     // reported (or deliberately not) then. The bound is inclusive because a
     // run and a watcher can share a millisecond.
     if ((row.finishedAt ?? row.startedAt) <= since) continue;
-    if (firstOnly && await _failedBefore(database, row)) continue;
+    if (firstOnly && await _failedSoBefore(database, row, code)) continue;
     try {
       await _notify(
         pairs: pairs,
@@ -140,7 +142,11 @@ Future<void> reportStoppedFolderSyncs({
   }
 }
 
-Future<bool> _failedBefore(AppDatabase database, SyncRunRecord row) async {
+Future<bool> _failedSoBefore(
+  AppDatabase database,
+  SyncRunRecord row,
+  String? code,
+) async {
   final before =
       await (database.select(database.syncRuns)
             ..where(
@@ -151,7 +157,8 @@ Future<bool> _failedBefore(AppDatabase database, SyncRunRecord row) async {
             ..orderBy([(table) => OrderingTerm.desc(table.startedAt)])
             ..limit(1))
           .getSingleOrNull();
-  return before?.status == 'failed';
+  return before?.status == 'failed' &&
+      folderSyncErrorCode(before?.errorMessage) == code;
 }
 
 Future<void> _notify({
@@ -186,7 +193,7 @@ Future<void> _notify({
   if (folder.isEmpty) return;
   if (!await notifications.canPostNotifications()) return;
   await notifications.showResult(
-    notificationId: _stableId(row.id),
+    notificationId: stableNotificationId(row.pairId),
     title: copy.title ?? 'Sync stopped',
     body: copy.message,
     success: false,
@@ -250,15 +257,4 @@ String _baseName(String path) {
   final cleaned = path.trim().replaceAll(RegExp(r'[/\\]+$'), '');
   if (cleaned.isEmpty) return '';
   return cleaned.split(RegExp(r'[/\\]')).last;
-}
-
-/// A stable notification id for a run id: Dart's String hashCode is not
-/// stable across launches, and the OS keeps the id for its own bookkeeping.
-int _stableId(String value) {
-  var hash = 0x811c9dc5;
-  for (final code in value.codeUnits) {
-    hash ^= code;
-    hash = (hash * 0x01000193) & 0x7fffffff;
-  }
-  return hash;
 }

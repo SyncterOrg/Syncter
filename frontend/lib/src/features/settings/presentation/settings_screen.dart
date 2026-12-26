@@ -52,6 +52,8 @@ import '../../auth/data/sync_client_service.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../drive/presentation/drive_settings_section.dart';
 import '../../permissions/application/notification_permission_controller.dart';
+import '../../permissions/application/storage_access_controller.dart';
+import '../../permissions/data/storage_access_service.dart';
 import '../../permissions/domain/notification_permission.dart';
 import '../../files/presentation/name_search_screens.dart';
 import '../../files/presentation/offline_space_screen.dart';
@@ -154,6 +156,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final notificationPermission = notifications.isSupported
         ? ref.watch(notificationPermissionControllerProvider).value
         : null;
+    final pausedWhenUnused = ref.watch(pausedWhenUnusedProvider).value ?? false;
     final wide = MediaQuery.sizeOf(context).width >= 1000;
     final twoStepOff =
         hasAccount &&
@@ -206,6 +209,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           'In the background',
           'Keep running · Start at login',
         ),
+      if (pausedWhenUnused)
+        (_SettingsSection.background, 'In the background', 'Unused apps'),
       (_SettingsSection.advanced, 'Advanced', 'Default backup compression'),
       if (isDesktopPlatform())
         (
@@ -257,6 +262,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _SettingsSection.background,
           DesktopBackgroundSection(rowHeight: _rowHeight(context)),
         ),
+      if (pausedWhenUnused)
+        (_SettingsSection.background, _unusedAppGroup(context)),
       (_SettingsSection.advanced, _advancedSection(context, defaultsAsync)),
       if (isDesktopPlatform())
         (_SettingsSection.drive, const DriveSettingsSection()),
@@ -751,6 +758,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ],
     );
   }
+
+  /// Shown while Android would stop the scheduled backups of an app that nobody
+  /// opens. Only the person can turn that off.
+  Widget _unusedAppGroup(BuildContext context) => ToneGroup(
+    label: 'In the background',
+    children: [
+      ToneListRow(
+        title: 'Pause when unused',
+        subtitle:
+            'On. Backups stop when you do not open Syncter for some months. '
+            'Turn it off in Android.',
+        minHeight: _rowHeight(context),
+        onTap: () => ref.read(storageAccessServiceProvider).openAppSettings(),
+      ),
+    ],
+  );
 
   Widget _advancedSection(
     BuildContext context,

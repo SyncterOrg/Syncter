@@ -84,19 +84,27 @@ final class _WebPasskeyPlatform implements PasskeyPlatform {
     final extensions = publicKey['extensions'];
     if (extensions is Map && extensions['prf'] is Map) {
       final prf = extensions['prf'] as Map;
-      final eval = prf['eval'];
-      if (eval is Map && eval['first'] is String) {
-        publicKey['extensions'] = {
-          ...extensions,
-          'prf': {
-            ...prf,
-            'eval': {...eval, 'first': _bytes(eval['first'])},
-          },
-        };
-      }
+      publicKey['extensions'] = {
+        ...extensions,
+        'prf': {
+          ...prf,
+          if (prf['eval'] case final Map<Object?, Object?> salt)
+            'eval': _salt(salt),
+          // An unlock sends the salt of each passkey.
+          if (prf['evalByCredential'] case final Map<Object?, Object?> salts)
+            'evalByCredential': {
+              for (final entry in salts.entries)
+                entry.key: _salt(entry.value! as Map),
+            },
+        },
+      };
     }
     return publicKey;
   }
+
+  Map<Object?, Object?> _salt(Map<Object?, Object?> salt) => {
+    for (final entry in salt.entries) entry.key: _bytes(entry.value),
+  };
 
   /// The credential as the engine reads it: base64url for every binary field,
   /// and the PRF result beside the other extension results.
@@ -157,7 +165,6 @@ final class _WebPasskeyPlatform implements PasskeyPlatform {
   /// Converts the Dart values of a request to JavaScript values.
   JSAny? _toJS(Object? value) {
     if (value == null) return null;
-    if (value is JSAny) return value;
     if (value is String) return value.toJS;
     if (value is bool) return value.toJS;
     if (value is num) return value.toJS;
@@ -172,6 +179,8 @@ final class _WebPasskeyPlatform implements PasskeyPlatform {
     if (value is List) {
       return [for (final item in value) _toJS(item)].toJS;
     }
+    // Last: compiled to JavaScript this is true for every Dart object.
+    if (value is JSAny) return value;
     throw ArgumentError('Unsupported passkey option: ${value.runtimeType}');
   }
 }

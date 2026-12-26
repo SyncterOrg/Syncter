@@ -576,7 +576,7 @@ void main() {
     expect(storage.requests, 1);
     expect(find.text('File access is still off'), findsOneWidget);
     expect(
-      find.text('In Android settings, turn on “All files access” for Syncter.'),
+      find.text('Allow file access for Syncter in Android settings.'),
       findsOneWidget,
     );
     expect(find.text('SETTINGS'), findsOneWidget);
@@ -804,7 +804,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('local network off card and row subtitle', (tester) async {
+  testWidgets('a server in the home network that gives no answer', (
+    tester,
+  ) async {
     await pumpDashboard(
       tester,
       queue: _FakeQueue(const BackupQueueState()),
@@ -815,13 +817,15 @@ void main() {
     );
 
     expect(find.text('OFFLINE'), findsOneWidget);
-    expect(find.text('Local network\naccess is off'), findsOneWidget);
-    expect(find.text("Work files can't\nbe reached."), findsOneWidget);
-    expect(find.text('OPEN SETTINGS'), findsOneWidget);
+    expect(find.text("Work files can't\nbe reached"), findsOneWidget);
     expect(
-      find.text('This device · Local network access is off'),
+      find.text('Check that it is on.\nAllow Local Network in Settings.'),
       findsOneWidget,
     );
+    expect(find.text('OPEN SETTINGS'), findsOneWidget);
+    expect(find.text('RETRY'), findsOneWidget);
+    expect(find.text("This device · Can't be reached"), findsOneWidget);
+    expect(find.text('1 backup needs attention'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

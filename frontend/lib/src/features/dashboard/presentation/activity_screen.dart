@@ -33,6 +33,7 @@ import '../../activity/application/activity_jobs.dart';
 import '../../activity/application/activity_sidebar_data.dart';
 import '../../activity/application/job_results.dart';
 import '../../activity/presentation/activity_widgets.dart';
+import '../../backup/domain/backup_plan.dart';
 import '../../backup/presentation/backup_screen.dart';
 import '../../folder_sync/application/folder_sync_skip_actions.dart';
 import '../../folder_sync/data/sync_pair_service.dart';
@@ -1348,7 +1349,8 @@ class _BackupSettingsCard extends StatelessWidget {
         '@weekly' => 'Weekly',
         _ => 'Daily',
       },
-      SyncTrigger.onFileChange => 'After files change',
+      SyncTrigger.onFileChange =>
+        neverRunsHere(policy) ? fileChangeNotOnPhone : 'After files change',
       SyncTrigger.onAppOpen => 'When Syncter opens',
     };
   }

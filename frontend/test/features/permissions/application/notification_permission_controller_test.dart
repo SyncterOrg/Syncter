@@ -108,6 +108,19 @@ void main() {
     );
   });
 
+  test('a person who refused is not asked again by itself', () async {
+    grantOnRequest = false;
+    final notifier = container().read(
+      notificationPermissionControllerProvider.notifier,
+    );
+    await notifier.requestPermission(onlyOnce: true);
+    await notifier.requestPermission(onlyOnce: true);
+    expect(
+      calls.where((call) => call.method == 'requestNotificationsPermission'),
+      hasLength(1),
+    );
+  });
+
   test('refused, then opened settings and allowed on resume', () async {
     grantOnRequest = false;
     final c = container();

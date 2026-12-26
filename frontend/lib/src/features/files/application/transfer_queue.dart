@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/platform/folder_access.dart';
+import '../../../core/platform/keep_running.dart';
 import '../data/transfers_service.dart';
 import '../domain/file_actions.dart';
 import '../domain/transfer_job.dart';
@@ -20,7 +21,8 @@ part 'transfer_queue.g.dart';
 typedef TransferPlaces = ({String from, String to});
 
 /// The transfer queue, polled from the engine once a second. Phones start the
-/// queue while the app runs and stop it when the app leaves the screen.
+/// queue while the app runs. They stop it when the app leaves the screen, unless
+/// the phone lets the running job go on.
 @riverpod
 class TransferQueue extends _$TransferQueue {
   static const _interval = Duration(seconds: 1);
@@ -56,7 +58,9 @@ class TransferQueue extends _$TransferQueue {
     if (_isPhone) {
       _lifecycle = AppLifecycleListener(
         onResume: () => unawaited(_startQueue()),
-        onPause: () => unawaited(_stopQueue()),
+        onPause: () {
+          if (!ref.read(keepRunningProvider).held) unawaited(_stopQueue());
+        },
         onDetach: () => unawaited(_stopQueue()),
       );
       unawaited(_startQueue());

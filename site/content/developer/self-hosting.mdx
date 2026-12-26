@@ -128,7 +128,7 @@ code:
   sign-in callbacks, and the passkey relying party are built from it. Set it before
   you invite anyone.
 - **Passkeys:** `WEBAUTHN_RP_ID` replaces the host of `SYNC_SERVER_PUBLIC_URL` as the
-  relying party ID. `WEBAUTHN_ORIGINS` is a comma list of extra origins, for the apps.
+  relying party ID. `WEBAUTHN_ORIGINS` is a comma list of extra origins, for the Android app.
   Native apps need the association files under [Passkeys and well-known files](#passkeys-and-well-known-files).
 - **Key writes:** `SYNC_SERVER_KEY_WRITE_LIMIT` sets the key bundle, key copy, and team
   key writes allowed per IP per minute. The default is 30. Set a whole number of 1 or
@@ -234,6 +234,21 @@ Examples live in `deploy/selfhost/well-known/`. Replace the Team ID,
 bundle or package name, and signing-certificate SHA-256. Set `WEBAUTHN_RP_ID` to the
 relying-party domain when you build native apps. Web passkeys need only
 `SYNC_SERVER_PUBLIC_URL`.
+
+The Android app also needs its origin on the server:
+
+```
+WEBAUTHN_ORIGINS=android:apk-key-hash:<hash>
+```
+
+The released app has the hash
+`y52DK8P280T9r6ZlN3NMCXfinh1I5JQ_SlZFkNCro7o`.
+
+An iPhone app accepts passkeys only for the domains it was built with. The released
+app names `syncter.com`, so passkeys on an iPhone need your own build of the app.
+
+Passkeys belong to one relying party. If you change `WEBAUTHN_RP_ID` later, the
+passkeys that people already have stop working.
 
 ## Embedded web build
 

@@ -28,9 +28,12 @@ import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
 import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
 import 'package:syncter/src/features/dashboard/presentation/app_runtime_profile_provider.dart';
 import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
+import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 import 'package:syncter/src/features/permissions/domain/folder_access.dart';
 import 'package:syncter/src/features/restore/application/restore_controller.dart';
 import 'package:syncter/src/features/restore/presentation/restore_screen.dart';
+
+import '../../support/fake_storage_access.dart';
 
 const _repository = RepositoryConfig(
   id: 'local-backup',
@@ -315,6 +318,7 @@ void main() {
   late ProviderContainer container;
   late Map<String, FolderAccessStatus> folderStatuses;
   late _FakeFolderPermissions folderPermissions;
+  late FakeStorageAccess storage;
   late List<SnapshotSummary> theirSnapshots;
   late int approvalChecks;
   FfiException? approvalError;
@@ -344,10 +348,12 @@ void main() {
     approvalGate = null;
     folderStatuses = <String, FolderAccessStatus>{};
     folderPermissions = _FakeFolderPermissions(database, folderStatuses);
+    storage = FakeStorageAccess(allowed: true);
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
         folderPermissionServiceProvider.overrideWithValue(folderPermissions),
+        storageAccessServiceProvider.overrideWithValue(storage),
         repositoryConfigServiceProvider.overrideWithValue(configs),
         selectedRepositorySessionFacadeProvider.overrideWithValue(
           _Facade(repo),
@@ -479,6 +485,26 @@ void main() {
     // Destination is picked with the folder picker, never typed.
     await addDestination(tester);
     expect(find.textContaining('Recovered'), findsWidgets);
+  });
+
+  testWidgets('Android asks for file access before the recovery folder', (
+    tester,
+  ) async {
+    await pump(tester);
+    storage.allowed = false;
+    await addDestination(tester);
+    expect(
+      find.text('Allow file access for Syncter in Android settings.'),
+      findsOneWidget,
+    );
+    expect(picker.directories, hasLength(1));
+
+    storage.grants = true;
+    await addDestination(tester);
+    expect(storage.requests, 2);
+    expect(picker.directories, hasLength(1));
+    expect(find.text('No folder chosen'), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('a version that is gone is not replaced by the newest', (

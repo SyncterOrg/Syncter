@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 
 import '../../../core/ignore/exclude_rules.dart' show slashFormPath;
+import '../../../core/platform_detection.dart';
 import '../../sync/domain/sync_types.dart';
 
 /// How often a location's backup runs on its own.
@@ -35,6 +36,19 @@ enum BackupFrequency {
       scheduled.firstWhere((f) => f.cron == cron?.trim(), orElse: () => daily);
 }
 
+/// Said wherever a plan made on a computer has the "File change" trigger.
+const fileChangeNotOnPhone = 'Does not run on this phone';
+
+/// Phones have no file watchers, so a plan that waits for a file change never
+/// starts there.
+bool neverRunsHere(SyncPolicy policy) =>
+    policy.trigger == SyncTrigger.onFileChange && isPhonePlatform();
+
+/// How often [policy] runs on this device, in words.
+String backupScheduleLabel(SyncPolicy policy) => neverRunsHere(policy)
+    ? fileChangeNotOnPhone
+    : BackupFrequency.of(policy).label;
+
 /// True once folders have been chosen for this location's backup.
 bool hasBackupPlan(SyncPolicy policy) => policy.syncSources.isNotEmpty;
 
@@ -43,7 +57,7 @@ String? backupPlanSummary(SyncPolicy policy) {
   if (!hasBackupPlan(policy)) return null;
   final count = policy.syncSources.length;
   final folders = count == 1 ? '1 folder' : '$count folders';
-  return '$folders · ${BackupFrequency.of(policy).label}';
+  return '$folders · ${backupScheduleLabel(policy)}';
 }
 
 /// [policy] with the chosen folders and frequency; other settings are kept.

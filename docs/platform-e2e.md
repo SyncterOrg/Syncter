@@ -151,4 +151,6 @@ first frame. `index.html` follows the system light/dark preference;
 
 ## Passkeys
 
-Only web builds offer passkeys. See [Passkeys](passkeys/README.md).
+Web and phone builds offer passkeys. A phone needs an app signed with the release key
+and a domain that names it, so a debug build only shows that the app is not linked. See
+[Passkeys](passkeys/README.md).

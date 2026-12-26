@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -33,6 +34,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        PasskeyChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -40,6 +42,11 @@ class MainActivity : FlutterFragmentActivity() {
                     "request" -> requestStorageAccess(result)
                     "openAppSettings" -> result.success(openAppSettings())
                     "openNotificationSettings" -> result.success(openNotificationSettings())
+                    "pausedWhenUnused" -> result.success(
+                        // Android 11 takes only the permissions of an unused app.
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            !packageManager.isAutoRevokeWhitelisted,
+                    )
                     "isProtectedFolder" -> {
                         val path = call.argument<String>("path")
                         result.success(protectedFolderName(path))
@@ -54,6 +61,25 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.syncter/keep_running")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "set") {
+                    result.success(
+                        KeepRunningService.set(this, call.argument("work"), call.argument("percent")),
+                    )
+                } else {
+                    result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.syncter/app_lock")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "hidePreview") {
+                    hidePreview(call.arguments == true)
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.syncter/clipboard")
             .setMethodCallHandler { call, result ->
                 val text = call.argument<String>("text")
@@ -65,6 +91,28 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        // The jobs end with the engine.
+        KeepRunningService.set(this, null, null)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    /// Before Android 12, Back closes the app, and its jobs with it.
+    override fun finishAfterTransition() {
+        if (!KeepRunningService.hasWork || !moveTaskToBack(false)) super.finishAfterTransition()
+    }
+
+    /// Before Android 13 this also refuses the person's own screenshots.
+    private fun hidePreview(hide: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!hide)
+        } else if (hide) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     private val clipboard: ClipboardManager

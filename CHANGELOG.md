@@ -11,6 +11,9 @@ There is no public release yet.
 
 ### Added
 
+- **Passkeys on phones.** Android and iPhone ask their own passkey prompt to add a passkey, to confirm a sign-in and to open your keys. It works after the server's domain names the app.
+- **Long jobs go on when you leave the app on Android.** A backup, a restore or a transfer keeps running while you use other apps, with its progress in a notification. An iPhone keeps its screen on while a job runs.
+- Settings on Android says when the phone would stop the backups of an app that nobody opens, and opens the page to turn that off.
 - **[Syncter as a drive on your computer](https://syncter.com/changelog/2026-12-22-desktop-drive/).** Open Syncter's connections, folder pairs and backups in Finder, Windows Explorer or a Linux file manager.
 - **[Workspaces for teams](https://syncter.com/changelog/2026-12-22-workspaces/).** A workspace has its own backups, storage, members and policies, with roles, restore approval, company sign-in and an audit log.
 - **[Files browser: versions, pins and search](https://syncter.com/changelog/2026-12-22-files-browser/).** Browse versions on a time strip, find every version of a file, keep files on this device, search names, and see sync pairs and refused files.
@@ -34,6 +37,7 @@ There is no public release yet.
 
 ### Fixed
 
+- Passkeys and security keys work in the web app. Before, the browser refused every request, and an unlock lacked the values that the server sends for each passkey.
 - On phones and computers, a storage sign-in for OneDrive, Google Drive or Dropbox can be finished only by the app that started it.
 - A folder sync that moves files, and Replace in Files, refuse to run when both sides are the same folder. Before, the file could be deleted.
 - Names that end in a space are backed up and restored as they are. Before, the file or folder of the same name without the space was used.

@@ -11,6 +11,7 @@ import '../../account/application/workspace_providers.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/three_tab_shell.dart';
@@ -31,6 +32,7 @@ import '../../connections/presentation/connect_screen.dart';
 import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../permissions/application/ask_for_file_access.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
 import '../data/backup_location_setup.dart';
 import '../data/folder_holds_backup.dart';
@@ -476,6 +478,10 @@ class _LocalFormState extends State<_LocalForm> {
   }
 
   Future<void> _pickRepoFolder() async {
+    final allowed = await askForFileAccess(widget.ref);
+    if (!mounted) return;
+    if (!allowed) return _fail(fileAccessStillOffCopy().message);
+    setState(() => _formError = null);
     final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     final String? dir;
     if (ios) {

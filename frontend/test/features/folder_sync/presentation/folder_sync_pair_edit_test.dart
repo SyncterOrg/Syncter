@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart' hide Connection;
 import 'package:syncter/src/core/theme/app_theme.dart';
@@ -20,6 +22,11 @@ import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
 import 'package:syncter/src/features/folder_sync/presentation/folder_sync_pair_edit_screen.dart';
+import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
+import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
+import 'package:syncter/src/features/permissions/domain/folder_access.dart';
+
+import '../../../support/fake_storage_access.dart';
 
 class _FixedRepositories implements RepositoryConfigService {
   const _FixedRepositories(this.repositories);
@@ -91,6 +98,25 @@ class _NoopScheduler extends FolderSyncScheduler {
 
   @override
   Future<void> refresh() async {}
+}
+
+class _Folders extends FolderPermissionService {
+  _Folders(super.database) : super(platform: TargetPlatform.iOS);
+
+  int picks = 0;
+
+  @override
+  Future<Map<String, FolderAccessStatus>> statusAll() async => const {};
+
+  @override
+  Future<FolderAccessStatus?> pickFolder() async {
+    picks++;
+    return const FolderAccessStatus(
+      path: '/private/Edits',
+      state: FolderAccessState.ok,
+      needsRepick: false,
+    );
+  }
 }
 
 class _SlowSavePairs extends SyncPairService {
@@ -211,6 +237,7 @@ void main() {
     SyncPair? pair,
     List<Connection>? connections,
     SyncPairService? service,
+    List<Override> more = const [],
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(600, 1200);
@@ -234,6 +261,7 @@ void main() {
           folderSyncMetadataSyncServiceProvider.overrideWithValue(
             _NoopMetadata(),
           ),
+          ...more,
         ],
         child: MaterialApp(
           theme: _theme(),
@@ -417,6 +445,42 @@ void main() {
     final saved = (await tester.runAsync(() => pairs.get(pair.id)))!;
     expect(saved.mode, SyncMode.twoWay);
     expect(saved.needsResync, isTrue);
+  });
+
+  testWidgets('Android without file access opens no folder picker', (
+    tester,
+  ) async {
+    final storage = FakeStorageAccess();
+    await pumpEdit(
+      tester,
+      more: [storageAccessServiceProvider.overrideWithValue(storage)],
+    );
+    await tester.tap(find.text('Choose'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(storage.requests, 1);
+    expect(
+      find.text('Allow file access for Syncter in Android settings.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('an iPhone keeps access to the picked source', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final folders = _Folders(database);
+    try {
+      await pumpEdit(
+        tester,
+        more: [folderPermissionServiceProvider.overrideWithValue(folders)],
+      );
+      await tester.tap(find.text('Choose'));
+      await tester.pumpAndSettle();
+      expect(folders.picks, 1);
+      expect(find.text('/private/Edits'), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('missing local source warns before saving', (tester) async {

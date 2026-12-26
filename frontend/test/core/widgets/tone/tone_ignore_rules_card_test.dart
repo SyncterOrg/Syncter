@@ -21,6 +21,11 @@ ThemeData _dark() => AppThemeBuilder.build(
   brightness: Brightness.dark,
 );
 
+const _phones = TargetPlatformVariant({
+  TargetPlatform.android,
+  TargetPlatform.iOS,
+});
+
 Future<void> _pump(
   WidgetTester tester,
   Widget child, {
@@ -78,9 +83,7 @@ void main() {
     final add = tester.getRect(find.text('Add path'));
     expect(add.left - card.left, 46);
     expect(
-      tester
-              .getRect(find.text('Choose a file or folder, or type a pattern.'))
-              .left -
+      tester.getRect(find.text('Choose a folder, or type a pattern.')).left -
           card.left,
       46,
     );
@@ -252,7 +255,35 @@ void main() {
     await tester.tap(find.text('Choose a folder'));
     await tester.pumpAndSettle();
     expect(added, const ExcludeEntry.path('/picked '));
-  });
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('Add path offers a phone no file, only a folder', (tester) async {
+    ExcludeEntry? added;
+    await _pump(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () async {
+            added = await showAddPathFlow(
+              context,
+              allowPath: true,
+              canRead: (_) async => true,
+              pickPath: (file) async => file ? '/cache/copy.txt' : '/DCIM/raw',
+            );
+          },
+          child: const Text('open'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('file'), findsNothing);
+    expect(find.text('Type a pattern'), findsOneWidget);
+
+    await tester.tap(find.text('Choose a folder'));
+    await tester.pumpAndSettle();
+    expect(added, const ExcludeEntry.path('/DCIM/raw'));
+  }, variant: _phones);
 
   testWidgets('Type a pattern adds the trimmed value once not empty', (
     tester,

@@ -134,6 +134,30 @@ void main() {
     expect(notifications.shown, hasLength(1));
   });
 
+  test('a phone hears of the first failure of a kind in a row', () async {
+    await pairs.save(_pair());
+    await start();
+    final now = DateTime.now();
+    for (final (i, message) in [
+      // Offline: nothing for the person to do, so it tells nothing.
+      'dial tcp: lookup example.com: no such host',
+      'SOURCE_UNREADABLE: folder cannot be read',
+      'SOURCE_UNREADABLE: folder cannot be read',
+    ].indexed) {
+      final at = now.add(Duration(seconds: i));
+      await pairs.saveRun(
+        _failedRun(
+          id: 'run-$i',
+          message: message,
+          startedAt: at,
+          finishedAt: at,
+        ),
+      );
+      await _settle();
+      expect(notifications.shown, hasLength(i == 0 ? 0 : 1));
+    }
+  });
+
   test('the write case names the destination folder', () async {
     await pairs.save(_pair());
     await start();

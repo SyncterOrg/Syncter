@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:syncter/src/features/backup/domain/backup_plan.dart';
@@ -41,6 +42,18 @@ void main() {
       );
       expect(plan.trigger, trigger);
     }
+  });
+
+  test('a file change plan is not promised on a phone', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const plan = SyncPolicy(
+      trigger: SyncTrigger.onFileChange,
+      syncSources: ['/a'],
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(backupPlanSummary(plan), '1 folder · Does not run on this phone');
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    expect(backupPlanSummary(plan), '1 folder · When files change');
   });
 
   test('a schedule the app does not know is shown as daily', () {

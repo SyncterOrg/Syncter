@@ -276,7 +276,7 @@ void main() {
       expect(stillOff.title, 'File access is still off');
       expect(
         stillOff.message,
-        'In Android settings, turn on “All files access” for Syncter.',
+        'Allow file access for Syncter in Android settings.',
       );
       expect(stillOff.actionLabel, 'Settings');
 
@@ -327,10 +327,11 @@ void main() {
     test('audit 4.7 codes map by code and keep raw details', () {
       const local = FfiException('raw-net', code: 'LOCAL_NETWORK_DENIED');
       final localCopy = uiErrorCopy(local);
-      expect(localCopy.title, 'Local network access is off');
+      expect(localCopy.title, "Can't reach the server");
       expect(
         localCopy.message,
-        'Allow Syncter to reach devices in your home network.',
+        'Check that it is switched on. Also check that Syncter is allowed in '
+        'Settings > Privacy & Security > Local Network.',
       );
       expect(localCopy.actionLabel, 'Settings');
 

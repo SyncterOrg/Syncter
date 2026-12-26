@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,9 @@ import 'package:syncter/src/core/ffi/scheduler_transport.dart';
 import 'package:syncter/src/core/notifications/local_notification_service.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
+import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
 import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
 import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 import 'package:syncter/src/features/permissions/domain/folder_access.dart';
@@ -27,6 +31,7 @@ const _day = Duration.millisecondsPerDay;
 
 class _Notifications extends LocalNotificationService {
   final List<String> shown = [];
+  final List<String?> payloads = [];
 
   @override
   Future<bool> canPostNotifications() async => true;
@@ -38,7 +43,10 @@ class _Notifications extends LocalNotificationService {
     required String body,
     required bool success,
     String? payload,
-  }) async => shown.add('$title | $body');
+  }) async {
+    shown.add('$title | $body');
+    payloads.add(payload);
+  }
 }
 
 class _Conditions extends DeviceConditions {
@@ -206,6 +214,28 @@ void main() {
       });
     });
 
+    test('also syncs a pair of two connections', () async {
+      const end = SyncEndpoint(kind: 'remote', connectionId: 'c', path: 'a');
+      await container
+          .read(syncPairServiceProvider)
+          .save(
+            SyncPair(
+              id: 'pair-1',
+              repositoryId: 'repo-1',
+              name: 'Clouds',
+              sources: const [end],
+              destinations: const [end],
+              scheduleType: 'interval',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+          );
+
+      await runBackgroundWork(container);
+
+      expect(engine.calls, hasLength(1));
+    });
+
     test('does nothing when all work is by hand', () async {
       await addBackup(trigger: SyncTrigger.manual);
 
@@ -222,6 +252,27 @@ void main() {
       await runBackgroundWork(container);
 
       expect(engine.calls, isEmpty);
+    });
+
+    test('says once a day that the file access is off', () async {
+      await addBackup();
+      storage.allowed = false;
+
+      await runBackgroundWork(container);
+      await runBackgroundWork(container);
+      expect(
+        notifications.shown.single,
+        "Backup stopped | Syncter can't read your folders. "
+        'Open Syncter to allow file access.',
+      );
+      expect(notifications.payloads.single, 'backup:');
+
+      final yesterday = DateTime.now().millisecondsSinceEpoch - _day;
+      await (database.update(database.appPreferences)
+            ..where((row) => row.key.equals('file_access_off_told')))
+          .write(AppPreferencesCompanion(value: Value('$yesterday')));
+      await runBackgroundWork(container);
+      expect(notifications.shown, hasLength(2));
     });
 
     test('waits for the app that is still in memory', () async {
@@ -272,6 +323,7 @@ void main() {
         notifications.shown.single,
         startsWith('Backup failed | Photos: '),
       );
+      expect(notifications.payloads.single, 'backup:repo-1');
     });
   });
 

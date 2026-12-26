@@ -9,7 +9,9 @@ import '../../../core/ffi/bridge_platform.dart';
 import '../../../core/ffi/scheduler.dart';
 import '../../../core/ffi/scheduler_transport.dart';
 import '../../../core/utils/retry_write.dart';
+import '../../../core/utils/user_facing_errors.dart';
 import '../../connections/data/connection_service.dart';
+import '../../permissions/data/storage_access_service.dart';
 import '../data/sync_pair_service.dart';
 import '../domain/sync_conflict.dart';
 import '../domain/sync_empty_side.dart';
@@ -72,17 +74,20 @@ class FolderSyncRunner {
     required ConnectionService connections,
     FolderSyncBackend backend = const FfiFolderSyncBackend(),
     SchedulerTransport? scheduler,
+    StorageAccessService? storage,
     Duration pollInterval = const Duration(milliseconds: 500),
   }) : _pairs = pairs,
        _connections = connections,
        _backend = backend,
        _scheduler = scheduler,
+       _storage = storage ?? StorageAccessService(),
        _pollInterval = pollInterval;
 
   final SyncPairService _pairs;
   final ConnectionService _connections;
   final FolderSyncBackend _backend;
   final SchedulerTransport? _scheduler;
+  final StorageAccessService _storage;
   final Duration _pollInterval;
 
   final Map<String, String> _activeRunIds = {};
@@ -177,6 +182,7 @@ class FolderSyncRunner {
         'The pair needs at least one source and one destination.',
       );
     }
+    await _checkFileAccess(pair);
 
     final request = await _buildRequest(
       pair,
@@ -221,6 +227,20 @@ class FolderSyncRunner {
       _polls.remove(pairId);
     });
     return run;
+  }
+
+  /// Android without file access shows only a part of a folder, and a mirror
+  /// would remove the hidden files on the other side.
+  Future<void> _checkFileAccess(SyncPair pair) async {
+    final onThisDevice = [
+      ...pair.sources,
+      ...pair.destinations,
+    ].any((side) => side.kind == 'local' || side.remoteName?.trim() == 'local');
+    if (!onThisDevice || (await _storage.status()).isAllowed) return;
+    throw FolderSyncException(
+      'PERMISSION_DENIED',
+      fileAccessStillOffCopy().message,
+    );
   }
 
   /// Stops the run of a pair, whoever started it, and returns once it ended.
@@ -626,6 +646,7 @@ class FolderSyncRunner {
           'The pair has no source or destination.',
         );
       }
+      await _checkFileAccess(pair);
 
       // The same two folders a two-way run uses: the source folder's name is
       // never added to the destination.
@@ -710,5 +731,6 @@ FolderSyncRunner folderSyncRunner(Ref ref) {
     pairs: ref.watch(syncPairServiceProvider),
     connections: ref.watch(connectionServiceProvider),
     scheduler: kIsWeb ? null : ref.watch(schedulerTransportProvider),
+    storage: ref.watch(storageAccessServiceProvider),
   );
 }

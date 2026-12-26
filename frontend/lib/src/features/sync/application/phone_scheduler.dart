@@ -102,7 +102,12 @@ class PhoneScheduler {
   }
 
   /// Whether anything here runs without a tap.
-  Future<bool> hasScheduledWork() async => (await _sources()).isNotEmpty;
+  Future<bool> hasScheduledWork() async =>
+      (await _sources()).isNotEmpty ||
+      // A pair of two connections reads no folder of the phone.
+      (await _pairs.enabledPairs()).any(
+        (pair) => pair.scheduleType != 'manual',
+      );
 
   /// The folders of this phone that scheduled work reads.
   Future<Set<String>> _sources() async => {

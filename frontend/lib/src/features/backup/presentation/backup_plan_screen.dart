@@ -33,6 +33,7 @@ import '../../dashboard/application/repository_browser_controller.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
+import '../../permissions/application/notification_permission_controller.dart';
 import '../../permissions/application/storage_access_controller.dart';
 import '../../sync/application/sync_job_queue.dart';
 import '../../sync/data/sync_policy_service.dart';
@@ -281,6 +282,14 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
         _wakeScheduler();
       }
       if (!mounted) return;
+      // A backup that starts now asks once it is done.
+      if (!_startsBackup && _frequency != BackupFrequency.manual) {
+        unawaited(
+          ref
+              .read(notificationPermissionControllerProvider.notifier)
+              .requestPermission(onlyOnce: true),
+        );
+      }
       _done();
     } catch (error) {
       debugPrint('[BackupPlanScreen] save failed: $error');
@@ -655,9 +664,12 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
           })
             ToneChoiceRow(
               title: frequency.label,
-              description: frequency == BackupFrequency.daily
-                  ? 'Recommended'
-                  : null,
+              description: switch (frequency) {
+                BackupFrequency.daily => 'Recommended',
+                BackupFrequency.onFileChange when isPhonePlatform() =>
+                  fileChangeNotOnPhone,
+                _ => null,
+              },
               selected: _frequency == frequency,
               onTap: _busy
                   ? null

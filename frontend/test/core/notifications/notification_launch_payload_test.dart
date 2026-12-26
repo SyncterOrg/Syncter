@@ -40,6 +40,24 @@ void main() {
     expect(received, ['folder-sync:first']);
   });
 
+  test('a tap on a backup waits for the handler that opens backups', () {
+    final service = LocalNotificationService();
+    final others = <String?>[];
+    final backups = <String>[];
+
+    service.holdTapPayload(backupNotificationPayload('repo-1'));
+    // The handler of the stopped syncs comes first on a phone.
+    service.onNotificationTap = others.add;
+    expect(others, isEmpty);
+    service.onBackupTap = backups.add;
+    expect(backups, ['repo-1']);
+
+    service.holdTapPayload(backupNotificationPayload('repo-2'));
+    service.holdTapPayload('folder-sync:pair-1');
+    expect(backups, ['repo-1', 'repo-2']);
+    expect(others, ['folder-sync:pair-1']);
+  });
+
   test('clearing the handler keeps the held tap for the next one', () {
     final service = LocalNotificationService();
     final received = <String?>[];

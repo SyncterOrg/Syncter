@@ -41,6 +41,7 @@ abstract final class AppLockKeys {
   static const confirmField = ValueKey('app-lock.confirm-field');
   static const confirmContinue = ValueKey('app-lock.confirm-continue');
   static const confirmBiometrics = ValueKey('app-lock.confirm-biometrics');
+  static const cover = ValueKey('app-lock.cover');
 }
 
 /// Shown when the device's key store refuses a change of the lock.
@@ -59,10 +60,30 @@ class AppLockGate extends ConsumerStatefulWidget {
 
 class _AppLockGateState extends ConsumerState<AppLockGate>
     with WidgetsBindingObserver {
+  /// The iPhone shows something else, such as the app switcher.
+  bool _away = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ref.listenManual(
+      appLockControllerProvider.select((lock) => lock.mode != AppLockMode.off),
+      (_, on) => unawaited(_hidePreview(on)),
+      fireImmediately: true,
+    );
+  }
+
+  /// Android leaves Syncter out of the picture in its app switcher. That works
+  /// also when the app is gone before it can draw a cover.
+  Future<void> _hidePreview(bool hide) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await const MethodChannel('org.syncter/app_lock')
+          .invokeMethod<void>('hidePreview', hide);
+    } on Object catch (error) {
+      debugPrint('[AppLockGate] preview not hidden: ${error.runtimeType}');
+    }
   }
 
   @override
@@ -87,6 +108,12 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     } else if (state == AppLifecycleState.resumed) {
       controller.onResumed(DateTime.now());
     }
+    // From the first sign of leaving: a hidden app draws no more frames.
+    final away =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        state != AppLifecycleState.resumed;
+    if (away != _away) setState(() => _away = away);
   }
 
   @override
@@ -118,6 +145,12 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
             child: Overlay.wrap(
               child: const FocusScope(autofocus: true, child: AppLockScreen()),
             ),
+          )
+        else if (_away && lock.mode != AppLockMode.off)
+          // Only drawn over the app: dialogs, typed text and focus stay.
+          Positioned.fill(
+            key: AppLockKeys.cover,
+            child: ColoredBox(color: context.mono.canvas),
           ),
       ],
     );

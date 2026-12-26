@@ -8,6 +8,7 @@ import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
 import 'package:syncter/src/core/platform/app_runtime.dart';
+import 'package:syncter/src/core/platform_detection.dart';
 import 'package:syncter/src/features/activity/application/inline_jobs.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
 import 'package:syncter/src/features/backup/presentation/backup_screen.dart';
@@ -18,10 +19,13 @@ import 'package:syncter/src/features/dashboard/domain/snapshot_summary.dart';
 import 'package:syncter/src/features/dashboard/presentation/app_runtime_profile_provider.dart';
 import 'package:syncter/src/features/permissions/application/folder_permissions_controller.dart';
 import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
+import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 import 'package:syncter/src/features/permissions/domain/folder_access.dart';
 import 'package:syncter/src/features/settings/data/backup_defaults_service.dart';
 import 'package:syncter/src/features/sync/data/sync_policy_service.dart';
 import 'package:syncter/src/features/sync/domain/sync_types.dart';
+
+import '../../support/fake_storage_access.dart';
 
 const _repository = RepositoryConfig(
   id: 'repo-1',
@@ -306,6 +310,7 @@ void main() {
   late FilePickerPlatform previousPicker;
   late _Queue queue;
   late _FolderPermissions folderPermissions;
+  late FakeStorageAccess storage;
   late ProviderContainer container;
 
   setUp(() {
@@ -315,10 +320,12 @@ void main() {
     FilePickerPlatform.instance = picker;
     queue = _Queue();
     folderPermissions = _FolderPermissions(database);
+    storage = FakeStorageAccess(allowed: true);
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
         folderPermissionServiceProvider.overrideWithValue(folderPermissions),
+        storageAccessServiceProvider.overrideWithValue(storage),
         repositoryConfigServiceProvider.overrideWithValue(
           _Configs(_repository),
         ),
@@ -384,6 +391,25 @@ void main() {
     expect(queue.requests.single.backupId, 'repo-1');
     expect(queue.repositories.single.id, _repository.id);
     expect(find.text('Backup queued'), findsWidgets);
+  });
+
+  testWidgets('no folder is picked while Android hides the files', (
+    tester,
+  ) async {
+    storage.allowed = false;
+    await pump(tester);
+
+    await tester.tap(find.text('Add folder'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+
+    expect(storage.requests, 1);
+    expect(picker.directoryCalls, 0);
+    expect(
+      find.text('Allow file access for Syncter in Android settings.'),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
   testWidgets('another backup brings its own plan folders and tags', (
@@ -465,6 +491,16 @@ void main() {
     expect(picker.directoryCalls, 0);
     expect(folderPermissions.remembered, isEmpty);
   });
+
+  testWidgets('only a computer excludes single files', (tester) async {
+    await pump(tester);
+    await tester.tap(find.text('Advanced options'));
+    await tester.pump();
+    expect(
+      find.text('Add files'),
+      isPhonePlatform() ? findsNothing : findsOneWidget,
+    );
+  }, variant: TargetPlatformVariant.all());
 
   testWidgets('tapping Run backup with no folder shows the inline red error', (
     tester,

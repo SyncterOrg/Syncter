@@ -24,7 +24,7 @@ class ToneBackupSettingsCard extends ConsumerWidget {
     final policyAsync = ref.watch(backupPolicyProvider(repository.id));
     return policyAsync.when(
       data: (policy) {
-        final schedule = BackupFrequency.of(policy).label;
+        final schedule = backupScheduleLabel(policy);
         final network = switch (policy.network) {
           NetworkConstraint.wifiOnly => 'Wi-Fi only',
           NetworkConstraint.unmeteredOnly => 'Unmetered only',

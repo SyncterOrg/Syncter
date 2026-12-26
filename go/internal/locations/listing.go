@@ -6,8 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"net"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/SyncterOrg/Syncter/go/internal/crash"
@@ -392,7 +395,23 @@ func ReadError(err error) *Error {
 	if AccessRefused(err) {
 		return &Error{Code: "CAPABILITY_DENIED", Message: "the storage does not allow this"}
 	}
+	if runtime.GOOS == "ios" && noWayToHomeServer(err) {
+		return &Error{Code: "LOCAL_NETWORK_DENIED", Message: "the server on this network did not answer"}
+	}
 	return &Error{Code: "LIST_ERROR", Message: "the storage did not answer"}
+}
+
+// noWayToHomeServer reports what an iPhone answers for a server of the home
+// network while Local Network is off for the app. It answers the same for one
+// that is switched off.
+func noWayToHomeServer(err error) bool {
+	var op *net.OpError
+	if errors.Is(err, syscall.EHOSTUNREACH) && errors.As(err, &op) {
+		addr, ok := op.Addr.(*net.TCPAddr)
+		return ok && (addr.IP.IsPrivate() || addr.IP.IsLinkLocalUnicast())
+	}
+	var dns *net.DNSError
+	return errors.As(err, &dns) && dns.IsNotFound && strings.HasSuffix(strings.TrimSuffix(dns.Name, "."), ".local")
 }
 
 // ServerTimes makes the storages opened with the returned context report the

@@ -152,7 +152,7 @@ UiErrorCopy allowFilesCopy() => const UiErrorCopy(
 UiErrorCopy fileAccessStillOffCopy() => const UiErrorCopy(
   label: 'Android file access',
   title: 'File access is still off',
-  message: 'In Android settings, turn on “All files access” for Syncter.',
+  message: 'Allow file access for Syncter in Android settings.',
   actionLabel: 'Settings',
   tone: UiErrorTone.warning,
 );
@@ -183,11 +183,14 @@ UiErrorCopy backupStoppedFileAccessCopy(String? folder) => UiErrorCopy(
   tone: UiErrorTone.error,
 );
 
-/// Inline notice on a LAN connection attempt.
+/// Inline notice on a LAN connection attempt. iOS gives the same error for a
+/// server that is switched off, so the text names both causes.
 UiErrorCopy localNetworkDeniedCopy() => const UiErrorCopy(
   code: 'LOCAL_NETWORK_DENIED',
-  title: 'Local network access is off',
-  message: 'Allow Syncter to reach devices in your home network.',
+  title: "Can't reach the server",
+  message:
+      'Check that it is switched on. Also check that Syncter is allowed in '
+      'Settings > Privacy & Security > Local Network.',
   actionLabel: 'Settings',
   tone: UiErrorTone.warning,
 );

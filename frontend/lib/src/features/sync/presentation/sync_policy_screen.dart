@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/scheduler_transport.dart';
+import '../../../core/platform_detection.dart';
 import '../../backup/data/backup_settings_writer.dart';
 import '../../backup/domain/backup_plan.dart';
 import '../../../core/theme/app_theme.dart';
@@ -24,6 +27,7 @@ import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../permissions/application/notification_permission_controller.dart';
 import '../application/sync_job_queue.dart';
 import '../data/device_conditions.dart';
 import '../data/sync_policy_service.dart';
@@ -170,6 +174,13 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
         }
       }
       if (!mounted) return;
+      if (policy.trigger != SyncTrigger.manual) {
+        unawaited(
+          ref
+              .read(notificationPermissionControllerProvider.notifier)
+              .requestPermission(onlyOnce: true),
+        );
+      }
       showToneToast(
         context,
         message: 'Sync rules saved',
@@ -436,20 +447,25 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
   }
 
   Widget _buildTriggerSection() {
+    final phone = isPhonePlatform();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const ToneSectionLabel('Trigger'),
         ToneGroupCard(
           children: [
-            for (final (label, value, description) in const [
+            for (final (label, value, description) in [
               ('Manual', SyncTrigger.manual, 'Sync when you tap'),
               ('Scheduled', SyncTrigger.scheduled, 'Run on a schedule'),
-              (
-                'File change',
-                SyncTrigger.onFileChange,
-                'Run when files change',
-              ),
+              // A plan made on a computer can have it; a phone never offers it.
+              if (!phone || _policy.trigger == SyncTrigger.onFileChange)
+                (
+                  'File change',
+                  SyncTrigger.onFileChange,
+                  phone
+                      ? '$fileChangeNotOnPhone. Choose another one.'
+                      : 'Run when files change',
+                ),
               ('App open', SyncTrigger.onAppOpen, 'Run when the app opens'),
             ])
               ToneChoiceRow(

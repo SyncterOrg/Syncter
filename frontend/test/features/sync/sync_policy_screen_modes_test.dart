@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,6 +148,46 @@ void main() {
     expect(after.syncSources, saved.syncSources);
     expect(after.network, NetworkConstraint.unmeteredOnly);
     expect(after.retention.keepHourly, saved.retention.keepHourly);
+  });
+
+  testWidgets('a phone does not offer the file change trigger', (tester) async {
+    for (final (platform, offered) in [
+      (TargetPlatform.android, findsNothing),
+      (TargetPlatform.iOS, findsNothing),
+      (TargetPlatform.linux, findsOneWidget),
+    ]) {
+      debugDefaultTargetPlatformOverride = platform;
+      await tester.pumpWidget(const SizedBox());
+      await openScreen(tester);
+      expect(find.text('File change'), offered, reason: '$platform');
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('a file change plan of a computer says so on a phone', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final policies = container.read(syncPolicyServiceProvider);
+    await tester.runAsync(
+      () => policies.savePolicy(
+        'repo-1',
+        const SyncPolicy(trigger: SyncTrigger.onFileChange),
+      ),
+    );
+    await openScreen(tester);
+
+    const note = 'Does not run on this phone. Choose another one.';
+    expect(find.text('File change'), findsOneWidget);
+    expect(find.text(note), findsOneWidget);
+    expect(find.text('Run when files change'), findsNothing);
+
+    // The other choice can be taken back until it is saved.
+    await tester.tap(find.text('Scheduled'));
+    await tester.pump();
+    expect(find.text('Every hour'), findsOneWidget);
+    expect(find.text(note), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('a keep count can not be negative', (tester) async {

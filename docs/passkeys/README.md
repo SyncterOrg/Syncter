@@ -9,32 +9,66 @@ account keys. The routes and limits are in [Sync Server](../sync-server.md).
 | Platform | Status |
 |---|---|
 | Web | Works with the browser's own WebAuthn prompt |
-| macOS, iOS, Android, Windows, Linux | Not offered: these builds have no passkey prompt (`UnsupportedPasskeyPlatform`) |
+| Android 9 and newer | The system's prompt. It works once the domain below names the app, and only in an app signed with the release key |
+| iOS 16 and newer | The system's prompt. It waits for an Apple Team ID: see [Code signing](../signing.md). Opening the account keys needs iOS 18 |
+| macOS, Windows, Linux | Not offered: these builds have no passkey prompt (`UnsupportedPasskeyPlatform`) |
 
 The web prompt is in
 [`passkey_platform_web.dart`](../../frontend/lib/src/features/account/data/passkey_platform_web.dart).
 Passkeys require a secure context: HTTPS or `http://localhost`.
 
+Phones use [`passkey_platform_phone.dart`](../../frontend/lib/src/features/account/data/passkey_platform_phone.dart)
+over the channel `org.syncter/passkeys`, with `PasskeyChannel.kt` (Credential
+Manager) and `PasskeyChannel.swift` (AuthenticationServices). There is no plugin
+in between: the ones that exist take one PRF salt for each request, and an unlock
+sends one for each passkey.
+
+While the domain does not name the app, the prompt answers
+`passkey_app_not_linked`, and the app says so. The password and the other second
+steps keep working.
+
 ## Relying-party domain
 
 The server sends the RP ID with each request: the host of
 `SYNC_SERVER_PUBLIC_URL`, or `WEBAUTHN_RP_ID`. It must be a domain, not an IP
-address. `WEBAUTHN_ORIGINS` adds the origins of the apps.
+address. `WEBAUTHN_ORIGINS` adds origins.
+
+A browser answers with the address of the page. An iPhone answers with
+`https://<RP ID>`, which the server always allows. Android answers with
+the hash of the app's signing certificate:
+
+```
+WEBAUTHN_ORIGINS=android:apk-key-hash:<hash>
+```
+
+The released app has the hash
+`y52DK8P280T9r6ZlN3NMCXfinh1I5JQ_SlZFkNCro7o`.
+For your own build, take the certificate's SHA-256 bytes and write them as
+base64url without `=`.
+
+A passkey belongs to one RP ID. Changing `WEBAUTHN_RP_ID` on a running server makes
+every passkey that people already have useless.
 
 For native builds the same domain must serve:
 
 - `https://<domain>/.well-known/apple-app-site-association` for Apple
 - `https://<domain>/.well-known/assetlinks.json` for Android
 
-Examples are in `deploy/selfhost/well-known/`. Replace the Team ID, bundle/package
-name, and signing-certificate SHA-256.
+`syncter.com` serves the Android file from `site/public/.well-known/`. Examples for
+your own domain are in `deploy/selfhost/well-known/`. Replace the Team ID,
+bundle/package name, and signing-certificate SHA-256.
 
 ## Apple
 
 The default `Release.entitlements` and the debug entitlements omit Associated
 Domains, so ad-hoc builds need no Apple certificate. `Runner/ReleasePasskeys.entitlements`
 adds `webcredentials:<RP domain>`; it needs an Apple certificate and an App ID
-with the Associated Domains capability. See [Code signing](../signing.md).
+with the Associated Domains capability. `ios/Runner/ReleasePasskeys.entitlements`
+is the same for iPhones. See [Code signing](../signing.md).
+
+An Apple app accepts passkeys only for the domains in its entitlement. Syncter's
+own app names `syncter.com`, so it has no passkeys with a self-hosted server. For
+that, build the app with your own domain.
 
 ## What is encrypted
 

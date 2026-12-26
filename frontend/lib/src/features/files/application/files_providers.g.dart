@@ -392,7 +392,7 @@ final class FolderPickerProvider
   }
 }
 
-String _$folderPickerHash() => r'008be5e7bf200ac3f36657c6b423c080fa5be7b5';
+String _$folderPickerHash() => r'3b4eb8bf2755996ce76ca6742d3426b11347bb0b';
 
 /// Asks for the folder at [root], which the system opens to the app once the
 /// person confirms it. Tests replace it with a fake.
@@ -502,7 +502,7 @@ final class DownloadFolderPickerProvider
 }
 
 String _$downloadFolderPickerHash() =>
-    r'294cc357bed78826158785c82b24dc76381c1d72';
+    r'c6df817ba546a6078aeda3a02b14767cadaf72ee';
 
 /// Asks for files, or for one folder when [folder] is true, to upload.
 /// Returns their paths. Tests replace it with a fake.

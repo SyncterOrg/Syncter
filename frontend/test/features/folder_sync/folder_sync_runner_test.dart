@@ -15,12 +15,14 @@ import 'package:syncter/src/features/connections/data/connection_service.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/folder_sync/application/folder_sync_runner.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
+import 'package:syncter/src/features/folder_sync/domain/sync_conflict.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_pair.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_run.dart';
 
 import '../../support/fake_scheduler_ffi.dart';
+import '../../support/fake_storage_access.dart';
 
 class _Unused implements ConnectionService, RepositoryConfigService {
   @override
@@ -151,6 +153,7 @@ void main() {
   late _Pairs pairs;
   late _Backend backend;
   late FakeSchedulerFfi scheduler;
+  late FakeStorageAccess storage;
   late FolderSyncRunner runner;
 
   setUp(() async {
@@ -162,11 +165,13 @@ void main() {
     pairs = _Pairs(database);
     backend = _Backend();
     scheduler = FakeSchedulerFfi();
+    storage = FakeStorageAccess(allowed: true);
     runner = FolderSyncRunner(
       pairs: pairs,
       connections: _Unused(),
       backend: backend,
       scheduler: SchedulerTransport(scheduler),
+      storage: storage,
       pollInterval: const Duration(milliseconds: 10),
     );
   });
@@ -260,6 +265,64 @@ void main() {
       expect(pair.lastRunId, isNull);
       expect(pair.needsResync, isTrue);
       expect(pair.status, SyncPairStatus.needsResync);
+    });
+  });
+
+  group('without file access on Android', () {
+    final refused = throwsA(
+      isA<FolderSyncException>()
+          .having((error) => error.code, 'code', 'PERMISSION_DENIED')
+          .having(
+            (error) => error.message,
+            'message',
+            'Allow file access for Syncter in Android settings.',
+          ),
+    );
+    SyncEndpoint remote(String name) =>
+        SyncEndpoint(kind: 'remote', remoteName: name, path: '/data/Copy');
+
+    setUp(() => storage.allowed = false);
+
+    for (final dryRun in [false, true]) {
+      test('no ${dryRun ? 'preview' : 'sync'} starts', () async {
+        await pairs.save(_pair());
+        await expectLater(runner.start('pair-1', dryRun: dryRun), refused);
+
+        expect(backend.requests, isEmpty);
+        expect(await pairs.runs('pair-1'), isEmpty);
+        expect(runner.isRunning('pair-1'), isFalse);
+      });
+    }
+
+    test('only pairs with a folder of this phone stop', () async {
+      final cloud = _pair().copyWith(
+        sources: [remote('r2')],
+        destinations: [remote('s3')],
+      );
+      await pairs.save(cloud.copyWith(destinations: [remote('local')]));
+      await expectLater(runner.start('pair-1'), refused);
+
+      await pairs.save(cloud);
+      await runner.start('pair-1');
+      expect(backend.requests, hasLength(1));
+    });
+
+    test('no conflict is resolved', () async {
+      await pairs.save(_pair(mode: SyncMode.twoWay));
+      FFIBridge.debugSyncCallOverride = (name, _) => fail('called $name');
+      await expectLater(
+        runner.resolveConflict(
+          'pair-1',
+          const SyncConflict(
+            id: 'pair-1:a.txt',
+            pairId: 'pair-1',
+            runId: 'run-1',
+            path: 'a.txt..syncter-conflict1',
+          ),
+          'both',
+        ),
+        refused,
+      );
     });
   });
 

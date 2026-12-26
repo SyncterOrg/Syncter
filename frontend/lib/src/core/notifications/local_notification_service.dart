@@ -8,11 +8,32 @@ final localNotificationServiceProvider = Provider<LocalNotificationService>((
   return LocalNotificationService();
 });
 
+/// A notification id for [key] that stays the same between runs of the app,
+/// which Dart does not promise for `hashCode`.
+int stableNotificationId(String key) {
+  var hash = 0x811c9dc5;
+  for (final code in key.codeUnits) {
+    hash = ((hash ^ code) * 0x01000193) & 0x7fffffff;
+  }
+  return hash;
+}
+
+const _backupPayloadPrefix = 'backup:';
+
+/// Payload of a notification that opens the page of the backup [id] when
+/// tapped, or the Backup tab when [id] is empty.
+String backupNotificationPayload(String id) => '$_backupPayloadPrefix$id';
+
 class LocalNotificationService {
   static const _channelId = 'backup_status';
   static const _channelName = 'Backup Status';
   static const _channelDescription =
       'Shows queued backups, live progress, and completion updates.';
+  // Android never lets an app make an existing channel louder.
+  static const _problemChannelId = 'backup_problems';
+  static const _problemChannelName = 'Backup and sync problems';
+  static const _problemChannelDescription =
+      'Tells you when a backup or a sync failed or stopped.';
   // Fixed so Windows keeps matching its toast activation entries across runs.
   static const _windowsActivationGuid = '0BE79A17-C65B-4EA6-AED0-FC6669B347DC';
 
@@ -27,6 +48,8 @@ class LocalNotificationService {
   /// tap arrives, not when the handler was registered.
   void Function(String? payload)? _onNotificationTap;
 
+  void Function(String backupId)? _onBackupTap;
+
   /// Called on every tap. Windows and Linux do not bring a hidden window back.
   void Function()? onActivated;
 
@@ -38,10 +61,14 @@ class LocalNotificationService {
 
   set onNotificationTap(void Function(String? payload)? handler) {
     _onNotificationTap = handler;
-    if (handler == null || _pendingTapPayload == null) return;
-    final payload = _pendingTapPayload;
-    _pendingTapPayload = null;
-    handler(payload);
+    _deliverHeldTap();
+  }
+
+  /// Called with the backup's id when the user taps a notification posted with
+  /// [backupNotificationPayload]. The other taps go to [onNotificationTap].
+  set onBackupTap(void Function(String backupId)? handler) {
+    _onBackupTap = handler;
+    _deliverHeldTap();
   }
 
   /// Holds [payload] as the tap to deliver once a handler is registered.
@@ -50,12 +77,24 @@ class LocalNotificationService {
   void holdTapPayload(String? payload) => _deliverTap(payload);
 
   void _deliverTap(String? payload) {
-    final handler = _onNotificationTap;
-    if (handler != null) {
-      handler(payload);
-      return;
+    if (!_handleTap(payload)) _pendingTapPayload ??= payload;
+  }
+
+  void _deliverHeldTap() {
+    final payload = _pendingTapPayload;
+    if (payload != null && _handleTap(payload)) _pendingTapPayload = null;
+  }
+
+  /// False when nothing is registered yet for [payload].
+  bool _handleTap(String? payload) {
+    if (payload != null && payload.startsWith(_backupPayloadPrefix)) {
+      final handler = _onBackupTap;
+      handler?.call(payload.substring(_backupPayloadPrefix.length));
+      return handler != null;
     }
-    _pendingTapPayload ??= payload;
+    final handler = _onNotificationTap;
+    handler?.call(payload);
+    return handler != null;
   }
 
   /// Whether this platform shows backup notifications at all.
@@ -132,6 +171,13 @@ class LocalNotificationService {
           _channelName,
           description: _channelDescription,
           importance: Importance.low,
+        ),
+      );
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _problemChannelId,
+          _problemChannelName,
+          description: _problemChannelDescription,
         ),
       );
     }
@@ -245,6 +291,21 @@ class LocalNotificationService {
     }
   }
 
+  /// Takes the notification [id] off the screen, also one that an earlier run
+  /// of the app posted.
+  Future<void> cancel(int id) async {
+    if (!_isSupported) return;
+    try {
+      await ensureInitialized();
+      await _plugin.cancel(id: id);
+    } on Object catch (error) {
+      debugPrint(
+        '[LocalNotificationService] not cancelled: ${error.runtimeType}',
+      );
+    }
+  }
+
+  /// Posts a quiet update about a backup that waits.
   Future<void> showQueued({
     required int notificationId,
     required String title,
@@ -298,8 +359,6 @@ class LocalNotificationService {
     required int notificationId,
     required String title,
     required String body,
-    required bool indeterminate,
-    required int progress,
   }) async {
     // Windows and Linux would show a new banner every second. The tray icon
     // shows the progress there.
@@ -307,31 +366,23 @@ class LocalNotificationService {
         defaultTargetPlatform == TargetPlatform.linux) {
       return;
     }
+    // KeepRunningService.kt shows it. What says that the backup waits goes.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return cancel(notificationId);
+    }
     await _post(
       id: notificationId,
       title: title,
       body: body,
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails(
-          _channelId,
-          _channelName,
-          channelDescription: _channelDescription,
-          importance: Importance.low,
-          priority: Priority.low,
-          onlyAlertOnce: true,
-          ongoing: true,
-          showProgress: !indeterminate,
-          maxProgress: 100,
-          progress: progress.clamp(0, 100),
-          indeterminate: indeterminate,
-          category: AndroidNotificationCategory.progress,
-        ),
+      notificationDetails: const NotificationDetails(
         iOS: _silent,
         macOS: _silent,
       ),
     );
   }
 
+  /// Posts how a job ended. Without [success] it is a problem that the person
+  /// has to hear about.
   Future<void> showResult({
     required int notificationId,
     required String title,
@@ -346,11 +397,11 @@ class LocalNotificationService {
       payload: payload,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
-          _channelId,
-          _channelName,
-          channelDescription: _channelDescription,
-          importance: success ? Importance.defaultImportance : Importance.high,
-          priority: success ? Priority.defaultPriority : Priority.high,
+          success ? _channelId : _problemChannelId,
+          success ? _channelName : _problemChannelName,
+          channelDescription: success
+              ? _channelDescription
+              : _problemChannelDescription,
           category: AndroidNotificationCategory.status,
         ),
         iOS: const DarwinNotificationDetails(

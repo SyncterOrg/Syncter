@@ -6,6 +6,7 @@ import '../../ffi/repository.dart';
 import '../../ignore/exclude_rules.dart';
 import '../../ignore/ignore_problem.dart';
 import '../../platform/folder_display.dart';
+import '../../platform_detection.dart';
 import '../../utils/user_facing_errors.dart';
 import '../../theme/app_theme.dart';
 import '../app_icons.dart';
@@ -206,10 +207,14 @@ class _AddPathRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mono = context.mono;
+    // A phone's picker gives a copy of a file, not its place.
+    final how = isPhonePlatform()
+        ? 'Choose a folder, or type a pattern.'
+        : 'Choose a file or folder, or type a pattern.';
     return Semantics(
       button: true,
       enabled: onTap != null,
-      label: 'Add path. Choose a file or folder, or type a pattern.',
+      label: 'Add path. $how',
       onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
@@ -240,7 +245,7 @@ class _AddPathRow extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Choose a file or folder, or type a pattern.',
+                        how,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: context.toneBody.copyWith(

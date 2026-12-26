@@ -134,7 +134,8 @@ Notes:
 - `SYNC_SERVER_PUBLIC_URL` must be the exact external origin, e.g.
   `https://sync.example.com` with no trailing slash.
 - Passkeys use the host of `SYNC_SERVER_PUBLIC_URL` as the RP ID. Set
-  `WEBAUTHN_RP_ID` or `WEBAUTHN_ORIGINS` only when the apps use other origins.
+  `WEBAUTHN_RP_ID` only when the apps use another domain, and `WEBAUTHN_ORIGINS` for
+  the Android app: see [Passkey setup](../../docs/passkeys/README.md).
 - Register OAuth redirect URIs against that origin (web uses the deployed
   origin, usually with a trailing `/`; native apps keep their own schemes).
   Social sign-in callbacks are `<origin>/api/v1/accounts/social/{provider}/callback`

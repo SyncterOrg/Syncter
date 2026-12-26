@@ -1,6 +1,6 @@
 /// The platform's passkey prompt. The screens call this interface; the web
-/// build answers through the browser's WebAuthn API, and other builds have no
-/// prompt yet.
+/// build answers through the browser's WebAuthn API and phones through their
+/// system prompt. Computers have none yet.
 abstract interface class PasskeyPlatform {
   /// Whether this build can show the prompt.
   bool get supported;

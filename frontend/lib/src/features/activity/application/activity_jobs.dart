@@ -38,6 +38,7 @@ class ActivityJob {
     this.fraction,
     this.queued = false,
     this.paused = false,
+    this.needsAnswer = false,
     this.onPause,
     this.onResume,
     this.onCancel,
@@ -66,6 +67,9 @@ class ActivityJob {
 
   /// True when the user paused the job. Resume continues it; Cancel drops it.
   final bool paused;
+
+  /// True when the job stands still until the person answers a question.
+  final bool needsAnswer;
 
   /// Pause action, where the engine supports it.
   final Future<void> Function()? onPause;
@@ -104,6 +108,7 @@ class ActivityJob {
       fraction: clearFraction ? null : (fraction ?? this.fraction),
       queued: queued ?? this.queued,
       paused: paused ?? this.paused,
+      needsAnswer: needsAnswer,
       onPause: onPause ?? this.onPause,
       onResume: onResume ?? this.onResume,
       onCancel: onCancel ?? this.onCancel,

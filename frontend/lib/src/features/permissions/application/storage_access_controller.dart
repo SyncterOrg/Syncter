@@ -8,6 +8,15 @@ import '../domain/storage_access.dart';
 
 part 'storage_access_controller.g.dart';
 
+/// Whether Android stops Syncter when nobody opened it for some months. Read
+/// again when the app comes back from Android's settings.
+@riverpod
+Future<bool> pausedWhenUnused(Ref ref) {
+  final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(lifecycle.dispose);
+  return ref.watch(storageAccessServiceProvider).pausedWhenUnused();
+}
+
 /// Android shared-storage access state. Refreshes itself when the app comes
 /// back from the All files access page or Android Settings.
 @riverpod

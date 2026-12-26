@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugPrint, defaultTargetPlatform, kDebugMode, kIsWeb;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../ignore/exclude_rules.dart';
@@ -576,11 +577,35 @@ bool _looksLikeExpiredRemoteAuth(String? message) {
       normalized.contains('config reconnect');
 }
 
+/// Go's words for a private or link-local address without a route, and for a
+/// .local name nobody answered: "dial tcp 192.168.1.10:22: connect: no route to
+/// host", "lookup nas.local: no such host".
+final _localAddressUnreachable = RegExp(
+  r'(?<![\w.])(?:10(?:\.\d+){3}'
+  r'|(?:192\.168|169\.254|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d+){2}'
+  r'|\[f(?:e[89ab]|[cd][0-9a-f])[0-9a-f]:[^\]\s]*\]'
+  r'|[\w-]+(?:\.[\w-]+)*\.local\.?)'
+  r':\d+: connect: no route to host'
+  r'|lookup [\w.-]+\.local\.?(?: on \S+)?: no such host',
+  caseSensitive: false,
+);
+
+/// iOS answers so when Local Network is off for the app, and also when the
+/// server is switched off. The text of the code names both.
+bool looksLikeLocalNetworkDenied(String? message) =>
+    message != null &&
+    !kIsWeb &&
+    defaultTargetPlatform == TargetPlatform.iOS &&
+    _localAddressUnreachable.hasMatch(message);
+
 String? _normalizedFfiErrorCode(String? code, String? message) {
   if (code == 'REMOTE_AUTH_EXPIRED' ||
       code == 'LOGIN_NOT_FOUND' ||
       _looksLikeExpiredRemoteAuth(message)) {
     return 'REMOTE_AUTH_EXPIRED';
+  }
+  if (code != 'CANCELLED' && looksLikeLocalNetworkDenied(message)) {
+    return 'LOCAL_NETWORK_DENIED';
   }
   return code;
 }

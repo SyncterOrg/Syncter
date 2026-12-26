@@ -38,6 +38,11 @@ String accountErrorText(Object error, {required String fallback}) {
     'passkey_not_found' => 'That passkey is no longer on your account.',
     'passkey_exists' => 'That passkey is already on your account.',
     'passkey_expired' => 'This took too long. Try again.',
+    'passkey_app_not_linked' =>
+      "Passkeys don't work in this app with this server yet. Use the web app.",
+    'passkey_not_on_device' => 'No passkey for this account is on this phone.',
+    'passkey_no_provider' =>
+      'This phone has no app that keeps passkeys. Turn one on in its settings.',
     'previous_keys_not_found' => "That key doesn't open any older backups.",
     'session_ended' => 'This session ended. Sign in again.',
     'owns_workspaces' => 'Hand over your workspaces first.',
@@ -90,7 +95,9 @@ String accountErrorText(Object error, {required String fallback}) {
       'This device is signed in to another account. Sign out first.',
     'no_password' => 'This account has no password.',
     'second_device_required' => 'Sign in on another device first.',
-    'UNSUPPORTED_PLATFORM' || 'FFI_ERROR' => fallback,
+    'passkey_prompt_failed' ||
+    'UNSUPPORTED_PLATFORM' ||
+    'FFI_ERROR' => fallback,
     _ => _engineText(error, fallback: fallback),
   };
 }

@@ -30,6 +30,7 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../activity/application/latest_run_providers.dart';
 import '../../activity/presentation/desktop_sidebar.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../permissions/application/ask_for_file_access.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
 import '../../sync/presentation/sync_activity_section.dart';
 import '../../sync/presentation/sync_tone_ui.dart';
@@ -479,6 +480,10 @@ class _FolderSyncPairDetailScreenState
           .pickFolder();
       return mounted ? picked?.path : null;
     }
+    if (!await askForFileAccess(ref)) {
+      _showError(fileAccessStillOffCopy().message);
+      return null;
+    }
     final dir = await FilePicker.getDirectoryPath(dialogTitle: dialogTitle);
     if (dir == null || dir.trim().isEmpty || !mounted) return null;
     unawaited(
@@ -565,7 +570,9 @@ class _FolderSyncPairDetailScreenState
     final message = run?.errorMessage?.trim() ?? '';
     if (stopped || run == null || message.isEmpty) return null;
     if (run.status != SyncRunStatus.failed) return null;
-    final code = folderSyncErrorCode(message);
+    final code = looksLikeLocalNetworkDenied(message)
+        ? 'LOCAL_NETWORK_DENIED'
+        : folderSyncErrorCode(message);
     if (code != null) {
       final copy = uiErrorCopyForCode(
         code,
