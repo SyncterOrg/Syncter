@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -89,6 +90,9 @@ func TestSharedExtractionWaitHonoursContext(t *testing.T) {
 // A panic while the file is written is an error for the request that waits too:
 // it does not get an empty path.
 func TestSharedExtractionThatPanicsIsAnError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("see TestIndexReloadGoesOnAfterAPanic")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
