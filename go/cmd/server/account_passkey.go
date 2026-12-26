@@ -49,6 +49,7 @@ var passkeyProviders = map[string]string{
 // passkeyWebAuthn builds the relying party from the server's public address. The
 // host is the RP ID, and the address itself is an allowed origin. WEBAUTHN_RP_ID
 // replaces the host, and WEBAUTHN_ORIGINS (comma list) adds origins, for the apps.
+// An iPhone app answers with the RP ID as its origin, so that one is always allowed.
 func passkeyWebAuthn() (*webauthn.WebAuthn, error) {
 	rpID := strings.TrimSpace(os.Getenv("WEBAUTHN_RP_ID"))
 	var origins []string
@@ -73,7 +74,7 @@ func passkeyWebAuthn() (*webauthn.WebAuthn, error) {
 	return webauthn.New(&webauthn.Config{
 		RPID:          rpID,
 		RPDisplayName: passkeyRelyingPartyTag,
-		RPOrigins:     origins,
+		RPOrigins:     append(origins, "https://"+rpID),
 	})
 }
 

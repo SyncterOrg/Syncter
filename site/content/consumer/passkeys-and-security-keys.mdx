@@ -5,8 +5,8 @@ description: Add a passkey or security key as a two-step method, and use it to o
 
 A passkey or security key is a second step for your account. When it supports
 the WebAuthn PRF extension, it also opens your account keys on a device where you
-have no other way in. Your passkey's private key and its PRF output never leave
-the authenticator, and the Syncter server never sees the PRF output.
+have no other way in. Your passkey's private key never leaves the authenticator.
+The PRF output stays on your device, and the Syncter server never sees it.
 
 Find them in **Settings → Sync across devices → Account security → Two-step
 verification → Passkey or security key**. The screen is titled **Passkeys and
@@ -14,15 +14,18 @@ security keys**.
 
 ## What works where
 
-| | Web app | Phone and desktop apps |
-|---|---|---|
-| Add a passkey or security key | Yes | No. The screen says **Adding a passkey needs the web app for now.** |
-| List, rename, and remove | Yes | Yes |
-| Sign in with one as the second step | Yes | Not yet |
-| Open your keys with one | Yes | Not yet |
+| | Web app | Android and iPhone | Desktop apps |
+|---|---|---|---|
+| Add a passkey or security key | Yes | Yes, see below | No. The screen says **Adding a passkey needs the web app for now.** |
+| List, rename, and remove | Yes | Yes | Yes |
+| Sign in with one as the second step | Yes | Yes | Not yet |
+| Open your keys with one | Yes | With a passkey, from iOS 18 on an iPhone | Not yet |
 
-The phone and desktop apps add a passkey after the app links for your domain are
-verified. Until then, add it in the web app.
+A phone needs Android 9 or iOS 16, and a screen lock. It accepts a passkey only when
+the server's domain names the Syncter app. If it does not, Syncter says that passkeys
+do not work in this app yet. Then add the passkey in the web app, or use another
+second step. The iPhone app accepts passkeys only for `syncter.com`, not for a server
+of your own.
 
 ## Add a passkey
 

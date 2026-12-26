@@ -67,12 +67,16 @@ FFI/Wasm outputs are git-ignored and must not be hand-edited. On iOS,
 The macOS **Embed FFI** build phase copies and signs the dylib before app
 signing.
 
-## Passkeys on the web
+## Passkeys
 
 The web app calls the browser's WebAuthn functions directly. Passkeys require a
 secure context (HTTPS or `http://localhost`). Web uses the WebAuthn PRF
-extension; the passkey private key and PRF output never leave the
-authenticator.
+extension. The passkey's private key never leaves the authenticator. The PRF output
+goes only to the engine on the same device, which opens the account keys with it.
+
+The phone apps ask the system's own prompt over the channel `org.syncter/passkeys`:
+Credential Manager on Android, AuthenticationServices on an iPhone. Both sides
+exchange the WebAuthn JSON that browsers use.
 
 ## OAuth and remote registration
 

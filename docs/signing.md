@@ -98,12 +98,17 @@ Desktop signing is not tested.
 
 ## Passkey association files
 
-Native passkeys for Apple and Android use the relying-party domain
-`syncter.com` (the Syncter password works on every platform). The apps are
-switched to that domain, but the two association files are **not** published
-yet and must not contain made-up values. Native passkeys stay off on Apple and
-Android until both files are published at `https://syncter.com` with these
-shapes.
+Passkeys in the phone apps use the relying-party domain `syncter.com` (the Syncter
+password works on every platform). Two files on that domain name the apps. They must
+not contain made-up values.
+
+| File | State |
+|---|---|
+| Android: `assetlinks.json` | In `site/public/.well-known/`, with the certificate of the release key. It counts after the site is deployed |
+| Apple: `apple-app-site-association` | Not made: it needs an Apple Team ID |
+
+The server also needs `WEBAUTHN_RP_ID=syncter.com` and, for Android, the
+`WEBAUTHN_ORIGINS` value in [Passkey setup](passkeys/README.md).
 
 ### Apple: `site/public/.well-known/apple-app-site-association`
 
@@ -123,31 +128,15 @@ keep the file at that path with no `.json` suffix and serve it as
 `application/json`. The signed Apple build also needs the Associated Domains
 capability with `webcredentials:syncter.com`
 (`macos/Runner/ReleasePasskeys.entitlements` already carries that value; use
-it for a passkey-signed macOS release).
+it for a passkey-signed macOS release, and `ios/Runner/ReleasePasskeys.entitlements`
+for an iPhone release). Do not publish the file with a placeholder.
 
 ### Android: `site/public/.well-known/assetlinks.json`
 
-```json
-[
-  {
-    "relation": [
-      "delegate_permission/common.handle_all_urls",
-      "delegate_permission/common.get_login_creds"
-    ],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "org.syncter.app",
-      "sha256_cert_fingerprints": [
-        "<ANDROID_RELEASE_KEY_SHA256>"
-      ]
-    }
-  }
-]
-```
+It holds the SHA-256 of the release certificate, the one `release.yml` checks and
+[packaging](../packaging/README.md) lists. After a new release key, change all
+three, and `WEBAUTHN_ORIGINS` on the server. The debug key is not a substitute:
+passkeys do not work in a debug build.
 
-`<ANDROID_RELEASE_KEY_SHA256>` is the missing SHA-256 fingerprint of the
-release signing certificate (for example from
-`apksigner verify --print-certs <apk>`). The debug key is not a substitute.
-
-Do not publish placeholders. Passkeys on Apple and Android stay off until both
-values are known and both files are live for `syncter.com`.
+A build from a store that signs apps itself, such as Google Play, has another
+certificate. Add its SHA-256 to the list, and its origin to `WEBAUTHN_ORIGINS`.

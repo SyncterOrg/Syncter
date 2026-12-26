@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "org.syncter.app",
+      "sha256_cert_fingerprints": [
+        "CB:9D:83:2B:C3:F6:F3:44:FD:AF:A6:65:37:73:4C:09:77:E2:9E:1D:48:E4:94:3F:4A:56:45:90:D0:AB:A3:BA"
+      ]
+    }
+  }
+]

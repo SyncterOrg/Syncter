@@ -1,5 +1,8 @@
+import '../../../core/platform_detection.dart';
 import 'passkey_platform_base.dart';
+import 'passkey_platform_phone.dart';
 
-/// Phone and desktop builds have no passkey prompt yet. A native passkey
-/// package goes here when the app links are verified.
-PasskeyPlatform createPasskeyPlatform() => const UnsupportedPasskeyPlatform();
+/// Phones have a prompt. Computers have none yet.
+PasskeyPlatform createPasskeyPlatform() => isPhonePlatform()
+    ? const PhonePasskeyPlatform()
+    : const UnsupportedPasskeyPlatform();

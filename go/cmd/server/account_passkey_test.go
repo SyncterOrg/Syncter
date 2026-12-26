@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -227,6 +228,21 @@ func TestPasskeyUnavailableWithoutPublicAddress(t *testing.T) {
 	accountTestExpectStatus(t, recorder, http.StatusServiceUnavailable)
 	if code := accountTestMap(t, recorder)["code"]; code != "passkeys_unavailable" {
 		t.Fatalf("code = %v", code)
+	}
+}
+
+// An iPhone app answers with the RP ID as its origin, not with the server's address.
+func TestPasskeyAllowsTheOriginOfTheRPID(t *testing.T) {
+	t.Setenv("SYNC_SERVER_PUBLIC_URL", "https://api.example.com")
+	t.Setenv("WEBAUTHN_RP_ID", "example.com")
+	t.Setenv("WEBAUTHN_ORIGINS", "android:apk-key-hash:abc")
+	wa, err := passkeyWebAuthn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://api.example.com", "android:apk-key-hash:abc", "https://example.com"}
+	if !slices.Equal(wa.Config.RPOrigins, want) {
+		t.Fatalf("origins = %v, want %v", wa.Config.RPOrigins, want)
 	}
 }
 

@@ -49,6 +49,7 @@ import workmanager_apple
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
     FolderAccessChannel.shared.register(with: messenger)
+    PasskeyChannel.shared.register(with: messenger)
     let deviceNameChannel = FlutterMethodChannel(
       name: "org.syncter/device_name",
       binaryMessenger: messenger

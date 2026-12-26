@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
 import '../data/engine_account.dart';
 import '../data/passkey_platform_base.dart';
 
@@ -11,11 +16,59 @@ Future<AccountPasskeyRegistered?> addPasskeyFlow({
   required Map<String, dynamic> options,
 }) async {
   final credential = await platform.register(options, abort);
-  if (credential == null) {
+  if (credential != null) {
+    await _askForKeyOutput(platform, abort, options, credential);
+  }
+  // Cancel during the second prompt counts too.
+  if (credential == null || abort.aborted) {
     await engine.passkeyCancel('AccountPasskeyRegisterFinish');
     return null;
   }
   return engine.passkeyRegisterFinish(credential);
+}
+
+/// Many phones and every security key only say, while they make a passkey, that
+/// it can open keys. Using it once gives the output that the engine needs. The
+/// answer to this second prompt stays here; without it the passkey is a second
+/// step only.
+Future<void> _askForKeyOutput(
+  PasskeyPlatform platform,
+  PasskeyAbort abort,
+  Map<String, dynamic> options,
+  Map<String, dynamic> credential,
+) async {
+  final results = credential['clientExtensionResults'];
+  if (results is! Map) return;
+  final prf = results['prf'];
+  if (prf is Map && prf['results'] != null) return;
+  // Samsung Pass says nothing at all, although it can.
+  final canOpenKeys = prf is Map
+      ? prf['enabled'] == true
+      : defaultTargetPlatform == TargetPlatform.android;
+  if (!canOpenKeys) return;
+  final publicKey = (options['publicKey'] ?? options) as Map;
+  final random = Random.secure();
+  try {
+    final used = await platform.authenticate({
+      'publicKey': {
+        'challenge': base64Url
+            .encode(List.generate(32, (_) => random.nextInt(256)))
+            .replaceAll('=', ''),
+        'rpId': (publicKey['rp'] as Map)['id'],
+        'allowCredentials': [
+          {'type': 'public-key', 'id': credential['id']},
+        ],
+        'userVerification': 'preferred',
+        'extensions': publicKey['extensions'],
+      },
+    }, abort);
+    final output = used?['clientExtensionResults'];
+    if (output is Map && output['prf'] is Map) {
+      credential['clientExtensionResults'] = {...results, 'prf': output['prf']};
+    }
+  } on Object catch (error) {
+    debugPrint('[Passkey] no key output: ${error.runtimeType}');
+  }
 }
 
 /// Opens the account keys with a passkey that has a key copy. Answers whether
