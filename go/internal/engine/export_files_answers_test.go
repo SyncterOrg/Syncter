@@ -90,6 +90,11 @@ func TestFilesAnswersKeepTheirShape(t *testing.T) {
 	answer("TransfersAddSync", TransfersAddSync(with(map[string]any{"pair": "pair-answers", "dry_run": true})))
 
 	startQueue(t)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log("the jobs:", TransfersList())
+		}
+	})
 	waitFor(t, "one clash and every other job done", func() bool {
 		var out struct{ Jobs []struct{ State string } }
 		if err := json.Unmarshal(decodeLocations(t, TransfersList()).Data, &out); err != nil {
