@@ -8,6 +8,7 @@ import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/ffi/selected_repository_session.dart';
 import 'package:syncter/src/core/platform/app_runtime.dart';
+import 'package:syncter/src/core/platform_detection.dart';
 import 'package:syncter/src/features/activity/application/inline_jobs.dart';
 import 'package:syncter/src/features/backup/application/backup_queue_controller.dart';
 import 'package:syncter/src/features/backup/presentation/backup_screen.dart';
@@ -490,6 +491,16 @@ void main() {
     expect(picker.directoryCalls, 0);
     expect(folderPermissions.remembered, isEmpty);
   });
+
+  testWidgets('only a computer excludes single files', (tester) async {
+    await pump(tester);
+    await tester.tap(find.text('Advanced options'));
+    await tester.pump();
+    expect(
+      find.text('Add files'),
+      isPhonePlatform() ? findsNothing : findsOneWidget,
+    );
+  }, variant: TargetPlatformVariant.all());
 
   testWidgets('tapping Run backup with no folder shows the inline red error', (
     tester,

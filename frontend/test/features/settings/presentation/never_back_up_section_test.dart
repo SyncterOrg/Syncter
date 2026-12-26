@@ -185,10 +185,7 @@ void main() {
     expect(find.text('*.tmp'), findsOneWidget);
     expect(find.text('node_modules'), findsOneWidget);
     expect(find.text('Add path'), findsOneWidget);
-    expect(
-      find.text('Choose a file or folder, or type a pattern.'),
-      findsOneWidget,
-    );
+    expect(find.text('Choose a folder, or type a pattern.'), findsOneWidget);
     expect(
       find.text('.syncterignore files are always followed.'),
       findsOneWidget,

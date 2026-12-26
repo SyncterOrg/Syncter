@@ -655,9 +655,12 @@ class _BackupPlanScreenState extends ConsumerState<BackupPlanScreen> {
           })
             ToneChoiceRow(
               title: frequency.label,
-              description: frequency == BackupFrequency.daily
-                  ? 'Recommended'
-                  : null,
+              description: switch (frequency) {
+                BackupFrequency.daily => 'Recommended',
+                BackupFrequency.onFileChange when isPhonePlatform() =>
+                  fileChangeNotOnPhone,
+                _ => null,
+              },
               selected: _frequency == frequency,
               onTap: _busy
                   ? null

@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -192,6 +193,28 @@ void main() {
     expect(find.text('SAVE'), findsOneWidget);
     expect(find.text('Skip for now'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a file change plan of a computer says so on a phone', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.runAsync(
+      () => container
+          .read(syncPolicyServiceProvider)
+          .savePolicy(
+            _repository.id,
+            const SyncPolicy(
+              trigger: SyncTrigger.onFileChange,
+              syncSources: ['/Users/me/Documents'],
+            ),
+          ),
+    );
+    await pump(tester, const BackupPlanScreen(repository: _repository));
+
+    expect(find.text('When files change'), findsOneWidget);
+    expect(find.text('Does not run on this phone'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('a plan that could not be loaded cannot be saved', (

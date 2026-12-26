@@ -7,6 +7,7 @@ import '../../ignore/exclude_rules.dart';
 import '../../ignore/ignore_detection_service.dart';
 import '../../ignore/ignore_problem.dart';
 import '../../ignore/pending_ignore_ask.dart';
+import '../../platform_detection.dart';
 import 'tone_button.dart';
 import 'tone_card.dart';
 import 'tone_field.dart';
@@ -28,6 +29,8 @@ enum _PathKind { file, folder }
 /// Returns the entry the user added, or null when they cancelled. [pickPath]
 /// opens the system picker; it returns the chosen path or null. [allowPath]
 /// is false on the standalone web build, which has no local path picker.
+/// Phones offer only a folder: their picker returns a copy of a file, and no
+/// rule matches the path of that copy.
 /// [canRead] tells whether a backup can read a typed pattern.
 Future<ExcludeEntry?> showAddPathFlow(
   BuildContext context, {
@@ -35,6 +38,7 @@ Future<ExcludeEntry?> showAddPathFlow(
   required ExcludePatternCheck canRead,
   required Future<String?> Function(bool file) pickPath,
 }) async {
+  final foldersOnly = isPhonePlatform();
   final choice = await showToneSheet<_AddPathChoice>(
     context,
     title: 'Add path',
@@ -47,7 +51,9 @@ Future<ExcludeEntry?> showAddPathFlow(
           children: [
             if (allowPath)
               ToneListRow(
-                title: 'Choose a file or folder',
+                title: foldersOnly
+                    ? 'Choose a folder'
+                    : 'Choose a file or folder',
                 leading: const ToneRowGlyph('folder'),
                 height: 56,
                 showChevron: true,
@@ -81,6 +87,8 @@ Future<ExcludeEntry?> showAddPathFlow(
     final pattern = await showTypePatternSheet(context, canRead: canRead);
     return pattern == null ? null : ExcludeEntry.pattern(pattern);
   }
+
+  if (foldersOnly) return _pathEntry(await pickPath(false));
 
   final kind = await showToneSheet<_PathKind>(
     context,
@@ -119,9 +127,11 @@ Future<ExcludeEntry?> showAddPathFlow(
     ),
   );
   if (kind == null) return null;
-  final path = await pickPath(kind == _PathKind.file);
-  return path == null || path.trim().isEmpty ? null : ExcludeEntry.path(path);
+  return _pathEntry(await pickPath(kind == _PathKind.file));
 }
+
+ExcludeEntry? _pathEntry(String? path) =>
+    path == null || path.trim().isEmpty ? null : ExcludeEntry.path(path);
 
 /// "Type a pattern": title, the subtitle, a Pattern field and
 /// Add / Cancel. A pattern that no backup can read is refused in the sheet.

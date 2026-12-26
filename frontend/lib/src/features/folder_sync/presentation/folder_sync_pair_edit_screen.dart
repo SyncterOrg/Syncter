@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../../../core/platform/folder_access.dart';
+import '../../../core/platform_detection.dart';
 import '../../../core/ignore/exclude_rules.dart';
 import '../../../core/ignore/ignore_detection_service.dart';
 import '../../../core/ignore/ignore_problem.dart';
@@ -762,7 +763,13 @@ class _FolderSyncPairEditScreenState
         icon: QuietGlyph('chevron-down', size: 18, color: mono.muted),
         style: context.toneBody.copyWith(fontSize: 15, color: mono.ink),
         items: [
-          _menuItem(context, 'onChange', 'On change + 15-minute check'),
+          _menuItem(
+            context,
+            'onChange',
+            isPhonePlatform()
+                ? 'Every 15 minutes, if the phone allows it'
+                : 'On change + 15-minute check',
+          ),
           _menuItem(context, 'interval', 'Every N minutes'),
           _menuItem(context, 'manual', 'Manual only'),
         ],

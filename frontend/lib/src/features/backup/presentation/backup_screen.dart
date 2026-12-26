@@ -13,6 +13,7 @@ import '../../../core/platform/browser_upload_picker.dart';
 import '../../../core/platform/browser_upload_registry.dart';
 import '../../../core/platform/folder_display.dart';
 import '../../../core/platform/repository_capabilities.dart';
+import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/transfer_formatters.dart';
 import '../../../core/utils/user_facing_errors.dart';
@@ -1273,11 +1274,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               label: 'Add folder',
               onTap: isLoading ? null : _addExcludeFolder,
             ),
-            const SizedBox(width: 12),
-            ToneLink(
-              label: 'Add files',
-              onTap: isLoading ? null : _addExcludeFiles,
-            ),
+            // A phone picks a copy of the file, and no rule matches its path.
+            if (!isPhonePlatform()) ...[
+              const SizedBox(width: 12),
+              ToneLink(
+                label: 'Add files',
+                onTap: isLoading ? null : _addExcludeFiles,
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 8),

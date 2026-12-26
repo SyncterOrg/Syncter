@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/scheduler_transport.dart';
+import '../../../core/platform_detection.dart';
 import '../../backup/data/backup_settings_writer.dart';
 import '../../backup/domain/backup_plan.dart';
 import '../../../core/theme/app_theme.dart';
@@ -436,20 +437,25 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
   }
 
   Widget _buildTriggerSection() {
+    final phone = isPhonePlatform();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const ToneSectionLabel('Trigger'),
         ToneGroupCard(
           children: [
-            for (final (label, value, description) in const [
+            for (final (label, value, description) in [
               ('Manual', SyncTrigger.manual, 'Sync when you tap'),
               ('Scheduled', SyncTrigger.scheduled, 'Run on a schedule'),
-              (
-                'File change',
-                SyncTrigger.onFileChange,
-                'Run when files change',
-              ),
+              // A plan made on a computer can have it; a phone never offers it.
+              if (!phone || _policy.trigger == SyncTrigger.onFileChange)
+                (
+                  'File change',
+                  SyncTrigger.onFileChange,
+                  phone
+                      ? '$fileChangeNotOnPhone. Choose another one.'
+                      : 'Run when files change',
+                ),
               ('App open', SyncTrigger.onAppOpen, 'Run when the app opens'),
             ])
               ToneChoiceRow(
