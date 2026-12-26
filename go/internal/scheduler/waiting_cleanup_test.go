@@ -50,7 +50,7 @@ func TestWaitingCleanupShowsDuringSlotAndCancelRemovesRow(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "cleanup listed as waiting", func() bool {
+	waitFor(t, "cleanup listed as waiting", func() bool {
 		waiting := svc.State().WaitingCleanups
 		return len(waiting) == 1 && waiting[0].RepositoryID == "repo-1" && waiting[0].Name == "repo-1"
 	})
@@ -160,14 +160,14 @@ func TestCancelWaitingCleanupStopsRunningCleanup(t *testing.T) {
 	}
 	select {
 	case <-ops.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("cleanup never started")
 	}
 
 	if err := svc.CancelWaitingCleanup("repo-1"); err != nil {
 		t.Fatalf("CancelWaitingCleanup: %v", err)
 	}
-	waitFor(t, 2*time.Second, "running cleanup stopped", func() bool {
+	waitFor(t, "running cleanup stopped", func() bool {
 		return svc.State().Active == nil
 	})
 	time.Sleep(100 * time.Millisecond)
@@ -197,7 +197,7 @@ func TestCancelWaitingCleanupDuringHealthCheckLetsCheckFinish(t *testing.T) {
 	}
 	select {
 	case <-ops.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("health check never started")
 	}
 
@@ -205,7 +205,7 @@ func TestCancelWaitingCleanupDuringHealthCheckLetsCheckFinish(t *testing.T) {
 		t.Fatalf("CancelWaitingCleanup: %v", err)
 	}
 	close(ops.release)
-	waitFor(t, 2*time.Second, "health check finished", func() bool {
+	waitFor(t, "health check finished", func() bool {
 		_, err := st.Preference("maintenance_last_check::repo-1")
 		return err == nil && svc.State().Active == nil
 	})
@@ -229,7 +229,7 @@ func TestResumedBackupWaitsForRunningCleanup(t *testing.T) {
 	}
 	select {
 	case <-ops.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("cleanup never started")
 	}
 
@@ -239,7 +239,7 @@ func TestResumedBackupWaitsForRunningCleanup(t *testing.T) {
 	if err := svc.CancelWaitingCleanup("repo-1"); err != nil {
 		t.Fatalf("CancelWaitingCleanup: %v", err)
 	}
-	waitFor(t, 2*time.Second, "slot freed by the stopped cleanup", func() bool {
+	waitFor(t, "slot freed by the stopped cleanup", func() bool {
 		owner, err := svc.AcquireBackupSlot("resumed-1", 0)
 		return err == nil && owner != nil
 	})
@@ -272,7 +272,7 @@ func TestDueCleanupRunsBeforeQueuedBackup(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "queued backup ran", func() bool {
+	waitFor(t, "queued backup ran", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Contains(events, "backup")

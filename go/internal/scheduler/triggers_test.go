@@ -662,7 +662,7 @@ func TestReconcileRenamedFolderDropsAndRewatchRunsOnce(t *testing.T) {
 	if err := os.Rename(root, filepath.Join(parent, "moved")); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 3*time.Second, "watcher key dropped after rename", func() bool {
+	waitFor(t, "watcher key dropped after rename", func() bool {
 		return len(w.Keys()) == 0
 	})
 	// Reconcile while the folder is gone must fail soft and keep no watch.

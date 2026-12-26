@@ -63,7 +63,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 	})
 	setPolicy(t, st, "repo-1", string(rawA))
 	svc.Wake()
-	waitFor(t, 2*time.Second, "backup watcher added", func() bool {
+	waitFor(t, "backup watcher added", func() bool {
 		spec, ok := testTriggerSpec(svc, "backup:repo-1:0")
 		return ok && spec.root == rootA && spec.debounce == 10*time.Second
 	})
@@ -74,7 +74,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 	})
 	setPolicy(t, st, "repo-1", string(rawB))
 	svc.Wake()
-	waitFor(t, 2*time.Second, "backup watcher edited", func() bool {
+	waitFor(t, "backup watcher edited", func() bool {
 		spec, ok := testTriggerSpec(svc, "backup:repo-1:0")
 		return ok && spec.root == rootB && spec.debounce == 30*time.Second
 	})
@@ -87,7 +87,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 		UpdatedAt:       time.Now().UnixMilli(),
 	})
 	svc.Wake()
-	waitFor(t, 2*time.Second, "pair watcher added", func() bool {
+	waitFor(t, "pair watcher added", func() bool {
 		spec, ok := testTriggerSpec(svc, "pair:pair-1")
 		// The pair's stored path is slash form on every platform, so compare cleaned paths instead of raw strings.
 		return ok && filepath.Clean(spec.root) == filepath.Clean(rootA) &&
@@ -103,7 +103,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.Wake()
-	waitFor(t, 2*time.Second, "pair watcher edited", func() bool {
+	waitFor(t, "pair watcher edited", func() bool {
 		spec, ok := testTriggerSpec(svc, "pair:pair-1")
 		return ok && spec.debounce == 12*time.Second
 	})
@@ -112,7 +112,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.Wake()
-	waitFor(t, 2*time.Second, "pair watcher deleted", func() bool {
+	waitFor(t, "pair watcher deleted", func() bool {
 		_, ok := testTriggerSpec(svc, "pair:pair-1")
 		keys := testWatcherKeys(svc)
 		return !ok && !hasKey(keys, "pair:pair-1")
@@ -122,7 +122,7 @@ func TestServiceReconcilesWatchersOnPolicyAndPairChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.Wake()
-	waitFor(t, 2*time.Second, "backup watcher deleted", func() bool {
+	waitFor(t, "backup watcher deleted", func() bool {
 		_, ok := testTriggerSpec(svc, "backup:repo-1:0")
 		keys := testWatcherKeys(svc)
 		return !ok && !hasKey(keys, "backup:repo-1:0")
@@ -168,7 +168,7 @@ func TestServiceWaitingForLeaseRunsNoWatchers(t *testing.T) {
 
 	release()
 	svc.Wake()
-	waitFor(t, 2*time.Second, "watchers after lease acquired", func() bool {
+	waitFor(t, "watchers after lease acquired", func() bool {
 		spec, ok := testTriggerSpec(svc, "backup:repo-1:0")
 		return ok && spec.root == root
 	})
@@ -198,7 +198,7 @@ func TestServiceStopStopsEveryWatcher(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "watchers started", func() bool {
+	waitFor(t, "watchers started", func() bool {
 		keys := testWatcherKeys(svc)
 		return hasKey(keys, "backup:repo-1:0") && hasKey(keys, "pair:pair-1")
 	})
@@ -250,20 +250,20 @@ func TestServiceFileChangeQueuesAndRunsBackup(t *testing.T) {
 	// The first backup covers what changed while Syncter was closed.
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("no backup at the start")
 	}
-	waitFor(t, 2*time.Second, "the first backup done", func() bool { return jobStatus(t, st) == "done" })
+	waitFor(t, "the first backup done", func() bool { return jobStatus(t, st) == "done" })
 	if err := os.WriteFile(filepath.Join(root, "doc.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-started:
-	case <-time.After(15 * time.Second): // Windows reports one write several times
+	case <-time.After(patience): // Windows reports one write several times
 		t.Fatal("file change did not run a backup")
 	}
 	var job store.SyncJob
-	waitFor(t, 2*time.Second, "on-file-change job done", func() bool {
+	waitFor(t, "on-file-change job done", func() bool {
 		jobs, err := st.SyncJobs(10)
 		if err != nil || len(jobs) != 2 {
 			return false
@@ -301,11 +301,11 @@ func TestExcludedServiceWatchPathDoesNotQueueBackup(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "backup watcher started", func() bool {
+	waitFor(t, "backup watcher started", func() bool {
 		_, ok := testTriggerSpec(svc, "backup:repo-1:0")
 		return ok
 	})
-	waitFor(t, 2*time.Second, "the backup at the start", func() bool { return jobStatus(t, st) == "done" })
+	waitFor(t, "the backup at the start", func() bool { return jobStatus(t, st) == "done" })
 	svc.mu.Lock()
 	trig := svc.triggers
 	svc.mu.Unlock()
@@ -339,7 +339,7 @@ func TestServiceReportsWatchSetupFailure(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "watch failure reported in lastError", func() bool {
+	waitFor(t, "watch failure reported in lastError", func() bool {
 		state := svc.State()
 		return strings.Contains(state.LastError, "watch backup:repo-1:0")
 	})
@@ -366,7 +366,7 @@ func TestServiceWatchersLeaveNoGoroutines(t *testing.T) {
 		if _, err := svc.Start(StartRequest{}); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
-		waitFor(t, 2*time.Second, "watcher started", func() bool {
+		waitFor(t, "watcher started", func() bool {
 			return hasKey(testWatcherKeys(svc), "backup:repo-1:0")
 		})
 		if _, err := svc.Stop("quit"); err != nil {

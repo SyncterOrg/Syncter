@@ -58,7 +58,7 @@ func TestAppVaultReachesRunningService(t *testing.T) {
 		t.Fatal(err)
 	}
 	openAppVault(t, filepath.Join(t.TempDir(), "vault.json"))
-	waitFor(t, 5*time.Second, "the due backup", func() bool { return runs.Load() == 1 })
+	waitFor(t, "the due backup", func() bool { return runs.Load() == 1 })
 
 	// Locking the service's vault at the end leaves the app's vault open.
 	if _, err := svc.Stop("quit"); err != nil {
@@ -123,7 +123,7 @@ func TestWorkerLeavesPausedJobsPaused(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 5*time.Second, "the resumed backup", func() bool { return runs.Load() == 1 })
+	waitFor(t, "the resumed backup", func() bool { return runs.Load() == 1 })
 }
 
 // The person opens the app while a phone's worker runs a backup. The schedule must
