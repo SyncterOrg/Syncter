@@ -129,7 +129,7 @@ func TestLeaseRetryDoesNotEvaluateWhileHeld(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "initial evaluation", func() bool {
+	waitFor(t, "initial evaluation", func() bool {
 		s := svc.State()
 		return s.Lease == "held" && !svc.isEvaluating()
 	})
@@ -139,7 +139,7 @@ func TestLeaseRetryDoesNotEvaluateWhileHeld(t *testing.T) {
 	// retry below. pausedResumePending is cleared inside the first round, so
 	// waiting for it to be clear and for no round to be running closes the
 	// window.
-	waitFor(t, 2*time.Second, "first evaluation round", func() bool {
+	waitFor(t, "first evaluation round", func() bool {
 		svc.mu.Lock()
 		pending := svc.pausedResumePending
 		svc.mu.Unlock()
@@ -153,7 +153,7 @@ func TestLeaseRetryDoesNotEvaluateWhileHeld(t *testing.T) {
 		t.Fatalf("lease retry evaluated while lease held: runs=%d status=%q", runs.Load(), jobStatus(t, st))
 	}
 	svc.wake()
-	waitFor(t, 2*time.Second, "job after wake", func() bool {
+	waitFor(t, "job after wake", func() bool {
 		return runs.Load() == 1 && jobStatus(t, st) == "done"
 	})
 	_, _ = svc.Stop("shutdown")
@@ -212,7 +212,7 @@ func TestMaintenanceHoldsBackupSlotAgainstManualBackup(t *testing.T) {
 	}
 	select {
 	case <-ops.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("maintenance never started")
 	}
 	if owner := svc.slot.Owner(); owner == nil || owner.Kind != "maintenance" {
@@ -224,7 +224,7 @@ func TestMaintenanceHoldsBackupSlotAgainstManualBackup(t *testing.T) {
 		t.Fatalf("AcquireBackupSlot during maintenance = %#v, want BACKUP_BUSY with maintenance owner", err)
 	}
 	close(ops.release)
-	waitFor(t, 2*time.Second, "maintenance releases slot", func() bool {
+	waitFor(t, "maintenance releases slot", func() bool {
 		return svc.slot.Owner() == nil
 	})
 	_, err = svc.AcquireBackupSlot("manual-1", 0)
@@ -294,9 +294,9 @@ func TestPanicInARoundDoesNotStopTheScheduler(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "the first round", func() bool { return rounds.Load() >= 1 })
+	waitFor(t, "the first round", func() bool { return rounds.Load() >= 1 })
 	svc.Wake()
-	waitFor(t, 2*time.Second, "a second round", func() bool { return rounds.Load() >= 2 })
+	waitFor(t, "a second round", func() bool { return rounds.Load() >= 2 })
 
 	RunFolderRound(func() { panic("folder syncs") }, make(chan struct{}, 1), time.Hour, func() {})
 }
@@ -331,7 +331,7 @@ func TestPauseAllMarksActiveBackupPaused(t *testing.T) {
 	}
 	select {
 	case <-entered:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("backup never started")
 	}
 	res, err := svc.Pause("", true)
@@ -343,7 +343,7 @@ func TestPauseAllMarksActiveBackupPaused(t *testing.T) {
 	}
 	select {
 	case <-stopping:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("active backup was not cancelled")
 	}
 	state := svc.State()
@@ -351,7 +351,7 @@ func TestPauseAllMarksActiveBackupPaused(t *testing.T) {
 		t.Fatalf("state active = %+v, want paused backup", state.Active)
 	}
 	close(release)
-	waitFor(t, 2*time.Second, "paused job settled", func() bool {
+	waitFor(t, "paused job settled", func() bool {
 		return jobStatus(t, st) == "paused" && svc.State().Active == nil
 	})
 	_, _ = svc.Stop("shutdown")
@@ -475,7 +475,7 @@ func TestClearVaultPendingManualProgressClearsWhenStopped(t *testing.T) {
 		t.Fatalf("vault state = %+v, want key_off_pending", state.Vault)
 	}
 	running.Store(false)
-	waitFor(t, 2*time.Second, "vault cleared after manual backup", func() bool {
+	waitFor(t, "vault cleared after manual backup", func() bool {
 		s := svc.State()
 		return !s.Vault.Unlocked && s.Vault.Reason == "vault_locked"
 	})
@@ -526,7 +526,7 @@ func TestStopCancelsRunningRunOnce(t *testing.T) {
 	}()
 	select {
 	case <-entered:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("backup never started")
 	}
 	if _, err := svc.Stop("quit"); err != nil {

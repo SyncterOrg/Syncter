@@ -61,9 +61,14 @@ func newServiceForTest(t *testing.T, backup BackupJobFunc, withVault bool) (*Ser
 	return svc, st, vaultPath, key
 }
 
-func waitFor(t *testing.T, timeout time.Duration, what string, cond func() bool) {
+// patience is how long a test waits for something that must happen. Only a
+// failing test waits that long: GitHub's Windows machines are at times so slow
+// that a job needs more than 2 seconds.
+const patience = 30 * time.Second
+
+func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(patience)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
@@ -102,7 +107,7 @@ func TestServiceStartStopAndState(t *testing.T) {
 	if again, err := svc.Start(StartRequest{}); err != nil || again.Status != "already_running" {
 		t.Fatalf("second Start = %+v, %v, want already_running", again, err)
 	}
-	waitFor(t, 2*time.Second, "scheduled job done", func() bool {
+	waitFor(t, "scheduled job done", func() bool {
 		return jobStatus(t, st) == "done"
 	})
 	state := svc.State()
@@ -194,7 +199,7 @@ func TestServiceOnAppOpenRunsOncePerSession(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "app-open job done", func() bool {
+	waitFor(t, "app-open job done", func() bool {
 		return jobStatus(t, st) == "done"
 	})
 	svc.wake()
@@ -243,7 +248,7 @@ func TestPausedJobResumesOnStartOnlyWhenVaultReady(t *testing.T) {
 	if err := svc.SetVault(vaultPath, key); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "paused job resumed", func() bool {
+	waitFor(t, "paused job resumed", func() bool {
 		return runs.Load() == 1 && jobStatus(t, st) == "done"
 	})
 	_, _ = svc.Stop("shutdown")
@@ -271,7 +276,7 @@ func TestOrphanRecoveryRequeuesActiveJob(t *testing.T) {
 	if _, err := svc.Start(StartRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "orphaned job recovered and done", func() bool {
+	waitFor(t, "orphaned job recovered and done", func() bool {
 		return runs.Load() == 1 && jobStatus(t, st) == "done"
 	})
 	_, _ = svc.Stop("shutdown")
@@ -301,7 +306,7 @@ func TestServiceBackupSlotFIFOAndBackupBusy(t *testing.T) {
 			order <- id
 			release()
 		}()
-		waitFor(t, time.Second, "waiter queued", func() bool {
+		waitFor(t, "waiter queued", func() bool {
 			slot.mu.Lock()
 			defer slot.mu.Unlock()
 			return len(slot.waiters) == queued
@@ -351,7 +356,7 @@ func TestServiceWaitsForManualSlotAndBackupBusyDeferred(t *testing.T) {
 	}
 	// The scheduled job is queued while the manual backup owns the slot, but
 	// it has not been claimed as active.
-	waitFor(t, time.Second, "scheduled job queued", func() bool {
+	waitFor(t, "scheduled job queued", func() bool {
 		return jobStatus(t, st) == "queued"
 	})
 	time.Sleep(100 * time.Millisecond)
@@ -368,7 +373,7 @@ func TestServiceWaitsForManualSlotAndBackupBusyDeferred(t *testing.T) {
 	if err := svc.ReleaseBackupSlot("manual-1"); err != nil {
 		t.Fatalf("release manual-1: %v", err)
 	}
-	waitFor(t, 2*time.Second, "scheduled backup after release", func() bool {
+	waitFor(t, "scheduled backup after release", func() bool {
 		return runs.Load() == 1 && jobStatus(t, st) == "done"
 	})
 	_, _ = svc.Stop("shutdown")
@@ -430,7 +435,7 @@ func TestVaultLockKeyOffDuringBackupFinishesThenClears(t *testing.T) {
 	}
 	select {
 	case <-firstStarted:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("first backup never started")
 	}
 	cleared, pending := svc.ClearVault()
@@ -452,7 +457,7 @@ func TestVaultLockKeyOffDuringBackupFinishesThenClears(t *testing.T) {
 		t.Fatalf("new backup started while key-off pending")
 	}
 	close(releaseFirst)
-	waitFor(t, 2*time.Second, "first backup done", func() bool {
+	waitFor(t, "first backup done", func() bool {
 		jobs, _ := st.SyncJobs(10)
 		for _, j := range jobs {
 			if j.ID != secondID && j.Status == "done" {
@@ -461,7 +466,7 @@ func TestVaultLockKeyOffDuringBackupFinishesThenClears(t *testing.T) {
 		}
 		return false
 	})
-	waitFor(t, time.Second, "vault locked after backup", func() bool {
+	waitFor(t, "vault locked after backup", func() bool {
 		s := svc.State()
 		return !s.Vault.Unlocked && s.Vault.Reason == "vault_locked"
 	})
@@ -473,7 +478,7 @@ func TestVaultLockKeyOffDuringBackupFinishesThenClears(t *testing.T) {
 	if err := svc.SetVault(vaultPath, key); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, "second backup after unlock", func() bool {
+	waitFor(t, "second backup after unlock", func() bool {
 		jobs, _ := st.SyncJobs(10)
 		for _, j := range jobs {
 			if j.ID == secondID && j.Status == "done" {
@@ -605,13 +610,13 @@ func TestPauseResumeCancelJobScoped(t *testing.T) {
 		if got != id {
 			t.Fatalf("started %s, want %s", got, id)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("manual queued job never started")
 	}
 	if _, err := svc.Pause(id, false); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	waitFor(t, 2*time.Second, "job paused", func() bool {
+	waitFor(t, "job paused", func() bool {
 		return jobStatus(t, st) == "paused"
 	})
 	if err := svc.Resume(id); err != nil {
@@ -619,13 +624,13 @@ func TestPauseResumeCancelJobScoped(t *testing.T) {
 	}
 	select {
 	case <-started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("resumed job never started")
 	}
 	if _, err := svc.Cancel(id); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	waitFor(t, 2*time.Second, "job cancelled", func() bool {
+	waitFor(t, "job cancelled", func() bool {
 		return jobStatus(t, st) == "cancelled"
 	})
 	if err := svc.Resume(id); err == nil {
@@ -665,7 +670,7 @@ func TestResumeDuringCancelledRunStartsWithoutBackoff(t *testing.T) {
 	}
 	select {
 	case <-started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("job never started")
 	}
 	if _, err := svc.Pause(id, false); err != nil {
@@ -673,10 +678,10 @@ func TestResumeDuringCancelledRunStartsWithoutBackoff(t *testing.T) {
 	}
 	// The resume can be followed by the next run within one poll interval, so
 	// accept any state past the pause instead of waiting for "queued".
-	waitFor(t, 2*time.Second, "job queued again after resume", func() bool {
+	waitFor(t, "job queued again after resume", func() bool {
 		return jobStatus(t, st) != "paused"
 	})
-	waitFor(t, 2*time.Second, "resumed job ran again", func() bool {
+	waitFor(t, "resumed job ran again", func() bool {
 		return jobStatus(t, st) == "done"
 	})
 	job, ok, err := st.LastSyncJob("repo-1")
@@ -764,10 +769,10 @@ func TestMaintenanceActiveStateAndJobScopedCancel(t *testing.T) {
 	}
 	select {
 	case <-ops.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("maintenance never started")
 	}
-	waitFor(t, time.Second, "maintenance active", func() bool {
+	waitFor(t, "maintenance active", func() bool {
 		a := svc.State().Active
 		return a != nil && a.Kind == "maintenance" && a.JobID == "maintenance:repo-1" && a.Title == "Checking repo-1"
 	})
@@ -775,7 +780,7 @@ func TestMaintenanceActiveStateAndJobScopedCancel(t *testing.T) {
 	if err != nil || kind != "maintenance" {
 		t.Fatalf("Cancel maintenance = %q, %v", kind, err)
 	}
-	waitFor(t, 2*time.Second, "maintenance cancelled", func() bool {
+	waitFor(t, "maintenance cancelled", func() bool {
 		return svc.State().Active == nil
 	})
 	// Nothing was recorded as a completed or failed maintenance run.
@@ -805,7 +810,7 @@ func TestServiceStopInterruptsAndRequeuesBackup(t *testing.T) {
 	}
 	select {
 	case <-entered:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("backup never started")
 	}
 	if _, err := svc.Stop("quit"); err != nil {
@@ -850,7 +855,7 @@ func TestServiceStartWaitsForOtherProcessLease(t *testing.T) {
 	}
 	release()
 	svc.wake()
-	waitFor(t, 2*time.Second, "job after lease released", func() bool {
+	waitFor(t, "job after lease released", func() bool {
 		return jobStatus(t, st) == "done"
 	})
 	// The drive and the transfers wait for the same lock.

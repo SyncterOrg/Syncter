@@ -117,18 +117,18 @@ func TestDueBackupsRunDuringALongFolderSync(t *testing.T) {
 	svc, st := newFolderSyncService(t, eng)
 	addDuePair(t, st, "big")
 	round := evaluateInBackground(context.Background(), svc)
-	waitFor(t, 5*time.Second, "the folder sync to run", func() bool { return activePair(svc) == "big" })
+	waitFor(t, "the folder sync to run", func() bool { return activePair(svc) == "big" })
 
 	// The backup becomes due while the folder sync runs.
 	addRepository(t, st, "repo-1")
 	setPolicy(t, st, "repo-1", duePolicy)
-	waitFor(t, 5*time.Second, "the backup beside the folder sync", func() bool { return jobStatus(t, st) == "done" })
+	waitFor(t, "the backup beside the folder sync", func() bool { return jobStatus(t, st) == "done" })
 	select {
 	case <-round:
 		t.Fatal("the folder sync ended before the backup ran")
 	default:
 	}
-	waitFor(t, 5*time.Second, "the folder sync to show again", func() bool { return activePair(svc) == "big" })
+	waitFor(t, "the folder sync to show again", func() bool { return activePair(svc) == "big" })
 	eng.release()
 	<-round
 	if active := svc.State().Active; active != nil {
@@ -144,12 +144,12 @@ func TestCancelReachesAWaitingPair(t *testing.T) {
 	addDuePair(t, st, "a-waiting")
 	addDuePair(t, st, "b-running")
 	round := evaluateInBackground(context.Background(), svc)
-	waitFor(t, 5*time.Second, "the second pair to run", func() bool { return activePair(svc) == "b-running" })
+	waitFor(t, "the second pair to run", func() bool { return activePair(svc) == "b-running" })
 
 	if kind, err := svc.Cancel("a-waiting"); err != nil || kind != "folderSync" {
 		t.Fatalf("Cancel = %q, %v", kind, err)
 	}
-	waitFor(t, 5*time.Second, "the waiting pair to stop", func() bool {
+	waitFor(t, "the waiting pair to stop", func() bool {
 		run, _, err := st.LatestSyncRun("a-waiting")
 		return err == nil && run.Status == "cancelled"
 	})
@@ -170,7 +170,7 @@ func TestStopInterruptsAFolderSync(t *testing.T) {
 		res, _ := svc.RunOnce(RunOnceRequest{Trigger: "worker"})
 		result <- res
 	}()
-	waitFor(t, 5*time.Second, "the folder sync to run", func() bool { return activePair(svc) == "big" })
+	waitFor(t, "the folder sync to run", func() bool { return activePair(svc) == "big" })
 	if _, err := svc.Stop("quit"); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestHiddenPairIsNoActiveOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	round := evaluateInBackground(context.Background(), svc)
-	waitFor(t, 5*time.Second, "the kept folder to update", func() bool {
+	waitFor(t, "the kept folder to update", func() bool {
 		_, active, err := st.ActiveSyncRun(id, time.Minute)
 		return err == nil && active
 	})

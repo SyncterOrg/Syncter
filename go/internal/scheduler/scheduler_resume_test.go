@@ -59,7 +59,7 @@ func TestPausedBackupStopsAndStaysPaused(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			return BackupResult{}, ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-time.After(patience):
 			return BackupResult{}, errors.New("the pause never cancelled the run")
 		}
 	}}

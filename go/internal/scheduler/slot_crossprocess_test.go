@@ -93,7 +93,7 @@ func (h *lockHelper) stop(t *testing.T) {
 		if err != nil {
 			t.Fatalf("helper exit: %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(patience):
 		_ = h.cmd.Process.Kill()
 		<-done
 		h.waited = true
@@ -136,7 +136,7 @@ func TestBackupLockBlocksAcrossProcessesAndWaits(t *testing.T) {
 		owner, release, err := slot.AcquireWait(context.Background(), "scheduled", "sched-1")
 		got <- acquired{owner: owner, release: release, err: err}
 	}()
-	waitFor(t, time.Second, "waiter queued for child backup.lock", func() bool {
+	waitFor(t, "waiter queued for child backup.lock", func() bool {
 		slot.mu.Lock()
 		defer slot.mu.Unlock()
 		return len(slot.waiters) == 1
@@ -151,7 +151,7 @@ func TestBackupLockBlocksAcrossProcessesAndWaits(t *testing.T) {
 	var res acquired
 	select {
 	case res = <-got:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("waiter did not acquire slot after child released backup.lock")
 	}
 	if res.err != nil {
@@ -207,7 +207,7 @@ func TestServiceBackupSlotUsesCrossProcessLock(t *testing.T) {
 		_, err := svc.AcquireBackupSlot("manual-1", 2000)
 		got <- acquired{err: err}
 	}()
-	waitFor(t, time.Second, "manual waiter for child backup.lock", func() bool {
+	waitFor(t, "manual waiter for child backup.lock", func() bool {
 		svc.slot.mu.Lock()
 		defer svc.slot.mu.Unlock()
 		return len(svc.slot.waiters) == 1
@@ -218,7 +218,7 @@ func TestServiceBackupSlotUsesCrossProcessLock(t *testing.T) {
 		if res.err != nil {
 			t.Fatalf("AcquireBackupSlot after child exit: %v", res.err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("AcquireBackupSlot did not acquire after child released backup.lock")
 	}
 	if err := svc.ReleaseBackupSlot("manual-1"); err != nil {
@@ -260,7 +260,7 @@ func TestMaintenanceWaitsForOtherProcessBackupLock(t *testing.T) {
 	helper.stop(t)
 	select {
 	case <-ops.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("maintenance did not start after child released backup.lock")
 	}
 	close(ops.release)
@@ -269,7 +269,7 @@ func TestMaintenanceWaitsForOtherProcessBackupLock(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RunOnce: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("RunOnce did not finish")
 	}
 }
@@ -310,7 +310,7 @@ func TestProgressBackupJobWritesLiveProgress(t *testing.T) {
 		if job.ID != id {
 			return BackupResult{}, fmt.Errorf("job id = %q, want %q", job.ID, id)
 		}
-		waitFor(t, 2*time.Second, "live progress write", func() bool {
+		waitFor(t, "live progress write", func() bool {
 			jobs, _ := st.SyncJobs(1)
 			return len(jobs) == 1 && jobs[0].Progress == 0.4
 		})
