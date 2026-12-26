@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -126,6 +127,37 @@ void main() {
     );
     expect(find.text('TURN ON'), findsNothing);
     expect(find.text('SETTINGS'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android that pauses unused apps gets a row to its settings', (
+    tester,
+  ) async {
+    const channel = MethodChannel('org.syncter/storage_access');
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call.method);
+      return true;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await pumpSettings(
+      tester,
+      _FakeNotificationPermissionService(
+        database,
+        NotificationPermissionState.allowed,
+      ),
+    );
+    await tester.ensureVisible(find.text('Pause when unused'));
+    await tester.tap(find.text('Pause when unused'));
+    await tester.pump();
+    expect(calls, contains('openAppSettings'));
     expect(tester.takeException(), isNull);
   });
 

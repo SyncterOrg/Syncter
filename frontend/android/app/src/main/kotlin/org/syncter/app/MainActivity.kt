@@ -42,6 +42,11 @@ class MainActivity : FlutterFragmentActivity() {
                     "request" -> requestStorageAccess(result)
                     "openAppSettings" -> result.success(openAppSettings())
                     "openNotificationSettings" -> result.success(openNotificationSettings())
+                    "pausedWhenUnused" -> result.success(
+                        // Android 11 takes only the permissions of an unused app.
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            !packageManager.isAutoRevokeWhitelisted,
+                    )
                     "isProtectedFolder" -> {
                         val path = call.argument<String>("path")
                         result.success(protectedFolderName(path))

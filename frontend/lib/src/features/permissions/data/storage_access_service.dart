@@ -101,6 +101,18 @@ class StorageAccessService {
     }
   }
 
+  /// Whether Android stops Syncter, and with it the scheduled backups, when
+  /// nobody opened it for some months.
+  Future<bool> pausedWhenUnused() async {
+    if (!_isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('pausedWhenUnused') ?? false;
+    } on Object catch (error) {
+      debugPrint('[StorageAccess] pausedWhenUnused failed: $error');
+      return false;
+    }
+  }
+
   /// Returns `Android/data` or `Android/obb` when [path] is inside a folder
   /// Android never lets apps read, otherwise null.
   Future<String?> protectedFolderName(String path) async {

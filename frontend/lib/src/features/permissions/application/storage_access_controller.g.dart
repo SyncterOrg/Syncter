@@ -8,6 +8,47 @@ part of 'storage_access_controller.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
+/// Whether Android stops Syncter when nobody opened it for some months. Read
+/// again when the app comes back from Android's settings.
+
+@ProviderFor(pausedWhenUnused)
+final pausedWhenUnusedProvider = PausedWhenUnusedProvider._();
+
+/// Whether Android stops Syncter when nobody opened it for some months. Read
+/// again when the app comes back from Android's settings.
+
+final class PausedWhenUnusedProvider
+    extends $FunctionalProvider<AsyncValue<bool>, bool, FutureOr<bool>>
+    with $FutureModifier<bool>, $FutureProvider<bool> {
+  /// Whether Android stops Syncter when nobody opened it for some months. Read
+  /// again when the app comes back from Android's settings.
+  PausedWhenUnusedProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'pausedWhenUnusedProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$pausedWhenUnusedHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<bool> create(Ref ref) {
+    return pausedWhenUnused(ref);
+  }
+}
+
+String _$pausedWhenUnusedHash() => r'b32f349a5a68075c539daade17a99bfa79d9a2a2';
+
 /// Android shared-storage access state. Refreshes itself when the app comes
 /// back from the All files access page or Android Settings.
 
