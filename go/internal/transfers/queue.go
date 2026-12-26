@@ -55,6 +55,10 @@ var ErrNotReady = errors.New("the place is not open yet")
 // nothing tells the queue that they opened.
 const readyRetry = time.Minute
 
+// saveRetry is how long a job that ended waits before it is saved again, when
+// the database could not be written.
+const saveRetry = time.Second
+
 // Hooks give the queue what the copy code does not know. The engine sets them.
 // They must not call back into the Manager.
 type Hooks struct {
@@ -683,6 +687,7 @@ func (m *Manager) pumpLocked() {
 	}
 	jobs, err := m.st.TransferJobs()
 	if err != nil {
+		m.wakeLocked()
 		return
 	}
 	busy := map[string]int{}
@@ -719,6 +724,7 @@ func (m *Manager) pumpLocked() {
 			cancel()
 			m.wg.Done()
 			delete(m.active, j.ID)
+			m.wakeLocked() // it stays queued when the database could not be written
 			continue
 		}
 		go m.execute(ctx, j.ID)
@@ -761,6 +767,11 @@ func (m *Manager) slots(j store.TransferJob) []string {
 // it again, and so does a timer.
 func (m *Manager) waitLocked(id string) {
 	m.waiting[id] = true
+	m.wakeLocked()
+}
+
+// wakeLocked looks for jobs to start again after readyRetry.
+func (m *Manager) wakeLocked() {
 	if m.wake == nil {
 		m.wake = time.AfterFunc(readyRetry, func() {
 			defer crash.Guard("transfer queue")
@@ -786,8 +797,7 @@ func (m *Manager) execute(ctx context.Context, id string) {
 		m.mu.Lock()
 	}
 	defer close(r.ended)
-	delete(m.active, id)
-	_ = m.updateLocked(id, func(j *store.TransferJob) {
+	save := func(j *store.TransferJob) {
 		// Another process can change the job until this very write.
 		switch j.State {
 		case StateCancelled:
@@ -817,7 +827,16 @@ func (m *Manager) execute(ctx context.Context, id string) {
 				locations.Default.Forget(place)
 			}
 		}
-	})
+	}
+	// Until it is saved, the list shows the job as running, although it has ended.
+	// Only a removed job gives a Location error here. After Stop, Start queues it again.
+	var removed *locations.Error
+	for err := m.updateLocked(id, save); err != nil && !errors.As(err, &removed) && m.enabled; err = m.updateLocked(id, save) {
+		m.mu.Unlock()
+		time.Sleep(saveRetry)
+		m.mu.Lock()
+	}
+	delete(m.active, id)
 	if o.waiting {
 		m.waitLocked(id)
 	}
