@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart'
@@ -200,6 +201,10 @@ class SyncClientService {
   final AccountServerSource _accountServerSource;
   Future<void>? _initializationFuture;
 
+  /// The key of each storage sign-in this app started, by its state. Another app
+  /// may catch the callback link, but it cannot finish without the key.
+  final _finishKeys = <String, String>{};
+
   SyncClientService({
     required AppDatabase database,
     String? serverUrl,
@@ -251,11 +256,18 @@ class SyncClientService {
     required String provider,
     required String redirectUri,
   }) async {
-    final response = await _postPublic('/api/v1/oauth/start', {
-      'provider': provider,
-      'redirectUri': redirectUri,
-    });
-    return BackendOAuthStartResponse.fromJson(response);
+    // A web page may load again before the sign-in returns, and forgets the key.
+    // Its callback is an https address that no other app can catch.
+    final finishKey = kIsWeb ? null : _newFinishKey();
+    final started = BackendOAuthStartResponse.fromJson(
+      await _postPublic('/api/v1/oauth/start', {
+        'provider': provider,
+        'redirectUri': redirectUri,
+        'finishKey': ?finishKey,
+      }),
+    );
+    if (finishKey != null) _finishKeys[started.state] = finishKey;
+    return started;
   }
 
   Future<BackendOAuthTokenResponse> exchangeOAuthCode({
@@ -267,8 +279,14 @@ class SyncClientService {
       'provider': provider,
       'state': state,
       'code': code,
+      'finishKey': ?_finishKeys.remove(state),
     });
     return BackendOAuthTokenResponse.fromJson(response);
+  }
+
+  static String _newFinishKey() {
+    final random = Random.secure();
+    return base64Url.encode(List.generate(32, (_) => random.nextInt(256)));
   }
 
   // ============================================================================
