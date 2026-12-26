@@ -38,6 +38,7 @@ There is no public release yet.
 ### Fixed
 
 - Passkeys and security keys work in the web app. Before, the browser refused every request, and an unlock lacked the values that the server sends for each passkey.
+- A transfer that ended while Syncter's database could not be written is saved a moment later. Before, it was shown as running until the next start.
 - On phones and computers, a storage sign-in for OneDrive, Google Drive or Dropbox can be finished only by the app that started it.
 - A folder sync that moves files, and Replace in Files, refuse to run when both sides are the same folder. Before, the file could be deleted.
 - Names that end in a space are backed up and restored as they are. Before, the file or folder of the same name without the space was used.
