@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -65,6 +66,15 @@ class MainActivity : FlutterFragmentActivity() {
                     result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.syncter/app_lock")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "hidePreview") {
+                    hidePreview(call.arguments == true)
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.syncter/clipboard")
             .setMethodCallHandler { call, result ->
                 val text = call.argument<String>("text")
@@ -87,6 +97,17 @@ class MainActivity : FlutterFragmentActivity() {
     /// Before Android 12, Back closes the app, and its jobs with it.
     override fun finishAfterTransition() {
         if (!KeepRunningService.hasWork || !moveTaskToBack(false)) super.finishAfterTransition()
+    }
+
+    /// Before Android 13 this also refuses the person's own screenshots.
+    private fun hidePreview(hide: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!hide)
+        } else if (hide) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     private val clipboard: ClipboardManager

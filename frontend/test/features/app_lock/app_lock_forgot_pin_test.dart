@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -491,6 +492,142 @@ void main() {
         expect(_lockState(tester).locked, locks, reason: '$platform $states');
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+
+    testWidgets('an iPhone with a lock covers the app while it is away', (
+      tester,
+    ) async {
+      final cover = find.byKey(AppLockKeys.cover);
+      for (final (platform, mode, covers) in [
+        (TargetPlatform.iOS, AppLockMode.pin, true),
+        (TargetPlatform.android, AppLockMode.pin, false),
+        (TargetPlatform.iOS, AppLockMode.off, false),
+        (TargetPlatform.macOS, AppLockMode.pin, false),
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        final reason = '$platform $mode';
+        await tester.pumpWidget(const SizedBox());
+        await _pump(
+          tester,
+          home: AppLockGate(
+            child: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => const Scaffold(body: Text('app content')),
+              ),
+            ),
+          ),
+          store: _MemoryLockStore()
+            ..mode = mode
+            ..secret = '123456',
+          account: _FakeAccount(signedIn: true),
+        );
+        if (mode != AppLockMode.off) {
+          await _controller(tester).unlockWithSecret('123456');
+          await tester.pump();
+        }
+        unawaited(
+          showDialog<void>(
+            context: tester.element(find.text('app content')),
+            useRootNavigator: false,
+            builder: (_) =>
+                const AlertDialog(content: TextField(autofocus: true)),
+          ),
+        );
+        await _settle(tester);
+        await tester.enterText(find.byType(TextField), 'half typed');
+        expect(cover, findsNothing, reason: reason);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pump();
+        expect(cover, covers ? findsOneWidget : findsNothing, reason: reason);
+        expect(
+          find.text('half typed').hitTestable(),
+          covers ? findsNothing : findsOneWidget,
+          reason: reason,
+        );
+
+        for (final state in [
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pump();
+        expect(cover, covers ? findsOneWidget : findsNothing, reason: reason);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(cover, findsNothing, reason: reason);
+        expect(find.text('half typed').hitTestable(), findsOneWidget);
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .focusNode
+              .hasFocus,
+          isTrue,
+          reason: reason,
+        );
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('Android hides its app switcher picture while a lock is on', (
+      tester,
+    ) async {
+      const channel = MethodChannel('org.syncter/app_lock');
+      final hidden = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        hidden.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _pump(
+        tester,
+        home: const AppLockGate(child: Text('app content')),
+        store: _MemoryLockStore()
+          ..mode = AppLockMode.pin
+          ..secret = '123456',
+        account: _FakeAccount(signedIn: true),
+      );
+      expect(hidden.last, isTrue);
+    });
+
+    testWidgets('the cover leaves the biometric check of the lock alone', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await _pump(
+        tester,
+        home: app(focus),
+        store: _MemoryLockStore()..mode = AppLockMode.biometric,
+        account: _FakeAccount(signedIn: true),
+        biometrics: _Biometrics(
+          passes: true,
+          onAsk: () => tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          ),
+        ),
+      );
+      // The lock screen asked on its own and the check passed; the system's
+      // window still has the focus.
+      expect(_lockState(tester).locked, isFalse);
+      expect(find.byKey(AppLockKeys.cover), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+
+      expect(find.byKey(AppLockKeys.cover), findsNothing);
+      expect(find.text('app content').hitTestable(), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('the time runs from the first sign of leaving', (tester) async {
