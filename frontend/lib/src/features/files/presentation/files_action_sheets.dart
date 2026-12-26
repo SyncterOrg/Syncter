@@ -29,9 +29,9 @@ import 'files_file_actions.dart';
 const filesNameFieldKey = ValueKey<String>('files.name-field');
 
 /// Adds a folder on this device as a place. The folder itself is never
-/// changed. Phones use the same picker; platform access is kept by
-/// [FolderAccessService].
+/// changed.
 Future<void> addFolderOnDevice(BuildContext context, WidgetRef ref) async {
+  if (!await fileAccessAllowed(context, ref)) return;
   final path = await ref.read(folderPickerProvider)();
   if (path == null || path.trim().isEmpty || !context.mounted) return;
   await _addPickedFolder(context, ref, path);

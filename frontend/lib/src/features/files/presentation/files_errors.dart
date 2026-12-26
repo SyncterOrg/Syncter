@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/notifications/root_navigator_key.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../account/presentation/account_messages.dart';
+import '../../permissions/application/ask_for_file_access.dart';
 import '../application/file_actions_controller.dart';
 import '../domain/location_models.dart';
 
@@ -58,6 +60,20 @@ String filesErrorMessage(Object error) {
     _ =>
       uiErrorCopyForCode(code)?.fullText ?? "Couldn't finish that. Try again.",
   };
+}
+
+/// Whether a folder of this phone can be picked. Android hides most files until
+/// the person allows file access: a folder would be shown and copied in part.
+Future<bool> fileAccessAllowed(BuildContext context, WidgetRef ref) async {
+  if (await askForFileAccess(ref)) return true;
+  if (context.mounted) {
+    showToneToast(
+      context,
+      message: fileAccessStillOffCopy().message,
+      type: ToneToastType.error,
+    );
+  }
+  return false;
 }
 
 /// Shows the error of a failed Files action as an error toast. Without a

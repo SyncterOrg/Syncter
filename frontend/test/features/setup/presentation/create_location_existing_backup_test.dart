@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 import 'package:syncter/src/features/setup/presentation/setup_screen.dart';
+
+import '../../../support/fake_storage_access.dart';
 
 /// Create answers REPOSITORY_EXISTS: the engine found a backup there.
 class _ExistingBackupRepository extends Fake implements FFIRepository {
@@ -129,6 +132,25 @@ void main() {
     expect(find.text('CONNECT EXISTING BACKUP'), findsOneWidget);
     expect(find.text('CREATE'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android without file access is said in the sheet', (
+    tester,
+  ) async {
+    final storage = FakeStorageAccess();
+    await pumpCreateSheet(
+      tester,
+      overrides: [storageAccessServiceProvider.overrideWithValue(storage)],
+    );
+    await tester.tap(find.byTooltip('Choose folder'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(storage.requests, 1);
+    expect(
+      find.text('Allow file access for Syncter in Android settings.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('an empty folder keeps the normal note and Create', (

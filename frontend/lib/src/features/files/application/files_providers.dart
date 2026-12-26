@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/ffi/locations_bridge.dart';
 import '../../../core/ffi/scheduler_transport.dart';
+import '../../permissions/data/folder_permission_service.dart';
 import '../data/file_actions_service.dart';
 import '../data/files_preferences_store.dart';
 import '../data/locations_service.dart';
@@ -49,10 +50,20 @@ NameIndexService nameIndexService(Ref ref) => NameIndexService(invokeLocations);
 FilesPreferencesStore filesPreferencesStore(Ref ref) =>
     DatabaseFilesPreferencesStore(ref.watch(appDatabaseProvider));
 
+/// Asks for a folder. An iPhone needs the app's own picker: FilePicker keeps
+/// no access to the folder there.
+Future<String?> _pickFolder(Ref ref, String title) async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+    return FilePicker.getDirectoryPath(dialogTitle: title);
+  }
+  final picked = await ref.read(folderPermissionServiceProvider).pickFolder();
+  return picked?.path;
+}
+
 /// Asks for a folder on this device. Tests replace it with a fake picker.
 @riverpod
 Future<String?> Function() folderPicker(Ref ref) =>
-    () => FilePicker.getDirectoryPath(dialogTitle: 'Add a folder');
+    () => _pickFolder(ref, 'Add a folder');
 
 /// Asks for the folder at [root], which the system opens to the app once the
 /// person confirms it. Tests replace it with a fake.
@@ -66,7 +77,7 @@ Future<String?> Function(String root) closedFolderPicker(Ref ref) =>
 /// Asks for the folder a download goes into. Tests replace it with a fake.
 @riverpod
 Future<String?> Function() downloadFolderPicker(Ref ref) =>
-    () => FilePicker.getDirectoryPath(dialogTitle: 'Download to');
+    () => _pickFolder(ref, 'Download to');
 
 /// Asks for files, or for one folder when [folder] is true, to upload.
 /// Returns their paths. Tests replace it with a fake.

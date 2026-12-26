@@ -276,7 +276,7 @@ void main() {
       expect(stillOff.title, 'File access is still off');
       expect(
         stillOff.message,
-        'In Android settings, turn on “All files access” for Syncter.',
+        'Allow file access for Syncter in Android settings.',
       );
       expect(stillOff.actionLabel, 'Settings');
 

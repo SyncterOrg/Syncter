@@ -152,7 +152,7 @@ UiErrorCopy allowFilesCopy() => const UiErrorCopy(
 UiErrorCopy fileAccessStillOffCopy() => const UiErrorCopy(
   label: 'Android file access',
   title: 'File access is still off',
-  message: 'In Android settings, turn on “All files access” for Syncter.',
+  message: 'Allow file access for Syncter in Android settings.',
   actionLabel: 'Settings',
   tone: UiErrorTone.warning,
 );

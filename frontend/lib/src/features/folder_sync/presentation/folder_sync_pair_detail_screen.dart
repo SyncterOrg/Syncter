@@ -30,6 +30,7 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../activity/application/latest_run_providers.dart';
 import '../../activity/presentation/desktop_sidebar.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../permissions/application/ask_for_file_access.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
 import '../../sync/presentation/sync_activity_section.dart';
 import '../../sync/presentation/sync_tone_ui.dart';
@@ -478,6 +479,10 @@ class _FolderSyncPairDetailScreenState
           .read(folderPermissionsControllerProvider.notifier)
           .pickFolder();
       return mounted ? picked?.path : null;
+    }
+    if (!await askForFileAccess(ref)) {
+      _showError(fileAccessStillOffCopy().message);
+      return null;
     }
     final dir = await FilePicker.getDirectoryPath(dialogTitle: dialogTitle);
     if (dir == null || dir.trim().isEmpty || !mounted) return null;

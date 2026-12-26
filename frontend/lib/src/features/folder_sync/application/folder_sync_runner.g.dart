@@ -53,4 +53,4 @@ final class FolderSyncRunnerProvider
   }
 }
 
-String _$folderSyncRunnerHash() => r'1fc65d6e1173956186caf47cb60fbfe7e0f5852e';
+String _$folderSyncRunnerHash() => r'3354876745fa112277bc832c390525c6a9a38eac';

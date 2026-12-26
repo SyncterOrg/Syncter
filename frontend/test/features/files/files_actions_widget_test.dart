@@ -1,9 +1,13 @@
 import 'dart:convert';
 
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/application/place_sections.dart';
@@ -19,7 +23,9 @@ import 'package:syncter/src/features/files/presentation/desktop_files_view.dart'
 import 'package:syncter/src/features/files/presentation/files_action_sheets.dart';
 import 'package:syncter/src/features/files/presentation/phone_files_view.dart';
 import 'package:syncter/src/features/files/presentation/transfers_view.dart';
+import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 
+import '../../support/fake_storage_access.dart';
 import 'files_test_support.dart';
 
 class _EmptyStore implements FilesPreferencesStore {
@@ -51,6 +57,7 @@ Future<void> _pump(
   required Size size,
   List<PlaceSection> places = const [],
   List<Override> overrides = const [],
+  FakeStorageAccess? storage,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -69,6 +76,9 @@ Future<void> _pump(
         ),
         folderPickerProvider.overrideWithValue(
           () async => '/Users/me/Projects',
+        ),
+        storageAccessServiceProvider.overrideWithValue(
+          storage ?? FakeStorageAccess(allowed: true),
         ),
         ...overrides,
       ],
@@ -178,6 +188,40 @@ Map<String, dynamic> _job(
 );
 
 void main() {
+  for (final (name, provider) in [
+    ('Add a folder', folderPickerProvider),
+    ('Download', downloadFolderPickerProvider),
+  ]) {
+    test('$name on an iPhone keeps access to the picked folder', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      const channel = MethodChannel('org.syncter/folder_access');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'pickFolder'
+            ? {'path': '/private/Projects', 'bookmark': 'kept'}
+            : null,
+      );
+      final database = AppDatabase.test(NativeDatabase.memory());
+      final container = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWithValue(database)],
+      );
+      addTearDown(() async {
+        debugDefaultTargetPlatformOverride = null;
+        messenger.setMockMethodCallHandler(channel, null);
+        container.dispose();
+        await database.close();
+      });
+
+      expect(await container.read(provider)(), '/private/Projects');
+      final row = await database.select(database.appPreferences).getSingle();
+      expect(row.key, 'folder_bookmark:/private/Projects');
+      expect(row.value, 'kept');
+    });
+  }
+
   group('Add folder', () {
     testWidgets('desktop first run adds a folder through the picker', (
       tester,
@@ -197,6 +241,31 @@ void main() {
       expect(jsonDecode(engine.callsTo('addLocal').single.payload), {
         'path': '/Users/me/Projects',
       });
+    });
+
+    testWidgets('a phone without file access is asked before the picker', (
+      tester,
+    ) async {
+      final engine = _engine();
+      final storage = FakeStorageAccess();
+      await _pump(
+        tester,
+        const DesktopFilesView(),
+        engine: engine,
+        size: const Size(1280, 800),
+        storage: storage,
+      );
+
+      await tester.tap(find.text('Add folder'));
+      await _settle(tester);
+      expect(storage.requests, 1);
+      expect(engine.callsTo('addLocal'), isEmpty);
+      expect(find.textContaining('Allow file access'), findsOneWidget);
+
+      storage.grants = true;
+      await tester.tap(find.text('Add folder'));
+      await _settle(tester);
+      expect(engine.callsTo('addLocal'), hasLength(1));
     });
 
     for (final (picked, opens) in [

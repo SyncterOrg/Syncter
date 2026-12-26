@@ -42,6 +42,7 @@ import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/presentation/app_runtime_profile_provider.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../dashboard/domain/storage_kind.dart';
+import '../../files/presentation/files_errors.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
 import '../../settings/data/backup_defaults_service.dart';
 import '../../sync/data/sync_policy_service.dart';
@@ -351,6 +352,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   .pickFolder())
               ?.path;
     } else {
+      if (!await fileAccessAllowed(context, ref)) return;
       dir = await FilePicker.getDirectoryPath(
         dialogTitle: 'Select folder to include in the backup',
       );

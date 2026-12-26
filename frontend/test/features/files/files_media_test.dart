@@ -30,7 +30,9 @@ import 'package:syncter/src/features/files/presentation/files_drag.dart';
 import 'package:syncter/src/features/files/presentation/files_layouts.dart';
 import 'package:syncter/src/features/files/presentation/phone_files_view.dart';
 import 'package:syncter/src/features/files/presentation/transfers_view.dart';
+import 'package:syncter/src/features/permissions/data/storage_access_service.dart';
 
+import '../../support/fake_storage_access.dart';
 import 'files_test_support.dart';
 
 /// The connection copy cap for Open (200 MB).
@@ -134,6 +136,9 @@ Future<void> _pump(
         locationsServiceProvider.overrideWithValue(LocationsService(call)),
         fileActionsServiceProvider.overrideWithValue(FileActionsService(call)),
         transfersServiceProvider.overrideWithValue(TransfersService(call)),
+        storageAccessServiceProvider.overrideWithValue(
+          FakeStorageAccess(allowed: true),
+        ),
         ...overrides,
       ],
       child: MaterialApp(

@@ -36,6 +36,8 @@ import '../../connections/domain/connection.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_scheduler.dart';
+import '../../permissions/application/ask_for_file_access.dart';
+import '../../permissions/application/folder_permissions_controller.dart';
 import '../../sync/presentation/sync_tone_ui.dart';
 import '../data/folder_sync_metadata_sync_service.dart';
 import '../data/sync_pair_service.dart';
@@ -183,10 +185,21 @@ class _FolderSyncPairEditScreenState
   }
 
   Future<void> _pickSource() async {
-    final selected = await FilePicker.getDirectoryPath(
-      dialogTitle: 'Select the folder to sync',
-    );
-    if (selected == null || selected.trim().isEmpty) return;
+    if (!await askForFileAccess(ref)) {
+      _showWarning(fileAccessStillOffCopy().message);
+      return;
+    }
+    if (!mounted) return;
+    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final selected = ios
+        ? (await ref
+                  .read(folderPermissionsControllerProvider.notifier)
+                  .pickFolder())
+              ?.path
+        : await FilePicker.getDirectoryPath(
+            dialogTitle: 'Select the folder to sync',
+          );
+    if (selected == null || selected.trim().isEmpty || !mounted) return;
     setState(() => _sourcePath = selected);
     // macOS grants a picked folder only until the app quits; the bookmark
     // keeps scheduled and on-change syncs able to read it after a relaunch.

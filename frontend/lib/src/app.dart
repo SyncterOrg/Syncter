@@ -65,6 +65,7 @@ import 'features/files/application/files_providers.dart';
 import 'features/folder_sync/application/folder_sync_conflicts.dart';
 import 'features/folder_sync/application/folder_sync_scheduler.dart';
 import 'features/folder_sync/data/folder_sync_metadata_sync_service.dart';
+import 'features/permissions/data/folder_permission_service.dart';
 import 'features/restore/application/restore_controller.dart';
 import 'features/restore/presentation/restore_screen.dart';
 import 'features/settings/data/backup_defaults_service.dart';
@@ -925,6 +926,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     try {
       // Reopen sandboxed folders before anything reads backup sources.
       await ref.read(folderAccessServiceProvider).restoreAll();
+      await ref.read(folderPermissionServiceProvider).holdAll();
     } on Object catch (error) {
       debugPrint('[AppRoot] folder access restore skipped: $error');
     }

@@ -120,6 +120,7 @@ Future<void> downloadFlow(
   required String fromPlace,
 }) async {
   if (entries.isEmpty) return;
+  if (!await fileAccessAllowed(context, ref)) return;
   final folder = await ref.read(downloadFolderPickerProvider)();
   if (folder == null || folder.trim().isEmpty || !context.mounted) return;
   try {
@@ -168,6 +169,7 @@ Future<void> uploadFlow(
     ),
   );
   if (folder == null || !context.mounted) return;
+  if (folder && !await fileAccessAllowed(context, ref)) return;
   final paths = await ref.read(uploadPickerProvider)(folder: folder);
   if (!context.mounted) return;
   await uploadPaths(context, ref, paths: paths, dest: dest);

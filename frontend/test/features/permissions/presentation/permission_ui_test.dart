@@ -576,7 +576,7 @@ void main() {
     expect(storage.requests, 1);
     expect(find.text('File access is still off'), findsOneWidget);
     expect(
-      find.text('In Android settings, turn on “All files access” for Syncter.'),
+      find.text('Allow file access for Syncter in Android settings.'),
       findsOneWidget,
     );
     expect(find.text('SETTINGS'), findsOneWidget);

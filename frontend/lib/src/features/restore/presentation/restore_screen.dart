@@ -32,6 +32,7 @@ import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
+import '../../permissions/application/ask_for_file_access.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
 import '../../permissions/domain/folder_access.dart';
 import '../../../core/widgets/tone/tone_toggle.dart';
@@ -493,6 +494,11 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
   }
 
   Future<void> _pickDest() async {
+    final allowed = await askForFileAccess(ref);
+    if (!mounted) return;
+    if (!allowed) {
+      return _showValidationMessage(fileAccessStillOffCopy().message);
+    }
     final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     final String? dir;
     if (ios) {
