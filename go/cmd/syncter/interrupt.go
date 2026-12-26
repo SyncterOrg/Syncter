@@ -17,12 +17,14 @@ const stoppingText = "Stopping… press Ctrl-C again to quit now."
 // engine operation cleanly: it releases the repository lock and fails with
 // CANCELLED (exit 130). With nothing running yet, for example while the command
 // still connects, it exits at once, before the command changes anything. A
-// second one exits at once. Call the returned func when the command is done.
+// second one exits at once. Call the returned func when the command is done. It
+// returns once nothing here writes to the terminal any more.
 func cancelOnInterrupt() func() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
+	done, ended := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(ended)
 		select {
 		case <-sig:
 		case <-done:
@@ -50,6 +52,7 @@ func cancelOnInterrupt() func() {
 	return func() {
 		signal.Stop(sig)
 		close(done)
+		<-ended
 	}
 }
 
@@ -60,8 +63,9 @@ func interruptContext(parent context.Context) (ctx context.Context, stop func())
 	ctx, cancel := context.WithCancel(parent)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
+	done, ended := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(ended)
 		select {
 		case <-sig:
 		case <-done:
@@ -79,6 +83,7 @@ func interruptContext(parent context.Context) (ctx context.Context, stop func())
 		signal.Stop(sig)
 		close(done)
 		cancel()
+		<-ended
 	}
 }
 
