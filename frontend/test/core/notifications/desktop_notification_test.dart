@@ -70,8 +70,6 @@ void main() {
         notificationId: 1,
         title: 'Backing up',
         body: '10%',
-        indeterminate: false,
-        progress: 10,
       );
       expect(linux.shown, isEmpty);
 

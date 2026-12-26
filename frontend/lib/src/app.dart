@@ -61,6 +61,7 @@ import 'features/dashboard/data/repository_config_service.dart';
 import 'features/dashboard/data/repository_metadata_cache_service.dart';
 import 'features/dashboard/domain/repository_config.dart';
 import 'features/dashboard/presentation/activity_screen.dart';
+import 'features/dashboard/presentation/repository_detail_screen.dart';
 import 'features/files/application/files_providers.dart';
 import 'features/folder_sync/application/folder_sync_conflicts.dart';
 import 'features/folder_sync/application/folder_sync_scheduler.dart';
@@ -944,9 +945,39 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     unawaited(_initializeServices());
   }
 
-  Future<void> _initializeBackgroundServices() async {
+  /// Opens the page of the backup that a tapped notification names, or the
+  /// Backup tab without one.
+  Future<void> _openBackup(String id) async {
+    if (!mounted) return;
+    ref.read(threeTabIndexProvider).value = 1;
+    rootNavigatorKey.currentState?.popUntil((route) => route.isFirst);
     try {
-      await ref.read(localNotificationServiceProvider).ensureInitialized();
+      final backup = await ref
+          .read(repositoryConfigServiceProvider)
+          .getRepository(id);
+      // After a cold start the next frame brings the tabs.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || backup == null) return;
+      ref.read(selectedRepositoryIdProvider.notifier).set(backup.id);
+      final navigator = backupNavigatorKey.currentState;
+      navigator?.popUntil((route) => route.isFirst);
+      unawaited(
+        navigator?.push(
+          MaterialPageRoute<void>(
+            builder: (_) => RepositoryDetailScreen(repository: backup),
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      debugPrint('[AppRoot] backup not opened: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _initializeBackgroundServices() async {
+    final notifications = ref.read(localNotificationServiceProvider);
+    notifications.onBackupTap = (id) => unawaited(_openBackup(id));
+    try {
+      await notifications.ensureInitialized();
     } on Object catch (error) {
       // Work goes on without notifications.
       debugPrint('[AppRoot] notifications skipped: $error');
@@ -962,6 +993,8 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
       }
       if (isPhonePlatform()) {
         ref.listenManual(keepRunningJobsProvider, (_, _) {});
+        // Reports stopped syncs and failed backups, and opens a tapped one.
+        ref.read(syncJobQueueProvider);
         final phone = ref.read(phoneSchedulerProvider);
         unawaited(phone.start());
         unawaited(scheduleBackgroundWork(phone));

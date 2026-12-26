@@ -96,6 +96,41 @@ class _Quiet implements LocalNotificationService, ActivityLedgerService {
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
 }
 
+/// Keeps what the phone shows, by notification id.
+class _Screen extends LocalNotificationService {
+  final shown = <int, String>{};
+  final payloads = <String?>[];
+
+  @override
+  Future<void> cancel(int id) async => shown.remove(id);
+
+  @override
+  Future<void> showQueued({
+    required int notificationId,
+    required String title,
+    required String body,
+  }) async => shown[notificationId] = title;
+
+  @override
+  Future<void> showProgress({
+    required int notificationId,
+    required String title,
+    required String body,
+  }) async => shown[notificationId] = title;
+
+  @override
+  Future<void> showResult({
+    required int notificationId,
+    required String title,
+    required String body,
+    required bool success,
+    String? payload,
+  }) async {
+    shown[notificationId] = title;
+    payloads.add(payload);
+  }
+}
+
 class _Repositories implements RepositoryConfigService {
   @override
   Future<List<RepositoryConfig>> getRepositories() async => const [_repo];
@@ -221,8 +256,10 @@ void main() {
   late _FakeFolderPermissions folderPermissions;
   late _FakeNotificationPermissions notificationPermissions;
   late _FlakyPendingStore pendingStore;
+  late _Screen screen;
 
   setUp(() {
+    screen = _Screen();
     database = AppDatabase.test(NativeDatabase.memory());
     repo = _FakeRepo();
     pendingStore = _FlakyPendingStore(database);
@@ -250,7 +287,6 @@ void main() {
         unawaited(repo.cancelBackup());
         return schedulerOk({'cancelled': true});
       });
-    final quiet = _Quiet();
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
@@ -261,8 +297,8 @@ void main() {
         schedulerTransportProvider.overrideWithValue(
           SchedulerTransport(schedulerFfi),
         ),
-        localNotificationServiceProvider.overrideWithValue(quiet),
-        activityLedgerServiceProvider.overrideWithValue(quiet),
+        localNotificationServiceProvider.overrideWithValue(screen),
+        activityLedgerServiceProvider.overrideWithValue(_Quiet()),
         repositoryConfigServiceProvider.overrideWithValue(_Repositories()),
         folderPermissionServiceProvider.overrideWithValue(folderPermissions),
         notificationPermissionServiceProvider.overrideWithValue(
@@ -530,6 +566,32 @@ void main() {
       expect(repo.requests.single.backupId, 'repo-1');
     },
   );
+
+  test('the progress of a killed backup leaves the screen when it goes on '
+      'under a new id', () async {
+    await container
+        .read(pendingBackupStoreProvider)
+        .put(
+          PendingBackup(id: 'killed', repositoryId: 'repo-1', request: request),
+        );
+    // A fixed number: the id must not change between two runs of the app.
+    screen.shown[167938567] = 'Backing up Documents';
+
+    await controller().resumeInterrupted();
+    await _until(() => repo.requests.length == 1);
+
+    expect(stableNotificationId('job:killed'), 167938567);
+    expect(screen.shown.keys, isNot(contains(167938567)));
+    expect(screen.shown, hasLength(1));
+  });
+
+  test('a tap on a failed backup names the backup', () async {
+    repo.onBackup = (_) async =>
+        throw const FfiException('wrong password', code: 'WRONG_PASSWORD');
+    final id = await controller().enqueue(request, repository: _repo);
+    await _until(() => job(id).status == BackupQueueJobStatus.failed);
+    expect(screen.payloads, ['backup:repo-1']);
+  });
 
   test('a temporary failure waits to retry; a permanent one fails', () async {
     repo.onBackup = (_) async => throw const FfiException(

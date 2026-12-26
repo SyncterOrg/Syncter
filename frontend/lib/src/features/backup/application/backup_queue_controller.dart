@@ -467,7 +467,10 @@ class BackupQueueController extends Notifier<BackupQueueState> {
           in await ref.read(repositoryConfigServiceProvider).getRepositories())
         repo.id: repo,
     };
+    final notifications = ref.read(localNotificationServiceProvider);
     for (final entry in pending) {
+      // The system still shows the progress of the run that was cut short.
+      await notifications.cancel(_notificationIdFor(entry.id));
       await store.remove(entry.id);
       final repository = repositories[entry.repositoryId];
       if (repository == null || entry.launches >= 2) continue;
@@ -1035,7 +1038,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       unawaited(
         ref
             .read(notificationPermissionControllerProvider.notifier)
-            .requestPermission(),
+            .requestPermission(onlyOnce: true),
       );
       final skippedFiles = finishedJob.hasSkippedFiles;
       final successTitle = skippedFiles
@@ -1113,11 +1116,11 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         paused: true,
       );
       _completeWaiter(jobId, paused);
-      await notificationService.showResult(
+      // The person asked for it: no sound, like the cancel below.
+      await notificationService.showQueued(
         notificationId: _notificationIdFor(jobId),
         title: 'Backup paused',
         body: '${job.title} is paused. Resume it to continue.',
-        success: false,
       );
       return;
     }
@@ -1129,12 +1132,11 @@ class BackupQueueController extends Notifier<BackupQueueState> {
         paused: false,
         finishedAt: DateTime.now(),
       );
-      await notificationService.showResult(
+      await notificationService.showQueued(
         notificationId: _notificationIdFor(jobId),
         title: 'Backup cancelled',
         body:
             '${job.title} cancelled. The next backup reuses what was uploaded.',
-        success: false,
       );
       return;
     }
@@ -1199,6 +1201,7 @@ class BackupQueueController extends Notifier<BackupQueueState> {
       title: failureTitle,
       body: failureBody,
       success: false,
+      payload: backupNotificationPayload(repositoryId),
     );
     await ref
         .read(activityLedgerServiceProvider)
@@ -1312,11 +1315,6 @@ class BackupQueueController extends Notifier<BackupQueueState> {
           body: job.progress.phase.isNotEmpty
               ? '${job.progress.phase} • ${job.activeProgressPercent}%'
               : '${job.activeProgressPercent}%',
-          indeterminate:
-              job.progress.totalBytes == 0 &&
-              job.progress.totalFiles == 0 &&
-              job.status != BackupQueueJobStatus.finalizing,
-          progress: job.activeProgressPercent,
         );
   }
 
@@ -1381,5 +1379,5 @@ class BackupQueueController extends Notifier<BackupQueueState> {
     return updatedJob;
   }
 
-  int _notificationIdFor(String jobId) => jobId.hashCode & 0x7fffffff;
+  int _notificationIdFor(String jobId) => stableNotificationId('job:$jobId');
 }

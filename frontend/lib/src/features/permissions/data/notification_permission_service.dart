@@ -49,8 +49,8 @@ class NotificationPermissionService {
     return const NotificationPermissionStatus.notAsked();
   }
 
-  /// Asks the OS. Call only after the first finished backup or from the
-  /// Settings row; never at app start.
+  /// Asks the OS. Call only after a finished backup, after a schedule is saved
+  /// or from the Settings row; never at app start.
   Future<NotificationPermissionStatus> request() async {
     if (!_isSupported) return const NotificationPermissionStatus.notNeeded();
     await _markAsked();

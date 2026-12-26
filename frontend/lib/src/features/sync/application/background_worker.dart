@@ -68,7 +68,12 @@ Future<void> runBackgroundWork(
   if (!(await vault.status()).open) await vault.open();
   await phone.openFolders();
   final conditions = await phone.read();
-  if (conditions.permissionBlocked) return;
+  final database = container.read(appDatabaseProvider);
+  final notifications = container.read(localNotificationServiceProvider);
+  if (conditions.permissionBlocked) {
+    await reportFileAccessOff(database: database, notifications: notifications);
+    return;
+  }
 
   final result = await container
       .read(schedulerLifecycleProvider)
@@ -88,8 +93,6 @@ Future<void> runBackgroundWork(
     } while (DateTime.now().difference(started) < limit &&
         _busy(await transport.readState()));
   }
-  final database = container.read(appDatabaseProvider);
-  final notifications = container.read(localNotificationServiceProvider);
   await reportFailedBackups(
     database: database,
     notifications: notifications,

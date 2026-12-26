@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +10,7 @@ import 'package:syncter/src/app.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/scheduler.dart';
 import 'package:syncter/src/core/ffi/scheduler_transport.dart';
+import 'package:syncter/src/core/notifications/local_notification_service.dart';
 import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/core/widgets/three_tab_shell.dart';
@@ -16,8 +19,11 @@ import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
 import 'package:syncter/src/features/app_lock/application/app_lock_controller.dart';
 import 'package:syncter/src/features/app_lock/data/app_lock_store.dart';
+import 'package:syncter/src/features/app_lock/presentation/app_lock_screens.dart';
+import 'package:syncter/src/features/dashboard/presentation/repository_detail_screen.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/data/transfers_service.dart';
+import 'package:syncter/src/features/permissions/data/folder_permission_service.dart';
 import 'package:syncter/src/features/sharing/data/sharing_service.dart';
 import 'package:syncter/src/features/welcome/presentation/welcome_screen.dart';
 
@@ -87,11 +93,24 @@ class _Transfers extends Fake implements TransfersService {
   Future<void> start() async => starts++;
 }
 
+/// Opens the picked folders when [open] completes.
+class _Folders extends FolderPermissionService {
+  _Folders(super.database, this.open);
+
+  final Future<void> open;
+
+  @override
+  Future<void> holdAll() => open;
+}
+
+/// [prepare] runs before the first screen is up.
 Future<_Transfers> _pump(
   WidgetTester tester,
   _Engine engine, {
   String lease = 'held',
   _Sharing? sharing,
+  Future<void>? foldersOpen,
+  Future<void> Function(ProviderContainer container)? prepare,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -124,8 +143,13 @@ Future<_Transfers> _pump(
       schedulerTransportProvider.overrideWithValue(_Scheduler(lease)),
       transfersServiceProvider.overrideWithValue(transfers),
       sharingServiceProvider.overrideWithValue(sharing ?? _Sharing(0)),
+      if (foldersOpen != null)
+        folderPermissionServiceProvider.overrideWithValue(
+          _Folders(database, foldersOpen),
+        ),
     ],
   );
+  await prepare?.call(container);
   await container.read(vaultGateControllerProvider.notifier).start();
   await tester.pumpWidget(
     UncontrolledProviderScope(container: container, child: const MyApp()),
@@ -204,6 +228,88 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWidgets('waiting transfers wait for the picked folders of an iPhone', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      final folders = Completer<void>();
+      final transfers = await _pump(
+        tester,
+        _Engine(signedIn: true),
+        foldersOpen: folders.future,
+      );
+      expect(transfers.starts, 0);
+
+      folders.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(transfers.starts, isPositive);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  group('a notification that opened the app on a phone', () {
+    Future<void> tapped(ProviderContainer container) async {
+      final database = container.read(appDatabaseProvider);
+      await database
+          .into(database.repositories)
+          .insert(
+            RepositoriesCompanion.insert(
+              id: 'repo-1',
+              name: 'Photos',
+              path: '/repo',
+              password: '',
+            ),
+          );
+      container
+          .read(localNotificationServiceProvider)
+          .holdTapPayload(backupNotificationPayload('repo-1'));
+    }
+
+    testWidgets('leads to the backup that failed', (tester) async {
+      await _pump(tester, _Engine(signedIn: true), prepare: tapped);
+      expect(
+        tester
+            .widget<RepositoryDetailScreen>(find.byType(RepositoryDetailScreen))
+            .repository
+            .id,
+        'repo-1',
+      );
+    });
+
+    testWidgets('shows the app lock first', (tester) async {
+      await _pump(
+        tester,
+        _Engine(signedIn: true),
+        prepare: (container) async {
+          await tapped(container);
+          await container
+              .read(appLockStoreProvider)
+              .writeMode(AppLockMode.biometric);
+        },
+      );
+      expect(find.byType(AppLockScreen), findsOneWidget);
+      expect(find.byType(RepositoryDetailScreen), findsNothing);
+      expect(
+        find.byType(RepositoryDetailScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('finds the handler of the stopped syncs', (tester) async {
+      await _pump(tester, _Engine(signedIn: true));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(AppRoot)),
+      );
+      expect(
+        container.read(localNotificationServiceProvider).onNotificationTap,
+        isNotNull,
+      );
+    });
   });
 
   testWidgets('waiting transfers go on when the vault opens again', (

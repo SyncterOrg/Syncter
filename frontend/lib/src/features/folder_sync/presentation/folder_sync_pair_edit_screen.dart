@@ -39,6 +39,7 @@ import '../../dashboard/domain/repository_config.dart';
 import '../../folder_sync/application/folder_sync_scheduler.dart';
 import '../../permissions/application/ask_for_file_access.dart';
 import '../../permissions/application/folder_permissions_controller.dart';
+import '../../permissions/application/notification_permission_controller.dart';
 import '../../sync/presentation/sync_tone_ui.dart';
 import '../data/folder_sync_metadata_sync_service.dart';
 import '../data/sync_pair_service.dart';
@@ -436,6 +437,13 @@ class _FolderSyncPairEditScreenState
         }),
       );
       if (!mounted) return;
+      if (_scheduleType != 'manual') {
+        unawaited(
+          ref
+              .read(notificationPermissionControllerProvider.notifier)
+              .requestPermission(onlyOnce: true),
+        );
+      }
       Navigator.of(context).pop();
     } on Object catch (error) {
       if (!mounted) return;

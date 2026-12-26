@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,7 @@ const _day = Duration.millisecondsPerDay;
 
 class _Notifications extends LocalNotificationService {
   final List<String> shown = [];
+  final List<String?> payloads = [];
 
   @override
   Future<bool> canPostNotifications() async => true;
@@ -41,7 +43,10 @@ class _Notifications extends LocalNotificationService {
     required String body,
     required bool success,
     String? payload,
-  }) async => shown.add('$title | $body');
+  }) async {
+    shown.add('$title | $body');
+    payloads.add(payload);
+  }
 }
 
 class _Conditions extends DeviceConditions {
@@ -249,6 +254,27 @@ void main() {
       expect(engine.calls, isEmpty);
     });
 
+    test('says once a day that the file access is off', () async {
+      await addBackup();
+      storage.allowed = false;
+
+      await runBackgroundWork(container);
+      await runBackgroundWork(container);
+      expect(
+        notifications.shown.single,
+        "Backup stopped | Syncter can't read your folders. "
+        'Open Syncter to allow file access.',
+      );
+      expect(notifications.payloads.single, 'backup:');
+
+      final yesterday = DateTime.now().millisecondsSinceEpoch - _day;
+      await (database.update(database.appPreferences)
+            ..where((row) => row.key.equals('file_access_off_told')))
+          .write(AppPreferencesCompanion(value: Value('$yesterday')));
+      await runBackgroundWork(container);
+      expect(notifications.shown, hasLength(2));
+    });
+
     test('waits for the app that is still in memory', () async {
       await addBackup();
       var reads = 0;
@@ -297,6 +323,7 @@ void main() {
         notifications.shown.single,
         startsWith('Backup failed | Photos: '),
       );
+      expect(notifications.payloads.single, 'backup:repo-1');
     });
   });
 

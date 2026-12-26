@@ -11,6 +11,8 @@ import workmanager_apple
   ) -> Bool {
     keepDataFolderOutOfBackups()
     registerBackgroundWork()
+    // Without it a tap on a notification only opens the app.
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

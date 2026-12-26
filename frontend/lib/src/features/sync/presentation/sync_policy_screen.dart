@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +27,7 @@ import '../../../core/widgets/tone/tone_skeleton.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
+import '../../permissions/application/notification_permission_controller.dart';
 import '../application/sync_job_queue.dart';
 import '../data/device_conditions.dart';
 import '../data/sync_policy_service.dart';
@@ -171,6 +174,13 @@ class _SyncPolicyScreenState extends ConsumerState<SyncPolicyScreen> {
         }
       }
       if (!mounted) return;
+      if (policy.trigger != SyncTrigger.manual) {
+        unawaited(
+          ref
+              .read(notificationPermissionControllerProvider.notifier)
+              .requestPermission(onlyOnce: true),
+        );
+      }
       showToneToast(
         context,
         message: 'Sync rules saved',

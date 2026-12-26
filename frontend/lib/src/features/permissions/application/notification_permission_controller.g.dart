@@ -11,8 +11,8 @@ part of 'notification_permission_controller.dart';
 /// Notification permission state for Settings and permission banners.
 ///
 /// [build] only reads the current state. It never asks for permission:
-/// notifications are asked after the first finished backup, or when the
-/// person taps the Settings row.
+/// notifications are asked after the first finished backup, after a schedule is
+/// saved, or when the person taps the Settings row.
 
 @ProviderFor(NotificationPermissionController)
 final notificationPermissionControllerProvider =
@@ -21,8 +21,8 @@ final notificationPermissionControllerProvider =
 /// Notification permission state for Settings and permission banners.
 ///
 /// [build] only reads the current state. It never asks for permission:
-/// notifications are asked after the first finished backup, or when the
-/// person taps the Settings row.
+/// notifications are asked after the first finished backup, after a schedule is
+/// saved, or when the person taps the Settings row.
 final class NotificationPermissionControllerProvider
     extends
         $AsyncNotifierProvider<
@@ -32,8 +32,8 @@ final class NotificationPermissionControllerProvider
   /// Notification permission state for Settings and permission banners.
   ///
   /// [build] only reads the current state. It never asks for permission:
-  /// notifications are asked after the first finished backup, or when the
-  /// person taps the Settings row.
+  /// notifications are asked after the first finished backup, after a schedule is
+  /// saved, or when the person taps the Settings row.
   NotificationPermissionControllerProvider._()
     : super(
         from: null,
@@ -55,13 +55,13 @@ final class NotificationPermissionControllerProvider
 }
 
 String _$notificationPermissionControllerHash() =>
-    r'e3ca6d172fd188dac9bd19b9998b67eeb7a8bdb8';
+    r'a6e1e7ed81b76b6ede5e48b2ffe5a5c97bdfcb14';
 
 /// Notification permission state for Settings and permission banners.
 ///
 /// [build] only reads the current state. It never asks for permission:
-/// notifications are asked after the first finished backup, or when the
-/// person taps the Settings row.
+/// notifications are asked after the first finished backup, after a schedule is
+/// saved, or when the person taps the Settings row.
 
 abstract class _$NotificationPermissionController
     extends $AsyncNotifier<NotificationPermissionStatus> {
