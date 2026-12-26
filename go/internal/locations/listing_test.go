@@ -2,10 +2,13 @@ package locations
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -329,5 +332,29 @@ func TestPanicInAListingIsItsError(t *testing.T) {
 	_, done, err := m.Next(res.ListingID)
 	if le := ReadError(err); !done || le.Code != crash.Code || le.Message != crash.Message {
 		t.Fatalf("done %v, error %v", done, err)
+	}
+}
+
+func TestNoWayToHomeServer(t *testing.T) {
+	dial := func(ip string, errno syscall.Errno) error {
+		return fmt.Errorf("couldn't connect: %w", &net.OpError{
+			Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.ParseIP(ip), Port: 22}, Err: os.NewSyscallError("connect", errno),
+		})
+	}
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{dial("192.168.1.10", syscall.EHOSTUNREACH), true},
+		{dial("fe80::1", syscall.EHOSTUNREACH), true},
+		{dial("203.0.113.7", syscall.EHOSTUNREACH), false},
+		{dial("192.168.1.10", syscall.ECONNREFUSED), false},
+		{&net.DNSError{Name: "nas.local", IsNotFound: true}, true},
+		{&net.DNSError{Name: "nas.example.com", IsNotFound: true}, false},
+		{errors.New("no route to host"), false},
+	} {
+		if got := noWayToHomeServer(c.err); got != c.want {
+			t.Errorf("noWayToHomeServer(%v) = %v, want %v", c.err, got, c.want)
+		}
 	}
 }

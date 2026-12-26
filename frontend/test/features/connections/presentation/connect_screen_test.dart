@@ -405,9 +405,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Connect SFTP server'), findsOneWidget);
-    expect(find.text('Local network access is off'), findsOneWidget);
+    expect(find.text("Can't reach the server"), findsOneWidget);
     expect(
-      find.text('Allow Syncter to reach devices in your home network.'),
+      find.text(
+        'Check that it is switched on. Also check that Syncter is allowed in '
+        'Settings > Privacy & Security > Local Network.',
+      ),
       findsOneWidget,
     );
     expect(find.text('SETTINGS'), findsOneWidget);

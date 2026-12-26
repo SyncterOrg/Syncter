@@ -565,7 +565,9 @@ class _FolderSyncPairDetailScreenState
     final message = run?.errorMessage?.trim() ?? '';
     if (stopped || run == null || message.isEmpty) return null;
     if (run.status != SyncRunStatus.failed) return null;
-    final code = folderSyncErrorCode(message);
+    final code = looksLikeLocalNetworkDenied(message)
+        ? 'LOCAL_NETWORK_DENIED'
+        : folderSyncErrorCode(message);
     if (code != null) {
       final copy = uiErrorCopyForCode(
         code,

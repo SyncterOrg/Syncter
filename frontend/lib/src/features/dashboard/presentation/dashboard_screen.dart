@@ -207,8 +207,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         final error = isSelected ? storageError : checkError;
         // The banner above the card already asks to sign in again.
         if (isSelected && _needsSignIn(error)) return false;
-        return error != null &&
-            !(error is FfiException && error.code == 'LOCAL_NETWORK_DENIED');
+        return error != null;
       }
 
       // Every row is asked, so each one's records are watched.
@@ -1207,12 +1206,15 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
           label = keyMissing ? 'No key' : 'Offline';
           labelColor = ToneRole.amber.accent(brightness);
           if (localNetworkDenied) {
-            title = 'Local network\naccess is off';
-            sub = "${repository.name} can't\nbe reached.";
+            title = "${repository.name} can't\nbe reached";
+            sub = 'Check that it is on.\nAllow Local Network in Settings.';
             art = ToneIllustrationSubject.offline;
             buttonLabel = 'Open settings';
             buttonIcon = 'settings';
             buttonAction = () => unawaited(openLocalNetworkSettings());
+            secondaryButtonLabel = 'Retry';
+            secondaryButtonIcon = 'refresh-cw';
+            secondaryButtonAction = widget.onRetry;
           } else {
             title = !availability.isAvailable
                 ? 'Unavailable\nin this app'
@@ -1229,10 +1231,10 @@ class _BackupStatusCardState extends ConsumerState<_BackupStatusCard> {
             buttonLabel = 'Retry';
             buttonIcon = 'refresh-cw';
             buttonAction = widget.onRetry;
+            secondaryButtonLabel = null;
+            secondaryButtonIcon = null;
+            secondaryButtonAction = null;
           }
-          secondaryButtonLabel = null;
-          secondaryButtonIcon = null;
-          secondaryButtonAction = null;
           progressValue = null;
         } else if (loading) {
           glowRole = ToneRole.cloud;
@@ -2064,7 +2066,7 @@ class _RepositoryRow extends ConsumerWidget {
       subtitle = '$kind · Choose the folder again';
     } else if (latestError?.code == 'LOCAL_NETWORK_DENIED' ||
         localNetworkDenied) {
-      subtitle = '$kind · Local network access is off';
+      subtitle = "$kind · Can't be reached";
     } else if (latestTerminal?.status == BackupQueueJobStatus.succeeded &&
         latestTerminal!.hasSkippedFiles) {
       final count = latestTerminal.skippedCount;
