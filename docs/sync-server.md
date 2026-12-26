@@ -723,6 +723,11 @@ OneDrive and Dropbox with the server's own apps (`GOOGLE_CLIENT_ID` and the like
 They work without a session, because an app without an account can connect a storage
 too. Another account cannot finish a sign-in that an account started.
 
+The app may send a random `finishKey` with the start. The exchange then needs the same
+key (400 without it), because another app on a phone can catch the `syncter://` callback
+with its state and code. A start without a key works as before, for older apps, the web
+and the CLI.
+
 With the server's Google app, Syncter asks for `drive.file`: it sees only the files it
 made itself. Access to the whole Drive is a restricted scope that Google allows a public
 app only after a paid yearly audit.

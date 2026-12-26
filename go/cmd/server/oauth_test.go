@@ -75,6 +75,30 @@ func TestStorageSignInUsesTheServersApp(t *testing.T) {
 	}
 }
 
+// An app that catches the callback link has the state and the code, but not the key.
+func TestStorageSignInNeedsTheKeyItStartedWith(t *testing.T) {
+	storageProviderForTest(t)
+	_, mux := oauthRoutesForTest(t)
+	for _, c := range []struct {
+		startKey, finishKey string
+		want                int
+	}{
+		{"key", "key", http.StatusOK},
+		{"key", "", http.StatusBadRequest},
+		{"key", "other", http.StatusBadRequest},
+		{"", "", http.StatusOK},
+	} {
+		start := accountTestDo(t, mux, http.MethodPost, "/api/v1/oauth/start",
+			map[string]any{"provider": "google", "redirectUri": "syncter://oauth/callback", "finishKey": c.startKey}, "")
+		accountTestExpectStatus(t, start, http.StatusOK)
+		exchange := accountTestDo(t, mux, http.MethodPost, "/api/v1/oauth/exchange",
+			map[string]any{"provider": "google", "state": accountTestMap(t, start)["state"], "code": "code", "finishKey": c.finishKey}, "")
+		if exchange.Code != c.want {
+			t.Errorf("started with %q, finished with %q: %d, want %d", c.startKey, c.finishKey, exchange.Code, c.want)
+		}
+	}
+}
+
 func TestStorageSignInRoutesHaveLimits(t *testing.T) {
 	storageProviderForTest(t)
 	for route, limit := range map[string]int{"start": oauthStartLimit, "exchange": oauthExchangeLimit, "refresh": oauthRefreshLimit} {

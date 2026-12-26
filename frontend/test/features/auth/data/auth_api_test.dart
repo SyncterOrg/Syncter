@@ -96,6 +96,29 @@ void main() {
     ]);
   });
 
+  test('a storage sign-in finishes with the key it started with', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final service = authTestService(
+      database,
+      MockClient((request) async {
+        bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+        return jsonResponse({'state': 's${bodies.length}'}, 200);
+      }),
+    );
+    await service.startOAuth(provider: 'onedrive', redirectUri: 'app:/back');
+    await service.startOAuth(provider: 'onedrive', redirectUri: 'app:/back');
+    await service.exchangeOAuthCode(
+      provider: 'onedrive',
+      state: 's1',
+      code: 'c',
+    );
+
+    final [first, second, exchange] = bodies;
+    expect(base64Url.decode(first['finishKey'] as String), hasLength(32));
+    expect(first['finishKey'], isNot(second['finishKey']));
+    expect(exchange['finishKey'], first['finishKey']);
+  });
+
   test('a session that cannot be renewed never signs in as nobody', () async {
     var sent = 0;
     final client = MockClient((_) async {

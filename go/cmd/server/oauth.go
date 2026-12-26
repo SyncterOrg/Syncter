@@ -21,6 +21,7 @@ type oauthPendingSession struct {
 	Provider     string
 	RedirectURI  string
 	CodeVerifier string
+	FinishKey    string
 	Credentials  storageauth.App
 	CreatedAt    time.Time
 }
@@ -28,6 +29,9 @@ type oauthPendingSession struct {
 type oauthStartRequest struct {
 	Provider    string `json:"provider"`
 	RedirectURI string `json:"redirectUri"`
+	// FinishKey is a random secret of the app that starts. Another app on the phone can
+	// catch the callback link, but only the holder of this key can finish the sign-in.
+	FinishKey string `json:"finishKey"`
 }
 
 type oauthStartResponse struct {
@@ -40,6 +44,9 @@ type oauthExchangeRequest struct {
 	Provider string `json:"provider"`
 	State    string `json:"state"`
 	Code     string `json:"code"`
+	// FinishKey repeats the key of the start. Empty when the start sent none, as older
+	// apps do.
+	FinishKey string `json:"finishKey"`
 }
 
 type oauthRefreshRequest struct {
@@ -174,6 +181,7 @@ func (s *SyncServer) handleStartOAuth(w http.ResponseWriter, r *http.Request) {
 		Provider:     provider,
 		RedirectURI:  redirectURI,
 		CodeVerifier: started.Verifier,
+		FinishKey:    req.FinishKey,
 		Credentials:  credentials,
 		CreatedAt:    time.Now(),
 	}
@@ -211,7 +219,8 @@ func (s *SyncServer) handleExchangeOAuth(w http.ResponseWriter, r *http.Request)
 	s.mu.Unlock()
 
 	if !ok || time.Since(session.CreatedAt) > oauthSessionTTL || session.Provider != provider ||
-		(userID != "" && session.UserID != "" && session.UserID != userID) {
+		(userID != "" && session.UserID != "" && session.UserID != userID) ||
+		!accountSecretsEqual(session.FinishKey, req.FinishKey) {
 		http.Error(w, `{"error":"OAuth session not found or expired"}`, http.StatusBadRequest)
 		return
 	}
