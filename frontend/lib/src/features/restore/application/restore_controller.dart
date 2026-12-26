@@ -9,6 +9,7 @@ import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/transfer_journal.dart';
 import '../../../core/platform/extracted_file_actions.dart';
 import '../../../core/platform/folder_display.dart';
+import '../../../core/platform_detection.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../activity/application/job_results.dart';
@@ -210,7 +211,8 @@ class RestoreController extends _$RestoreController {
   }
 
   /// Resumes every paused restore or download, oldest first. More than one
-  /// can be waiting in the store when the user paused several in a row.
+  /// can be waiting in the store when the user paused several in a row. One that
+  /// waits for a tap of its own is resumed only while it is the one shown.
   ///
   /// Returns the result of the paused transfer the caller asked to resume (or
   /// of the last resumed transfer), so a browser download can be finished once
@@ -222,11 +224,14 @@ class RestoreController extends _$RestoreController {
     String? requestedId;
     final entries = await _serialized(() async {
       if (_active != null) return const <TransferRequest>[];
-      final pending = (await _store.load())
-          .where((e) => TransferKinds.restoreKinds.contains(e.kind))
-          .toList();
       final paused = ref.read(restorePausedProvider);
       requestedId = paused?.id;
+      final pending = [
+        for (final entry in await _store.load())
+          if (TransferKinds.restoreKinds.contains(entry.kind) &&
+              (entry.id == paused?.id || await _resumesByItself(entry)))
+            entry,
+      ];
       if (paused != null && pending.every((e) => e.id != paused.id)) {
         pending.add(paused);
       }
@@ -234,7 +239,7 @@ class RestoreController extends _$RestoreController {
     });
     final results = await _resumeEntries(
       entries,
-      logErrors: false,
+      atLaunch: false,
       reportFailure: reportFailure,
     );
     if (requestedId != null && results.containsKey(requestedId)) {
@@ -243,21 +248,32 @@ class RestoreController extends _$RestoreController {
     return results.isEmpty ? null : results.values.last;
   }
 
-  /// Resumes paused restores and downloads on app start. The key comes from
-  /// the vault through the repository config again; it is never persisted.
+  /// Resumes paused restores and downloads on app start, and those that ended
+  /// with the app. The key comes from the vault through the repository config
+  /// again; it is never persisted.
   Future<void> resumePending() async {
     final entries = await _serialized(
       () async => (await _store.load())
           .where((e) => TransferKinds.restoreKinds.contains(e.kind))
           .toList(),
     );
-    await _resumeEntries(entries, logErrors: true, reportFailure: true);
+    await _resumeEntries(entries, atLaunch: true, reportFailure: true);
     await _serialized(_showNextPaused);
+  }
+
+  /// Whether [entry] may go on without a tap on it. One that the app did not get
+  /// through three times may be what stops the app.
+  Future<bool> _resumesByItself(TransferRequest entry) async {
+    final cutOffRuns = await _store.cutOffRuns(entry.id);
+    if (cutOffRuns == 0) return true;
+    // Without a clean stop the engine cannot tell its own files from those the
+    // person changed, added or removed since.
+    return entry.kind != TransferKinds.restore && cutOffRuns < 3;
   }
 
   Future<Map<String, Map<String, dynamic>>> _resumeEntries(
     List<TransferRequest> entries, {
-    required bool logErrors,
+    required bool atLaunch,
     required bool reportFailure,
   }) async {
     final results = <String, Map<String, dynamic>>{};
@@ -302,6 +318,7 @@ class RestoreController extends _$RestoreController {
               paused?.id == entry.id ||
               (await _store.load()).any((e) => e.id == entry.id);
           if (!stillPending) return;
+          if (atLaunch && !await _resumesByItself(entry)) return;
           _setPaused(null);
           run = _execute(entry, repository, resuming: true);
         });
@@ -327,7 +344,7 @@ class RestoreController extends _$RestoreController {
                 ).ignore(),
               );
         }
-        if (!logErrors) rethrow;
+        if (!atLaunch) rethrow;
         debugPrint('[RestoreController] resume ${entry.id} skipped: $error');
         // Pause is for all of them, not only for the one that ran.
         if (cancelled && _pauseRequested) break;
@@ -396,6 +413,18 @@ class RestoreController extends _$RestoreController {
     return _runTransfer(entry, repository, resuming: resuming);
   }
 
+  /// Remembers a transfer that starts, for when the phone kills the app. A
+  /// computer asks before it quits and says that the transfer ends there.
+  Future<void> _rememberStarted(TransferRequest entry) async {
+    if (entry.dryRun || !isPhonePlatform()) return;
+    try {
+      await _store.putRunning(entry);
+    } on Object catch (error) {
+      // The transfer itself can still run.
+      debugPrint('[RestoreController] not remembered: ${error.runtimeType}');
+    }
+  }
+
   List<String> _chosenFolderPaths(TransferRequest entry) =>
       switch (entry.kind) {
         TransferKinds.restore => [
@@ -414,6 +443,7 @@ class RestoreController extends _$RestoreController {
   }) async {
     final heldAccess = <String>[];
     try {
+      await _rememberStarted(entry);
       final permissions = ref.read(folderPermissionServiceProvider);
       for (final path in _chosenFolderPaths(entry)) {
         if (await permissions.beginAccess(path)) {

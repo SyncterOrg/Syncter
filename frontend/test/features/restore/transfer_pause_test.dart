@@ -1138,7 +1138,7 @@ void main() {
 
     await restore.cancel();
     expect(container.read(restorePausedProvider), isNull);
-    expect(await store.load(), isEmpty);
+    expect((await store.load()).single.snapshotId, 'snap-running');
     expect(repo.cancelCalls, 0);
     expect(repo.gate!.isCompleted, isFalse);
     repo.gate!.complete(const {'success': true});
@@ -1220,6 +1220,119 @@ void main() {
       ]);
     },
   );
+
+  group('a restore that ends with the app', () {
+    /// The app starts again, while the engine of the last run is gone.
+    RestoreController restart() {
+      TransferJournal.clear();
+      final next = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          pendingTransferStoreProvider.overrideWithValue(store),
+          folderPermissionServiceProvider.overrideWithValue(folderPermissions),
+          repositoryConfigServiceProvider.overrideWithValue(_FakeConfigs()),
+          selectedRepositorySessionFacadeProvider.overrideWithValue(facade),
+          ffiRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      addTearDown(next.dispose);
+      container = next;
+      return next.read(restoreControllerProvider.notifier);
+    }
+
+    Iterable<String> restores() =>
+        repo.calls.where((call) => call.startsWith('restore:'));
+
+    /// Starts a restore of [overwrite] and leaves it running.
+    Future<void> start({String overwrite = 'if-changed', bool delete = false}) {
+      container
+          .read(restoreControllerProvider.notifier)
+          .performRestore(
+            'snap-1',
+            '/dest',
+            overwrite: overwrite,
+            delete: delete,
+            confirmDelete: delete,
+          )
+          .ignore();
+      return _until(() => restores().length == 1);
+    }
+
+    test('waits for a tap, without a secret on disk', () async {
+      for (final (overwrite, delete) in [
+        ('if-changed', false),
+        ('never', false),
+        ('always', true),
+      ]) {
+        repo.calls.clear();
+        await start(overwrite: overwrite, delete: delete);
+        final row = await (database.select(
+          database.appPreferences,
+        )..where((t) => t.key.equals('pending_transfers_v1'))).getSingle();
+        expect(
+          row.value,
+          isNot(matches(RegExp('password|token|secret', caseSensitive: false))),
+        );
+
+        var controller = restart();
+        await controller.resumePending();
+        expect(restores(), hasLength(1), reason: '$overwrite, $delete');
+        expect(container.read(restorePausedProvider), isNotNull);
+
+        // An error after the tap gives it no leave to start by itself.
+        repo.failNext = const FfiException('no network');
+        await expectLater(controller.resume(), throwsA(isA<FfiException>()));
+        controller = restart();
+        await controller.resumePending();
+        expect(restores(), hasLength(2), reason: '$overwrite, $delete');
+
+        repo.succeedNext = true;
+        await controller.resume();
+        expect(restores(), hasLength(3));
+        expect(restores().last, restores().first);
+        expect(await store.load(), isEmpty);
+      }
+    });
+
+    test('does not start with a tap on another one', () async {
+      await start(overwrite: 'always', delete: true);
+      final held = (await store.load()).single.id;
+      await store.put(
+        const TransferRequest(
+          id: 'shown',
+          kind: TransferKinds.restore,
+          repositoryId: 'repo-1',
+          snapshotId: 'shown',
+          destPath: '/out',
+        ),
+      );
+      final controller = restart();
+      container
+          .read(restorePausedProvider.notifier)
+          .set((await store.load()).last);
+      repo.succeedAll = true;
+      await controller.resume();
+      expect(restores(), hasLength(2));
+      expect(restores().last, startsWith('restore:shown'));
+      expect(container.read(restorePausedProvider)?.id, held);
+    });
+
+    test('is not kept for a dry run or on a computer', () async {
+      container
+          .read(restoreControllerProvider.notifier)
+          .performRestore('snap-1', '/dest', dryRun: true)
+          .ignore();
+      await _until(() => restores().length == 1);
+      expect(await store.load(), isEmpty);
+
+      repo.calls.clear();
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      restart();
+      await start();
+      expect(await store.load(), isEmpty);
+    });
+  });
 
   test('retry starts the same restore again with the same options', () async {
     final controller = container.read(restoreControllerProvider.notifier);
