@@ -12,6 +12,7 @@ There is no public release yet.
 ### Added
 
 - **Passkeys on phones.** Android and iPhone ask their own passkey prompt to add a passkey, to confirm a sign-in and to open your keys. It works after the server's domain names the app.
+- **Long jobs go on when you leave the app on Android.** A backup, a restore or a transfer keeps running while you use other apps, with its progress in a notification. An iPhone keeps its screen on while a job runs.
 - **[Syncter as a drive on your computer](https://syncter.com/changelog/2026-12-22-desktop-drive/).** Open Syncter's connections, folder pairs and backups in Finder, Windows Explorer or a Linux file manager.
 - **[Workspaces for teams](https://syncter.com/changelog/2026-12-22-workspaces/).** A workspace has its own backups, storage, members and policies, with roles, restore approval, company sign-in and an audit log.
 - **[Files browser: versions, pins and search](https://syncter.com/changelog/2026-12-22-files-browser/).** Browse versions on a time strip, find every version of a file, keep files on this device, search names, and see sync pairs and refused files.

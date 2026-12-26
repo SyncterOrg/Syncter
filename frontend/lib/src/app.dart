@@ -48,6 +48,7 @@ import 'features/account/presentation/team_join_screens.dart';
 import 'features/account/presentation/vault_gate.dart';
 import 'features/app_lock/application/app_lock_controller.dart';
 import 'features/app_lock/presentation/app_lock_screens.dart';
+import 'features/activity/application/keep_running_jobs.dart';
 import 'features/activity/application/settings_sync_job.dart';
 import 'features/backup/application/backup_queue_controller.dart';
 import 'features/backup/data/backup_settings_writer.dart';
@@ -958,6 +959,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
         ref.read(syncJobQueueProvider).startPeriodicEvaluation();
       }
       if (isPhonePlatform()) {
+        ref.listenManual(keepRunningJobsProvider, (_, _) {});
         final phone = ref.read(phoneSchedulerProvider);
         unawaited(phone.start());
         unawaited(scheduleBackgroundWork(phone));

@@ -80,8 +80,15 @@ from the first unlock after a restart, so a locked phone can back up.
   is due. Work that is cut off goes on at the next run. iPhone files that live only
   in iCloud are downloaded first. A scheduled backup that failed is named in a
   notification, at most once a day.
-- **Not built:** a foreground service on Android for long runs, and on iOS 26 a
-  backup that continues after the user leaves the app.
+- **Work that runs when the person leaves the app** goes on. Android gets a
+  foreground service of the type `dataSync` (`KeepRunningService.kt`) with the job in
+  its notification. Only an open app can start it, and Android 15 stops it after six
+  hours a day. An iPhone keeps its screen on while a job runs, and gives a short time
+  after the app is left. Google Play asks for a declaration of this service type,
+  with a video, before it accepts the app.
+- **Not built:** on iOS 26, a backup that continues after the person leaves the app
+  (`BGContinuedProcessingTask`). Runs that the phone starts by itself keep the limit
+  of nine minutes.
 - **The device key** needs no opt-in. Signing out of the account removes it.
   On Linux, Syncter never uses the system keyring: every value it would keep in
   secure storage (the device key, the sharing identity, the app lock) lives

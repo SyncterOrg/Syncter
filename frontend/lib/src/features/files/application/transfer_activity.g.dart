@@ -62,4 +62,4 @@ final class TransferActivityJobsProvider
 }
 
 String _$transferActivityJobsHash() =>
-    r'b63b4bc497cc9f35c3d0b51b5ba80cc709932c25';
+    r'10c28d127f57faa9e81531cfec0f3bfec688dc81';

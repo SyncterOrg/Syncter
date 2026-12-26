@@ -55,6 +55,16 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.syncter/keep_running")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "set") {
+                    result.success(
+                        KeepRunningService.set(this, call.argument("work"), call.argument("percent")),
+                    )
+                } else {
+                    result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.syncter/clipboard")
             .setMethodCallHandler { call, result ->
                 val text = call.argument<String>("text")
@@ -66,6 +76,17 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        // The jobs end with the engine.
+        KeepRunningService.set(this, null, null)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    /// Before Android 12, Back closes the app, and its jobs with it.
+    override fun finishAfterTransition() {
+        if (!KeepRunningService.hasWork || !moveTaskToBack(false)) super.finishAfterTransition()
     }
 
     private val clipboard: ClipboardManager
