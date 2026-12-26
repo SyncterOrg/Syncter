@@ -340,8 +340,9 @@ func TestBackupFailuresRetryUntilDead(t *testing.T) {
 		t.Errorf("activity = %v, want Backup failed", entry)
 	}
 
-	// Past the 1-minute backoff of the first failure.
-	current = base.Add(2 * time.Minute)
+	// Past the 1-minute backoff of the first failure, and well before the end of
+	// the 2-minute backoff of the second one.
+	current = base.Add(90 * time.Second)
 	if err := q.RunQueued(ctx); err != nil {
 		t.Fatalf("RunQueued #2: %v", err)
 	}
