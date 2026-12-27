@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_password_strength.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../application/browser_sign_in_controller.dart';
@@ -287,6 +288,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             textInputAction: TextInputAction.done,
             onFieldSubmitted: (_) => _create(),
           ),
+          TonePasswordStrength(controller: _password),
           if (_error != null) ...[
             const SizedBox(height: 12),
             ToneErrorNote(_error!, size: 13),

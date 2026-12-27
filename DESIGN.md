@@ -260,6 +260,9 @@ Files: `tone_row.dart`, `tone_card.dart`, `tone_section_header.dart`,
   widget. A focused field draws a device-coloured dot spot below it and a
   device ring; an error field uses the danger colour. A note sits below in
   muted ink, or the danger colour in error.
+- `TonePasswordStrength` (`tone_password_strength.dart`) goes under every field
+  that sets a new password: three 4 px bars (rose, amber, green) and one line of
+  text. It advises and never blocks; the form keeps its own length rule.
 - Toggles, checkboxes, chips, segmented controls, select fields, step dots and
   code inputs are separate widgets in `tone_toggle.dart`, `tone_toggle_row.dart`,
   `tone_checkbox.dart`, `tone_choice_chip.dart`, `tone_segmented.dart`,
@@ -582,6 +585,7 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 | Halftone dots (G1, I3, B7e, T6, RL1, banner, R1) | `frontend/lib/src/core/widgets/tone/halftone_painter.dart` |
 | B7e button and button pair | `frontend/lib/src/core/widgets/tone/tone_button.dart`, `tone_button_pair.dart` |
 | Hold to confirm (A1) | `frontend/lib/src/core/widgets/tone/tone_hold_button.dart` |
+| New-password strength | `frontend/lib/src/core/widgets/tone/tone_password_strength.dart` |
 | I3 icon, R1 tile, badge | `frontend/lib/src/core/widgets/tone/tone_icon.dart` |
 | P1 progress, loader, progress painter | `frontend/lib/src/core/widgets/tone/tone_progress.dart` |
 | G1 status card | `frontend/lib/src/core/widgets/tone/tone_glow_card.dart` |

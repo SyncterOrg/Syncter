@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_password_strength.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
@@ -301,11 +302,12 @@ class _NewPasswordScreenState extends ConsumerState<_NewPasswordScreen> {
             fieldKey: AlertKeys.newPassword,
             controller: _password,
             label: 'New password',
-            note: 'At least 12 characters',
+            hint: 'At least 12 characters',
             obscureText: true,
             autofocus: true,
             textInputAction: TextInputAction.next,
           ),
+          TonePasswordStrength(controller: _password),
           const SizedBox(height: 16),
           ToneField(
             fieldKey: AlertKeys.confirmPassword,
