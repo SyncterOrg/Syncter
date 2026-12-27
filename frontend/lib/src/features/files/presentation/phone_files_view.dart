@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_folder_tabs.dart';
 import '../../../core/widgets/tone/tone_icon_button.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
@@ -17,11 +18,16 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../connections/presentation/connect_screen.dart';
 import '../application/files_preferences.dart';
 import '../application/files_providers.dart';
+import '../application/files_view_options.dart';
+import '../application/folder_entries.dart';
 import '../application/place_sections.dart';
 import '../application/transfer_queue.dart';
+import '../domain/file_view.dart';
 import '../domain/folder_path.dart';
+import '../domain/location_models.dart' show FileEntry;
 import '../domain/places.dart';
 import '../domain/transfer_job.dart';
+import '../domain/typed_path.dart' show locationKey;
 import 'files_access_notice.dart';
 import 'files_action_sheets.dart';
 import 'files_controls.dart';
@@ -171,13 +177,65 @@ void openFolderOnPhone(BuildContext context, WidgetRef ref, FolderPath path) {
 
 /// Phone folder page: back arrow, title, "place · parent" subtitle, rows.
 /// New folder sits in the header where the place takes new items.
-class PhoneFolderScreen extends ConsumerWidget {
+class PhoneFolderScreen extends ConsumerStatefulWidget {
   const PhoneFolderScreen({super.key, required this.path});
 
   final FolderPath path;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PhoneFolderScreen> createState() => _PhoneFolderScreenState();
+}
+
+class _PhoneFolderScreenState extends ConsumerState<PhoneFolderScreen> {
+  /// The open folder. A tab changes it in place, so Back still goes up.
+  late FolderPath _path = widget.path;
+  final _sorted = VisibleEntriesCache();
+
+  /// Columns on a phone: this folder and the ones beside it. Null in another
+  /// view, for a place itself, and while there is nothing to choose from.
+  ({FolderPath parent, List<FileEntry> folders, int open})? _beside() {
+    final depth = _path.crumbs.length;
+    final options = ref.watch(
+      filesViewOptionsControllerProvider(_path.place.id),
+    );
+    if (options.layout != FilesLayout.columns || depth < 2) return null;
+    final parent = _path.upTo(depth - 2);
+    if (parent.isThisDeviceRoot) return null;
+    final items = ref.watch(folderEntriesProvider(parent.locationId)).value;
+    if (items == null) return null;
+    final folders = [
+      for (final entry in _sorted.of(
+        items.items,
+        sort: options.sort,
+        type: FilesTypeFilter.all,
+      ))
+        if (entry.isFolder) entry,
+    ];
+    final id = locationKey(_path.locationId);
+    final open = folders.indexWhere((entry) => locationKey(entry.id) == id);
+    if (open < 0 || folders.length < 2) return null;
+    return (parent: parent, folders: folders, open: open);
+  }
+
+  void _openBeside(FolderPath parent, FileEntry folder) {
+    final next = parent.child(FolderRef(id: folder.id, title: folder.name));
+    unawaited(ref.read(filesPreferencesProvider.notifier).recordRecent(next));
+    setState(() => _path = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = _path;
+    final beside = _beside();
+    final siblings = beside == null
+        ? null
+        : SiblingFolders(
+            parent: beside.parent.locationId,
+            names: [for (final folder in beside.folders) folder.name],
+            open: beside.open,
+          );
+    void openBeside(int index) =>
+        _openBeside(beside!.parent, beside.folders[index]);
     final canCreate =
         !path.isThisDeviceRoot &&
         (ref
@@ -193,58 +251,73 @@ class PhoneFolderScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TonePushedHeader(
-              title: path.current.title,
-              subtitle: folderSubtitle([
-                for (final crumb in path.crumbs) crumb.title,
-              ]),
-              onBack: () => Navigator.of(context).maybePop(),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (canCreate && !kIsWeb) ...[
-                    ToneIconButton(
-                      icon: 'hard-drive-upload',
-                      tooltip: 'Upload',
-                      onPressed: () => uploadFlow(context, ref, dest: path),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  if (canCreate) ...[
-                    ToneIconButton(
-                      icon: 'folder-plus',
-                      tooltip: 'New folder',
-                      onPressed: () => newFolderFlow(
-                        context,
-                        ref,
-                        parentId: path.locationId,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: TonePushedHeader(
+                title: path.current.title,
+                subtitle: folderSubtitle([
+                  for (final crumb in path.crumbs) crumb.title,
+                ]),
+                onBack: () => Navigator.of(context).maybePop(),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (canCreate && !kIsWeb) ...[
+                      ToneIconButton(
+                        icon: 'hard-drive-upload',
+                        tooltip: 'Upload',
+                        onPressed: () => uploadFlow(context, ref, dest: path),
                       ),
+                      const SizedBox(width: 6),
+                    ],
+                    if (canCreate) ...[
+                      ToneIconButton(
+                        icon: 'folder-plus',
+                        tooltip: 'New folder',
+                        onPressed: () => newFolderFlow(
+                          context,
+                          ref,
+                          parentId: path.locationId,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    ToneIconButton(
+                      icon: 'sliders-horizontal',
+                      tooltip: 'View, sort and filter',
+                      onPressed: () =>
+                          showFilesViewSheet(context, placeId: path.place.id),
                     ),
-                    const SizedBox(width: 6),
                   ],
-                  ToneIconButton(
-                    icon: 'sliders-horizontal',
-                    tooltip: 'View, sort and filter',
-                    onPressed: () => showFilesViewSheet(
-                      context,
-                      desktop: false,
-                      placeId: path.place.id,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
+            if (siblings != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: ToneFolderTabs(
+                  siblings: siblings,
+                  onSelect: openBeside,
+                  gutter: 16,
+                ),
+              ),
             Expanded(
-              child: FolderEntriesView(
-                path: path,
-                desktop: false,
-                onOpenFolder: (child) => openFolderOnPhone(context, ref, child),
-                onReplaceFolder: (other) => Navigator.of(context)
-                    .pushReplacement(
-                      MaterialPageRoute<void>(
-                        builder: (_) => PhoneFolderScreen(path: other),
+              child: ToneFolderSwipe(
+                folder: path.locationId,
+                siblings: siblings,
+                onSelect: openBeside,
+                child: FolderEntriesView(
+                  path: path,
+                  desktop: false,
+                  onOpenFolder: (child) =>
+                      openFolderOnPhone(context, ref, child),
+                  onReplaceFolder: (other) => Navigator.of(context)
+                      .pushReplacement(
+                        MaterialPageRoute<void>(
+                          builder: (_) => PhoneFolderScreen(path: other),
+                        ),
                       ),
-                    ),
+                ),
               ),
             ),
           ],

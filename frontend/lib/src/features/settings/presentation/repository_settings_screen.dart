@@ -21,6 +21,7 @@ import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_checkbox.dart';
 import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_password_strength.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_pushed_header.dart';
 import '../../../core/widgets/tone/tone_row.dart';
@@ -2073,6 +2074,7 @@ class _AddKeySheetState extends State<_AddKeySheet> {
           obscureText: true,
           errorText: _error,
         ),
+        TonePasswordStrength(controller: _password, minLength: 8),
         const SizedBox(height: 12),
         ToneField(
           label: 'Confirm password',

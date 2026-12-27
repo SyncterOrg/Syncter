@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_password_strength.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../data/engine_account.dart';
 import 'account_messages.dart';
@@ -112,6 +113,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             obscureText: true,
             textInputAction: TextInputAction.next,
           ),
+          TonePasswordStrength(controller: _next),
           const SizedBox(height: 16),
           ToneField(
             fieldKey: ChangePasswordKeys.repeat,

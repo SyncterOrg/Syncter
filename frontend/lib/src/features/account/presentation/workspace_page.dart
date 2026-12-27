@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_hold_button.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
@@ -308,6 +309,7 @@ class WorkspacePage extends ConsumerWidget {
       subtitle:
           "Nobody can open the team's backups any more. This cannot be undone.",
       label: 'Delete workspace',
+      hold: true,
       done: (container, host) async {
         await _endWorkspace(
           container,
@@ -329,35 +331,47 @@ class WorkspacePage extends ConsumerWidget {
       BuildContext host,
     )
     done,
+    bool hold = false,
   }) {
     showToneSheet<void>(
       pageContext,
       title: title,
       subtitle: subtitle,
-      builder: (sheetContext) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ToneButton(
-            key: WorkspacePageKeys.confirm,
-            label: label,
-            kind: ToneButtonKind.danger,
-            expand: true,
-            onPressed: () {
-              final container = ProviderScope.containerOf(sheetContext);
-              final host = pageContext;
-              final page = Navigator.of(pageContext);
-              Navigator.of(sheetContext).pop();
-              unawaited(_runAndLeave(page, host, container, done));
-            },
-          ),
-          ToneGateLink(
-            label: 'Not now',
-            alignEnd: false,
-            bottomGap: 0,
-            onTap: () => Navigator.of(sheetContext).pop(),
-          ),
-        ],
-      ),
+      builder: (sheetContext) {
+        void confirm() {
+          final container = ProviderScope.containerOf(sheetContext);
+          final host = pageContext;
+          final page = Navigator.of(pageContext);
+          Navigator.of(sheetContext).pop();
+          unawaited(_runAndLeave(page, host, container, done));
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (hold)
+              ToneHoldButton(
+                key: WorkspacePageKeys.confirm,
+                label: label,
+                onConfirmed: confirm,
+              )
+            else
+              ToneButton(
+                key: WorkspacePageKeys.confirm,
+                label: label,
+                kind: ToneButtonKind.danger,
+                expand: true,
+                onPressed: confirm,
+              ),
+            ToneGateLink(
+              label: 'Not now',
+              alignEnd: false,
+              bottomGap: 0,
+              onTap: () => Navigator.of(sheetContext).pop(),
+            ),
+          ],
+        );
+      },
     );
   }
 

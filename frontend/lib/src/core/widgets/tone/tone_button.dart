@@ -25,6 +25,16 @@ enum ToneButtonKind {
   quiet,
 }
 
+/// The danger fill behind a white label.
+LinearGradient toneDangerGradient(Color danger) => LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [
+    Color.lerp(danger, Colors.black, 0.06)!,
+    Color.lerp(danger, Colors.black, 0.28)!,
+  ],
+);
+
 /// The Screen tone button (design style B7e, "calm glow screen").
 ///
 /// 50 px high (40 with [compact]), 12 px radius, a caps mono label and an
@@ -110,14 +120,7 @@ class ToneButton extends StatelessWidget {
       ToneButtonKind.primary => (null, role.buttonGradient, null, Colors.white),
       ToneButtonKind.danger => (
         null,
-        LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(mono.danger, Colors.black, 0.06)!,
-            Color.lerp(mono.danger, Colors.black, 0.28)!,
-          ],
-        ),
+        toneDangerGradient(mono.danger),
         null,
         Colors.white,
       ),

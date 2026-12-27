@@ -22,6 +22,9 @@ in dark and light.
 2. **Irreversible one-tap actions act at once and offer Undo.** A 5-second
    undo toast (A3) is the confirmation. Sheets collect input or review a
    choice before data changes; plain "are you sure?" prompts are not used.
+   Where a loss is final and no Undo can be offered, the sheet's button is held
+   instead of tapped (A1). Only these use it: delete account, delete workspace,
+   `Delete forever` and `Recover and delete`.
 3. **Colour is a role.** A colour always names the same kind of thing on every
    screen. Role colours appear on tiles, icons, progress and glows, not as
    decoration.
@@ -217,6 +220,10 @@ File: `frontend/lib/src/core/widgets/tone/tone_button.dart`.
   busy.
 - `ToneButtonPair` places two actions side by side and stacks them when the
   labels do not fit; the primary action goes first.
+- `ToneHoldButton` (`tone_hold_button.dart`) is hold to confirm (A1): a danger
+  tint that fills over 1500 ms while the pointer, Enter or Space is down. Its
+  label reads `Hold to …`. Letting go early, or moving off it, drains the fill in
+  160 ms and does nothing.
 
 ### I3 icons and R1 tiles
 
@@ -253,10 +260,18 @@ Files: `tone_row.dart`, `tone_card.dart`, `tone_section_header.dart`,
   widget. A focused field draws a device-coloured dot spot below it and a
   device ring; an error field uses the danger colour. A note sits below in
   muted ink, or the danger colour in error.
+- `TonePasswordStrength` (`tone_password_strength.dart`) goes under every field
+  that sets a new password: three 4 px bars (rose, amber, green) and one line of
+  text. It advises and never blocks; the form keeps its own length rule.
 - Toggles, checkboxes, chips, segmented controls, select fields, step dots and
   code inputs are separate widgets in `tone_toggle.dart`, `tone_toggle_row.dart`,
   `tone_checkbox.dart`, `tone_choice_chip.dart`, `tone_segmented.dart`,
   `tone_select_field.dart`, `tone_steps.dart` and `tone_code_input.dart`.
+- `ToneFolderTabs` and `ToneFolderSwipe` (`tone_folder_tabs.dart`) are Columns
+  where three columns do not fit: the folders beside the open one as 44 px tabs
+  over a full-width list, with a 2 px device-coloured marker. A sideways swipe
+  over the list does the same, and the next folder comes in from that side over
+  240 ms. A folder with nothing beside it shows no tabs.
 - `TonePushedHeader` (`tone_pushed_header.dart`): a 28 / 700 title, one
   optional muted line and optional trailing actions. On phones the
   right-aligned back arrow sits on its own row above the title. On desktop
@@ -500,7 +515,8 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 
 - Tokens: `fast` 90 ms, `standard` 160 ms, `slow` 240 ms, one curve
   `Curves.easeOutCubic`.
-- Buttons and toggles animate their fill for 160 ms. Progress bars animate
+- Buttons and toggles animate their fill for 160 ms, and the segmented control's
+  marker slides to the new choice in the same time. Progress bars animate
   values over 400 ms; indeterminate bars sweep over 1400 ms; `ToneLoader`
   rotates in 900 ms. Toasts time out over their lifetime and animate the undo
   countdown bar.
@@ -535,7 +551,8 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 - **Toasts and the N1 pill:** slide up and fade in over 240 ms, fade out over
   160 ms. The pill grows into the N1+ list with a size and fade change.
 - **Reduced motion:** every move becomes a plain fade, or no animation where
-  a fade adds nothing. The back swipe still works.
+  a fade adds nothing. The back swipe still works. The hold button keeps its
+  fill and its full 1500 ms: they are the confirmation, not decoration.
 
 ### Accessibility
 
@@ -556,6 +573,10 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
   busy rows. Illustrations are excluded unless a screen needs the label.
 - Text scaling: layouts support 1.3× text at 320 px without cut-off labels.
   Side-by-side buttons stack vertically; banners stack the action.
+- A gesture always has another way: the version strip has arrows on phones and
+  increase/decrease actions for a screen reader, the tabs do what a swipe over
+  the list does, and a screen reader's tap on a hold button confirms, after it
+  read the action's name.
 - Status is never carried by colour alone: text labels accompany role colours
   (`Paused`, toast copy, progress labels).
 
@@ -571,6 +592,9 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 | Role, radius, spacing, type and effects tokens | `frontend/lib/src/core/widgets/tone/tone_tokens.dart` |
 | Halftone dots (G1, I3, B7e, T6, RL1, banner, R1) | `frontend/lib/src/core/widgets/tone/halftone_painter.dart` |
 | B7e button and button pair | `frontend/lib/src/core/widgets/tone/tone_button.dart`, `tone_button_pair.dart` |
+| Hold to confirm (A1) | `frontend/lib/src/core/widgets/tone/tone_hold_button.dart` |
+| Folder tabs and swipe | `frontend/lib/src/core/widgets/tone/tone_folder_tabs.dart` |
+| New-password strength | `frontend/lib/src/core/widgets/tone/tone_password_strength.dart` |
 | I3 icon, R1 tile, badge | `frontend/lib/src/core/widgets/tone/tone_icon.dart` |
 | P1 progress, loader, progress painter | `frontend/lib/src/core/widgets/tone/tone_progress.dart` |
 | G1 status card | `frontend/lib/src/core/widgets/tone/tone_glow_card.dart` |

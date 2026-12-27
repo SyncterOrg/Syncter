@@ -13,6 +13,7 @@ import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_field.dart';
 import '../../../core/widgets/tone/tone_link.dart';
+import '../../../core/widgets/tone/tone_password_strength.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_text.dart';
@@ -1101,6 +1102,7 @@ class _PasswordSetupScreenState extends ConsumerState<_PasswordSetupScreen> {
             autofocus: true,
             textInputAction: TextInputAction.next,
           ),
+          TonePasswordStrength(controller: _secret),
           const SizedBox(height: 16),
           ToneField(
             fieldKey: AppLockKeys.confirm,

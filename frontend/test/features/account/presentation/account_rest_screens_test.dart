@@ -24,6 +24,8 @@ import 'package:syncter/src/features/files/data/locations_service.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../support/hold.dart';
+
 /// A fake engine: records each export and answers from [responses]. An export
 /// with a `code` answer is a refusal.
 class _Engine {
@@ -496,7 +498,7 @@ void main() {
 
       await tester.tap(find.byKey(DeleteAccountKeys.deleteBackups));
       await tester.pump();
-      await tester.tap(find.byKey(DeleteAccountKeys.confirm));
+      await holdToConfirm(tester);
       await tester.pumpAndSettle();
 
       expect(engine.input('AccountDelete'), {'deleteBackups': true});
@@ -522,7 +524,7 @@ void main() {
 
       await tester.tap(find.byKey(DeleteAccountKeys.row));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(DeleteAccountKeys.confirm));
+      await holdToConfirm(tester);
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Photos on Drive'), findsOneWidget);
@@ -568,7 +570,7 @@ void main() {
         await _openHost(tester);
         await tester.tap(find.byKey(DeleteAccountKeys.row));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(DeleteAccountKeys.confirm));
+        await holdToConfirm(tester);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 600));
         tester.state<NavigatorState>(find.byType(Navigator)).pop();
@@ -754,7 +756,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(DeleteAccountKeys.deleteBackups));
       await tester.pump();
-      await tester.tap(find.byKey(DeleteAccountKeys.confirm));
+      await holdToConfirm(tester);
     }
 
     testWidgets('keys not moved asks for internet, not sign-out wording', (

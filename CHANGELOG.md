@@ -31,12 +31,18 @@ There is no public release yet.
 
 ### Changed
 
+- Deleting your account, a workspace or a file on a storage without a trash, and **Recover and delete**, now need a press and hold. A single tap no longer does it, because none of them has an Undo.
+- On a phone you can drag through a backup's versions. Before, each older version took one tap.
+- **Columns** works on a phone when you look inside a backup. The folders beside the open one are tabs: tap one, or swipe the list sideways. A tap on a file shows it first, and it downloads only when you choose **Open**. There you can also recover that one file.
+- **Files** has **Columns** on a phone too, with the same tabs.
+- Every field for a new password shows how strong the password is while you type.
 - **[Screen tone: a calmer, sharper interface](https://syncter.com/changelog/2026-12-15-screen-tone/).** Every screen, dialog and toast moves to one quieter visual system, with clearer hierarchy and the same halftone language as the website.
 - **[Repositories use the standard restic layout](https://syncter.com/changelog/2026-11-18-restic-standard-layout/).** Repositories use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key.
 - **[A Files-first three-tab shell](https://syncter.com/changelog/2026-11-18-files-first-shell/).** The app moves to a Files, Backup and Settings shell with per-tab navigation, refreshed repository indexing and browser sync through the platform bridge.
 
 ### Fixed
 
+- On a phone, a folder in **Files** and **Transfers** keep their margin at the top. Before, the title touched the edge of the screen.
 - Passkeys and security keys work in the web app. Before, the browser refused every request, and an unlock lacked the values that the server sends for each passkey.
 - A transfer that ended while Syncter's database could not be written is saved a moment later. Before, it was shown as running until the next start.
 - On phones and computers, a storage sign-in for OneDrive, Google Drive or Dropbox can be finished only by the app that started it.

@@ -140,7 +140,6 @@ class _DesktopFilesViewState extends ConsumerState<DesktopFilesView> {
                           onToggleSplit: controller.toggleSplit,
                           onView: () => showFilesViewSheet(
                             context,
-                            desktop: true,
                             placeId: currentFolder.place.id,
                           ),
                         ),

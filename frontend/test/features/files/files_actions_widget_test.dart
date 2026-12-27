@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/widgets/tone/tone_hold_button.dart';
 import 'package:syncter/src/features/files/application/files_providers.dart';
 import 'package:syncter/src/features/files/application/place_sections.dart';
 import 'package:syncter/src/features/files/data/file_actions_service.dart';
@@ -479,7 +480,7 @@ void main() {
         expect(find.text('Delete “brief.pdf” forever?'), findsOneWidget);
         expect(find.text('Home NAS has no trash'), findsOneWidget);
         expect(find.text("It can't be recovered after this."), findsOneWidget);
-        expect(find.text('DELETE FOREVER'), findsOneWidget);
+        expect(find.byType(ToneHoldButton), findsOneWidget);
       },
     );
   });

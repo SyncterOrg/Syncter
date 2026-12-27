@@ -42,7 +42,7 @@ void main() {
     await pumpSheet(tester, delete: true);
 
     expect(find.textContaining('will be permanently deleted'), findsOneWidget);
-    expect(find.text('RECOVER AND DELETE'), findsOneWidget);
+    expect(find.bySemanticsLabel('Recover and delete'), findsOneWidget);
     expect(find.text('RECOVER ANYWAY'), findsNothing);
     expect(find.text('NOT NOW'), findsOneWidget);
   });

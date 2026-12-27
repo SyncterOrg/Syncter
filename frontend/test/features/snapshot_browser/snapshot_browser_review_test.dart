@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show SemanticsAction;
 
@@ -11,6 +12,8 @@ import 'package:syncter/src/core/database/app_database.dart';
 import 'package:syncter/src/core/ffi/repository.dart';
 import 'package:syncter/src/features/dashboard/data/repository_config_service.dart';
 import 'package:syncter/src/features/dashboard/domain/repository_config.dart';
+import 'package:syncter/src/features/files/application/backup_places.dart';
+import 'package:syncter/src/features/files/data/backup_versions_service.dart';
 import 'package:syncter/src/features/snapshot_browser/presentation/snapshot_browser_screen.dart';
 
 class _FakeConfigService implements RepositoryConfigService {
@@ -150,6 +153,7 @@ void main() {
     Size size = const Size(800, 600),
     double textScale = 1.0,
     bool addToRoot = false,
+    BackupVersionsService? versions,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -188,6 +192,8 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(database),
           ffiRepositoryProvider.overrideWithValue(ffi),
+          if (versions != null)
+            backupVersionsServiceProvider.overrideWithValue(versions),
           repositoryConfigServiceProvider.overrideWithValue(
             _FakeConfigService(),
           ),
@@ -230,6 +236,118 @@ void main() {
     expect(find.text('RAW'), findsOneWidget);
     expect(find.text('/Photos/2026/Raw/IMG_2036.HEIC'), findsOneWidget);
     expect(find.text('RECOVER FILE'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  Future<void> chooseColumns(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('View, sort and filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Columns'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('APPLY'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('APPLY'));
+    await tester.pumpAndSettle();
+  }
+
+  Finder tab(String name) => find.widgetWithText(Tab, name);
+
+  testWidgets('phone Columns shows the folders beside the open one as tabs', (
+    tester,
+  ) async {
+    await pumpBrowser(tester, ffi: _FakeFfi(), size: const Size(390, 844));
+    await chooseColumns(tester);
+    expect(find.byType(Tab), findsNothing, reason: 'nothing is beside it');
+
+    await open2026(tester);
+    await tester.pumpAndSettle();
+    expect(tab('2026'), findsOneWidget);
+    expect(tab('Projects'), findsOneWidget);
+    expect(find.text('Taxes 2025.pdf'), findsNothing);
+    // The list keeps the whole page.
+    expect(tester.getSize(find.byType(ListView)).width, 390 - 2 * 24);
+
+    await tester.tap(tab('Projects'));
+    await tester.pumpAndSettle();
+    expect(find.text('This folder is empty'), findsOneWidget);
+    expect(tab('2026'), findsOneWidget, reason: 'the tabs stay');
+
+    await tester.fling(
+      find.text('This folder is empty'),
+      const Offset(200, 0),
+      900,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('IMG_2041.HEIC'), findsOneWidget);
+
+    await tester.tap(find.text('Raw'));
+    await tester.pumpAndSettle();
+    expect(find.text('IMG_2036.HEIC'), findsOneWidget);
+    expect(find.byType(Tab), findsNothing, reason: 'Raw is the only folder');
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('IMG_2041.HEIC'), findsOneWidget);
+    expect(tab('Projects'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone Columns shows a file before it downloads it', (
+    tester,
+  ) async {
+    final ffi = _FakeFfi(failExtract: true);
+    final asked = <String>[];
+    await pumpBrowser(
+      tester,
+      ffi: ffi,
+      size: const Size(390, 844),
+      versions: BackupVersionsService((method, payload) async {
+        final id = (jsonDecode(payload) as Map)['id'] as String?;
+        if (id != null) asked.add(id);
+        return {
+          'success': true,
+          'data': {'token': 'tok', 'exists': false},
+        };
+      }),
+    );
+    await chooseColumns(tester);
+    await open2026(tester);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Receipt 2026.pdf'));
+    await tester.pumpAndSettle();
+    expect(find.text('OPEN'), findsOneWidget);
+    expect(find.text('SHARE'), findsOneWidget);
+    expect(ffi.extractCalls, 0);
+
+    await tester.tap(find.text('RECOVER'));
+    await tester.pumpAndSettle();
+    expect(asked, ['snap:tok/snap-1/Photos/2026/Receipt%202026.pdf']);
+    expect(find.text('Restore “Receipt 2026.pdf”'), findsOneWidget);
+    await tester.tapAt(const Offset(195, 20));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Receipt 2026.pdf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OPEN'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(ffi.extractCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Columns opens files in a window without the details pane', (
+    tester,
+  ) async {
+    final ffi = _FakeFfi(failExtract: true);
+    await pumpBrowser(tester, ffi: ffi, size: const Size(1000, 800));
+    await open2026(tester);
+    await chooseColumns(tester);
+    expect(tab('Projects'), findsOneWidget);
+
+    await tester.tap(find.text('IMG_2041.HEIC'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(ffi.extractCalls, 1);
     expect(tester.takeException(), isNull);
   });
 

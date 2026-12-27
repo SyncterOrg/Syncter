@@ -8,6 +8,7 @@ import '../../../core/ffi/repository.dart' show FfiException;
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_password_strength.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
@@ -357,11 +358,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
             fieldKey: ForgotPasswordKeys.password,
             controller: _password,
             label: 'New password',
-            note: 'At least 12 characters',
+            hint: 'At least 12 characters',
             obscureText: true,
             textInputAction: TextInputAction.done,
             onFieldSubmitted: (_) => _reset(),
           ),
+          TonePasswordStrength(controller: _password),
           if (_notice != null) ...[
             const SizedBox(height: 12),
             Text(_notice!, style: context.toneBody),
