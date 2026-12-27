@@ -40,6 +40,7 @@ There is no public release yet.
 
 ### Fixed
 
+- On a phone, a folder in **Files** and **Transfers** keep their margin at the top. Before, the title touched the edge of the screen.
 - Passkeys and security keys work in the web app. Before, the browser refused every request, and an unlock lacked the values that the server sends for each passkey.
 - A transfer that ended while Syncter's database could not be written is saved a moment later. Before, it was shown as running until the next start.
 - On phones and computers, a storage sign-in for OneDrive, Google Drive or Dropbox can be finished only by the app that started it.

@@ -193,45 +193,48 @@ class PhoneFolderScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TonePushedHeader(
-              title: path.current.title,
-              subtitle: folderSubtitle([
-                for (final crumb in path.crumbs) crumb.title,
-              ]),
-              onBack: () => Navigator.of(context).maybePop(),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (canCreate && !kIsWeb) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: TonePushedHeader(
+                title: path.current.title,
+                subtitle: folderSubtitle([
+                  for (final crumb in path.crumbs) crumb.title,
+                ]),
+                onBack: () => Navigator.of(context).maybePop(),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (canCreate && !kIsWeb) ...[
+                      ToneIconButton(
+                        icon: 'hard-drive-upload',
+                        tooltip: 'Upload',
+                        onPressed: () => uploadFlow(context, ref, dest: path),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    if (canCreate) ...[
+                      ToneIconButton(
+                        icon: 'folder-plus',
+                        tooltip: 'New folder',
+                        onPressed: () => newFolderFlow(
+                          context,
+                          ref,
+                          parentId: path.locationId,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     ToneIconButton(
-                      icon: 'hard-drive-upload',
-                      tooltip: 'Upload',
-                      onPressed: () => uploadFlow(context, ref, dest: path),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  if (canCreate) ...[
-                    ToneIconButton(
-                      icon: 'folder-plus',
-                      tooltip: 'New folder',
-                      onPressed: () => newFolderFlow(
+                      icon: 'sliders-horizontal',
+                      tooltip: 'View, sort and filter',
+                      onPressed: () => showFilesViewSheet(
                         context,
-                        ref,
-                        parentId: path.locationId,
+                        desktop: false,
+                        placeId: path.place.id,
                       ),
                     ),
-                    const SizedBox(width: 6),
                   ],
-                  ToneIconButton(
-                    icon: 'sliders-horizontal',
-                    tooltip: 'View, sort and filter',
-                    onPressed: () => showFilesViewSheet(
-                      context,
-                      desktop: false,
-                      placeId: path.place.id,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
             Expanded(

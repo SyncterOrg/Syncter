@@ -125,10 +125,13 @@ class TransfersScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TonePushedHeader(
-              title: 'Transfers',
-              subtitle: TransferCounts.of(jobs).headerLine,
-              onBack: () => Navigator.of(context).maybePop(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: TonePushedHeader(
+                title: 'Transfers',
+                subtitle: TransferCounts.of(jobs).headerLine,
+                onBack: () => Navigator.of(context).maybePop(),
+              ),
             ),
             const Expanded(child: TransfersView(desktop: false)),
           ],
