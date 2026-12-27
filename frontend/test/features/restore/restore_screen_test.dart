@@ -34,6 +34,7 @@ import 'package:syncter/src/features/restore/application/restore_controller.dart
 import 'package:syncter/src/features/restore/presentation/restore_screen.dart';
 
 import '../../support/fake_storage_access.dart';
+import '../../support/hold.dart';
 
 const _repository = RepositoryConfig(
   id: 'local-backup',
@@ -599,9 +600,7 @@ void main() {
     await tester.tap(review);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('RECOVER AND DELETE'), findsOneWidget);
-
-    await tester.tap(find.text('RECOVER AND DELETE'));
+    await holdToConfirm(tester);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 

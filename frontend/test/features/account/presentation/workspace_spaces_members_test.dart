@@ -20,6 +20,8 @@ import 'package:syncter/src/features/account/presentation/workspace_page.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/settings/presentation/two_step_screen.dart';
 
+import '../../../support/hold.dart';
+
 /// A fake engine. Answers workspace exports from the fixture below and
 /// records every call.
 class _Engine {
@@ -1006,7 +1008,7 @@ void main() {
 
       await tester.tap(find.byKey(WorkspacePageKeys.delete));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(WorkspacePageKeys.confirm));
+      await holdToConfirm(tester);
       await tester.pumpAndSettle();
 
       expect(engine.input('AccountWorkspaceDelete'), {

@@ -10,6 +10,7 @@ import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_checkbox.dart';
+import '../../../core/widgets/tone/tone_hold_button.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
@@ -138,12 +139,10 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               },
             ),
             const SizedBox(height: 16),
-            ToneButton(
+            ToneHoldButton(
               key: DeleteAccountKeys.confirm,
               label: 'Delete account',
-              kind: ToneButtonKind.danger,
-              expand: true,
-              onPressed: () {
+              onConfirmed: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(_delete());
               },

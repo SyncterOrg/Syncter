@@ -22,6 +22,9 @@ in dark and light.
 2. **Irreversible one-tap actions act at once and offer Undo.** A 5-second
    undo toast (A3) is the confirmation. Sheets collect input or review a
    choice before data changes; plain "are you sure?" prompts are not used.
+   Where a loss is final and no Undo can be offered, the sheet's button is held
+   instead of tapped (A1). Only these use it: delete account, delete workspace,
+   `Delete forever` and `Recover and delete`.
 3. **Colour is a role.** A colour always names the same kind of thing on every
    screen. Role colours appear on tiles, icons, progress and glows, not as
    decoration.
@@ -217,6 +220,10 @@ File: `frontend/lib/src/core/widgets/tone/tone_button.dart`.
   busy.
 - `ToneButtonPair` places two actions side by side and stacks them when the
   labels do not fit; the primary action goes first.
+- `ToneHoldButton` (`tone_hold_button.dart`) is hold to confirm (A1): a danger
+  tint that fills over 1500 ms while the pointer, Enter or Space is down. Its
+  label reads `Hold to …`. Letting go early, or moving off it, drains the fill in
+  160 ms and does nothing.
 
 ### I3 icons and R1 tiles
 
@@ -535,7 +542,8 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 - **Toasts and the N1 pill:** slide up and fade in over 240 ms, fade out over
   160 ms. The pill grows into the N1+ list with a size and fade change.
 - **Reduced motion:** every move becomes a plain fade, or no animation where
-  a fade adds nothing. The back swipe still works.
+  a fade adds nothing. The back swipe still works. The hold button keeps its
+  fill and its full 1500 ms: they are the confirmation, not decoration.
 
 ### Accessibility
 
@@ -556,6 +564,8 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
   busy rows. Illustrations are excluded unless a screen needs the label.
 - Text scaling: layouts support 1.3× text at 320 px without cut-off labels.
   Side-by-side buttons stack vertically; banners stack the action.
+- A gesture always has another way: a screen reader's tap on a hold button
+  confirms, after it read the action's name.
 - Status is never carried by colour alone: text labels accompany role colours
   (`Paused`, toast copy, progress labels).
 
@@ -571,6 +581,7 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 | Role, radius, spacing, type and effects tokens | `frontend/lib/src/core/widgets/tone/tone_tokens.dart` |
 | Halftone dots (G1, I3, B7e, T6, RL1, banner, R1) | `frontend/lib/src/core/widgets/tone/halftone_painter.dart` |
 | B7e button and button pair | `frontend/lib/src/core/widgets/tone/tone_button.dart`, `tone_button_pair.dart` |
+| Hold to confirm (A1) | `frontend/lib/src/core/widgets/tone/tone_hold_button.dart` |
 | I3 icon, R1 tile, badge | `frontend/lib/src/core/widgets/tone/tone_icon.dart` |
 | P1 progress, loader, progress painter | `frontend/lib/src/core/widgets/tone/tone_progress.dart` |
 | G1 status card | `frontend/lib/src/core/widgets/tone/tone_glow_card.dart` |

@@ -21,6 +21,7 @@ import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
+import '../../../core/widgets/tone/tone_hold_button.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_link.dart';
@@ -2199,8 +2200,6 @@ class RestoreConfirmationSheet extends StatefulWidget {
 class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
   bool _useNewSubfolder = true;
 
-  bool get _risky => widget.deleteNotInVersion || !_useNewSubfolder;
-
   String get _subfolderName =>
       'syncter-restore-${formatRestoreSubfolderStamp(widget.createdAt)}';
 
@@ -2217,6 +2216,10 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
 
   String? get _subpath =>
       widget.isDirectBrowser && _useNewSubfolder ? _subfolderName : null;
+
+  void _confirm() => Navigator.of(context).pop(
+    _RestoreConfirmation(destinationPath: _finalDestination, subpath: _subpath),
+  );
 
   /// The chosen version's own file count and size from its restic summary.
   /// Returns null when the snapshot has no summary, so the sheet hides the
@@ -2298,22 +2301,22 @@ class _RestoreConfirmationSheetState extends State<RestoreConfirmationSheet> {
           ],
         ),
         const SizedBox(height: 24),
-        ToneButton(
-          label: widget.deleteNotInVersion
-              ? 'Recover and delete'
-              : _useNewSubfolder
-              ? 'Recover'
-              : 'Recover anyway',
-          icon: 'rotate-ccw',
-          kind: _risky ? ToneButtonKind.danger : ToneButtonKind.primary,
-          expand: true,
-          onPressed: () => Navigator.of(context).pop(
-            _RestoreConfirmation(
-              destinationPath: _finalDestination,
-              subpath: _subpath,
-            ),
+        if (widget.deleteNotInVersion)
+          ToneHoldButton(
+            label: 'Recover and delete',
+            icon: 'rotate-ccw',
+            onConfirmed: _confirm,
+          )
+        else
+          ToneButton(
+            label: _useNewSubfolder ? 'Recover' : 'Recover anyway',
+            icon: 'rotate-ccw',
+            kind: _useNewSubfolder
+                ? ToneButtonKind.primary
+                : ToneButtonKind.danger,
+            expand: true,
+            onPressed: _confirm,
           ),
-        ),
         const SizedBox(height: 8),
         ToneButton(
           label: 'Not now',

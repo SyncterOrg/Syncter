@@ -8,6 +8,7 @@ import '../../../core/platform/folder_access.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_hold_button.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
@@ -410,13 +411,20 @@ class DeleteConfirmBody extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 20),
-        ToneButton(
-          label: buttonLabel,
-          kind: ToneButtonKind.danger,
-          icon: 'trash',
-          expand: true,
-          onPressed: () => Navigator.of(context).pop(true),
-        ),
+        if (forever)
+          ToneHoldButton(
+            label: buttonLabel,
+            icon: 'trash',
+            onConfirmed: () => Navigator.of(context).pop(true),
+          )
+        else
+          ToneButton(
+            label: buttonLabel,
+            kind: ToneButtonKind.danger,
+            icon: 'trash',
+            expand: true,
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
         const SizedBox(height: 8),
         ToneButton(
           label: 'Not now',
