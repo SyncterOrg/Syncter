@@ -567,8 +567,9 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
   busy rows. Illustrations are excluded unless a screen needs the label.
 - Text scaling: layouts support 1.3× text at 320 px without cut-off labels.
   Side-by-side buttons stack vertically; banners stack the action.
-- A gesture always has another way: a screen reader's tap on a hold button
-  confirms, after it read the action's name.
+- A gesture always has another way: the version strip has arrows on phones and
+  increase/decrease actions for a screen reader, and a screen reader's tap on a
+  hold button confirms, after it read the action's name.
 - Status is never carried by colour alone: text labels accompany role colours
   (`Paused`, toast copy, progress labels).
 

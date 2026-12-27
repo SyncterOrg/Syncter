@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,9 +10,9 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../dashboard/domain/snapshot_summary.dart';
 import '../application/files_clock.dart';
 
-/// Picks a version of a backup. Desktop shows a strip of ticks, one per
-/// snapshot, oldest on the left; tap a tick, or drag along them and let go at
-/// the one to open. Phones get a compact strip with previous and next arrows.
+/// Picks a version of a backup on a strip of ticks, one per snapshot, oldest
+/// on the left; tap a tick, or drag along them and let go at the one to open.
+/// Phones get a compact strip between previous and next arrows.
 ///
 /// [snapshots] are newest first. [selected] is the index of the shown version.
 class BackupTimeStrip extends ConsumerStatefulWidget {
@@ -43,19 +45,22 @@ class _BackupTimeStripState extends ConsumerState<BackupTimeStrip> {
   @override
   Widget build(BuildContext context) {
     if (snapshots.isEmpty || selected < 0) return const SizedBox.shrink();
-    return widget.compact
-        ? _compact(context)
-        : _strip(context, ref.read(filesClockProvider)());
+    final now = ref.read(filesClockProvider)();
+    return widget.compact ? _compact(context, now) : _strip(context, now);
   }
 
-  Widget _compact(BuildContext context) {
+  Widget _compact(BuildContext context, DateTime now) {
     final older = selected + 1 < snapshots.length ? selected + 1 : null;
     final newer = selected > 0 ? selected - 1 : null;
     final time = snapshots[selected].time;
     final localizations = MaterialLocalizations.of(context);
     final local = time.toLocal();
+    // A drag reaches back years, where the day alone would not say which one.
+    final day = local.year == now.year
+        ? localizations.formatShortMonthDay(local)
+        : localizations.formatShortDate(local);
     final label =
-        '${localizations.formatShortMonthDay(local)} · '
+        '$day · '
         '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -73,11 +78,37 @@ class _BackupTimeStripState extends ConsumerState<BackupTimeStrip> {
             onPressed: older == null ? null : () => onSelect(snapshots[older]),
           ),
           Expanded(
-            child: Text(
-              label,
-              style: context.toneRowTitle,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
+            child: _scrubber(
+              inset: 8,
+              builder: (width) => ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      label,
+                      style: context.toneRowTitle,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (snapshots.length > 1) ...[
+                      const SizedBox(height: 2),
+                      CustomPaint(
+                        size: Size(width, 12),
+                        painter: _TicksPainter(
+                          count: snapshots.length,
+                          selected: snapshots.length - 1 - selected,
+                          inset: 8,
+                          color: context.mono.faint,
+                          accent: context.mono.accent,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
           ToneIconButton(
@@ -108,63 +139,81 @@ class _BackupTimeStripState extends ConsumerState<BackupTimeStrip> {
             style: context.toneCaption,
           ),
           const SizedBox(height: 6),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth;
-              const inset = 32.0;
-              final span = width - 2 * inset;
-              double xOf(int display) =>
-                  count == 1 ? width / 2 : inset + display * span / (count - 1);
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (details) =>
-                    _open(_tickAt(details.localPosition.dx, width)),
-                onHorizontalDragUpdate: (details) => setState(
-                  () => _dragged = _tickAt(details.localPosition.dx, width),
-                ),
-                onHorizontalDragCancel: () => setState(() => _dragged = null),
-                onHorizontalDragEnd: (_) {
-                  final index = _dragged;
-                  setState(() => _dragged = null);
-                  if (index != null) _open(index);
-                },
-                child: SizedBox(
-                  height: 44,
-                  width: width,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 30,
-                        child: Container(height: 1, color: context.quietHair),
-                      ),
-                      for (var display = 0; display < count; display++)
-                        Positioned(
-                          left: xOf(display) - 36,
-                          width: 72,
-                          top: 0,
-                          child: _Tick(
-                            label: _label(
-                              context,
-                              snapshots[count - 1 - display].time,
-                              now,
-                              show:
-                                  display % every == 0 || display == count - 1,
-                            ),
-                            selected: count - 1 - display == selected,
-                            accent: accent,
-                          ),
-                        ),
-                    ],
+          _scrubber(
+            inset: 32,
+            builder: (width) => SizedBox(
+              height: 44,
+              width: width,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 30,
+                    child: Container(height: 1, color: context.quietHair),
                   ),
-                ),
-              );
-            },
+                  for (var display = 0; display < count; display++)
+                    Positioned(
+                      left: _tickX(display, count, width, 32) - 36,
+                      width: 72,
+                      top: 0,
+                      child: _Tick(
+                        label: _label(
+                          context,
+                          snapshots[count - 1 - display].time,
+                          now,
+                          show: display % every == 0 || display == count - 1,
+                        ),
+                        selected: count - 1 - display == selected,
+                        accent: accent,
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  /// Makes [builder]'s strip choose a version by a tap or a drag. [inset] is
+  /// the space before the first and after the last tick.
+  Widget _scrubber({
+    required double inset,
+    required Widget Function(double width) builder,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final gestures = GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          // A screen reader's tap has no position: it would open the oldest.
+          excludeFromSemantics: true,
+          onTapUp: (details) =>
+              _open(_tickAt(details.localPosition.dx, width, inset)),
+          onHorizontalDragUpdate: (details) => setState(
+            () => _dragged = _tickAt(details.localPosition.dx, width, inset),
+          ),
+          onHorizontalDragCancel: () => setState(() => _dragged = null),
+          onHorizontalDragEnd: (_) {
+            final index = _dragged;
+            setState(() => _dragged = null);
+            if (index != null) _open(index);
+          },
+          child: builder(width),
+        );
+        return Semantics(
+          container: true,
+          label: 'Backup version',
+          onIncrease: selected > 0 ? () => _open(selected - 1) : null,
+          onDecrease: selected + 1 < snapshots.length
+              ? () => _open(selected + 1)
+              : null,
+          child: gestures,
+        );
+      },
     );
   }
 
@@ -173,10 +222,9 @@ class _BackupTimeStripState extends ConsumerState<BackupTimeStrip> {
   }
 
   /// The snapshot nearest to [dx] on the strip.
-  int _tickAt(double dx, double width) {
+  int _tickAt(double dx, double width, double inset) {
     final count = snapshots.length;
     if (count < 2) return 0;
-    const inset = 32.0;
     final span = width - 2 * inset;
     final display = ((dx - inset) / span * (count - 1)).round().clamp(
       0,
@@ -200,6 +248,61 @@ class _BackupTimeStripState extends ConsumerState<BackupTimeStrip> {
     if (today) return 'Today';
     return MaterialLocalizations.of(context).formatShortMonthDay(local);
   }
+}
+
+/// Where tick [display] of [count] stands on a strip of [width].
+double _tickX(int display, int count, double width, double inset) => count == 1
+    ? width / 2
+    : inset + display * (width - 2 * inset) / (count - 1);
+
+/// The phone strip's ticks. Where they would touch, it draws every nth one.
+class _TicksPainter extends CustomPainter {
+  const _TicksPainter({
+    required this.count,
+    required this.selected,
+    required this.inset,
+    required this.color,
+    required this.accent,
+  });
+
+  final int count;
+
+  /// The selected tick, counted from the oldest.
+  final int selected;
+  final double inset;
+  final Color color;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void tick(int display, double width, double height, Color color) {
+      canvas.drawRect(
+        Rect.fromCenter(
+          center: Offset(
+            _tickX(display, count, size.width, inset),
+            size.height / 2,
+          ),
+          width: width,
+          height: height,
+        ),
+        Paint()..color = color,
+      );
+    }
+
+    final step = (size.width - 2 * inset) / (count - 1);
+    final every = math.max(1, (4 / step).ceil());
+    for (var display = 0; display < count; display += every) {
+      if (display != selected) tick(display, 1, 6, color);
+    }
+    tick(selected, 2, 12, accent);
+  }
+
+  @override
+  bool shouldRepaint(_TicksPainter old) =>
+      old.count != count ||
+      old.selected != selected ||
+      old.color != color ||
+      old.accent != accent;
 }
 
 class _Tick extends StatelessWidget {

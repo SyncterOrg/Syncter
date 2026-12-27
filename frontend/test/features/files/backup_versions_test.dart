@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -478,6 +479,96 @@ void main() {
       await tester.tap(find.byTooltip('Older version'));
       await _settle(tester, frames: 2);
       expect(picked, ['b2c3']);
+    });
+
+    testWidgets('a phone drag names each version and opens the last (360)', (
+      tester,
+    ) async {
+      final picked = <String>[];
+      await _pump(
+        tester,
+        Scaffold(
+          body: BackupTimeStrip(
+            snapshots: _snapshots,
+            selected: 0,
+            compact: true,
+            onSelect: (s) => picked.add(s.id),
+          ),
+        ),
+        overrides: const [],
+        size: const Size(360, 640),
+      );
+      final label = tester.getRect(find.textContaining('Dec 12'));
+      final gesture = await tester.startGesture(label.center);
+      await gesture.moveBy(const Offset(-20, 0));
+      await gesture.moveBy(const Offset(-10, 0));
+      await tester.pump();
+      expect(find.textContaining('Nov 28'), findsOneWidget);
+      await gesture.moveBy(const Offset(-150, 0));
+      await tester.pump();
+      expect(find.textContaining('Nov 2 '), findsOneWidget);
+      expect(picked, isEmpty);
+      await gesture.up();
+      await _settle(tester, frames: 2);
+      expect(picked, ['a1b2']);
+    });
+
+    testWidgets('a screen reader steps through the versions', (tester) async {
+      final semantics = tester.ensureSemantics();
+      for (final compact in [true, false]) {
+        final picked = <String>[];
+        await _pump(
+          tester,
+          Scaffold(
+            body: BackupTimeStrip(
+              snapshots: _snapshots,
+              selected: 1,
+              compact: compact,
+              onSelect: (s) => picked.add(s.id),
+            ),
+          ),
+          overrides: const [],
+          size: compact ? const Size(360, 640) : const Size(1280, 800),
+        );
+        final strip = find.semantics.byLabel(RegExp('^Backup version'));
+        expect(
+          strip.evaluate().single.getSemanticsData().hasAction(
+            SemanticsAction.tap,
+          ),
+          isFalse,
+        );
+        tester.semantics.increase(strip);
+        tester.semantics.decrease(strip);
+        expect(picked, ['c3d4', 'a1b2']);
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('a phone strip holds one, many and old versions (320)', (
+      tester,
+    ) async {
+      for (final count in [1, 2000]) {
+        await _pump(
+          tester,
+          Scaffold(
+            body: BackupTimeStrip(
+              snapshots: [
+                for (var i = 0; i < count; i++)
+                  SnapshotSummary(id: '$i', time: DateTime.utc(2024, 5, 6, 9)),
+              ],
+              selected: 0,
+              compact: true,
+              onSelect: (_) {},
+            ),
+          ),
+          overrides: const [],
+          size: const Size(320, 640),
+        );
+        expect(tester.takeException(), isNull);
+        // Another year is named.
+        expect(find.textContaining('2024'), findsOneWidget);
+        expect(tester.getSize(find.byType(BackupTimeStrip)).height, 66);
+      }
     });
 
     testWidgets('desktop tick tap selects that version (1280)', (tester) async {
