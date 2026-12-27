@@ -379,6 +379,64 @@ void main() {
       },
     );
 
+    testWidgets('Columns shows the folders beside the open one as tabs', (
+      tester,
+    ) async {
+      final folders = {
+        'local:home': ['Documents', 'Photos'],
+        'local:home/Documents': <String>[],
+        'local:home/Photos': <String>[],
+      };
+      await _pump(
+        tester,
+        const PhoneFilesView(),
+        engine: _engine(
+          more: {
+            'listStart': (payload) => okEnvelope({
+              'listing_id': jsonDecode(payload)['id'],
+              'cached': false,
+            }),
+            // The listing carries the folder's ID.
+            'listNext': (id) {
+              return okEnvelope({
+                'items': [
+                  for (final name in folders[id]!)
+                    entryJson(name, folder: true, parent: id),
+                  entryJson('in ${id.split('/').last}.md', parent: id),
+                ],
+                'done': true,
+              });
+            },
+          },
+        ),
+        size: const Size(390, 844),
+      );
+      await tester.tap(find.text('Home'));
+      await _settle(tester);
+      await _chooseInViewSheet(tester, 'Columns');
+      expect(find.byType(Tab), findsNothing, reason: 'nothing is beside it');
+
+      await tester.tap(find.text('Documents'));
+      await _settle(tester);
+      expect(find.widgetWithText(Tab, 'Documents'), findsOneWidget);
+      expect(find.text('in Documents.md'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(Tab, 'Photos'));
+      await _settle(tester);
+      expect(find.text('in Photos.md'), findsOneWidget);
+      expect(find.text('in Documents.md'), findsNothing);
+
+      await tester.fling(find.text('in Photos.md'), const Offset(200, 0), 900);
+      await _settle(tester);
+      expect(find.text('in Documents.md'), findsOneWidget);
+
+      // Back goes up, not through the tabs.
+      await tester.tap(find.byTooltip('Back'));
+      await _settle(tester);
+      expect(find.text('in local:home.md'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('tapping a file with no preview opens its item menu', (
       tester,
     ) async {

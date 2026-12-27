@@ -208,23 +208,21 @@ const _layoutIcons = {
   FilesLayout.columns: 'folders',
 };
 
-/// "View & sort": layout, sort and type filter. Columns shows only on desktop.
+/// "View & sort": layout, sort and type filter.
 Future<void> showFilesViewSheet(
   BuildContext context, {
-  required bool desktop,
   required String placeId,
 }) {
   return showToneSheet<void>(
     context,
     title: 'View & sort',
-    builder: (_) => _ViewSheetBody(desktop: desktop, placeId: placeId),
+    builder: (_) => _ViewSheetBody(placeId: placeId),
   );
 }
 
 class _ViewSheetBody extends ConsumerWidget {
-  const _ViewSheetBody({required this.desktop, required this.placeId});
+  const _ViewSheetBody({required this.placeId});
 
-  final bool desktop;
   final String placeId;
 
   @override
@@ -239,14 +237,13 @@ class _ViewSheetBody extends ConsumerWidget {
       children: [
         const ToneSectionHeader('View'),
         for (final layout in FilesLayout.values)
-          if (desktop || layout != FilesLayout.columns)
-            ToneListRow(
-              title: _layoutLabels[layout]!,
-              leading: ToneRowGlyph(_layoutIcons[layout]!),
-              trailingChevron: false,
-              trailing: options.layout == layout ? const ToneRowCheck() : null,
-              onTap: () => notifier.setLayout(layout),
-            ),
+          ToneListRow(
+            title: _layoutLabels[layout]!,
+            leading: ToneRowGlyph(_layoutIcons[layout]!),
+            trailingChevron: false,
+            trailing: options.layout == layout ? const ToneRowCheck() : null,
+            onTap: () => notifier.setLayout(layout),
+          ),
         const ToneSectionHeader('Sort'),
         for (final sort in FilesSort.values)
           ToneListRow(

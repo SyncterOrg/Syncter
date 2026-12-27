@@ -34,6 +34,7 @@ There is no public release yet.
 - Deleting your account, a workspace or a file on a storage without a trash, and **Recover and delete**, now need a press and hold. A single tap no longer does it, because none of them has an Undo.
 - On a phone you can drag through a backup's versions. Before, each older version took one tap.
 - **Columns** works on a phone when you look inside a backup. The folders beside the open one are tabs: tap one, or swipe the list sideways. A tap on a file shows it first, and it downloads only when you choose **Open**. There you can also recover that one file.
+- **Files** has **Columns** on a phone too, with the same tabs.
 - Every field for a new password shows how strong the password is while you type.
 - **[Screen tone: a calmer, sharper interface](https://syncter.com/changelog/2026-12-15-screen-tone/).** Every screen, dialog and toast moves to one quieter visual system, with clearer hierarchy and the same halftone language as the website.
 - **[Repositories use the standard restic layout](https://syncter.com/changelog/2026-11-18-restic-standard-layout/).** Repositories use restic's standard on-disk layout and shared operations, so existing restic tools can inspect them with a password key.
