@@ -510,7 +510,8 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 
 - Tokens: `fast` 90 ms, `standard` 160 ms, `slow` 240 ms, one curve
   `Curves.easeOutCubic`.
-- Buttons and toggles animate their fill for 160 ms. Progress bars animate
+- Buttons and toggles animate their fill for 160 ms, and the segmented control's
+  marker slides to the new choice in the same time. Progress bars animate
   values over 400 ms; indeterminate bars sweep over 1400 ms; `ToneLoader`
   rotates in 900 ms. Toasts time out over their lifetime and animate the undo
   countdown bar.

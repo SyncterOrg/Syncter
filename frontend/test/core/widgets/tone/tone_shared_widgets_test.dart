@@ -262,6 +262,54 @@ void main() {
     semantics.dispose();
   });
 
+  for (final reduced in [false, true]) {
+    testWidgets(
+      'the segmented marker ${reduced ? 'jumps with reduced motion' : 'slides'}',
+      (tester) async {
+        var layout = 'mosaic';
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: ToneSegmented<String>(
+                options: const [
+                  ToneSelectOption(value: 'mosaic', label: 'Mosaic'),
+                  ToneSelectOption(value: 'list', label: 'List'),
+                  ToneSelectOption(value: 'gallery', label: 'Gallery'),
+                ],
+                selected: layout,
+                onSelected: (value) => setState(() => layout = value),
+              ),
+            ),
+          ),
+        );
+        double marker() => tester
+            .getCenter(
+              find.descendant(
+                of: find.byType(FractionallySizedBox),
+                matching: find.byType(Container),
+              ),
+            )
+            .dx;
+        double cell(String label) => tester.getCenter(find.text(label)).dx;
+
+        expect(marker(), closeTo(cell('Mosaic'), 0.5));
+        await tester.tap(find.text('Gallery'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(
+          marker(),
+          reduced
+              ? closeTo(cell('Gallery'), 0.5)
+              : inExclusiveRange(cell('Mosaic'), cell('Gallery')),
+        );
+        await tester.pumpAndSettle();
+        expect(marker(), closeTo(cell('Gallery'), 0.5));
+      },
+    );
+  }
+
   testWidgets('segmented control and select field change value', (
     tester,
   ) async {
