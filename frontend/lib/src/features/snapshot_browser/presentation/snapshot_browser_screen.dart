@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 
@@ -29,10 +30,12 @@ import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
+import '../../../core/widgets/tone/tone_button_pair.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_checkbox.dart';
 import '../../../core/widgets/tone/tone_choice_chip.dart';
 import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_folder_tabs.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_link.dart';
@@ -52,9 +55,18 @@ import '../../activity/application/job_results.dart';
 import '../../dashboard/data/repository_metadata_cache_service.dart';
 import '../../dashboard/domain/extract_progress.dart';
 import '../../dashboard/domain/repository_config.dart';
+import '../../files/application/backup_places.dart'
+    show backupVersionsServiceProvider;
 import '../../files/application/files_providers.dart';
+import '../../files/domain/backup_versions.dart' show snapshotRootId;
 import '../../files/domain/file_view.dart'
     show FilesLayout, FilesTypeFilter, extensionMatches, photoExtensions;
+import '../../files/domain/location_models.dart'
+    show FileEntry, LocationsException;
+import '../../files/domain/typed_path.dart' show childLocationId;
+import '../../files/presentation/backup_version_flows.dart'
+    show showRestoreVersionDialog;
+import '../../files/presentation/files_errors.dart' show showFilesError;
 import '../../restore/domain/incomplete_restore.dart';
 import '../../restore/presentation/restore_screen.dart';
 import '../../setup/presentation/setup_screen.dart';
@@ -1066,11 +1078,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     return _loadingPaths.contains(_cacheKey(path));
   }
 
-  Widget _buildCurrentDirectoryBody() {
+  Widget _buildCurrentDirectoryBody({required bool threeColumns}) {
     final currentKey = _cacheKey(_currentPath);
     final loadedEntries = _getLoadedEntries(currentKey);
     if (loadedEntries != null) {
-      return _buildDirectoryContent(loadedEntries);
+      return _buildDirectoryContent(loadedEntries, threeColumns: threeColumns);
     }
 
     final error = _loadErrors[currentKey];
@@ -1662,6 +1674,11 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   SnapshotBrowserSortOption? _sortMemoOption;
   List<Map<String, dynamic>> _sortMemoResult = const [];
 
+  // The same for _siblingFolders, which sorts the folder above.
+  List<Map<String, dynamic>>? _siblingMemoInput;
+  SnapshotBrowserSortOption? _siblingMemoOption;
+  List<String> _siblingMemoNames = const [];
+
   List<Map<String, dynamic>> _sortedEntries(
     List<Map<String, dynamic>> entries,
   ) {
@@ -1855,20 +1872,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                     ),
                   ],
                   selected: layout,
-                  onSelected: (value) {
-                    if (value == FilesLayout.columns && !wide) return;
-                    sheetSetState(() => layout = value);
-                  },
+                  onSelected: (value) => sheetSetState(() => layout = value),
                 ),
-                SizedBox(height: wide ? 10 : 6),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    'Desktop only',
-                    style: context.toneSectionLabel.copyWith(color: mono.muted),
-                  ),
-                ),
-                SizedBox(height: wide ? 16 : 6),
+                SizedBox(height: wide ? 20 : 14),
                 Text('SORT', style: context.toneSectionLabel),
                 SizedBox(height: wide ? 6 : 4),
                 for (final value in SnapshotBrowserSortOption.values)
@@ -2194,6 +2200,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
               _detailsPaneOpen = true;
             });
             _pushDir(name);
+          } else if (_layout == FilesLayout.columns && !wide) {
+            unawaited(_showFileSheet(entry, fullPath));
           } else {
             _openFile(name, fullPath, entry);
           }
@@ -2748,16 +2756,96 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
           await _shareFile(name, fullPath, entry);
         }
       case 'recover':
-        await Navigator.of(context).push<void>(
-          MaterialPageRoute<void>(
-            builder: (_) => RestoreScreen(
-              repository: widget.repository,
-              initialSnapshotId: widget.snapshotID,
-            ),
-          ),
-        );
+        await _openRestoreScreen();
       case 'details':
         await _showDetailsSheet(entry, fullPath);
+    }
+  }
+
+  Future<void> _openRestoreScreen() => Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => RestoreScreen(
+        repository: widget.repository,
+        initialSnapshotId: widget.snapshotID,
+      ),
+    ),
+  );
+
+  /// The details pane of Columns, on a phone. Nothing downloads until Open.
+  Future<void> _showFileSheet(
+    Map<String, dynamic> entry,
+    String fullPath,
+  ) async {
+    final name = entry['name'] as String? ?? '';
+    final action = await showToneSheet<String>(
+      context,
+      title: name,
+      subtitle: '${_entrySubtitle(entry, withYear: true)}\n$fullPath',
+      builder: (sheetContext) {
+        ToneButton button(
+          String label, [
+          ToneButtonKind kind = ToneButtonKind.secondary,
+        ]) => ToneButton(
+          label: label,
+          kind: kind,
+          expand: true,
+          onPressed: () => Navigator.of(sheetContext).pop(label),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 180,
+              child: _buildPreviewBox(entry, fullPath, height: 180),
+            ),
+            const SizedBox(height: 16),
+            button('Open', ToneButtonKind.primary),
+            const SizedBox(height: 10),
+            ToneButtonPair(first: button('Share'), second: button('Recover')),
+          ],
+        );
+      },
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'Open':
+        await _openFile(name, fullPath, entry);
+      case 'Share':
+        await _shareFile(name, fullPath, entry);
+      case 'Recover':
+        await _recoverFile(entry, fullPath);
+    }
+  }
+
+  /// Recovers this one file, as the Files tab does. A browser cannot, so it
+  /// gets the page for the whole version.
+  Future<void> _recoverFile(Map<String, dynamic> entry, String fullPath) async {
+    if (widget.isWeb) return _openRestoreScreen();
+    try {
+      final token = await ref
+          .read(backupVersionsServiceProvider)
+          .backupToken(_repository.id);
+      if (token.isEmpty) throw const LocationsException('UNKNOWN_LOCATION', '');
+      if (!mounted) return;
+      await showRestoreVersionDialog(
+        context,
+        ref,
+        repository: _repository,
+        entry: FileEntry(
+          id: fullPath
+              .split('/')
+              .skip(1)
+              .fold(snapshotRootId(token, widget.snapshotID), childLocationId),
+          name: entry['name'] as String? ?? '',
+          path: '',
+          isFolder: false,
+          size: _entrySize(entry),
+        ),
+      );
+    } on Object catch (error) {
+      debugPrint('[SnapshotBrowser] recover failed: ${error.runtimeType}');
+      if (mounted) showFilesError(context, error);
     }
   }
 
@@ -3276,18 +3364,21 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     if (!_isDirectoryEntry(entry)) return;
     final name = entry['name'] as String? ?? '';
     if (name.isEmpty) return;
-    final childPath = _joinPath(_currentPath, name);
-    final key = _cacheKey(childPath);
+    _scheduleColumnsLoad(_joinPath(_currentPath, name));
+  }
+
+  void _scheduleColumnsLoad(String path) {
+    final key = _cacheKey(path);
     if (_loadedEntriesByPath.containsKey(key) ||
         _loadingPaths.contains(key) ||
         _loadErrors.containsKey(key) ||
         _inFlightLoads.containsKey(key)) {
       return;
     }
-    if (_columnsPrefetchPath == childPath) return;
-    _columnsPrefetchPath = childPath;
+    if (_columnsPrefetchPath == path) return;
+    _columnsPrefetchPath = path;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_columnsPrefetchPath == childPath) _columnsPrefetchPath = null;
+      if (_columnsPrefetchPath == path) _columnsPrefetchPath = null;
       if (!mounted || _disposed || _layout != FilesLayout.columns) return;
       if (_loadedEntriesByPath.containsKey(key) ||
           _loadingPaths.contains(key) ||
@@ -3296,8 +3387,7 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         return;
       }
       unawaited(
-        _loadDirectory(childPath)
-            .catchError((_) => const <Map<String, dynamic>>[]),
+        _loadDirectory(path).catchError((_) => const <Map<String, dynamic>>[]),
       );
     });
   }
@@ -3575,6 +3665,83 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
   }
 
+  /// The window has room for the details pane, and this folder shows it.
+  bool get _hasDetailsPane =>
+      MediaQuery.sizeOf(context).width >= 1100 &&
+      !(widget.consumerMode && _pathStack.length <= 1);
+
+  /// The three columns only select. They need the pane, which opens what they
+  /// show, and 760 px beside it. A narrower page gets a list under the folders
+  /// of [_siblingFolders].
+  bool _fitsThreeColumns(double width) =>
+      _layout == FilesLayout.columns && _hasDetailsPane && width - 340 >= 760;
+
+  /// The open folder and the ones beside it, or null while there is nothing to
+  /// choose from.
+  SiblingFolders? _siblingFolders() {
+    if (_pathStack.length < 2) return null;
+    final parent = _pathStack[_pathStack.length - 2];
+    final entries = _loadedEntriesByPath[_cacheKey(parent)];
+    if (entries == null) {
+      _scheduleColumnsLoad(parent);
+      return null;
+    }
+    if (!identical(entries, _siblingMemoInput) ||
+        _sortOption != _siblingMemoOption) {
+      _siblingMemoInput = entries;
+      _siblingMemoOption = _sortOption;
+      _siblingMemoNames = [
+        for (final entry in _sortedEntries(entries))
+          if (_isDirectoryEntry(entry)) entry['name'] as String? ?? '',
+      ];
+    }
+    final names = _siblingMemoNames;
+    final open = names.indexOf(_dirName(_currentPath));
+    if (open < 0 || names.length < 2) return null;
+    return SiblingFolders(parent: parent, names: names, open: open);
+  }
+
+  /// The list, with the folders beside the open one as tabs over it when
+  /// Columns has no room for three columns.
+  Widget _buildBrowseArea(double width) {
+    final threeColumns = _fitsThreeColumns(width);
+    final siblings = _layout == FilesLayout.columns && !threeColumns
+        ? _siblingFolders()
+        : null;
+    void open(int index) =>
+        _jumpToPath(_joinPath(siblings!.parent, siblings.names[index]));
+    // The tabs run to both edges of a phone, over the page's gutters.
+    final bleed = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint
+        ? 0.0
+        : 24.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (siblings != null)
+          SizedBox(
+            height: 46,
+            child: OverflowBox(
+              minWidth: width + 2 * bleed,
+              maxWidth: width + 2 * bleed,
+              child: ToneFolderTabs(
+                siblings: siblings,
+                onSelect: open,
+                gutter: math.max(bleed, 13),
+              ),
+            ),
+          ),
+        Expanded(
+          child: ToneFolderSwipe(
+            folder: _currentPath,
+            siblings: siblings,
+            onSelect: open,
+            child: _buildCurrentDirectoryBody(threeColumns: threeColumns),
+          ),
+        ),
+      ],
+    );
+  }
+
   String _entryKindLabel(Map<String, dynamic> entry) {
     if (_isDirectoryEntry(entry)) return 'Folder';
     if (_isImageEntry(entry)) return 'Image';
@@ -3693,10 +3860,13 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
   }
 
-  Widget _buildDetailsPane(List<Map<String, dynamic>> entries) {
+  Widget _buildDetailsPane(
+    List<Map<String, dynamic>> entries, {
+    required bool threeColumns,
+  }) {
     final selection = _resolvePaneSelection(
       entries,
-      includeChild: _layout == FilesLayout.columns,
+      includeChild: threeColumns,
     );
     if (selection == null) return const SizedBox.shrink();
     final entry = selection.displayedEntry;
@@ -3836,7 +4006,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
     );
   }
 
-  Widget _buildDirectoryContent(List<Map<String, dynamic>> entries) {
+  Widget _buildDirectoryContent(
+    List<Map<String, dynamic>> entries, {
+    required bool threeColumns,
+  }) {
     final wide = MediaQuery.sizeOf(context).width >= toneSheetBreakpoint;
     Widget emptyState({
       required ToneIllustrationSubject subject,
@@ -3863,11 +4036,9 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       Widget body,
       List<Map<String, dynamic>> paneEntries,
     ) {
-      final rootFilesTab = widget.consumerMode && _pathStack.length <= 1;
       final showPane =
-          MediaQuery.sizeOf(context).width >= 1100 &&
+          _hasDetailsPane &&
           !_selectMode &&
-          !rootFilesTab &&
           _detailsPaneOpen &&
           paneEntries.isNotEmpty;
       if (!showPane) return body;
@@ -3876,7 +4047,10 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
         children: [
           Expanded(child: body),
           const SizedBox(width: 20),
-          SizedBox(width: 320, child: _buildDetailsPane(paneEntries)),
+          SizedBox(
+            width: 320,
+            child: _buildDetailsPane(paneEntries, threeColumns: threeColumns),
+          ),
         ],
       );
     }
@@ -3946,14 +4120,8 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
       FilesLayout.mosaic => _buildMosaic(visible),
       FilesLayout.list => buildList(),
       FilesLayout.gallery => _buildGallery(visible),
-      FilesLayout.columns => LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth < 760) {
-            return buildList();
-          }
-          return _buildColumns(visible);
-        },
-      ),
+      FilesLayout.columns =>
+        threeColumns ? _buildColumns(visible) : buildList(),
     };
     return withDetailsPane(body, visible);
   }
@@ -4106,7 +4274,12 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 onAction: () => unawaited(_openReconnectSheet()),
               ),
             ),
-          Expanded(child: _buildCurrentDirectoryBody()),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) =>
+                  _buildBrowseArea(constraints.maxWidth),
+            ),
+          ),
         ],
       ),
     );
@@ -4146,11 +4319,52 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
   }
 
   Widget _buildPushedHeader(BuildContext context, bool hasSelectableFiles) {
-    final mono = context.mono;
-    final brightness = Theme.of(context).brightness;
     final onBack = _pathStack.length > 1
         ? _onPop
         : () => Navigator.of(context).maybePop();
+    final repository = Text(
+      _repository.name,
+      style: context.toneBody.copyWith(fontSize: 13.5),
+    );
+    final select = ToneLink(
+      label: 'Select',
+      color: ToneRole.device.accent(Theme.of(context).brightness),
+      onTap: hasSelectableFiles ? _enterSelectMode : null,
+    );
+    final menu = IconButton(
+      tooltip: 'View, sort and filter',
+      onPressed: _showFilesMenu,
+      icon: QuietIcon('ellipsis', size: 22, color: context.mono.ink),
+      visualDensity: VisualDensity.compact,
+    );
+    // On a phone the files start higher: the actions share the title's lines.
+    if (MediaQuery.sizeOf(context).width < toneSheetBreakpoint) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.snapshotLabel,
+                  style: context.toneCardTitle.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              menu,
+              QuietBackRow(onBack: onBack),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(child: repository),
+              select,
+            ],
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -4177,28 +4391,13 @@ class _SnapshotBrowserScreenState extends ConsumerState<SnapshotBrowserScreen> {
                 children: [
                   Text(widget.snapshotLabel, style: context.tonePushedTitle),
                   const SizedBox(height: 6),
-                  Text(
-                    _repository.name,
-                    style: context.toneBody.copyWith(fontSize: 13.5),
-                  ),
+                  repository,
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 7),
-              child: ToneLink(
-                label: 'Select',
-                color: ToneRole.device.accent(brightness),
-                onTap: hasSelectableFiles ? _enterSelectMode : null,
-              ),
-            ),
+            Padding(padding: const EdgeInsets.only(top: 7), child: select),
             const SizedBox(width: 4),
-            IconButton(
-              tooltip: 'View, sort and filter',
-              onPressed: _showFilesMenu,
-              icon: QuietIcon('ellipsis', size: 22, color: mono.ink),
-              visualDensity: VisualDensity.compact,
-            ),
+            menu,
           ],
         ),
       ],

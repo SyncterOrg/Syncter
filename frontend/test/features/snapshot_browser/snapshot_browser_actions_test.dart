@@ -119,7 +119,7 @@ void main() {
     expect(find.text('List'), findsOneWidget);
     expect(find.text('Gallery'), findsOneWidget);
     expect(find.text('Columns'), findsOneWidget);
-    expect(find.text('Desktop only'), findsOneWidget);
+    expect(find.text('Desktop only'), findsNothing);
     expect(find.text('Oldest first'), findsOneWidget);
     expect(find.text('Photos'), findsOneWidget);
     expect(find.text('APPLY'), findsOneWidget);

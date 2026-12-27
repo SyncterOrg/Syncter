@@ -267,6 +267,11 @@ Files: `tone_row.dart`, `tone_card.dart`, `tone_section_header.dart`,
   code inputs are separate widgets in `tone_toggle.dart`, `tone_toggle_row.dart`,
   `tone_checkbox.dart`, `tone_choice_chip.dart`, `tone_segmented.dart`,
   `tone_select_field.dart`, `tone_steps.dart` and `tone_code_input.dart`.
+- `ToneFolderTabs` and `ToneFolderSwipe` (`tone_folder_tabs.dart`) are Columns
+  where three columns do not fit: the folders beside the open one as 44 px tabs
+  over a full-width list, with a 2 px device-coloured marker. A sideways swipe
+  over the list does the same, and the next folder comes in from that side over
+  240 ms. A folder with nothing beside it shows no tabs.
 - `TonePushedHeader` (`tone_pushed_header.dart`): a 28 / 700 title, one
   optional muted line and optional trailing actions. On phones the
   right-aligned back arrow sits on its own row above the title. On desktop
@@ -569,8 +574,9 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 - Text scaling: layouts support 1.3× text at 320 px without cut-off labels.
   Side-by-side buttons stack vertically; banners stack the action.
 - A gesture always has another way: the version strip has arrows on phones and
-  increase/decrease actions for a screen reader, and a screen reader's tap on a
-  hold button confirms, after it read the action's name.
+  increase/decrease actions for a screen reader, the tabs do what a swipe over
+  the list does, and a screen reader's tap on a hold button confirms, after it
+  read the action's name.
 - Status is never carried by colour alone: text labels accompany role colours
   (`Paused`, toast copy, progress labels).
 
@@ -587,6 +593,7 @@ File: `frontend/lib/src/core/theme/app_tokens.dart` (`AppMotion`,
 | Halftone dots (G1, I3, B7e, T6, RL1, banner, R1) | `frontend/lib/src/core/widgets/tone/halftone_painter.dart` |
 | B7e button and button pair | `frontend/lib/src/core/widgets/tone/tone_button.dart`, `tone_button_pair.dart` |
 | Hold to confirm (A1) | `frontend/lib/src/core/widgets/tone/tone_hold_button.dart` |
+| Folder tabs and swipe | `frontend/lib/src/core/widgets/tone/tone_folder_tabs.dart` |
 | New-password strength | `frontend/lib/src/core/widgets/tone/tone_password_strength.dart` |
 | I3 icon, R1 tile, badge | `frontend/lib/src/core/widgets/tone/tone_icon.dart` |
 | P1 progress, loader, progress painter | `frontend/lib/src/core/widgets/tone/tone_progress.dart` |
