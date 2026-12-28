@@ -940,6 +940,79 @@ samp {
   margin: 16px 0;
 }
 
+/* Diagrams (components/docs/Diagram.tsx) */
+.docs-prose .docs-diagram {
+  margin: 26px 0;
+}
+.docs-diagram-scroll {
+  overflow-x: auto;
+}
+.docs-diagram-scroll > svg {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+}
+.docs-prose .docs-diagram figcaption {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--tone-muted);
+}
+.docs-diagram b,
+.docs-diagram-title,
+.docs-diagram-zone {
+  color: var(--tone-ink);
+  fill: var(--tone-ink);
+  font-weight: 600;
+}
+.docs-diagram-title {
+  font-size: 13px;
+}
+.docs-diagram-zone {
+  font-size: 12px;
+}
+.docs-diagram-sub,
+.docs-diagram-label {
+  fill: var(--tone-muted);
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 10px;
+}
+/* The outline keeps a label readable where a line runs behind it. */
+.docs-diagram-label {
+  stroke: var(--tone-canvas);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.docs-diagram-num {
+  fill: var(--tone-ink);
+  font-weight: 700;
+}
+.docs-diagram-big {
+  font-size: 20px;
+  font-weight: 700;
+}
+.docs-diagram-item {
+  fill: var(--tone-muted);
+  font-size: 12px;
+}
+.docs-diagram-note {
+  fill: var(--tone-muted);
+  font-size: 11.5px;
+}
+.docs-diagram-line {
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 0 6;
+}
+.docs-diagram-lifeline {
+  stroke: var(--tone-faint);
+  stroke-opacity: 0.6;
+  stroke-dasharray: 3 5;
+}
+
 @media (max-width: 1240px) {
   .docs-band .app-phone {
     display: none;

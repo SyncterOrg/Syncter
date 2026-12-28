@@ -7,6 +7,8 @@ Syncter has three main execution layers. Backup and restore execution stays in
 the Go adapter or the browser Wasm layer; the sync server is not the backup
 execution engine.
 
+<Diagram name="system-map" />
+
 ## 1. Flutter client
 
 The Flutter app lives under `frontend/lib/src/`.
@@ -70,6 +72,8 @@ requests and encode responses around it. Each operation takes the same repositor
 (exclusive for prune, forget, and check; non-exclusive for backup, rewrite, and
 copy).
 
+<Diagram name="backup-run" />
+
 ### Repository format
 
 Repositories use restic's standard layout (`config`, `keys/`, `locks/`,
@@ -126,6 +130,8 @@ account key bundle with a key from one of its key copies (the account password, 
 recovery key, the device's own key, or a passkey's PRF output), and then asks the
 engine for keys by backup ID.
 
+<Diagram name="account-keys" />
+
 - `go/internal/keystore` — the key store. Every backup key, storage login, and backup
   setting is read and written by ID, so the bridge never returns a backup key to the
   app.
@@ -141,6 +147,8 @@ engine for keys by backup ID.
 Passkey output (PRF) is used on the device only. The server never receives it.
 
 ## Runtime model
+
+<Diagram name="runtime-modes" />
 
 Syncter supports three runtime modes:
 

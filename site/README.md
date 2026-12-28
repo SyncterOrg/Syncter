@@ -95,6 +95,10 @@ browser and groups results under Guide and Developer docs.
 `content/developer/cli.mdx` from the current `syncter --help` output; text
 above the `{/* cli:generated:start */}` marker is hand-written.
 
+Diagrams are data in `src/lib/diagrams.ts`, drawn by `src/components/docs/Diagram.tsx`.
+A page shows one with `<Diagram name="system-map" />`. Change a diagram together with
+the code it describes.
+
 ## Theme
 
 All colours, role colours, fonts, and Fumadocs variable mappings live in

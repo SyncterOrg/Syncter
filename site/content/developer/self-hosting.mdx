@@ -17,6 +17,8 @@ native app. Those operations stay in the FFI and Wasm adapter layer.
 
 ## What the server holds
 
+<Diagram name="server-sees" />
+
 - Account email, password verifier (a sign-in key, hashed on the server), devices
   with the city of their last sign-in, sessions, and access logs. The logs are kept
   for 90 days. The internet address is used for limits and to look up the city; it is
@@ -72,6 +74,8 @@ Requirements: Docker Engine and Compose v2, `openssl` for secrets, `curl` and `j
 for smoke tests, a domain and TLS reverse proxy for production, and SMTP for account
 email. The build uses the `restic-fork` submodule, so clone with submodules or run
 `git submodule update --init --recursive` first.
+
+<Diagram name="one-host" />
 
 ```bash
 cd deploy/selfhost

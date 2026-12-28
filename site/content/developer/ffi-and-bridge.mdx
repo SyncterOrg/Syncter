@@ -8,6 +8,8 @@ two entrypoints, wrapped by a typed Flutter bridge.
 
 ## Go entrypoints
 
+<Diagram name="engine-entry" />
+
 - **Native FFI:** `go/cmd/ffi/` builds the shared library
   (`librestic_ffi.so`, `librestic_ffi.dylib`, `restic_ffi.dll`). The Flutter app
   loads it on desktop and mobile.
@@ -87,6 +89,8 @@ brokers. The browser returns to one of these addresses:
 - `http://localhost:<port>/oauth/callback` for Google Drive and Dropbox on every
   native platform, and for OneDrive on Windows and Linux
 - the deployed origin for the web app
+
+<Diagram name="storage-sign-in" />
 
 Cloudflare R2 and other S3 storage use an access key, a secret key, and an
 endpoint. `registerRemote` hands every login to the engine, which keeps it in the
