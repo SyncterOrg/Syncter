@@ -102,9 +102,9 @@ export function Mark({
   return (
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/mark-${variant}-light.svg`} alt="" aria-hidden className="art-light" loading="lazy" style={style} />
+      <img src={`/art/mark-${variant}-light.svg`} alt="" aria-hidden className={`tone-mark-${variant} art-light`} loading="lazy" style={style} />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/art/mark-${variant}-dark.svg`} alt="" aria-hidden className="art-dark" loading="lazy" style={style} />
+      <img src={`/art/mark-${variant}-dark.svg`} alt="" aria-hidden className={`tone-mark-${variant} art-dark`} loading="lazy" style={style} />
     </>
   );
 }
@@ -480,6 +480,7 @@ export function Dotted({
   return (
     <svg
       aria-hidden
+      className="tone-dotted"
       width={u(w)}
       height={u(h)}
       viewBox={`0 0 ${w} ${h}`}

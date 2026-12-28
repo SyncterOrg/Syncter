@@ -88,7 +88,7 @@ export async function DocsPageView({
   );
   const shownToc = tocItems.length ? tocItems : ((data.toc ?? []) as TocItem[]);
   const tags = DOC_TAGS[entry.slug] ?? [];
-  const setLabel = set === 'consumer' ? 'Consumer' : 'Developer';
+  const setLabel = set === 'guide' ? 'Guide' : 'Developer';
 
   return (
     <div className="docs-content-grid">

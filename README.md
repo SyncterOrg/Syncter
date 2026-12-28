@@ -58,7 +58,7 @@ Release builds, signing and the web targets are in [Build and run](docs/build-an
 
 ## Documentation
 
-- [Guides](https://syncter.com/docs/consumer/) for using the app
+- [Guides](https://syncter.com/docs/guide/) for using the app
 - [Command-line guide](https://syncter.com/docs/developer/cli-guide/) and [CLI reference](https://syncter.com/docs/developer/cli/)
 - [Self-hosting the sync server](https://syncter.com/docs/developer/self-hosting/)
 - [Architecture](docs/architecture.md)

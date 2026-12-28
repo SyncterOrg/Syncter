@@ -130,7 +130,7 @@ export function DocsShell({
     };
   }, [mobileOpen]);
 
-  const setLabel = set === 'consumer' ? 'Consumer' : 'Developer';
+  const setLabel = set === 'guide' ? 'Guide' : 'Developer';
 
   return (
     <div className="docs-root">
@@ -148,11 +148,11 @@ export function DocsShell({
 
           <nav className="docs-space-switch" aria-label="Documentation set">
             <Link
-              href="/docs/consumer"
-              className={`docs-space-option${set === 'consumer' ? ' is-active' : ''}`}
-              aria-current={set === 'consumer' ? 'page' : undefined}
+              href="/docs/guide"
+              className={`docs-space-option${set === 'guide' ? ' is-active' : ''}`}
+              aria-current={set === 'guide' ? 'page' : undefined}
             >
-              Consumer
+              Guide
             </Link>
             <Link
               href="/docs/developer"
@@ -204,13 +204,13 @@ export function DocsShell({
           {setMenuOpen ? (
             <div className="docs-mobile-set-menu" role="menu" aria-label="Documentation set">
               <Link
-                href="/docs/consumer"
+                href="/docs/guide"
                 role="menuitemradio"
-                aria-checked={set === 'consumer'}
-                className={set === 'consumer' ? 'is-active' : ''}
+                aria-checked={set === 'guide'}
+                className={set === 'guide' ? 'is-active' : ''}
                 onClick={() => setSetMenuOpen(false)}
               >
-                Consumer
+                Guide
               </Link>
               <Link
                 href="/docs/developer"
@@ -271,11 +271,11 @@ export function DocsShell({
             </div>
             <div className="docs-sheet-foot">
               <Link
-                href="/docs/consumer"
-                className={`docs-sheet-set${set === 'consumer' ? ' is-active' : ''}`}
+                href="/docs/guide"
+                className={`docs-sheet-set${set === 'guide' ? ' is-active' : ''}`}
                 onClick={() => setMobileOpen(false)}
               >
-                Consumer docs
+                Guide
               </Link>
               <Link
                 href="/docs/developer"

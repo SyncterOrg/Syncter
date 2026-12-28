@@ -4,7 +4,9 @@
 .tone-frame {
   position: relative;
   width: 100%;
+  /* Not only hidden: that makes a scroll box, and the scroll animations would follow it. */
   overflow: hidden;
+  overflow: clip;
   background: var(--tone-canvas);
   color: var(--tone-ink);
 }
@@ -57,6 +59,7 @@
   left: 0;
   width: 100%;
   overflow: hidden;
+  overflow: clip;
 }
 
 .tone-cap {

@@ -36,7 +36,7 @@ export function SiteSearch(props: SharedProps) {
         <SearchDialogList />
         <SearchDialogFooter>
           <TagsList tag={tag} onTagChange={setTag} allowClear>
-            <TagsListItem value="consumer">Consumer</TagsListItem>
+            <TagsListItem value="guide">Guide</TagsListItem>
             <TagsListItem value="developer">Developer</TagsListItem>
           </TagsList>
         </SearchDialogFooter>

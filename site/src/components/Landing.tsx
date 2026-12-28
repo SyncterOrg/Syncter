@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import Link from 'next/link';
 import type { Role } from '@/lib/fig';
 import { FOOTER_COLS, FOOTER_LINE, NAV_LINKS, EARLY_ACCESS_URL, type FooterLink as FooterEntry } from '@/lib/site';
@@ -23,6 +24,9 @@ import {
   Txt,
   u,
 } from './Tone';
+
+/** Place in a row: the scroll animation starts a little later for each one. */
+const nth = (i: number) => ({ '--i': i }) as CSSProperties;
 
 type Job = { role: Role; icon: string; title: string; frac: number | null };
 
@@ -227,6 +231,7 @@ function LaneCard({
   pillY,
   pillW,
   lane,
+  i,
 }: {
   cardX: number;
   cardY: number;
@@ -240,6 +245,7 @@ function LaneCard({
   pillY: number;
   pillW: number;
   lane: (typeof LANES)[number];
+  i: number;
 }) {
   const capSize = w === 342 ? 11 : 12;
   const titleSize = w === 342 ? 18 : 24;
@@ -251,6 +257,7 @@ function LaneCard({
       w={w}
       h={h}
       glow={{ role: lane.role, cx: w / 2, cy: 314 * (w / 628), R: 220 * (w / 628) }}
+      style={nth(i)}
     >
       <Cap text={lane.lane} x={32 * (w / 628)} y={32 * (w / 628)} color={`var(--tone-role-${lane.role})`} size={capSize} />
       <Art subject={lane.subject} x={(w - artW) / 2} y={artY} w={artW} />
@@ -379,6 +386,7 @@ function DesktopLanding() {
                 pillY={396}
                 pillW={564}
                 lane={lane}
+                i={i}
               />
             ))}
             <Mark variant="hinge" x={668} y={420} size={104} />
@@ -396,7 +404,7 @@ function DesktopLanding() {
             {STEPS.map((step, i) => {
               const roles: Role[] = ['cloud', 'device', 'green'];
               return (
-                <Card key={step.num} x={72 + i * 440} y={160} w={416} h={560} glow={{ role: roles[i], cx: 208, cy: 248, R: 190 }}>
+                <Card key={step.num} x={72 + i * 440} y={160} w={416} h={560} glow={{ role: roles[i], cx: 208, cy: 248, R: 190 }} style={nth(i)}>
                   <Txt x={32} y={26} size={64} weight={800} color={`var(--tone-role-${roles[i]})`} tracking={-3}>
                     {step.num}
                   </Txt>
@@ -421,7 +429,7 @@ function DesktopLanding() {
               const cell = 1296 / 6;
               const cx = 72 + i * cell;
               return (
-                <div key={key}>
+                <div key={key} className="tone-item" style={nth(i)}>
                   <Tile provider={key} x={cx} y={96} size={56} />
                   <Txt x={cx} y={96 + 72} w={cell - 20} size={13.5} weight={600}>
                     {name}
@@ -429,7 +437,7 @@ function DesktopLanding() {
                 </div>
               );
             })}
-            <div style={{ position: 'absolute', left: u(72), top: u(96 + 136 - 32), width: u(1296), height: u(64) }}>
+            <div className="lane-track" style={{ position: 'absolute', left: u(72), top: u(96 + 136 - 32), width: u(1296), height: u(64) }}>
               <Mark variant="lane" x={0} y={4} size={56} />
               <Dotted x1={76} y1={32} x2={1296} y2={32} />
             </div>
@@ -450,7 +458,7 @@ function DesktopLanding() {
             {BULLETS.map(([title, body], i) => {
               const yy = 250 + i * 68;
               return (
-                <div key={title}>
+                <div key={title} className="tone-item">
                   <div
                     style={{
                       position: 'absolute',
@@ -487,7 +495,7 @@ function DesktopLanding() {
               const xx = 72 + (i % 2) * 360;
               const yy = 160 + Math.floor(i / 2) * 100;
               return (
-                <div key={head}>
+                <div key={head} className="tone-item" style={nth(i % 2)}>
                   <Txt x={xx} y={yy} size={12} color="var(--tone-ink)" tracking={1} mono>
                     {head}
                   </Txt>
@@ -510,7 +518,7 @@ function DesktopLanding() {
               {PLATFORMS_BODY}
             </Txt>
             {PLATFORMS.map(([name, kind], i) => (
-              <Card key={name} x={72 + (i % 3) * 440} y={270 + Math.floor(i / 3) * 136} w={416} h={112}>
+              <Card key={name} x={72 + (i % 3) * 440} y={270 + Math.floor(i / 3) * 136} w={416} h={112} style={nth(i % 3)}>
                 <Txt x={24} y={30} size={22} weight={650} tracking={-0.4}>
                   {name}
                 </Txt>
@@ -762,7 +770,7 @@ function MobileLanding() {
               const xx = 24 + (i % 3) * 114;
               const yy = 80 + Math.floor(i / 3) * 76;
               return (
-                <div key={key}>
+                <div key={key} className="tone-item" style={nth(i % 3)}>
                   <Tile provider={key} x={xx} y={yy} size={40} />
                   <Txt x={xx} y={yy + 50} w={110} size={10}>
                     {name}
@@ -770,7 +778,7 @@ function MobileLanding() {
                 </div>
               );
             })}
-            <div style={{ position: 'absolute', left: u(24), top: u(256), width: u(342), height: u(56) }}>
+            <div className="lane-track" style={{ position: 'absolute', left: u(24), top: u(256), width: u(342), height: u(56) }}>
               <Mark variant="lane-phone" x={0} y={8} size={40} />
               <Dotted x1={56} y1={28} x2={342} y2={28} />
             </div>
@@ -791,7 +799,7 @@ function MobileLanding() {
             {P_BULLETS.map(([title, body], i) => {
               const yy = 190 + i * 52;
               return (
-                <div key={title}>
+                <div key={title} className="tone-item">
                   <div
                     style={{
                       position: 'absolute',
@@ -828,7 +836,7 @@ function MobileLanding() {
             {SPECS.map(([head, body], i) => {
               const yy = 350 + i * 52;
               return (
-                <div key={head}>
+                <div key={head} className="tone-item">
                   <Txt x={24} y={yy} size={11} tracking={1} mono>
                     {head}
                   </Txt>
@@ -850,7 +858,7 @@ function MobileLanding() {
               {P_PLATFORMS_BODY}
             </Txt>
             {PLATFORMS.map(([name, kind], i) => (
-              <Card key={name} x={24 + (i % 2) * 179} y={196 + Math.floor(i / 2) * 96} w={163} h={80}>
+              <Card key={name} x={24 + (i % 2) * 179} y={196 + Math.floor(i / 2) * 96} w={163} h={80} style={nth(i % 2)}>
                 <Txt x={16} y={18} size={15} weight={650} tracking={-0.3}>
                   {name}
                 </Txt>

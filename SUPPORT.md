@@ -1,6 +1,6 @@
 # Getting help
 
-- **How to use Syncter:** read the [guides](https://syncter.com/docs/consumer/).
+- **How to use Syncter:** read the [guides](https://syncter.com/docs/guide/).
 - **Questions and ideas:** ask in [Discussions](https://github.com/SyncterOrg/Syncter/discussions). Search first.
 - **Bugs:** open an issue with the bug form. Remove names, addresses and keys from logs first.
 - **Security problems:** report them privately, as [SECURITY.md](SECURITY.md) says. Never in a public issue.

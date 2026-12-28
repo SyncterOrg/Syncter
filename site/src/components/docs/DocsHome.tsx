@@ -13,7 +13,7 @@ const HOME: Record<
   DocSet,
   { title: [string, string]; text: string; second: { label: string; slug: string }; guides: Guide[] }
 > = {
-  consumer: {
+  guide: {
     title: ['Set up. Back up.', 'Recover.'],
     text: 'Short guides and live tutorials for every Syncter flow.',
     second: { label: 'Watch tutorials', slug: 'tutorials' },
@@ -49,7 +49,7 @@ export function DocsHome({ set, children }: { set: DocSet; children?: ReactNode 
     <div className="docs-home">
       <section className="docs-band">
         <div className="docs-band-copy">
-          <p className="docs-kicker">{set} docs</p>
+          <p className="docs-kicker">{set === 'guide' ? 'Guide' : 'Developer docs'}</p>
           <h1>
             {title[0]}
             <br />
@@ -61,7 +61,7 @@ export function DocsHome({ set, children }: { set: DocSet; children?: ReactNode 
             <SiteButton label={second.label} href={`${base}/${second.slug}`} kind="secondary" size="sm" />
           </div>
         </div>
-        {set === 'consumer' ? (
+        {set === 'guide' ? (
           <div className="docs-band-art" aria-hidden>
             <AppScreen device="desktop" name="backup" dark />
             <AppScreen device="phone" name="running" dark />
@@ -73,11 +73,11 @@ export function DocsHome({ set, children }: { set: DocSet; children?: ReactNode 
         )}
       </section>
 
-      {set === 'consumer' ? (
+      {set === 'guide' ? (
         <section aria-labelledby="live-tutorials">
           <div className="docs-home-head">
             <div>
-              <p className="docs-kicker docs-kicker-consumer">See it in action</p>
+              <p className="docs-kicker docs-kicker-guide">See it in action</p>
               <h2 id="live-tutorials">Live tutorials</h2>
             </div>
             <Link href={`${base}/tutorials`}>All tutorials →</Link>

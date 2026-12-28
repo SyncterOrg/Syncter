@@ -1,3 +1,3 @@
-import type { consumerSource } from './source';
+import type { guideSource } from './source';
 
-export type ReturnTypeOfSource = ReturnType<typeof consumerSource.getPage>;
+export type ReturnTypeOfSource = ReturnType<typeof guideSource.getPage>;

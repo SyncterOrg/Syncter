@@ -7,5 +7,5 @@ contact_links:
     url: https://github.com/SyncterOrg/Syncter/discussions/categories/q-a
     about: Ask how to set up or use Syncter.
   - name: Help and documentation
-    url: https://syncter.com/docs/consumer/
+    url: https://syncter.com/docs/guide/
     about: How to set up a backup, get files back and sync folders.

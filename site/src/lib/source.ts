@@ -1,20 +1,20 @@
 import { defineDocs } from 'fumadocs-mdx/macro';
 import { loader } from 'fumadocs-core/source';
 import type { AdvancedIndex } from 'fumadocs-core/search/server';
-import consumerMeta from '../../content/consumer/meta.json';
+import guideMeta from '../../content/guide/meta.json';
 import developerMeta from '../../content/developer/meta.json';
 
-export const consumerDocs = defineDocs({
-  dir: 'content/consumer',
+export const guideDocs = defineDocs({
+  dir: 'content/guide',
 });
 
 export const developerDocs = defineDocs({
   dir: 'content/developer',
 });
 
-export const consumerSource = loader({
-  baseUrl: '/docs/consumer',
-  source: consumerDocs.toFumadocsSource(),
+export const guideSource = loader({
+  baseUrl: '/docs/guide',
+  source: guideDocs.toFumadocsSource(),
 });
 
 export const developerSource = loader({
@@ -22,28 +22,28 @@ export const developerSource = loader({
   source: developerDocs.toFumadocsSource(),
 });
 
-type Source = typeof consumerSource;
+type Source = typeof guideSource;
 
 /**
- * One virtual loader over both Collections so search covers Consumer and
+ * One virtual loader over both Collections so search covers the Guide and
  * Developer docs in a single static index.
  */
 export const combinedSource = {
-  ...consumerSource,
+  ...guideSource,
   getPages: () => [
-    ...consumerSource.getPages().map((p) => ({ ...p, data: { ...p.data } })),
+    ...guideSource.getPages().map((p) => ({ ...p, data: { ...p.data } })),
     ...developerSource.getPages(),
   ],
   getPageTree: () => ({
     name: 'Docs',
     children: [
-      { type: 'folder' as const, name: 'Consumer', children: consumerSource.getPageTree().children },
+      { type: 'folder' as const, name: 'Guide', children: guideSource.getPageTree().children },
       { type: 'folder' as const, name: 'Developer', children: developerSource.getPageTree().children },
     ],
   }),
 } as unknown as Source;
 
-export type DocSet = 'consumer' | 'developer';
+export type DocSet = 'guide' | 'developer';
 
 export interface DocEntry {
   set: DocSet;
@@ -82,7 +82,7 @@ function slugFromUrl(baseUrl: string, url: string): string {
 }
 
 export function docGroups(set: DocSet): DocGroup[] {
-  const source = set === 'consumer' ? consumerSource : developerSource;
+  const source = set === 'guide' ? guideSource : developerSource;
   const base = `/docs/${set}`;
   const pages = new Map<string, { title: string; description: string }>();
   for (const page of source.getPages()) {
@@ -91,7 +91,7 @@ export function docGroups(set: DocSet): DocGroup[] {
       description: page.data.description ?? '',
     });
   }
-  const meta = set === 'consumer' ? consumerMeta : developerMeta;
+  const meta = set === 'guide' ? guideMeta : developerMeta;
   const groups: DocGroup[] = [];
   let current: DocGroup | null = null;
   for (const item of metaPages(meta)) {
@@ -124,7 +124,7 @@ export function docEntries(set: DocSet): DocEntry[] {
 }
 
 export function allDocEntries(): DocEntry[] {
-  return [...docEntries('consumer'), ...docEntries('developer')];
+  return [...docEntries('guide'), ...docEntries('developer')];
 }
 
 export function normalizeUrl(url: string): string {
@@ -136,8 +136,8 @@ export function findDocEntry(set: DocSet, url: string): DocEntry | undefined {
   return docEntries(set).find((entry) => normalizeUrl(entry.url) === target);
 }
 
-export function pageSet(url: string): 'consumer' | 'developer' {
-  return url.startsWith('/docs/developer') ? 'developer' : 'consumer';
+export function pageSet(url: string): 'guide' | 'developer' {
+  return url.startsWith('/docs/developer') ? 'developer' : 'guide';
 }
 
 export async function buildSearchIndex(
@@ -153,7 +153,7 @@ export async function buildSearchIndex(
     title: page.data.title ?? '',
     description: page.data.description,
     url: page.url,
-    breadcrumbs: [set === 'consumer' ? 'Consumer' : 'Developer'],
+    breadcrumbs: [set === 'guide' ? 'Guide' : 'Developer'],
     tag: set,
     structuredData,
   };

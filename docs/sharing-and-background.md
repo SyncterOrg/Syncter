@@ -97,8 +97,8 @@ from the first unlock after a restart, so a locked phone can back up.
 
 ### Where this is written for users
 
-[Backups while Syncter is closed](https://syncter.com/docs/consumer/background-backups/) in the
-consumer docs, and the device key section of
+[Backups while Syncter is closed](https://syncter.com/docs/guide/background-backups/) in the
+guide, and the device key section of
 [Security &amp; privacy](https://syncter.com/security/).
 
 ## VSS

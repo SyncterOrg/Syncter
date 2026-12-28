@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Info, TriangleAlert } from 'lucide-react';
 import { iconGlow } from '@/lib/fig';
+import { Diagram } from './Diagram';
 import { DocsCodeBlock } from './DocsCodeBlock';
 import { Tutorial } from './Tutorial';
 
@@ -81,6 +82,7 @@ export const docsMdxComponents = {
   Callout,
   Steps,
   Step,
+  Diagram,
   Tutorial,
   a: MdxLink,
   table: MdxTable,
