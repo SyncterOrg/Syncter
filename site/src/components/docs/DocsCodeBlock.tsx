@@ -1,66 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState, isValidElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Check, Copy } from 'lucide-react';
 
-function decodeEntities(value: string): string {
-  return value
-    .replace(/<[^>]+>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
-}
-
-function extractText(node: ReactNode): string {
-  if (node == null || typeof node === 'boolean') return '';
-  if (typeof node === 'string' || typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(extractText).join('');
-  if (isValidElement(node)) {
-    const props = node.props as {
-      children?: ReactNode;
-      dangerouslySetInnerHTML?: { __html?: string };
-    };
-    if (props.dangerouslySetInnerHTML?.__html) return decodeEntities(props.dangerouslySetInnerHTML.__html);
-    return extractText(props.children);
-  }
-  return '';
-}
-
-function inferLabel(raw: string): string {
-  const text = raw.trim();
-  const lines = text.split('\n');
-  const first = lines[0]?.trim() ?? '';
-  if (lines.length > 1 && lines.slice(0, 4).filter((line) => /^[A-Z][A-Z0-9_]*=/.test(line.trim())).length >= 2) {
-    return '.env';
-  }
-  if (/^Usage:/.test(text) || /\nUsage:\n/.test(text)) return 'Help';
-  if (
-    /^(\$ |# |docker |curl |cd |\.\/|flutter |go |bun |node |python|git |openssl |flutter$)/.test(first) ||
-    lines.some((line) => /^\$ /.test(line.trim()))
-  ) {
-    return 'Terminal';
-  }
-  if (/^[{[]/.test(first)) return 'JSON';
-  if (/^[\w.-]+:\s*$/m.test(first) && lines.length > 1) return '.env';
-  return 'Code';
-}
-
-export function DocsCodeBlock({
-  children,
-  className,
-  style,
-}: {
-  children?: ReactNode;
-  className?: string;
-  style?: React.CSSProperties;
-}) {
+export function DocsCodeBlock({ label, children, className, style }: ComponentProps<'pre'> & { label: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
   const preRef = useRef<HTMLPreElement>(null);
-  const raw = extractText(children);
-  const label = inferLabel(raw);
 
   useEffect(() => {
     return () => {
@@ -69,7 +15,7 @@ export function DocsCodeBlock({
   }, []);
 
   async function copy() {
-    const value = preRef.current?.textContent ?? raw;
+    const value = preRef.current?.textContent ?? '';
     let ok = false;
     try {
       await navigator.clipboard.writeText(value);
@@ -95,21 +41,27 @@ export function DocsCodeBlock({
     timer.current = window.setTimeout(() => setCopied(false), 1600);
   }
 
+  const Icon = copied ? Check : Copy;
   return (
-    <div className="docs-code">
-      <div className="docs-code-head">
-        <span className="docs-code-label">{label.toUpperCase()}</span>
-        <button type="button" className="docs-copy" onClick={copy} aria-label="Copy code">
-          {copied ? (
-            <Check aria-hidden width={13} height={13} strokeWidth={2} />
-          ) : (
-            <Copy aria-hidden width={13} height={13} strokeWidth={1.8} />
-          )}
+    <div className="panel mt-1 mb-6 overflow-hidden">
+      <div className="flex h-10.5 items-center justify-between border-b border-line pr-[9px] pl-4.5 max-desktop:pr-2 max-desktop:pl-3.5">
+        <span className="caps text-[9.5px] leading-[inherit] text-muted">{label}</span>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label="Copy code"
+          className="relative inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 text-[10.5px] text-muted hover:border-faint hover:text-ink pointer-coarse:after:absolute pointer-coarse:after:-inset-[9px]"
+        >
+          <Icon aria-hidden width={13} height={13} strokeWidth={copied ? 2 : 1.8} />
           <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
-      <div className="docs-code-body">
-        <pre ref={preRef} className={`shiki docs-code-pre${className ? ` ${className}` : ''}`} style={style}>
+      <div className="overflow-x-auto">
+        <pre
+          ref={preRef}
+          style={style}
+          className={`shiki [&_.line]:px-0! px-4.5 pt-3.5 pb-4 text-[12.5px]/[21px] text-ink max-desktop:px-3.5 max-desktop:pt-[11px] max-desktop:pb-[13px] max-desktop:text-[11.5px]/5 max-tablet:text-[10px]/4.5 ${className ?? ''}`}
+        >
           {children}
         </pre>
       </div>

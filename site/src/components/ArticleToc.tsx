@@ -47,17 +47,21 @@ export function ArticleToc({ items }: { items: ArticleTocItem[] }) {
 
   if (!items.length) return null;
   return (
-    <nav className="cl-toc" aria-label="On this page">
-      <p className="site-cap cl-toc-kicker">ON THIS PAGE</p>
-      <ul className="cl-toc-list">
+    <nav aria-label="On this page">
+      <p className="caps text-[9px]/[1.2] tracking-[1.3px] text-subtle">On this page</p>
+      <ul className="mt-4">
         {items.map((item) => {
           const isActive = item.url === active;
           return (
             <li key={item.url}>
               <a
                 href={item.url}
-                className={`cl-toc-link${isActive ? ' is-active' : ''}`}
                 aria-current={isActive ? 'location' : undefined}
+                className={`relative block py-[7px] pl-3 text-[12.5px]/[1.3] pointer-coarse:min-h-11 ${
+                  isActive
+                    ? 'font-semibold text-ink before:absolute before:top-[9px] before:left-0 before:h-4 before:w-0.5 before:bg-cloud'
+                    : 'font-medium text-muted hover:text-ink'
+                }`}
               >
                 {item.title}
               </a>

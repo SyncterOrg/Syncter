@@ -46,10 +46,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <link rel="alternate" type="application/rss+xml" title="Syncter changelog and blog" href="/feed.xml" />
       </head>
       <body>
-        <a className="skip-link" href="#main-content">
+        <a
+          href="#main-content"
+          className="fixed -top-20 left-4 z-200 rounded-[10px] bg-ink px-4 py-3 text-[14px] font-semibold text-canvas transition-[top] duration-150 focus:top-4"
+        >
           Skip to content
         </a>
-        <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
+        <svg width="0" height="0" className="absolute" aria-hidden>
           <defs>
             {(Object.keys(ROLE) as Array<keyof typeof ROLE>).map((role) => (
               <linearGradient key={role} id={`tone-grad-${role}`} x1="0" y1="0" x2="1" y2="1">

@@ -54,10 +54,10 @@ site/
 │   └── generate_headers.py  Post-build per-page CSP and _headers
 ├── src/
 │   ├── app/               App Router: pages, docs, changelog, feed, sitemap, robots, search
-│   ├── components/        Landing, pages, tone primitives, DotGlow, docs shell
+│   ├── components/        Landing, shared parts (header, footer, buttons), docs shell
 │   ├── fonts/             Inter Variable (100–900), JetBrains Mono (400)
-│   ├── lib/               Fumadocs source loaders, FigCraft math ports
-│   └── theme/tone.css     Screen tone theme (the one file to replace)
+│   ├── lib/               Fumadocs source loaders, role classes, dot patterns
+│   └── theme/tone.css     Screen tone colours, light and dark (the one file to replace)
 ├── next.config.ts
 └── cloudflare.config.ts   Cloudflare name, domains and static assets (no credentials)
 ```
@@ -104,8 +104,22 @@ the code it describes.
 All colours, role colours, fonts, and Fumadocs variable mappings live in
 `src/theme/tone.css`, with the values of the app's `MonoTokens` and the app's Inter Variable / JetBrains Mono files. Dark mode uses the `.dark`
 class on `<html>` from `next-themes` (`defaultTheme: "system"`); the docs theme
-toggle cycles System, Light, and Dark. Art files switch by CSS (`.art-light` /
-`.art-dark`).
+toggle cycles System, Light, and Dark. `src/components/ThemeImage.tsx` shows the light
+or the dark version of a picture.
+
+## Styling
+
+Components are styled with Tailwind classes. `src/app/globals.css` gives the theme its
+names, so use those and not raw values:
+
+- Colours: `bg-surface`, `text-muted`, `text-cloud`, `bg-tile-cloud`. They follow the theme.
+- Widths: `tablet` 701 px, `laptop` 901, `desktop` 1100, `wide` 1200, `board` 1440.
+  `max-tablet:` is a phone.
+- Shapes that repeat: `caps` (small capitals), `panel` (a card), `dotted-line`.
+
+Tailwind only finds whole class names: write `ROLE_TEXT[role]` (`src/lib/roles.ts`), not
+`text-${role}`. Two files hold plain CSS, because classes cannot reach what they style:
+`src/app/prose.css` (text from Markdown) and `src/app/landing-motion.css` (animations).
 
 ## Art
 
@@ -115,17 +129,17 @@ kept outside this repository. Treat them as finished images.
 
 ## Home page
 
-`src/components/Landing.tsx` draws the "Sync lanes" page at the
-1440 desktop and 390 mobile frames (`src/app/landing.css` scales design pixels
-with container units). Copy, sections, lane cards, activity pills, art, nav,
-and footer follow the design. `/download`, `/security`, `/changelog`,
-`/changelog/<slug>`, `/404.html`, `/feed.xml`, `/sitemap.xml` and `/robots.txt`
-are built from the same theme. Between 701 and 1439 px the home page reflows
-(`ResponsiveLanding`) instead of scaling the 1440 frame down.
+`src/components/Landing.tsx` is one page for every width. Its plain classes are the phone
+design (390 px), `board:` is the computer design (1440 px), and `tablet:` and `laptop:` are
+the widths between them. `/download`, `/security`, `/changelog`, `/changelog/<slug>`,
+`/404.html`, `/feed.xml`, `/sitemap.xml` and `/robots.txt` are built from the same theme.
 
-`src/app/landing-motion.css` holds its scroll animations. They are CSS only and follow
-the scroll position, so they run backwards when you scroll up. Without scroll
-timelines in the browser, or with reduced motion, the page stands still.
+`src/app/landing-motion.css` holds its animations. Headings, pictures and cards make an
+entrance each time they come into view: they rise from below and zoom in, and on the way
+up they come from above (`data-reveal` names the entrance, `src/components/Reveal.tsx`
+starts it). The scenes follow the scroll position, so they run backwards when you scroll
+up: the hero, the two lanes and the logo. With reduced motion the page is finished and
+still.
 
 ## Static export checks
 

@@ -1,149 +1,138 @@
-/* Scroll animations of the landing page.
+/* Motion of the landing page: things rise from below and zoom in.
  *
- * Every one follows the scroll position instead of a clock, so it plays
- * forwards on the way down and backwards on the way up. A browser without scroll
- * timelines, and a person who asks for less motion, get the finished page.
+ * 1. Entrances. Reveal.tsx marks what waits out of sight (`data-wait`) and what
+ *    comes into view (`data-enter`). On the way up they come from above.
+ * 2. Scenes. They follow the scroll position, so they run backwards on the way
+ *    up. The logo reads the same after half a turn, so it always ends upright.
  *
- * Firefox runs a scroll animation only when it has a duration: hence the 1ms. */
+ * With reduced motion the page is finished and still. Without scroll timelines
+ * the scenes are finished and only the entrances play. */
+
+/* How far a print has come (136% is all of it), and the progress of a job. */
+@property --wipe { syntax: '<percentage>'; inherits: false; initial-value: 136%; }
+@property --pct { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+/* The bar is drawn full and pushed back to its progress. */
+.job-bar { translate: calc((var(--pct) - 100) * 1%); }
+.job-percent { font-variant-numeric: tabular-nums; }
+.job-percent::after { counter-reset: pct calc(var(--pct)); content: '\00a0· ' counter(pct) '%'; }
 
 @media screen and (prefers-reduced-motion: no-preference) {
+  /* 1. Entrances ---------------------------------------------------- */
+  [data-wait] { opacity: 0; }
+  [data-enter] {
+    --way: 48px;
+    --from: var(--way);
+    --zoom: 1;
+    transform-origin: 50% 100%;
+    animation: enter 1s calc(var(--i, 0) * 90ms) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  [data-enter='above'] { --from: calc(-1 * var(--way)); --side: 180deg; transform-origin: 50% 0; }
+  [data-reveal='card'][data-enter] { --way: 100px; --zoom: 0.82; }
+  [data-reveal='pop'][data-enter] { --zoom: 0.4; }
+
+  /* Headings and pictures are printed from the bottom up: dots first, then solid. */
+  [data-reveal='print'][data-enter] {
+    --zoom: 0.7;
+    mask:
+      linear-gradient(var(--side, 0deg), #000 calc(var(--wipe) - 36%), #0000 0) add,
+      radial-gradient(circle, #000 48%, #0000 52%) 0 0 / 7px 7px intersect,
+      linear-gradient(var(--side, 0deg), #000 calc(var(--wipe) - 24%), #0000 0) add,
+      radial-gradient(circle, #000 34%, #0000 40%) 0 0 / 7px 7px intersect,
+      linear-gradient(var(--side, 0deg), #000 calc(var(--wipe) - 12%), #0000 0) add,
+      radial-gradient(circle, #000 18%, #0000 25%) 0 0 / 7px 7px intersect,
+      linear-gradient(var(--side, 0deg), #000 var(--wipe), #0000 0);
+    animation:
+      print 1.1s cubic-bezier(0.3, 0, 0.2, 1) backwards,
+      enter 1.1s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  /* A mask cuts at the box: leave room for the tails of g and y. */
+  h2[data-enter] { --zoom: 0.86; transform-origin: 0 100%; padding-bottom: 0.2em; margin-bottom: -0.2em; }
+
+  .hero-view { animation: arrive 1.4s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+
+  /* 2. Scenes ------------------------------------------------------- */
+  /* Firefox runs a scroll animation only when it has a duration: hence the 1ms. */
   @supports (animation-timeline: view()) and (animation-range: cover) {
-    /* A link to a section stops below the edge, where nothing has begun to leave. */
-    [data-anchor]:not([data-anchor='top']) { scroll-margin-top: 14vh; }
+    /* The hero zooms towards you while its layers rise, the phone fastest. Where
+       the picture is as wide as the screen, it grows from its left edge, so the
+       phone in it is not pushed off the screen. */
+    .hero-stage {
+      view-timeline: --hero;
+      --zoom-to: 1.12;
+      --shift: 6%;
+      --near: 0;
 
-    /* What rises at the end of a section starts below it. The page still clips the sides. */
-    .tone-section { overflow: visible; }
-
-    /* 1. Text and cards rise in at the bottom edge and leave at the top edge. */
-    .tone-section > :is(span, .tone-card, .art-light, .art-dark),
-    .tone-section > .tone-item > *,
-    .rl-section > .rl-wrap > :is(p, h2),
-    .rl-local-grid > div:not(.rl-card) > :is(p, h2),
-    .rl-wrap .rl-card,
-    .rl-storage-item,
-    .rl-bullets > li,
-    .rl-specs > div,
-    .rl-open-art {
-      animation: rise 1ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards, leave 1ms ease-in forwards;
-      animation-timeline: view();
-      animation-range:
-        cover calc(var(--i, 0) * 3%) cover calc(22% + var(--i, 0) * 3%),
-        cover 88% cover 100%;
+      @variant laptop {
+        --zoom-to: 1.2;
+        --shift: 0%;
+        --near: 1;
+      }
     }
-
-    /* The first screen is there from the start, so it only leaves. */
-    .tone-section[data-anchor='top'] > :is(span, .tone-button, img),
-    .rl-hero-copy > *,
-    .rl-provider-strip {
-      animation: leave 1ms ease-in forwards;
-      animation-timeline: view();
-      animation-range: cover 88% cover 100%;
-    }
-
-    :is(.rl-lanes, .rl-steps, .rl-platforms, .rl-storage-grid) > :nth-child(3n + 2) { --i: 1; }
-    :is(.rl-lanes, .rl-steps, .rl-platforms, .rl-storage-grid) > :nth-child(3n + 3) { --i: 2; }
-
-    /* 2. The hero turns to face you while it scrolls away. */
-    .hero-stage { view-timeline: --hero; }
     .hero-plane,
     .hero-plane > * {
-      animation: hero-turn 1ms linear both;
+      animation: hero-zoom 1ms linear both;
       animation-timeline: --hero;
       animation-range: exit 0% exit 100%;
     }
+    .hero-plane { transform-origin: 50% 60%; }
     .hero-plane > .hero-mark { animation-name: hero-mark; }
-    .hero-plane > .app-desktop { animation-name: hero-desktop; }
-    .hero-plane > .app-phone { animation-name: hero-phone; }
+    .hero-plane > .hero-desktop { animation-name: hero-desktop; }
+    .hero-plane > .hero-phone { animation-name: hero-phone; }
 
-    /* 3. Inside a card: the picture drifts, the bar fills, the line is drawn. */
-    .tone-card,
-    .rl-card { view-timeline: --card; }
-
-    .tone-card > :is(.art-light, .art-dark),
-    .rl-card > .rl-art {
-      animation: drift 1ms linear both;
-      animation-timeline: --card;
-    }
-    .tone-run,
-    .rl-pill-fill,
-    .tone-card > .tone-dotted,
-    .rl-diagram .rl-dotted-line {
-      animation: draw 1ms linear both;
-      animation-timeline: --card;
-      animation-range: cover 22% cover 52%;
-    }
-
-    /* 4. The logo between the two lanes turns like a sync in progress. */
-    .tone-section > .tone-mark-hinge {
-      animation: hinge 1ms linear both;
+    /* Back up and Recover stand up from below while they zoom in, and their jobs run. */
+    .lane {
+      --run: 38%;
+      transform-origin: 50% 100%;
+      animation: stand-up 1ms ease-out both, run 1ms linear both;
       animation-timeline: view();
-      animation-range: cover 0% cover 100%;
+      animation-range: cover 0% cover 44%, cover var(--run) cover calc(var(--run) + 44%);
     }
-    .tone-card > .tone-mark-cta,
-    .rl-cta-mark {
-      animation: cta-mark 1ms linear both;
-      animation-timeline: --card;
-    }
+    .lane:first-child { --run: 30%; }
 
-    /* 5. The logo travels the storage lane and leaves the dots behind it. */
-    .lane-track,
-    .rl-provider-lane {
-      container-type: inline-size;
-      view-timeline: --lane;
+    /* The logo zooms in with half a turn. */
+    .logo-turn,
+    .cta-mark {
+      animation: half-turn 1ms ease-out both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 45%;
     }
-    .lane-track > :is(.tone-mark-lane, .tone-mark-lane-phone, .tone-dotted),
-    .rl-provider-lane > * {
-      animation: lane-mark 1ms linear both;
-      animation-timeline: --lane;
-      animation-range: cover 15% cover 70%;
-    }
-    .lane-track > .tone-mark-lane { --mark: calc(56 * var(--u)); }
-    .lane-track > .tone-mark-lane-phone { --mark: calc(40 * var(--u)); }
-    .rl-provider-lane > * { --mark: 56px; }
-    .lane-track > .tone-dotted,
-    .rl-provider-lane > .rl-dotted-line { animation-name: draw; }
-    /* The line stands right of the logo. The dots trail it, so they start at the left. */
-    .lane-track > .tone-mark-lane ~ .tone-dotted { translate: calc(-76 * var(--u)); }
-    .lane-track > .tone-mark-lane-phone ~ .tone-dotted { translate: calc(-56 * var(--u)); }
-    .rl-provider-lane > .rl-dotted-line { translate: -70px; }
+    /* The card cuts this one off, so it follows the card. */
+    .cta { view-timeline: --cta; }
+    .cta-mark { animation-timeline: --cta; animation-range: cover 0% cover 40%; }
   }
 }
 
-@keyframes rise {
-  from { opacity: 0; translate: 0 56px; }
+@keyframes enter {
+  from { opacity: 0; translate: 0 var(--from); scale: var(--zoom); }
 }
-@keyframes leave {
-  to { opacity: 0; translate: 0 -40px; }
+@keyframes print {
+  from { --wipe: 0%; }
 }
-@keyframes hero-turn {
-  to { transform: rotateX(3deg) rotateY(-6deg) rotateZ(0deg); }
+@keyframes arrive {
+  from { opacity: 0; translate: 0 90px; scale: 0.8; }
+}
+@keyframes hero-zoom {
+  to { scale: var(--zoom-to); translate: var(--shift) 0; }
 }
 @keyframes hero-mark {
-  to { rotate: -20deg; }
+  to { scale: 1.25; }
 }
 @keyframes hero-desktop {
-  to { translate: 0 calc(-60 * var(--s)); }
+  to { translate: 0 -6.7cqw calc(8cqw * var(--near)); }
 }
 @keyframes hero-phone {
-  to { translate: 0 calc(-170 * var(--s)); }
+  to { translate: 0 -17.3cqw calc(18.7cqw * var(--near)); }
 }
-@keyframes drift {
-  from { translate: 0 22px; }
-  to { translate: 0 -22px; }
+@keyframes stand-up {
+  from { transform: perspective(1400px) translateY(60px) rotateX(48deg) scale(0.7); }
+  to { transform: perspective(1400px) translateY(0) rotateX(0deg) scale(1); }
 }
-@keyframes draw {
-  from { clip-path: inset(-4px 100% -4px 0); }
-  to { clip-path: inset(-4px 0 -4px 0); }
+@keyframes run {
+  from { --pct: 0; }
+  to { --pct: 100; }
 }
-@keyframes hinge {
-  from { rotate: -180deg; }
-  to { rotate: 180deg; }
-}
-@keyframes cta-mark {
-  from { rotate: -50deg; }
-  to { rotate: 50deg; }
-}
-@keyframes lane-mark {
-  from { translate: 0; }
-  to { translate: calc(100cqw - var(--mark)); }
+@keyframes half-turn {
+  from { rotate: -180deg; scale: 0.3; }
+  to { rotate: 0deg; scale: 1; }
 }

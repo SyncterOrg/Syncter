@@ -13,18 +13,19 @@ export function Callout({
   children: ReactNode;
 }) {
   const warning = kind === 'warning';
+  const Icon = warning ? TriangleAlert : Info;
   return (
-    <aside className={`cl-callout cl-callout-${warning ? 'warning' : 'note'}`}>
-      <p className="site-cap cl-callout-kind">
-        {warning ? (
-          <TriangleAlert aria-hidden width={13} height={13} strokeWidth={2} />
-        ) : (
-          <Info aria-hidden width={13} height={13} strokeWidth={2} />
-        )}
+    <aside
+      className={`panel relative mt-4 rounded-xl pt-4 pr-4.5 pb-4.5 pl-[21px] before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:rounded-l-xl max-tablet:pt-3.5 max-tablet:pr-4 max-tablet:pb-4 max-tablet:pl-[19px] ${warning ? 'before:bg-amber' : 'before:bg-cloud'}`}
+    >
+      <p
+        className={`caps flex items-center gap-1.5 text-[9px]/[1.5] tracking-[1.2px] max-tablet:text-[10px] ${warning ? 'text-amber' : 'text-cloud'}`}
+      >
+        <Icon aria-hidden width={13} height={13} strokeWidth={2} />
         {kind}
       </p>
-      <p className="cl-callout-title">{title}</p>
-      <div className="cl-callout-body">{children}</div>
+      <p className="mt-2.5 text-[13.5px] font-semibold text-ink max-tablet:text-[14px]">{title}</p>
+      <div className="mt-1.5 text-[12.5px]/[1.5] text-muted max-tablet:text-[13px] [&_p]:mt-0">{children}</div>
     </aside>
   );
 }

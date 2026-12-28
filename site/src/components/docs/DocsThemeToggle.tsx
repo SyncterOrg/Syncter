@@ -6,7 +6,7 @@ import { Monitor, Moon, Sun } from 'lucide-react';
 const ORDER = ['system', 'light', 'dark'] as const;
 type ThemeChoice = (typeof ORDER)[number];
 
-export function DocsThemeToggle({ className = '' }: { className?: string }) {
+export function DocsThemeToggle({ className }: { className: string }) {
   const { theme, setTheme } = useTheme();
 
   const current: ThemeChoice = ORDER.includes(theme as ThemeChoice) ? (theme as ThemeChoice) : 'system';
@@ -17,7 +17,7 @@ export function DocsThemeToggle({ className = '' }: { className?: string }) {
   return (
     <button
       type="button"
-      className={`docs-icon-btn docs-theme-toggle ${className}`}
+      className={className}
       onClick={() => setTheme(next)}
       aria-label={label}
       title={label}

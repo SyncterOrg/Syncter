@@ -47,17 +47,19 @@ export function DocsToc({ items }: { items: TocItem[] }) {
   if (!items.length) return null;
 
   return (
-    <nav className="docs-toc" aria-label="On this page">
-      <div className="docs-toc-label">ON THIS PAGE</div>
-      <ul className="docs-toc-list">
+    <nav aria-label="On this page" className="panel max-h-[calc(100vh-130px)] overflow-y-auto p-4">
+      <div className="caps text-[8.5px]/[1.5] text-faint">On this page</div>
+      <ul className="mt-2">
         {items.map((item) => {
           const isActive = item.url === active;
           return (
             <li key={item.url}>
               <a
                 href={item.url}
-                className={`docs-toc-link${isActive ? ' is-active' : ''}`}
                 aria-current={isActive ? 'location' : undefined}
+                className={`block py-[7px] pl-3 text-[12px]/[1.35] pointer-coarse:min-h-11 ${
+                  isActive ? 'font-semibold text-ink shadow-[inset_2px_0_0_var(--tone-role-cloud)]' : 'text-muted hover:text-ink'
+                }`}
               >
                 {item.title}
               </a>

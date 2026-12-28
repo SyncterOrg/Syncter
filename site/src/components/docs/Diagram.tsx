@@ -2,6 +2,11 @@ import { DIAGRAMS, type DiagramEdge, type DiagramName, type DiagramNode, type Di
 
 const role = (name: string) => `var(--tone-role-${name})`;
 
+/** Dots along a line. */
+const LINE = 'fill-none stroke-[2.2] [stroke-dasharray:0_6] [stroke-linecap:round]';
+/** The outline keeps a label readable where a line runs behind it. */
+const LABEL = 'fill-muted stroke-canvas stroke-[5px] font-mono text-[10px] [paint-order:stroke] [stroke-linejoin:round]';
+
 /** An arrow head at the end of the line that runs from a to b. */
 function Head({ a, b, color }: { a: number[]; b: number[]; color: string }) {
   const angle = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
@@ -23,7 +28,7 @@ function Edge({ edge }: { edge: DiagramEdge }) {
   if (edge.both) line[0] = back(points[0], points[1]);
   return (
     <>
-      <path className="docs-diagram-line" d={`M${line.map((p) => p.join(' ')).join('L')}`} stroke={color} />
+      <path className={LINE} d={`M${line.map((p) => p.join(' ')).join('L')}`} stroke={color} />
       <Head a={points[last - 1]} b={points[last]} color={color} />
       {edge.both ? <Head a={points[1]} b={points[0]} color={color} /> : null}
     </>
@@ -35,8 +40,8 @@ function EdgeLabel({ edge }: { edge: DiagramEdge }) {
   const [a, b] = [edge.points[0], edge.points[edge.points.length - 1]];
   const [x, y] = edge.at ?? [(a[0] + b[0]) / 2, a[1] - 8];
   return (
-    <text className="docs-diagram-label" x={x} y={y} textAnchor="middle">
-      {edge.num ? <tspan className="docs-diagram-num">{edge.num} </tspan> : null}
+    <text className={LABEL} x={x} y={y} textAnchor="middle">
+      {edge.num ? <tspan className="fill-ink font-bold">{edge.num} </tspan> : null}
       {edge.label}
     </text>
   );
@@ -67,18 +72,18 @@ function Box({ node, id }: { node: DiagramNode; id: string }) {
         </>
       ) : null}
       {node.num ? (
-        <text className="docs-diagram-big" x={x + 14} y={middle + 7} fill={role(node.role)}>
+        <text className="text-[20px] font-bold" x={x + 14} y={middle + 7} fill={role(node.role)}>
           {node.num}
         </text>
       ) : null}
-      <text className="docs-diagram-title" x={text} y={middle - 3}>
+      <text className="fill-ink text-[13px] font-semibold" x={text} y={middle - 3}>
         {node.title}
       </text>
-      <text className="docs-diagram-sub" x={text} y={middle + 13}>
+      <text className="fill-muted font-mono text-[10px]" x={text} y={middle + 13}>
         {node.sub}
       </text>
       {node.right ? (
-        <text className="docs-diagram-sub" x={x + w - 14} y={middle + 4} textAnchor="end">
+        <text className="fill-muted font-mono text-[10px]" x={x + w - 14} y={middle + 4} textAnchor="end">
           {node.right}
         </text>
       ) : null}
@@ -93,10 +98,10 @@ export function Diagram({ name }: { name: DiagramName }) {
   const id = `diagram-${name}`;
   const main = nodes.find((node) => node.hi);
   return (
-    <figure className="docs-diagram">
+    <figure className="my-6.5">
       {/* The box scrolls sideways on a phone, so the keyboard must reach it. */}
-      <div className="docs-diagram-scroll" tabIndex={0} role="group" aria-label={spec.title}>
-        <svg viewBox={`-1 -1 690 ${spec.h + 6}`} role="img" aria-label={`${spec.title}. ${spec.about}`}>
+      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={spec.title}>
+        <svg className="w-full min-w-160" viewBox={`-1 -1 690 ${spec.h + 6}`} role="img" aria-label={`${spec.title}. ${spec.about}`}>
           {main ? (
             <defs>
               <pattern id={`${id}-dot`} width={5} height={5} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -122,13 +127,13 @@ export function Diagram({ name }: { name: DiagramName }) {
                 fill="var(--tone-surface)"
                 stroke="var(--tone-line)"
               />
-              <text className="docs-diagram-zone" x={zone.x + 16} y={zone.y + 21}>
+              <text className="fill-ink text-[12px] font-semibold" x={zone.x + 16} y={zone.y + 21}>
                 {zone.title}
               </text>
             </g>
           ))}
           {spec.lifelines?.map((x) => (
-            <line key={x} className="docs-diagram-lifeline" x1={x} x2={x} y1={56} y2={spec.h - 32} />
+            <line key={x} className="stroke-faint/60 [stroke-dasharray:3_5]" x1={x} x2={x} y1={56} y2={spec.h - 32} />
           ))}
           {edges.map((edge, i) => (
             <Edge key={i} edge={edge} />
@@ -143,13 +148,13 @@ export function Diagram({ name }: { name: DiagramName }) {
             <g key={column.title} transform={`translate(${i * 175} 0)`}>
               <rect x={0.5} y={0.5} width={162} height={spec.h - 1} rx={14} fill="var(--tone-surface)" stroke="var(--tone-line)" />
               <circle cx={18} cy={21} r={4} fill={role(column.role)} />
-              <text className="docs-diagram-title" x={30} y={25}>
+              <text className="fill-ink text-[13px] font-semibold" x={30} y={25}>
                 {column.title}
               </text>
               {column.items.map((item, k) => {
                 const second = item.startsWith(' ');
                 return (
-                  <text key={item} className="docs-diagram-item" x={second ? 22 : 14} y={60 + k * 24 - (second ? 6 : 0)}>
+                  <text key={item} className="fill-muted text-[12px]" x={second ? 22 : 14} y={60 + k * 24 - (second ? 6 : 0)}>
                     {item.trim()}
                   </text>
                 );
@@ -157,14 +162,14 @@ export function Diagram({ name }: { name: DiagramName }) {
             </g>
           ))}
           {spec.notes?.map((note) => (
-            <text key={note.text} className="docs-diagram-note" x={note.x} y={note.y}>
+            <text key={note.text} className="fill-muted text-[11.5px]" x={note.x} y={note.y}>
               {note.text}
             </text>
           ))}
         </svg>
       </div>
-      <figcaption>
-        <b>{spec.title}.</b> {spec.about}
+      <figcaption className="mt-2.5 text-[13px]/[1.5] text-muted">
+        <b className="font-semibold text-ink">{spec.title}.</b> {spec.about}
       </figcaption>
     </figure>
   );
