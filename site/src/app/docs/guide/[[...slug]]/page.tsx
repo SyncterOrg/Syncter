@@ -1,16 +1,16 @@
-import { consumerSource } from '@/lib/source';
+import { guideSource } from '@/lib/source';
 import { DocsPageView } from '@/components/DocsPageView';
 
 export default function Page({ params }: { params: Promise<{ slug?: string[] }> }) {
-  return <DocsPageView source={consumerSource} params={params} />;
+  return <DocsPageView source={guideSource} params={params} />;
 }
 
 export function generateStaticParams() {
-  return consumerSource.generateParams();
+  return guideSource.generateParams();
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug?: string[] }> }) {
   const { slug } = await params;
-  const page = consumerSource.getPage(slug);
+  const page = guideSource.getPage(slug);
   return page ? { title: page.data.title, description: page.data.description } : {};
 }

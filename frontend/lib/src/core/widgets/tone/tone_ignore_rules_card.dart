@@ -419,7 +419,7 @@ class ToneIgnoreRulesNote extends StatelessWidget {
     );
   }
 
-  /// Opens the consumer docs page in the browser.
+  /// Opens the guide page in the browser.
   static Future<void> openDocs() async {
     try {
       await launchUrl(

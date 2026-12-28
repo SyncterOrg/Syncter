@@ -38,7 +38,7 @@ interface ResultGroup {
 }
 
 const SET_TITLE: Record<DocSet, string> = {
-  consumer: 'Consumer docs',
+  guide: 'Guide',
   developer: 'Developer docs',
 };
 
@@ -120,10 +120,10 @@ export function DocsSearch({
   }, [data, error, index]);
 
   const groups = useMemo<ResultGroup[]>(() => {
-    const consumer = rows.filter((row) => row.set === 'consumer').slice(0, 5);
+    const guide = rows.filter((row) => row.set === 'guide').slice(0, 5);
     const developer = rows.filter((row) => row.set === 'developer').slice(0, 5);
     const out: ResultGroup[] = [];
-    if (consumer.length) out.push({ set: 'consumer', title: SET_TITLE.consumer, rows: consumer });
+    if (guide.length) out.push({ set: 'guide', title: SET_TITLE.guide, rows: guide });
     if (developer.length) out.push({ set: 'developer', title: SET_TITLE.developer, rows: developer });
     return out;
   }, [rows]);
@@ -209,7 +209,7 @@ export function DocsSearch({
               setActive(0);
             }}
             placeholder="Search docs"
-            aria-label="Search Consumer and Developer docs"
+            aria-label="Search the guide and developer docs"
             autoComplete="off"
             spellCheck={false}
             autoFocus
@@ -220,7 +220,7 @@ export function DocsSearch({
         </div>
         <div className="docs-search-results" ref={listRef} role="listbox" aria-label="Search results">
           {!query.trim() ? (
-            <p className="docs-search-hint">Search Consumer and Developer docs.</p>
+            <p className="docs-search-hint">Search the guide and developer docs.</p>
           ) : isLoading && !flat.length ? (
             <p className="docs-search-hint">Searching…</p>
           ) : error ? (
@@ -278,7 +278,7 @@ export function DocsSearch({
             <kbd>esc</kbd>
             <span>Close</span>
           </span>
-          <span className="docs-search-foot-note">Searches Consumer and Developer docs</span>
+          <span className="docs-search-foot-note">Searches the guide and developer docs</span>
         </div>
       </div>
     </div>

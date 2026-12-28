@@ -210,10 +210,7 @@ void main() {
     await tester.tap(find.text('How it works'));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
-    expect(
-      launcher.launched,
-      'https://syncter.com/docs/consumer/ignore-rules/',
-    );
+    expect(launcher.launched, 'https://syncter.com/docs/guide/ignore-rules/');
   });
 
   testWidgets('Add path shows both rows, then Type a pattern names the sheet', (

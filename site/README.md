@@ -1,6 +1,6 @@
 # Syncter website
 
-Static Next.js site plus Consumer and Developer docs (Fumadocs), served as
+Static Next.js site plus the Guide and Developer docs (Fumadocs), served as
 static assets on Cloudflare. There is no server code; docs search runs in the
 browser against a static index.
 
@@ -37,7 +37,7 @@ The search index is exported as `out/api/search`; the browser fetches
 ```
 site/
 ├── content/
-│   ├── consumer/          Consumer docs collection (.mdx + meta.json)
+│   ├── guide/             Guide collection (.mdx + meta.json)
 │   ├── developer/         Developer docs collection (.mdx + meta.json)
 │   └── changelog/         Changelog and blog entries (.mdx)
 ├── public/
@@ -67,29 +67,29 @@ site/
 Docs are two Fumadocs collections defined in `src/lib/source.ts` with the
 `fumadocs-mdx/macro` API:
 
-- **Consumer** — `/docs/consumer`, content in `content/consumer/`
+- **Guide** — `/docs/guide`, content in `content/guide/`
 - **Developer** — `/docs/developer`, content in `content/developer/`
 
 Each collection has its own `meta.json`. `---Group name---` separators split
 the sidebar into collapsible groups (Getting started, Everyday use, Account &
-security, Help for Consumer; CLI reference, Sync server, FFI & Wasm,
+security, Help for Guide; CLI reference, Sync server, FFI & Wasm,
 Contributing for Developer). To add a page, create an `.mdx` file with `title`
 and `description` frontmatter and add its slug to that set's `meta.json`. Page
 hero art subjects and Developer role tags use the mappings in
 `src/lib/source.ts`.
 
 The docs shell is custom (`src/components/DocsSetLayout.tsx` and
-`src/components/docs/`): a top nav with the Consumer / Developer switch, the
+`src/components/docs/`): a top nav with the Guide / Developer switch, the
 ⌘K search trigger, theme toggle and Get early access button; a sidebar tree;
 the article column with breadcrumb kicker, title, lede, git-based updated date,
-read time, Consumer H3 hero art, prose, steps, Callout components, code blocks
+read time, Guide H3 hero art, prose, steps, Callout components, code blocks
 with working Copy buttons, right-hand "On this page" TOC and previous / next
 pager.
 
 Search uses `createFromSource(combinedSource)` in
 `src/app/api/search/route.ts` with `dynamic = 'force-static'`. Each page is
-tagged `consumer` or `developer`; the dialog loads the static index in the
-browser and groups results under Consumer docs and Developer docs.
+tagged `guide` or `developer`; the dialog loads the static index in the
+browser and groups results under Guide and Developer docs.
 
 `site/scripts/generate_cli_docs.sh` regenerates the generated block of
 `content/developer/cli.mdx` from the current `syncter --help` output; text

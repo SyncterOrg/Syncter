@@ -12,7 +12,7 @@ export const NAV_LINKS = [
   { label: 'Product', href: '/#restore' },
   { label: 'Storage', href: '/#storage' },
   { label: 'Security', href: '/security/' },
-  { label: 'Docs', href: '/docs/consumer/' },
+  { label: 'Docs', href: '/docs/guide/' },
 ] as const;
 
 export type FooterLink = { label: string; href?: string };
@@ -21,33 +21,33 @@ export const FOOTER_COLS: Array<{ head: string; items: FooterLink[] }> = [
   {
     head: 'Product',
     items: [
-      { label: 'Backup', href: '/docs/consumer/set-up-a-backup/' },
-      { label: 'Recover', href: '/docs/consumer/recover-files/' },
-      { label: 'Versions', href: '/docs/consumer/versions/' },
-      { label: 'Folder sync', href: '/docs/consumer/sync-folders/' },
+      { label: 'Backup', href: '/docs/guide/set-up-a-backup/' },
+      { label: 'Recover', href: '/docs/guide/recover-files/' },
+      { label: 'Versions', href: '/docs/guide/versions/' },
+      { label: 'Folder sync', href: '/docs/guide/sync-folders/' },
     ],
   },
   {
     head: 'Storage',
     items: [
-      { label: 'Google Drive', href: '/docs/consumer/set-up-a-backup/' },
-      { label: 'OneDrive', href: '/docs/consumer/set-up-a-backup/' },
-      { label: 'Dropbox', href: '/docs/consumer/set-up-a-backup/' },
-      { label: 'S3 / B2 / R2', href: '/docs/consumer/set-up-a-backup/' },
+      { label: 'Google Drive', href: '/docs/guide/set-up-a-backup/' },
+      { label: 'OneDrive', href: '/docs/guide/set-up-a-backup/' },
+      { label: 'Dropbox', href: '/docs/guide/set-up-a-backup/' },
+      { label: 'S3 / B2 / R2', href: '/docs/guide/set-up-a-backup/' },
     ],
   },
   {
     head: 'Security',
     items: [
       { label: 'Encryption', href: '/security/#encryption' },
-      { label: 'Cloud Recovery', href: '/docs/consumer/cloud-recovery/' },
+      { label: 'Cloud Recovery', href: '/docs/guide/cloud-recovery/' },
       { label: 'Privacy policy', href: '/privacy/' },
     ],
   },
   {
     head: 'More',
     items: [
-      { label: 'Docs', href: '/docs/consumer/' },
+      { label: 'Docs', href: '/docs/guide/' },
       { label: 'Download', href: '/download/' },
       { label: 'Changelog', href: '/changelog/' },
       { label: 'Status' },

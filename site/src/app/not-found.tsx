@@ -20,7 +20,7 @@ export default function NotFound() {
             </p>
             <div className="nf-actions">
               <SiteButton label="Back to home" href="/" size="md" />
-              <SiteButton label="Read the docs" href="/docs/consumer/" kind="secondary" size="md" />
+              <SiteButton label="Read the docs" href="/docs/guide/" kind="secondary" size="md" />
             </div>
             <p className="nf-links">
               Or try the <Link href="/download/">download page</Link>, the{' '}
