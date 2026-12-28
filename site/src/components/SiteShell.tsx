@@ -1,14 +1,13 @@
 import type { ReactNode } from 'react';
-import { SiteHeader } from './SiteHeader';
 import { SiteFooter } from './SiteFooter';
+import { SiteHeader } from './SiteHeader';
 
+/** The header and the footer around a page. */
 export function SiteShell({ children }: { children: ReactNode }) {
   return (
-    <div className="site-shell">
+    <div className="aa min-h-screen overflow-x-clip bg-canvas text-ink">
       <SiteHeader />
-      <main className="site-main">
-        {children}
-      </main>
+      <main>{children}</main>
       <SiteFooter />
     </div>
   );

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { Container, Kicker, Lede } from '@/components/SiteParts';
 import { SiteShell } from '@/components/SiteShell';
 import { CONTACT_PRIVACY } from '@/lib/site';
 
@@ -105,38 +107,66 @@ const SECTIONS: Section[] = [
   },
 ];
 
+const LINK = 'text-cloud underline underline-offset-3';
+
+function PolicySection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="mt-11 text-[15px]/[1.65] text-muted">
+      <h2 id={`${id}-title`} className="mb-3 text-[21px]/[1.25] font-semibold tracking-[-0.4px] text-ink">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+const paragraph = (line: string) => (
+  <p key={line} className="mb-3">
+    {line}
+  </p>
+);
+
 export default function PrivacyPage() {
   return (
     <SiteShell>
-      <article className="site-container sec-page legal-page">
-        <p className="site-kicker site-kicker-cloud">PRIVACY POLICY</p>
-        <h1 className="site-h1 sec-h1">What we know, and what we can’t.</h1>
-        <p className="site-lede sec-lede">Last changed on {UPDATED}.</p>
-        {SECTIONS.map((section) => (
-          <section key={section.id} id={section.id} className="legal-section" aria-labelledby={`${section.id}-title`}>
-            <h2 id={`${section.id}-title`}>{section.title}</h2>
-            {section.text?.map((line) => <p key={line}>{line}</p>)}
-            {section.list ? (
-              <ul>
-                {section.list.map((line) => (
-                  <li key={line}>{line}</li>
+      <Container as="article" narrow className="pt-9 pb-17.5 max-tablet:pt-4 max-tablet:pb-13.5">
+        <Kicker>Privacy policy</Kicker>
+        <h1 className="mt-3 text-[60px]/none font-[650] tracking-[-3px] max-tablet:text-[38px] max-tablet:tracking-[-1.9px]">
+          What we know, and what we can’t.
+        </h1>
+        <Lede className="mt-5">Last changed on {UPDATED}.</Lede>
+        {SECTIONS.map(({ id, title, text, list, after }) => (
+          <PolicySection key={id} id={id} title={title}>
+            {text?.map(paragraph)}
+            {list ? (
+              <ul className="mb-3 list-disc pl-5">
+                {list.map((line) => (
+                  <li key={line} className="mb-2">
+                    {line}
+                  </li>
                 ))}
               </ul>
             ) : null}
-            {section.after?.map((line) => <p key={line}>{line}</p>)}
-          </section>
+            {after?.map(paragraph)}
+          </PolicySection>
         ))}
-        <section className="legal-section" id="contact" aria-labelledby="contact-title">
-          <h2 id="contact-title">Contact and changes</h2>
-          <p>
-            Syncter is a project of SyncterOrg. Write to <a href={`mailto:${CONTACT_PRIVACY}`}>{CONTACT_PRIVACY}</a>.
+        <PolicySection id="contact" title="Contact and changes">
+          <p className="mb-3">
+            Syncter is a project of SyncterOrg. Write to{' '}
+            <a href={`mailto:${CONTACT_PRIVACY}`} className={LINK}>
+              {CONTACT_PRIVACY}
+            </a>
+            .
           </p>
-          <p>
+          <p className="mb-3">
             When this page changes, the date at the top changes too. What is encrypted and how is on the{' '}
-            <Link href="/security/">security page</Link>.
+            <Link href="/security/" className={LINK}>
+              security page
+            </Link>
+            .
           </p>
-        </section>
-      </article>
+        </PolicySection>
+      </Container>
     </SiteShell>
   );
 }

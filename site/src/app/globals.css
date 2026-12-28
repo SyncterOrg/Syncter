@@ -2,7 +2,73 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 @import '../theme/tone.css';
-@import './landing.css';
+@import './prose.css';
 @import './landing-motion.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  /* `max-tablet:` is a phone, `board:` the 1440 px design and everything above. */
+  --breakpoint-tablet: 701px;
+  --breakpoint-laptop: 901px;
+  --breakpoint-desktop: 1100px;
+  --breakpoint-wide: 1200px;
+  --breakpoint-board: 1440px;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: var(--tone-canvas);
+  --color-surface: var(--tone-surface);
+  --color-raised: var(--tone-raised);
+  --color-ink: var(--tone-ink);
+  --color-muted: var(--tone-muted);
+  --color-subtle: var(--tone-subtle);
+  --color-faint: var(--tone-faint);
+  --color-line: var(--tone-line);
+  --color-track: var(--tone-track);
+  --color-sheet: var(--tone-sheet);
+  --color-scrim: var(--tone-scrim);
+  --color-tab: var(--tone-tab);
+
+  --color-device: var(--tone-role-device);
+  --color-cloud: var(--tone-role-cloud);
+  --color-green: var(--tone-role-green);
+  --color-amber: var(--tone-role-amber);
+  --color-violet: var(--tone-role-violet);
+  --color-rose: var(--tone-role-rose);
+  --color-teal: var(--tone-role-teal);
+
+  /* `bg-tile-cloud`: the gradient behind an icon. */
+  --background-image-tile-device: linear-gradient(135deg, var(--role-device-1), var(--role-device-2));
+  --background-image-tile-cloud: linear-gradient(135deg, var(--role-cloud-1), var(--role-cloud-2));
+  --background-image-tile-green: linear-gradient(135deg, var(--role-green-1), var(--role-green-2));
+  --background-image-tile-amber: linear-gradient(135deg, var(--role-amber-1), var(--role-amber-2));
+  --background-image-tile-violet: linear-gradient(135deg, var(--role-violet-1), var(--role-violet-2));
+  --background-image-tile-rose: linear-gradient(135deg, var(--role-rose-1), var(--role-rose-2));
+  --background-image-tile-teal: linear-gradient(135deg, var(--role-teal-1), var(--role-teal-2));
+
+  --shadow-float: var(--tone-float-shadow);
+  --shadow-button: 0 10px 24px -12px color-mix(in srgb, var(--tone-role-device) 90%, transparent);
+}
+
+/* Small capitals for labels. Size and colour come from other classes. */
+@utility caps {
+  font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 1.4px;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+/* A card with a hairline. */
+@utility panel {
+  border-radius: 16px;
+  background-color: var(--tone-surface);
+  box-shadow: inset 0 0 0 1px var(--tone-line);
+}
+
+/* A dotted line, as wide as its box. */
+@utility dotted-line {
+  height: 2px;
+  background: radial-gradient(circle, var(--tone-faint) 1px, transparent 1.2px) 0 0 / 8px 2px repeat-x;
+}

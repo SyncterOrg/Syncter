@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   Check,
   Copy,
@@ -15,8 +15,10 @@ import {
 import { DotGlow } from '@/components/DotGlow';
 import { SiteArt } from '@/components/SiteArt';
 import { SiteButton } from '@/components/SiteButton';
+import { Container, Kicker, Lede, SectionHead } from '@/components/SiteParts';
 import { SiteShell } from '@/components/SiteShell';
 import { DOWNLOAD_BUILD, DOWNLOAD_RELEASE_DATE, DOWNLOAD_VERSION, DOWNLOAD_VERSION_LINE } from '@/lib/download-facts';
+import { ROLE_TEXT, ROLE_TILE } from '@/lib/roles';
 
 type Os = 'macos' | 'windows' | 'linux' | 'ios' | 'android';
 
@@ -37,14 +39,6 @@ const PLATFORMS: Platform[] = [
   { key: 'web', name: 'Web', sub: 'Standalone · embedded', role: 'cloud', icon: LayoutDashboard },
 ];
 
-const OS_NAMES: Record<Os, string> = {
-  macos: 'macOS',
-  windows: 'Windows',
-  linux: 'Linux',
-  ios: 'iOS',
-  android: 'Android',
-};
-
 const REQUIREMENTS: Array<[string, string]> = [
   ['macOS', 'macOS 13.5 or later'],
   ['Windows', 'Windows x86_64 · minimum version to be announced'],
@@ -60,7 +54,7 @@ const CLI_NOTE =
 const CHECK_LINE =
   'Pre-release builds are not distribution-signed yet: macOS builds are ad-hoc signed, Android release APKs use the debug key until an upload key is configured, and iOS distribution signing is not set up. No checksums are published yet.';
 
-const CLI_LINES = ['$ syncter install', '$ syncter status'];
+const CLI_LINES = ['syncter install', 'syncter status'];
 
 function detectOs(): Os | null {
   if (typeof navigator === 'undefined') return null;
@@ -78,16 +72,9 @@ function detectOs(): Os | null {
   return null;
 }
 
-function PlatformTile({ icon: Icon, role }: { icon: LucideIcon; role: string }) {
-  return (
-    <span className={`dl-tile dl-tile-${role}`} aria-hidden>
-      <Icon width={24} height={24} strokeWidth={2} />
-    </span>
-  );
-}
-
-function CliCopy({ compact = false }: { compact?: boolean }) {
+function CliCopy() {
   const [copied, setCopied] = useState(false);
+  const Icon = copied ? Check : Copy;
 
   async function copy() {
     try {
@@ -100,23 +87,26 @@ function CliCopy({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div className={`dl-code${compact ? ' dl-code-compact' : ''}`}>
-      {!compact ? (
-        <div className="dl-code-head">
-          <span className="dl-mono-cap">TERMINAL</span>
-          <button type="button" className="dl-copy" onClick={copy} aria-label="Copy syncter install command">
-            {copied ? <Check aria-hidden width={13} height={13} /> : <Copy aria-hidden width={13} height={13} />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-        </div>
-      ) : null}
-      <div className="dl-code-lines">
+    <div className="panel mt-3 overflow-hidden rounded-[14px]">
+      <div className="flex h-10.5 items-center justify-between border-b border-line px-4 max-tablet:hidden">
+        <span className="font-mono text-[9.5px] tracking-[1.3px] text-muted">TERMINAL</span>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label="Copy syncter install command"
+          className="inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 font-mono text-[10px] text-muted inset-ring inset-ring-line hover:text-ink pointer-coarse:min-h-11"
+        >
+          <Icon aria-hidden width={13} height={13} />
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+      <div className="px-4.5 pt-3.5 pb-4 font-mono text-[12px]/[1.75] text-ink max-tablet:px-3.5 max-tablet:pb-3.5 max-tablet:text-[11px]">
         {CLI_LINES.map((line) => (
-          <div key={line} className="dl-code-line">
-            <span className="dl-code-prompt">$</span> {line.slice(2)}
+          <div key={line}>
+            <span className="text-faint">$</span> {line}
           </div>
         ))}
-        <div className="dl-code-comment">same engine, same encrypted vault</div>
+        <div className="mt-2 text-[10.5px] text-faint">same engine, same encrypted vault</div>
       </div>
     </div>
   );
@@ -128,190 +118,163 @@ function detectOsServer(): Os | null {
   return null;
 }
 
+const TILE = 'inline-flex size-11.5 flex-none items-center justify-center rounded-[13px] text-white max-tablet:rounded-[11px]';
+const LABEL = 'font-mono text-[9px] tracking-[0.6px] text-subtle uppercase';
+
+function PlatformCard({ platform, detected }: { platform: Platform; detected: boolean }) {
+  const Icon = platform.icon;
+  const sub = `${platform.sub} · Coming soon`;
+  return (
+    <article className="panel relative isolate flex min-h-24 items-center justify-between gap-3 overflow-hidden px-4.5 py-4 max-tablet:min-h-19.5 max-tablet:gap-2 max-tablet:px-3.5 max-tablet:py-2.5 max-[361px]:p-2.5">
+      {detected ? (
+        <>
+          <DotGlow role="device" width={416} cx={60} cy={48} radius={120} className="max-tablet:hidden" />
+          <DotGlow role="device" width={342} cx={44} cy={39} radius={90} className="tablet:hidden" />
+        </>
+      ) : null}
+      <div className="flex min-w-0 items-center gap-4 max-tablet:gap-2.5">
+        <span aria-hidden className={`${TILE} max-tablet:size-9.5 ${ROLE_TILE[platform.role]}`}>
+          <Icon width={24} height={24} strokeWidth={2} />
+        </span>
+        <div className="min-w-0">
+          <h3 className="text-[18px]/[1.2] font-[650] tracking-[-0.3px] max-tablet:text-[15px]">{platform.name}</h3>
+          <p className="mt-[5px] flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[10.5px]/[1.35] text-muted max-tablet:mt-[3px] max-tablet:gap-x-1.5 max-tablet:gap-y-1 max-tablet:text-[11px]">
+            {detected ? <span className="caps text-[8.5px]/[1.2] tracking-[1.3px] text-device">Detected</span> : null}
+            <span>{sub}</span>
+          </p>
+        </div>
+      </div>
+      <SiteButton size="card" kind={detected ? 'primary' : 'secondary'} />
+    </article>
+  );
+}
+
+function Panel({ title, className = '', children }: { title: string; className?: string; children: ReactNode }) {
+  return (
+    <article className={`panel flex min-h-76 flex-col p-6 max-tablet:min-h-0 max-tablet:p-5 ${className}`}>
+      <h3 className="text-[16px]/[1.3] font-semibold">{title}</h3>
+      {children}
+    </article>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="max-tablet:min-w-0 max-tablet:flex-1">
+      <p className={LABEL}>{label}</p>
+      <p className="mt-1.5 text-[14px]/[1.35]">{children}</p>
+    </div>
+  );
+}
+
 export function DownloadContent() {
   const detected = useSyncExternalStore(subscribeOs, detectOs, detectOsServer);
 
-  const leadName = detected ? OS_NAMES[detected] : 'Your device';
-  const leadSub = detected
-    ? `${OS_NAMES[detected]} detected from this browser.`
-    : 'Pick the platform that matches this device.';
-  const leadRole = detected
-    ? ({
-        macos: 'device',
-        windows: 'cloud',
-        linux: 'violet',
-        ios: 'device',
-        android: 'green',
-      } as const)[detected]
-    : 'device';
-  const LeadIcon = detected ? PLATFORMS.find((p) => p.key === detected)?.icon ?? Laptop : Laptop;
+  const lead = PLATFORMS.find((platform) => platform.key === detected);
+  const leadRole = lead?.role ?? 'device';
+  const LeadIcon = lead?.icon ?? Laptop;
 
   return (
     <SiteShell>
-      <div className="site-container dl-page">
-        <section className="dl-hero" aria-labelledby="dl-title">
-          <div className="dl-hero-copy">
-            <p className="site-kicker site-kicker-cloud">DOWNLOAD</p>
-            <h1 id="dl-title" className="site-h1 dl-h1">
+      <Container className="pt-9 pb-17.5 max-tablet:pt-4 max-tablet:pb-13.5">
+        <section
+          aria-labelledby="dl-title"
+          className="grid grid-cols-[640px_588px] items-start gap-x-17 max-board:grid-cols-1 max-board:gap-9 max-tablet:gap-0"
+        >
+          <div>
+            <Kicker>Download</Kicker>
+            <h1
+              id="dl-title"
+              className="mt-3 max-w-160 text-[56px]/[1.06] font-[650] tracking-[-2.6px] max-tablet:text-[36px] max-tablet:tracking-[-1.6px]"
+            >
               Download Syncter.
             </h1>
-            <p className="site-lede dl-lede">
+            <Lede className="mt-5 max-w-145 max-tablet:mt-4">
               Syncter is an encrypted backup client for the storage you already trust. Recover a version on
               native desktop and mobile; web recovery is browser-safe.
-            </p>
-            <div className="dl-lead dl-glow">
-              <DotGlow
-                role={leadRole}
-                width={640}
-                height={196}
-                cx={70}
-                cy={70}
-                radius={150}
-                className="glow-desktop"
-              />
-              <DotGlow
-                role={leadRole}
-                width={342}
-                height={206}
-                cx={50}
-                cy={50}
-                radius={120}
-                className="glow-mobile"
-              />
-              <p className={`site-kicker dl-lead-kicker site-kicker-${leadRole}`}>
-                {detected ? 'DETECTED · YOUR DEVICE' : 'YOUR DEVICE'}
+            </Lede>
+            <div className="panel relative isolate mt-8.5 min-h-49 max-w-160 overflow-hidden px-7 py-6 max-tablet:mt-6.5 max-tablet:min-h-51.5 max-tablet:p-5 max-[361px]:p-4">
+              <DotGlow role={leadRole} width={640} cx={70} cy={70} radius={150} className="max-tablet:hidden" />
+              <DotGlow role={leadRole} width={342} cx={50} cy={50} radius={120} className="tablet:hidden" />
+              <p className={`caps text-[9.5px] max-tablet:text-[10px] max-tablet:tracking-[1.3px] ${ROLE_TEXT[leadRole]}`}>
+                {lead ? 'Detected · your device' : 'Your device'}
               </p>
-              <div className="dl-lead-row">
-                <span className={`dl-tile dl-tile-${leadRole}`} aria-hidden>
+              <div className="mt-3.5 flex items-center gap-3.5 max-tablet:mt-3 max-tablet:gap-3">
+                <span aria-hidden className={`${TILE} max-tablet:size-10 ${ROLE_TILE[leadRole]}`}>
                   <LeadIcon width={24} height={24} strokeWidth={2} />
                 </span>
                 <div>
-                  <p className="dl-lead-name">{leadName}</p>
-                  <p className="dl-lead-sub">{leadSub}</p>
+                  <p className="text-[24px]/[1.15] font-[650] tracking-[-0.5px] max-tablet:text-[20px] max-tablet:tracking-[-0.4px]">
+                    {lead?.name ?? 'Your device'}
+                  </p>
+                  <p className="mt-1 text-[12.5px] text-muted max-tablet:text-[12px]">
+                    {lead ? `${lead.name} detected from this browser.` : 'Pick the platform that matches this device.'}
+                  </p>
                 </div>
               </div>
-              <div className="dl-lead-actions">
-                <SiteButton label="Get early access" size="md" />
-                <span className="dl-mono-version">{DOWNLOAD_VERSION_LINE}</span>
+              <div className="mt-3.5 flex items-center gap-5 max-tablet:mt-4 max-tablet:flex-col max-tablet:items-stretch max-tablet:gap-2.5">
+                <SiteButton className="w-59 max-tablet:h-11.5 max-tablet:w-full" />
+                <span className="font-mono text-[10.5px] text-muted max-tablet:text-[11px]">{DOWNLOAD_VERSION_LINE}</span>
               </div>
             </div>
           </div>
-          <div className="dl-hero-art">
-            <div className="dl-art-card dl-glow">
-              <DotGlow role="cloud" width={588} height={440} cx={294} cy={220} radius={280} />
-              <SiteArt subject="devices" className="dl-art" />
-              <p className="site-cap dl-art-cap">ONE APP · NATIVE DESKTOP AND MOBILE</p>
-            </div>
+          <div className="panel relative isolate flex h-110 flex-col items-center overflow-hidden px-6 pt-6 pb-10 max-desktop:max-w-147 max-tablet:hidden">
+            <DotGlow role="cloud" width={588} cx={294} cy={220} radius={280} />
+            <SiteArt subject="devices" className="w-90" />
+            <p className="caps mt-auto text-center text-[9.5px]/[1.2] tracking-[1.3px] text-muted">
+              One app · native desktop and mobile
+            </p>
           </div>
         </section>
 
-        <section className="dl-section" aria-labelledby="dl-platforms-title">
-          <div className="dl-rule" aria-hidden />
-          <p className="site-kicker site-kicker-cloud">ALL PLATFORMS</p>
-          <h2 id="dl-platforms-title" className="site-h2 dl-h2">
+        <section className="mt-20 max-tablet:mt-13.5" aria-labelledby="dl-platforms-title">
+          <SectionHead id="dl-platforms-title" kicker="All platforms">
             Pick your platform.
-          </h2>
-          <div className="dl-grid">
-            {PLATFORMS.map((platform) => {
-              const isDetected = detected === platform.key;
-              return (
-                <article
-                  key={platform.key}
-                  className={`dl-card${isDetected ? ' dl-card-detected dl-glow' : ''}`}
-                >
-                  {isDetected ? (
-                    <>
-                      <DotGlow
-                        role="device"
-                        width={416}
-                        height={96}
-                        cx={60}
-                        cy={48}
-                        radius={120}
-                        className="glow-desktop"
-                      />
-                      <DotGlow
-                        role="device"
-                        width={342}
-                        height={78}
-                        cx={44}
-                        cy={39}
-                        radius={90}
-                        className="glow-mobile"
-                      />
-                    </>
-                  ) : null}
-                  <div className="dl-card-main">
-                    <PlatformTile icon={platform.icon} role={platform.role} />
-                    <div className="dl-card-copy">
-                      <h3 className="dl-card-name">{platform.name}</h3>
-                      {isDetected ? (
-                        <p className="dl-card-detect">
-                          <span className="site-cap dl-detect-tag">DETECTED</span>
-                          <span className="dl-card-sub">{platform.sub} · Coming soon</span>
-                        </p>
-                      ) : (
-                        <p className="dl-card-sub">{platform.sub} · Coming soon</p>
-                      )}
-                    </div>
-                  </div>
-                  <SiteButton
-                    label="Get early access"
-                    size="sm"
-                    kind={isDetected ? 'primary' : 'secondary'}
-                    className="dl-card-btn"
-                  />
-                </article>
-              );
-            })}
+          </SectionHead>
+          <div className="mt-8.5 grid grid-cols-3 gap-x-6 gap-y-5 max-desktop:grid-cols-2 max-tablet:mt-5.5 max-tablet:grid-cols-1 max-tablet:gap-2.5">
+            {PLATFORMS.map((platform) => (
+              <PlatformCard key={platform.key} platform={platform} detected={platform.key === detected} />
+            ))}
           </div>
         </section>
 
-        <section className="dl-section" aria-labelledby="dl-release-title">
-          <div className="dl-rule" aria-hidden />
-          <p className="site-kicker site-kicker-cloud">RELEASE</p>
-          <h2 id="dl-release-title" className="site-h2 dl-h2">
+        <section className="mt-20 max-tablet:mt-13.5" aria-labelledby="dl-release-title">
+          <SectionHead id="dl-release-title" kicker="Release">
             Version, requirements and the CLI.
-          </h2>
-          <div className="dl-release-grid">
-            <article className="dl-panel dl-panel-release">
-              <h3 className="dl-panel-title">Current release</h3>
-              <div className="dl-release-meta">
-                <div>
-                  <p className="dl-label">VERSION</p>
-                  <p className="dl-value">{`${DOWNLOAD_VERSION} (pre-release, build ${DOWNLOAD_BUILD})`}</p>
-                </div>
-                <div>
-                  <p className="dl-label">RELEASE DATE</p>
-                  <p className="dl-value">{DOWNLOAD_RELEASE_DATE}</p>
-                </div>
+          </SectionHead>
+          <div className="mt-8.5 grid grid-cols-[minmax(0,408fr)_minmax(0,408fr)_minmax(0,432fr)] items-stretch gap-6 max-desktop:grid-cols-2 max-laptop:grid-cols-1 max-tablet:mt-5.5 max-tablet:gap-4">
+            <Panel title="Current release">
+              <div className="mt-6.5 flex flex-col gap-4.5 max-tablet:mt-4 max-tablet:flex-row max-tablet:gap-0">
+                <Fact label="Version">{`${DOWNLOAD_VERSION} (pre-release, build ${DOWNLOAD_BUILD})`}</Fact>
+                <Fact label="Release date">{DOWNLOAD_RELEASE_DATE}</Fact>
               </div>
-              <div className="dl-hairline" aria-hidden />
-              <p className="dl-label">CHECKSUM &amp; SIGNATURE</p>
-              <p className="dl-panel-body">{CHECK_LINE}</p>
-            </article>
+              <div aria-hidden className="mt-4.5 mb-4 h-px bg-line max-tablet:mt-4 max-tablet:mb-3.5" />
+              <p className={LABEL}>Checksum &amp; signature</p>
+              <p className="mt-2.5 text-[12px]/[1.5] text-muted max-tablet:text-[12.5px]">{CHECK_LINE}</p>
+            </Panel>
 
-            <article className="dl-panel dl-panel-req">
-              <h3 className="dl-panel-title">System requirements</h3>
-              <dl className="dl-req-list">
-                {REQUIREMENTS.map(([name, req]) => (
-                  <div className="dl-req-row" key={name}>
-                    <dt>{name}</dt>
-                    <dd>{req}</dd>
+            <Panel title="System requirements">
+              <dl className="mt-3.5 max-tablet:mt-2.5">
+                {REQUIREMENTS.map(([name, requirement]) => (
+                  <div
+                    key={name}
+                    className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-2 border-line py-2 not-last:border-b max-tablet:grid-cols-[80px_minmax(0,1fr)] max-tablet:py-[7px]"
+                  >
+                    <dt className="font-mono text-[10.5px] text-muted">{name}</dt>
+                    <dd className="text-[11.5px]/[1.35] text-ink max-tablet:text-[12px]">{requirement}</dd>
                   </div>
                 ))}
               </dl>
-            </article>
+            </Panel>
 
-            <article className="dl-panel dl-panel-cli">
-              <h3 className="dl-panel-title">Syncter CLI</h3>
-              <p className="dl-panel-sub">Bundled with desktop</p>
+            <Panel title="Syncter CLI" className="max-desktop:col-span-full">
+              <p className="mt-1 text-[11.5px] text-muted">Bundled with desktop</p>
               <CliCopy />
-              <p className="dl-panel-body dl-cli-note">{CLI_NOTE}</p>
-            </article>
+              <p className="mt-auto pt-3 text-[11px]/[1.45] text-muted max-tablet:text-[12.5px]">{CLI_NOTE}</p>
+            </Panel>
           </div>
         </section>
-      </div>
+      </Container>
     </SiteShell>
   );
 }

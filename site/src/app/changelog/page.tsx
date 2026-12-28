@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { ChangelogIndex } from '@/components/ChangelogIndex';
+import { Container, Kicker, Lede } from '@/components/SiteParts';
 import { SiteShell } from '@/components/SiteShell';
 import { getChangelogEntries } from '@/lib/changelog';
 
@@ -21,19 +22,22 @@ export default async function ChangelogPage() {
   const entries = await getChangelogEntries();
   return (
     <SiteShell>
-      <div className="site-container cl-page">
-        <section className="cl-hero" aria-labelledby="cl-title">
-          <p className="site-kicker site-kicker-cloud">CHANGELOG &amp; BLOG</p>
-          <h1 id="cl-title" className="site-h1 cl-h1">
+      <Container className="pt-9 pb-16 max-tablet:pt-4 max-tablet:pb-13.5">
+        <section aria-labelledby="cl-title">
+          <Kicker>Changelog &amp; blog</Kicker>
+          <h1
+            id="cl-title"
+            className="mt-3 text-[52px]/[1.06] font-[650] tracking-[-2.3px] max-tablet:text-[34px] max-tablet:tracking-[-1.5px]"
+          >
             Releases and field notes.
           </h1>
-          <p className="site-lede cl-lede">
+          <Lede className="mt-5 max-w-155 max-tablet:mt-3.5">
             Release notes and notes from the team, in one place. Filter by what you want to read.
-          </p>
-          <div className="dl-rule" aria-hidden />
+          </Lede>
+          <div aria-hidden className="mt-10.5 h-px bg-line max-tablet:mt-6" />
         </section>
         <ChangelogIndex entries={entries} />
-      </div>
+      </Container>
     </SiteShell>
   );
 }
