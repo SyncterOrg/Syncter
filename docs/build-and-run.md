@@ -4,10 +4,10 @@
 
 | Component | Version |
 |---|---|
-| Flutter | 3.50.1 stable (Dart 3.14.0), set in [`.flutter-version`](../.flutter-version) |
-| Android Gradle Plugin | 9.1.1 |
-| Gradle wrapper | 9.3.1 |
-| Kotlin | 2.4.0 (AGP built-in Kotlin; no standalone `kotlin-android` plugin) |
+| Flutter | 3.50.4 stable (Dart 3.14.4), set in [`.flutter-version`](../.flutter-version) |
+| Android Gradle Plugin | 9.3.1 |
+| Gradle wrapper | 9.5.0 |
+| Kotlin | 2.4.20 (AGP built-in Kotlin; no standalone `kotlin-android` plugin) |
 | Java | 17 bytecode target, JDK 21 runtime (Homebrew OpenJDK) |
 | Android SDK | 37.0.0 installed; app uses `compileSdk` 37, `targetSdk` 36 and `minSdk` 24 |
 | Android NDK | whatever `flutter.ndkVersion` resolves to (27/28/30 are installed locally) |

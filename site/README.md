@@ -6,9 +6,9 @@ browser against a static index.
 
 ## Stack
 
-- Next.js `16.5.1` (App Router, TypeScript, `output: 'export'`)
+- Next.js `16.5.3` (App Router, TypeScript, `output: 'export'`)
 - React `19.3.1`, Tailwind CSS `4.3.5`
-- Fumadocs: `fumadocs-core` / `fumadocs-ui` `16.20.6`, `fumadocs-mdx` `16.1.3`
+- Fumadocs: `fumadocs-core` / `fumadocs-ui` `17.0.7`, `fumadocs-mdx` `16.1.7`
 - Package manager: **bun** (`bun.lock` is committed)
 - TypeScript `6.0.3` (pinned so `eslint-config-next` / typescript-eslint runs)
 

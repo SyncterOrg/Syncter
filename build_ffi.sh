@@ -269,9 +269,9 @@ build_web() {
 
   # The two files belong together: a worker of an older drift cannot load a
   # newer SQLite module, and the web app then has no database.
-  fetch_web_database_file sqlite3 3.7.1 \
-    87c1869b533ea4b6daa1f4dc6aa7e9cf3dae6e6ea53f8ed57080c08eb5f64303 \
-    https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.7.1/sqlite3.wasm \
+  fetch_web_database_file sqlite3 3.9.4 \
+    fec1762150ee9d59a31c164b3b045fdf03f21e11420cb23c6ab174170e7918ca \
+    https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-3.9.4/sqlite3.wasm \
     sqlite3.wasm
   fetch_web_database_file drift 2.36.0 \
     cebb509de894b51b0d3afb424a4c7576de42f0b0929a2f9fa83711fc029ff46d \

@@ -11,10 +11,10 @@
     "deploy": "cf deploy ./out"
   },
   "dependencies": {
-    "fumadocs-core": "17.0.2",
-    "fumadocs-mdx": "16.1.6",
-    "fumadocs-ui": "17.0.2",
-    "lucide-react": "1.94.0",
+    "fumadocs-core": "17.0.7",
+    "fumadocs-mdx": "16.1.7",
+    "fumadocs-ui": "17.0.7",
+    "lucide-react": "1.96.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -24,11 +24,11 @@
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "cf": "1.2.0",
+    "cf": "1.4.0",
     "eslint": "10.17.0",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0"
+    "typescript-eslint": "8.77.0"
   }
 }
