@@ -119,6 +119,10 @@ and footer follow the design. `/download`, `/security`, `/changelog`,
 are built from the same theme. Between 701 and 1439 px the home page reflows
 (`ResponsiveLanding`) instead of scaling the 1440 frame down.
 
+`src/app/landing-motion.css` holds its scroll animations. They are CSS only and follow
+the scroll position, so they run backwards when you scroll up. Without scroll
+timelines in the browser, or with reduced motion, the page stands still.
+
 ## Static export checks
 
 `bun run build` runs `next build` and then `python3 scripts/generate_headers.py`.

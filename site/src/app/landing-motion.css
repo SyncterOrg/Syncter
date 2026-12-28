@@ -1,0 +1,149 @@
+/* Scroll animations of the landing page.
+ *
+ * Every one follows the scroll position instead of a clock, so it plays
+ * forwards on the way down and backwards on the way up. A browser without scroll
+ * timelines, and a person who asks for less motion, get the finished page.
+ *
+ * Firefox runs a scroll animation only when it has a duration: hence the 1ms. */
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) and (animation-range: cover) {
+    /* A link to a section stops below the edge, where nothing has begun to leave. */
+    [data-anchor]:not([data-anchor='top']) { scroll-margin-top: 14vh; }
+
+    /* What rises at the end of a section starts below it. The page still clips the sides. */
+    .tone-section { overflow: visible; }
+
+    /* 1. Text and cards rise in at the bottom edge and leave at the top edge. */
+    .tone-section > :is(span, .tone-card, .art-light, .art-dark),
+    .tone-section > .tone-item > *,
+    .rl-section > .rl-wrap > :is(p, h2),
+    .rl-local-grid > div:not(.rl-card) > :is(p, h2),
+    .rl-wrap .rl-card,
+    .rl-storage-item,
+    .rl-bullets > li,
+    .rl-specs > div,
+    .rl-open-art {
+      animation: rise 1ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards, leave 1ms ease-in forwards;
+      animation-timeline: view();
+      animation-range:
+        cover calc(var(--i, 0) * 3%) cover calc(22% + var(--i, 0) * 3%),
+        cover 88% cover 100%;
+    }
+
+    /* The first screen is there from the start, so it only leaves. */
+    .tone-section[data-anchor='top'] > :is(span, .tone-button, img),
+    .rl-hero-copy > *,
+    .rl-provider-strip {
+      animation: leave 1ms ease-in forwards;
+      animation-timeline: view();
+      animation-range: cover 88% cover 100%;
+    }
+
+    :is(.rl-lanes, .rl-steps, .rl-platforms, .rl-storage-grid) > :nth-child(3n + 2) { --i: 1; }
+    :is(.rl-lanes, .rl-steps, .rl-platforms, .rl-storage-grid) > :nth-child(3n + 3) { --i: 2; }
+
+    /* 2. The hero turns to face you while it scrolls away. */
+    .hero-stage { view-timeline: --hero; }
+    .hero-plane,
+    .hero-plane > * {
+      animation: hero-turn 1ms linear both;
+      animation-timeline: --hero;
+      animation-range: exit 0% exit 100%;
+    }
+    .hero-plane > .hero-mark { animation-name: hero-mark; }
+    .hero-plane > .app-desktop { animation-name: hero-desktop; }
+    .hero-plane > .app-phone { animation-name: hero-phone; }
+
+    /* 3. Inside a card: the picture drifts, the bar fills, the line is drawn. */
+    .tone-card,
+    .rl-card { view-timeline: --card; }
+
+    .tone-card > :is(.art-light, .art-dark),
+    .rl-card > .rl-art {
+      animation: drift 1ms linear both;
+      animation-timeline: --card;
+    }
+    .tone-run,
+    .rl-pill-fill,
+    .tone-card > .tone-dotted,
+    .rl-diagram .rl-dotted-line {
+      animation: draw 1ms linear both;
+      animation-timeline: --card;
+      animation-range: cover 22% cover 52%;
+    }
+
+    /* 4. The logo between the two lanes turns like a sync in progress. */
+    .tone-section > .tone-mark-hinge {
+      animation: hinge 1ms linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+    .tone-card > .tone-mark-cta,
+    .rl-cta-mark {
+      animation: cta-mark 1ms linear both;
+      animation-timeline: --card;
+    }
+
+    /* 5. The logo travels the storage lane and leaves the dots behind it. */
+    .lane-track,
+    .rl-provider-lane {
+      container-type: inline-size;
+      view-timeline: --lane;
+    }
+    .lane-track > :is(.tone-mark-lane, .tone-mark-lane-phone, .tone-dotted),
+    .rl-provider-lane > * {
+      animation: lane-mark 1ms linear both;
+      animation-timeline: --lane;
+      animation-range: cover 15% cover 70%;
+    }
+    .lane-track > .tone-mark-lane { --mark: calc(56 * var(--u)); }
+    .lane-track > .tone-mark-lane-phone { --mark: calc(40 * var(--u)); }
+    .rl-provider-lane > * { --mark: 56px; }
+    .lane-track > .tone-dotted,
+    .rl-provider-lane > .rl-dotted-line { animation-name: draw; }
+    /* The line stands right of the logo. The dots trail it, so they start at the left. */
+    .lane-track > .tone-mark-lane ~ .tone-dotted { translate: calc(-76 * var(--u)); }
+    .lane-track > .tone-mark-lane-phone ~ .tone-dotted { translate: calc(-56 * var(--u)); }
+    .rl-provider-lane > .rl-dotted-line { translate: -70px; }
+  }
+}
+
+@keyframes rise {
+  from { opacity: 0; translate: 0 56px; }
+}
+@keyframes leave {
+  to { opacity: 0; translate: 0 -40px; }
+}
+@keyframes hero-turn {
+  to { transform: rotateX(3deg) rotateY(-6deg) rotateZ(0deg); }
+}
+@keyframes hero-mark {
+  to { rotate: -20deg; }
+}
+@keyframes hero-desktop {
+  to { translate: 0 calc(-60 * var(--s)); }
+}
+@keyframes hero-phone {
+  to { translate: 0 calc(-170 * var(--s)); }
+}
+@keyframes drift {
+  from { translate: 0 22px; }
+  to { translate: 0 -22px; }
+}
+@keyframes draw {
+  from { clip-path: inset(-4px 100% -4px 0); }
+  to { clip-path: inset(-4px 0 -4px 0); }
+}
+@keyframes hinge {
+  from { rotate: -180deg; }
+  to { rotate: 180deg; }
+}
+@keyframes cta-mark {
+  from { rotate: -50deg; }
+  to { rotate: 50deg; }
+}
+@keyframes lane-mark {
+  from { translate: 0; }
+  to { translate: calc(100cqw - var(--mark)); }
+}

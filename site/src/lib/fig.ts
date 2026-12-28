@@ -180,7 +180,7 @@ export function progressP1(w: number, frac: number, role: Role): string {
   const lattice = `<path d="${dotsD(pts)}" fill="${a}"/>`;
   const track = `<path d="${rr(0, y0, w, h, h / 2)}" fill="var(--tone-track)"/>`;
   void mid;
-  return track + run + lattice;
+  return `${track}<g class="tone-run">${run}${lattice}</g>`;
 }
 
 export function dottedLine(x1: number, y1: number, x2: number, y2: number, step = 7, r = 1.1): string {
