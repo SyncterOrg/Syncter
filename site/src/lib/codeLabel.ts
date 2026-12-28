@@ -7,9 +7,10 @@ function textOf(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(textOf).join('');
   if (!isValidElement<ComponentProps<'code'>>(node)) return '';
-  // The highlighter gives the lines of the code as one piece of HTML.
+  // The highlighter gives the lines of the code as one piece of HTML. This is the text
+  // between its tags: it is only compared with patterns, never shown or used as HTML.
   const html = node.props.dangerouslySetInnerHTML?.__html;
-  return html ? String(html).replace(/<[^>]+>/g, '') : textOf(node.props.children);
+  return html ? String(html).split(/<[^>]+>/).join('') : textOf(node.props.children);
 }
 
 export function docsCodeLabel(code: ReactNode): string {
