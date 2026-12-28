@@ -1,138 +1,224 @@
 /* Motion of the landing page: things rise from below and zoom in.
  *
- * 1. Entrances. Reveal.tsx marks what waits out of sight (`data-wait`) and what
- *    comes into view (`data-enter`). On the way up they come from above.
- * 2. Scenes. They follow the scroll position, so they run backwards on the way
- *    up. The logo reads the same after half a turn, so it always ends upright.
+ * Motion.tsx gives the numbers. A scene has `--p` (0 to 1 while it comes in) and
+ * `--out` (0 to 1 while it leaves at the top). Text and pictures get `data-wait`
+ * out of sight and `data-enter` when they come into view.
  *
- * With reduced motion the page is finished and still. Without scroll timelines
- * the scenes are finished and only the entrances play. */
+ * With reduced motion, or without scripts, the page is finished and still. */
 
-/* How far a print has come (136% is all of it), and the progress of a job. */
-@property --wipe { syntax: '<percentage>'; inherits: false; initial-value: 136%; }
+@property --p { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --out { syntax: '<number>'; inherits: true; initial-value: 0; }
 @property --pct { syntax: '<number>'; inherits: true; initial-value: 0; }
+/* How far a print has come: 136% is all of it. */
+@property --wipe { syntax: '<percentage>'; inherits: false; initial-value: 136%; }
 
-/* The bar is drawn full and pushed back to its progress. */
+/* A running job. The bar is drawn full and pushed back to its progress. */
 .job-bar { translate: calc((var(--pct) - 100) * 1%); }
 .job-percent { font-variant-numeric: tabular-nums; }
 .job-percent::after { counter-reset: pct calc(var(--pct)); content: '\00a0· ' counter(pct) '%'; }
 
-@media screen and (prefers-reduced-motion: no-preference) {
-  /* 1. Entrances ---------------------------------------------------- */
-  [data-wait] { opacity: 0; }
-  [data-enter] {
-    --way: 48px;
-    --from: var(--way);
-    --zoom: 1;
-    transform-origin: 50% 100%;
-    animation: enter 1s calc(var(--i, 0) * 90ms) cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  }
-  [data-enter='above'] { --from: calc(-1 * var(--way)); --side: 180deg; transform-origin: 50% 0; }
-  [data-reveal='card'][data-enter] { --way: 100px; --zoom: 0.82; }
-  [data-reveal='pop'][data-enter] { --zoom: 0.4; }
+/* Hero --------------------------------------------------------------- */
+/* The picture starts tilted beside the text. Then it straightens, zooms and fills
+ * the screen: the phone in it on a phone, the window on a computer. It is laid out
+ * at its last size and drawn smaller at the start, so it stays sharp. */
+.hero {
+  --p: 0;
+  --w: min(100cqw - 40px, 560px);
+  --x: calc(50cqw - var(--w) / 2 + 8px);
+  --y: 34px;
+  --zoom: 3;
+  --focus-x: 0.073;
+  --focus-y: 0.825;
+  --behind: -41cqw;
+  --middle: calc(var(--box, 100svh) - 50svh);
 
-  /* Headings and pictures are printed from the bottom up: dots first, then solid. */
-  [data-reveal='print'][data-enter] {
-    --zoom: 0.7;
-    mask:
-      linear-gradient(var(--side, 0deg), #000 calc(var(--wipe) - 36%), #0000 0) add,
-      radial-gradient(circle, #000 48%, #0000 52%) 0 0 / 7px 7px intersect,
-      linear-gradient(var(--side, 0deg), #000 calc(var(--wipe) - 24%), #0000 0) add,
-      radial-gradient(circle, #000 34%, #0000 40%) 0 0 / 7px 7px intersect,
-      linear-gradient(var(--side, 0deg), #000 calc(var(--wipe) - 12%), #0000 0) add,
-      radial-gradient(circle, #000 18%, #0000 25%) 0 0 / 7px 7px intersect,
-      linear-gradient(var(--side, 0deg), #000 var(--wipe), #0000 0);
-    animation:
-      print 1.1s cubic-bezier(0.3, 0, 0.2, 1) backwards,
-      enter 1.1s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  }
-  /* A mask cuts at the box: leave room for the tails of g and y. */
-  h2[data-enter] { --zoom: 0.86; transform-origin: 0 100%; padding-bottom: 0.2em; margin-bottom: -0.2em; }
-
-  .hero-view { animation: arrive 1.4s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
-
-  /* 2. Scenes ------------------------------------------------------- */
-  /* Firefox runs a scroll animation only when it has a duration: hence the 1ms. */
-  @supports (animation-timeline: view()) and (animation-range: cover) {
-    /* The hero zooms towards you while its layers rise, the phone fastest. Where
-       the picture is as wide as the screen, it grows from its left edge, so the
-       phone in it is not pushed off the screen. */
-    .hero-stage {
-      view-timeline: --hero;
-      --zoom-to: 1.12;
-      --shift: 6%;
-      --near: 0;
-
-      @variant laptop {
-        --zoom-to: 1.2;
-        --shift: 0%;
-        --near: 1;
-      }
-    }
-    .hero-plane,
-    .hero-plane > * {
-      animation: hero-zoom 1ms linear both;
-      animation-timeline: --hero;
-      animation-range: exit 0% exit 100%;
-    }
-    .hero-plane { transform-origin: 50% 60%; }
-    .hero-plane > .hero-mark { animation-name: hero-mark; }
-    .hero-plane > .hero-desktop { animation-name: hero-desktop; }
-    .hero-plane > .hero-phone { animation-name: hero-phone; }
-
-    /* Back up and Recover stand up from below while they zoom in, and their jobs run. */
-    .lane {
-      --run: 38%;
-      transform-origin: 50% 100%;
-      animation: stand-up 1ms ease-out both, run 1ms linear both;
-      animation-timeline: view();
-      animation-range: cover 0% cover 44%, cover var(--run) cover calc(var(--run) + 44%);
-    }
-    .lane:first-child { --run: 30%; }
-
-    /* The logo zooms in with half a turn. */
-    .logo-turn,
-    .cta-mark {
-      animation: half-turn 1ms ease-out both;
-      animation-timeline: view();
-      animation-range: cover 0% cover 45%;
-    }
-    /* The card cuts this one off, so it follows the card. */
-    .cta { view-timeline: --cta; }
-    .cta-mark { animation-timeline: --cta; animation-range: cover 0% cover 40%; }
+  @variant tablet { --zoom: 2; }
+  @variant laptop {
+    --w: min(52cqw, 750px);
+    --x: calc(50cqw + 20px);
+    --y: calc(var(--box, 100svh) / 2 - 0.592 * var(--w));
+    --behind: 0cqw;
+    --zoom: 1.8;
+    --focus-x: 0.427;
+    --focus-y: 0.815;
+    @media (max-height: 820px) { --zoom: 1.45; }
   }
 }
+.hero-stage {
+  --fly: clamp(0, var(--p) / 0.88, 1);
+  --e: calc(var(--fly) * var(--fly) * (3 - 2 * var(--fly)));
+  --size: calc(var(--w) * var(--zoom));
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--size);
+  transform-origin: 0 0;
+  transform:
+    translate(
+      calc(var(--x) + var(--e) * (50cqw - var(--focus-x) * var(--size) - var(--x))),
+      calc(var(--y) + var(--e) * (var(--middle) - var(--focus-y) * var(--size) - var(--y)))
+    )
+    scale(calc((1 + var(--e) * (var(--zoom) - 1)) / var(--zoom)));
+}
+.hero-plane {
+  --tilt: calc(1 - var(--e));
+  transform: rotateX(calc(var(--tilt) * 9deg)) rotateY(calc(var(--tilt) * -24deg)) rotateZ(calc(var(--tilt) * 3deg));
+}
+.hero-mark {
+  opacity: calc(1 - var(--e) * var(--e));
+  transform: translateY(calc(var(--e) * 24cqw)) translateZ(-21.3cqw) scale(calc(1 + 0.3 * var(--e)));
+}
+.hero-desktop { transform: translateX(calc(var(--e) * var(--behind))) translateZ(2.7cqw); }
+.hero-phone { transform: translateZ(20cqw); }
 
-@keyframes enter {
-  from { opacity: 0; translate: 0 var(--from); scale: var(--zoom); }
+@media screen and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  /* Pins ------------------------------------------------------------- */
+  /* The box stays on the screen while the page scrolls `--room` further. A box that
+   * is taller than the screen first scrolls to its end. */
+  .hero > .pin { position: sticky; top: min(0px, calc(100svh - var(--box, 100svh))); min-height: 100svh; }
+  .hero::after { content: ''; display: block; height: var(--room); }
+  @variant laptop {
+    .pinned { margin-top: 0; scroll-margin-top: calc(var(--room) * -0.94); }
+    .pinned > .pin {
+      position: sticky;
+      top: min(0px, calc(100svh - var(--box, 100svh)));
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 100svh;
+    }
+    .pinned::after { content: ''; display: block; height: var(--room); }
+  }
+
+  /* Scenes ----------------------------------------------------------- */
+  .hero-copy {
+    --gone: clamp(0, var(--p) * 5, 1);
+    opacity: calc(1 - var(--gone));
+    @variant laptop {
+      --gone: clamp(0, var(--p) * 3, 1);
+      transform: translateY(calc(var(--gone) * -80px)) scale(calc(1 - 0.06 * var(--gone)));
+      transform-origin: 0 50%;
+    }
+  }
+  .hero[data-late] .hero-copy { visibility: hidden; }
+  :is(.hero-stage, .hero-plane, .hero-plane > *, .hero-copy, .rise) { will-change: transform; }
+
+  /* Rises from `--far` below, tilted and smaller, and steps back when it leaves at
+   * the top. The things of one scene come one after the other: `--i` is the place
+   * in the row, `--step` the time between two, `--span` the time of one. */
+  .rise {
+    --q: clamp(0, (var(--p) - var(--i, 0) * var(--step, 0.12)) / var(--span, 0.6), 1);
+    --left: calc((1 - var(--q)) * (1 - var(--q)) * (1 - var(--q)));
+    opacity: calc(min(1, var(--q) * 4) - 0.75 * var(--out));
+    transform: perspective(1200px)
+      translateY(calc(var(--left) * var(--far, 140px)))
+      rotateX(calc(var(--left) * var(--lean, 0deg)))
+      scale(calc(1 - var(--left) * var(--shrink, 0.2) - 0.08 * var(--out)));
+  }
+
+  /* Back up and Recover stand up, and their jobs run. */
+  .lane {
+    --far: 45svh;
+    --lean: 50deg;
+    --shrink: 0.35;
+    --step: 0.08;
+    --span: 0.45;
+    --pct: calc(100 * clamp(0, (var(--p) - 0.36 - var(--i) * 0.12) / 0.48, 1)) !important;
+  }
+  .logo-turn {
+    --q: clamp(0, (var(--p) - 0.15) / 0.45, 1);
+    --left: calc((1 - var(--q)) * (1 - var(--q)));
+    opacity: min(1, var(--q) * 3);
+    transform: rotate(calc(var(--left) * -180deg)) scale(calc(1 - 0.75 * var(--left)));
+  }
+
+  /* The steps are dealt from below. On a phone each one stops at the top and the
+   * next one comes over it. */
+  .step { --far: 80svh; --lean: 35deg; --shrink: 0.3; --step: 0.25; --span: 0.36; }
+  @variant max-laptop {
+    .step {
+      --under: clamp(0, var(--p) * 2 - var(--i), 2);
+      position: sticky;
+      top: calc(84px + var(--i) * 14px);
+      opacity: 1;
+      transform: scale(calc(1 - 0.05 * var(--under)));
+      transform-origin: 50% 0;
+    }
+    .step::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--tone-canvas);
+      opacity: calc(0.4 * var(--under));
+      pointer-events: none;
+    }
+  }
+
+  /* The diagram builds itself, from the devices to the service: `--at` says when. */
+  .part {
+    --q: clamp(0, (var(--p) - var(--at)) / 0.24, 1);
+    --left: calc((1 - var(--q)) * (1 - var(--q)) * (1 - var(--q)));
+    opacity: min(1, var(--q) * 3);
+    transform: translateY(calc(var(--left) * 26px)) scale(calc(1 - 0.5 * var(--left)));
+  }
+  .part-line { opacity: 1; transform: none; clip-path: inset(-8px calc(var(--left) * 50%)); }
+  .part-drop { opacity: 1; transform: none; clip-path: inset(0 -80px calc(var(--left) * 100%) -80px); }
+
+  .cta-mark {
+    --left: calc((1 - var(--p)) * (1 - var(--p)));
+    transform: rotate(calc(var(--left) * -180deg)) scale(calc(1 + 0.6 * var(--left)));
+  }
+
+  /* Entrances -------------------------------------------------------- */
+  [data-wait] { opacity: 0; }
+  [data-reveal='text'][data-enter] {
+    --from: 32px;
+    animation: focus 0.9s calc(80ms + var(--i, 0) * 80ms) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  [data-reveal='text'][data-enter='above'] { --from: -32px; }
+
+  /* Every word of a heading rises into a window of its own. */
+  [data-enter] > .word > span { animation: word 0.95s calc(var(--i) * 45ms) cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  [data-enter='above'] > .word { --from: -135%; }
+
+  /* Pictures are printed from the bottom up: dots first, then solid. On the way up
+   * their card brings them back complete. */
+  [data-reveal='print'][data-enter='below'] {
+    mask:
+      linear-gradient(0deg, #000 calc(var(--wipe) - 36%), #0000 0) add,
+      radial-gradient(circle, #000 48%, #0000 52%) 0 0 / 7px 7px intersect,
+      linear-gradient(0deg, #000 calc(var(--wipe) - 24%), #0000 0) add,
+      radial-gradient(circle, #000 34%, #0000 40%) 0 0 / 7px 7px intersect,
+      linear-gradient(0deg, #000 calc(var(--wipe) - 12%), #0000 0) add,
+      radial-gradient(circle, #000 18%, #0000 25%) 0 0 / 7px 7px intersect,
+      linear-gradient(0deg, #000 var(--wipe), #0000 0);
+    animation:
+      print 1.1s cubic-bezier(0.2, 0.4, 0.3, 1) backwards,
+      grow 1.1s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+
+  /* The first look: the words, the text, then the picture. */
+  .hero .word > span { animation: word 1.1s calc(100ms + var(--i) * 70ms) cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .intro { --from: 28px; animation: focus 1s calc(350ms + var(--i, 0) * 110ms) cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+  .hero-view { animation: arrive 1.8s 150ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+}
+
+/* A window for one word. It is a little larger than the word, for tails and slants. */
+.word { display: inline-block; overflow: clip; margin: -0.08em -0.06em -0.18em; padding: 0.08em 0.06em 0.18em; vertical-align: top; }
+.word > span { display: inline-block; }
+
+@keyframes word {
+  from { transform: translateY(var(--from, 135%)) rotate(5deg); }
+}
+@keyframes focus {
+  from { opacity: 0; filter: blur(10px); translate: 0 var(--from); }
 }
 @keyframes print {
   from { --wipe: 0%; }
 }
+@keyframes grow {
+  from { scale: 0.72; translate: 0 30px; }
+}
 @keyframes arrive {
-  from { opacity: 0; translate: 0 90px; scale: 0.8; }
-}
-@keyframes hero-zoom {
-  to { scale: var(--zoom-to); translate: var(--shift) 0; }
-}
-@keyframes hero-mark {
-  to { scale: 1.25; }
-}
-@keyframes hero-desktop {
-  to { translate: 0 -6.7cqw calc(8cqw * var(--near)); }
-}
-@keyframes hero-phone {
-  to { translate: 0 -17.3cqw calc(18.7cqw * var(--near)); }
-}
-@keyframes stand-up {
-  from { transform: perspective(1400px) translateY(60px) rotateX(48deg) scale(0.7); }
-  to { transform: perspective(1400px) translateY(0) rotateX(0deg) scale(1); }
-}
-@keyframes run {
-  from { --pct: 0; }
-  to { --pct: 100; }
-}
-@keyframes half-turn {
-  from { rotate: -180deg; scale: 0.3; }
-  to { rotate: 0deg; scale: 1; }
+  from { opacity: 0; transform: translateY(16cqw) scale(0.8); }
 }

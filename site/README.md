@@ -134,12 +134,17 @@ design (390 px), `board:` is the computer design (1440 px), and `tablet:` and `l
 the widths between them. `/download`, `/security`, `/changelog`, `/changelog/<slug>`,
 `/404.html`, `/feed.xml`, `/sitemap.xml` and `/robots.txt` are built from the same theme.
 
-`src/app/landing-motion.css` holds its animations. Headings, pictures and cards make an
-entrance each time they come into view: they rise from below and zoom in, and on the way
-up they come from above (`data-reveal` names the entrance, `src/components/Reveal.tsx`
-starts it). The scenes follow the scroll position, so they run backwards when you scroll
-up: the hero, the two lanes and the logo. With reduced motion the page is finished and
-still.
+`src/app/landing-motion.css` holds its animations and `src/components/Motion.tsx` runs
+them. Things rise from below and zoom in, never sideways:
+
+- A scene (`data-scene`) follows the scroll position, so it runs backwards when you scroll
+  up. Motion.tsx gives it `--p`, from 0 to 1, and the CSS says what moves (`rise`, `part`).
+  A `pinned` scene stays on the screen for `--room` more scroll while it plays: the hero
+  and, on a computer, the two lanes and the three steps. On a phone the steps are a stack.
+- Text and pictures (`data-reveal`) make an entrance each time they come into view. A
+  heading rises word by word, so its text goes in `<Words>`.
+
+With reduced motion, or without scripts, the page is finished and still.
 
 ## Static export checks
 

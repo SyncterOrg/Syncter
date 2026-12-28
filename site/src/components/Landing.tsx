@@ -1,11 +1,11 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { Children, Fragment, type CSSProperties, type ReactNode } from 'react';
 import { ChevronUp, Cloud, HardDriveUpload, Laptop, RotateCcw, type LucideIcon } from 'lucide-react';
 import { PROGRESS_END, progressDots, type Role } from '@/lib/fig';
 import { ROLE_TEXT, ROLE_TILE } from '@/lib/roles';
 import { AppScreen } from './AppScreen';
 import { LightDots } from './ButtonArt';
 import { DotGlow } from './DotGlow';
-import { Reveal } from './Reveal';
+import { Motion } from './Motion';
 import { SiteArt } from './SiteArt';
 import { SiteButton } from './SiteButton';
 import { SiteFooter } from './SiteFooter';
@@ -15,8 +15,8 @@ import { ThemeImage } from './ThemeImage';
 /*
  * One page for every width. The plain classes are the phone design (390 px),
  * `board:` is the computer design (1440 px), and `tablet:` and `laptop:` are
- * the widths between them. `data-reveal` says how a thing enters: see
- * landing-motion.css.
+ * the widths between them. `data-scene`, `data-reveal`, `pin`, `rise` and `part`
+ * are for the motion: see landing-motion.css.
  */
 
 const PROVIDERS = [
@@ -36,17 +36,40 @@ const TEXT_GAP = 'mt-3 tablet:mt-4.5 board:mt-2.5';
 /** Place in a row: the entrance starts a little later for each one. */
 const nth = (i: number) => ({ '--i': i }) as CSSProperties;
 
-function Section({ id, className = '', children }: { id?: string; className?: string; children: ReactNode }) {
+/** With `room`, the section stays on a computer's screen for that much more scroll, while its scene plays. */
+function Section({ id, className = '', room, children }: { id?: string; className?: string; room?: string; children: ReactNode }) {
   return (
-    <section id={id} className={`mt-28 scroll-mt-[10vh] tablet:mt-14 board:mt-35 ${WRAP} ${className}`}>
-      {children}
+    <section
+      id={id}
+      data-scene={room && 'pinned'}
+      style={{ '--room': room } as CSSProperties}
+      className={`mt-28 scroll-mt-[10vh] tablet:mt-14 board:mt-35 ${room ? 'pinned' : ''}`}
+    >
+      <div className={`pin ${WRAP} ${className}`}>{children}</div>
     </section>
   );
 }
 
+/** A heading in words, so each one can rise on its own. */
+function Words({ children }: { children: ReactNode }) {
+  return Children.toArray(children)
+    .flatMap((part) => (typeof part === 'string' ? part.trim().split(/\s+/) : [part]))
+    .map((word, i) =>
+      typeof word === 'string' ? (
+        <Fragment key={i}>
+          <span className="word">
+            <span style={nth(i)}>{word}</span>
+          </span>{' '}
+        </Fragment>
+      ) : (
+        word
+      ),
+    );
+}
+
 function Kicker({ children }: { children: ReactNode }) {
   return (
-    <p data-reveal="rise" className="caps text-[10.5px] text-muted tablet:text-[11px]">
+    <p data-reveal="text" className="caps text-[10.5px] text-muted tablet:text-[11px]">
       {children}
     </p>
   );
@@ -55,19 +78,19 @@ function Kicker({ children }: { children: ReactNode }) {
 function H2({ className, large = false, children }: { className: string; large?: boolean; children: ReactNode }) {
   return (
     <h2
-      data-reveal="print"
+      data-reveal="words"
       className={`text-[26px]/[1.12] font-[650] tracking-[-1px] tablet:text-[38px]/[1.08] tablet:tracking-[-1.6px] ${
         large ? 'board:text-[52px] board:tracking-[-2.2px]' : 'board:text-[44px] board:tracking-[-1.8px]'
       } ${className}`}
     >
-      {children}
+      <Words>{children}</Words>
     </h2>
   );
 }
 
 function Text({ className, children }: { className: string; children: ReactNode }) {
   return (
-    <p data-reveal="rise" className={`text-[12.5px]/[1.55] text-muted tablet:text-[15px] board:text-[16px] ${className}`}>
+    <p data-reveal="text" className={`text-[12.5px]/[1.55] text-muted tablet:text-[15px] board:text-[16px] ${className}`}>
       {children}
     </p>
   );
@@ -89,24 +112,16 @@ function Tile({ icon: Icon, role, className }: { icon: LucideIcon; role: Role; c
 /* Hero --------------------------------------------------------------- */
 
 /** The logo with the app in front of it, on a computer and on a phone. Lengths follow the width of the picture. */
-function HeroStage({ className }: { className: string }) {
+function HeroStage() {
   return (
-    <div role="img" aria-label="Syncter on a computer and on a phone" className={`hero-stage @container ${className}`}>
+    <div role="img" aria-label="Syncter on a computer and on a phone" className="hero-stage @container">
       <div className="hero-view h-[112cqw] perspective-[253cqw] perspective-origin-[50%_60cqw]">
-        <div className="hero-plane relative h-[120cqw] -rotate-y-24 rotate-x-9 rotate-z-3 transform-3d">
-          <span className="hero-mark absolute -top-[20.1cqw] -left-[18.7cqw] aspect-square w-[144.5cqw] [transform:translateZ(-21.3cqw)]">
+        <div className="hero-plane relative h-[120cqw] transform-3d">
+          <span className="hero-mark absolute -top-[20.1cqw] -left-[18.7cqw] aspect-square w-[144.5cqw]">
             <Mark variant="hero" className="size-full" />
           </span>
-          <AppScreen
-            device="desktop"
-            name="backup"
-            className="hero-desktop absolute top-[53.3cqw] left-[8cqw] w-[82.7cqw] [transform:translateZ(2.7cqw)]"
-          />
-          <AppScreen
-            device="phone"
-            name="running"
-            className="hero-phone absolute top-[54.7cqw] -left-[1.3cqw] w-[24cqw] [transform:translateZ(20cqw)]"
-          />
+          <AppScreen device="desktop" name="backup" className="hero-desktop absolute top-[53.3cqw] left-[8cqw] w-[82.7cqw]" />
+          <AppScreen device="phone" name="running" className="hero-phone absolute top-[54.7cqw] -left-[1.3cqw] w-[24cqw]" />
         </div>
       </div>
     </div>
@@ -117,38 +132,56 @@ function Hero() {
   return (
     <section
       id="top"
-      className={`relative pb-16.5 tablet:pt-12 tablet:pb-10 laptop:grid laptop:grid-cols-2 laptop:items-center laptop:gap-10 board:block board:pt-28.5 board:pb-10 ${WRAP} flex flex-col`}
+      data-scene="pinned"
+      style={{ '--room': '110vh' } as CSSProperties}
+      className="hero @container -mt-18 tablet:-mt-22 wide:-mt-24"
     >
-      {/* Above the picture, so its shadow does not darken the text. */}
-      <div className="relative z-1">
-        <p className="caps text-[11px] text-muted max-tablet:hidden">Private backup · your storage</p>
-        <h1 className="-mt-1.5 text-[44px]/[0.98] font-[650] tracking-[-2px] tablet:mt-4 tablet:text-[48px]/[1.02] tablet:tracking-[-2.2px] board:mt-[23px] board:-ml-0.5 board:text-[72px]/[0.98] board:tracking-[-3.6px]">
-          Back up what matters.
-          <br />
-          Keep it yours.
-        </h1>
-        <p className="mt-7.5 text-[14.5px]/[1.5] text-muted tablet:mt-4.5 tablet:max-w-135 tablet:text-[16px]/[1.55] board:mt-11 board:max-w-110 board:text-[17px]">
-          Syncter is an encrypted backup client for the storage you already trust. Recover a version on native
-          desktop and mobile; web recovery is browser-safe.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3 tablet:mt-6.5 board:mt-8 board:gap-4">
-          <SiteButton size="hero" dots />
-          <SiteButton size="hero" dots kind="secondary" label="See how it works" href="#how-it-works" className="max-tablet:hidden" />
-        </div>
-        <p className="mt-4.5 text-center text-[12px] text-faint tablet:mt-4 tablet:text-left tablet:text-[14px] board:mt-6 board:text-[12.5px]">
-          Local backups need no account.
-        </p>
-      </div>
-      <HeroStage className="-mt-9.5 ml-1 w-[calc(100%+8px)] max-tablet:order-first tablet:mt-0 tablet:ml-0 tablet:w-full board:absolute board:-top-22.5 board:left-185 board:w-187.5" />
-      <div className="mt-7 max-tablet:hidden laptop:col-span-2 laptop:mt-0 board:mt-30">
-        <p className="caps text-[11px] text-muted board:text-[9.5px] board:text-faint">Works with the storage you already use</p>
-        <div className="mt-3 flex board:mt-5">
-          {PROVIDERS.slice(0, 5).map(([key, name]) => (
-            <span key={key} className="w-11">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/icons/providers/${key}.svg`} alt={name} className="h-5.5 w-auto" />
-            </span>
-          ))}
+      <div className="pin relative min-h-svh overflow-clip">
+        <HeroStage />
+        {/* The shadow of the picture ends softly, not at the edge of this box. */}
+        <div className="absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-canvas" />
+        {/* Above the picture, so its shadow does not darken the text. */}
+        <div
+          className={`hero-copy relative z-1 flex min-h-svh flex-col pt-[calc(34px+1.12*var(--w))] pb-16.5 tablet:pb-10 laptop:justify-center laptop:pt-24 board:pt-37.5 ${WRAP}`}
+        >
+          <div className="laptop:w-[calc(50%-20px)] board:w-auto">
+            <p className="intro caps text-[11px] text-muted max-tablet:hidden">Private backup · your storage</p>
+            <h1 className="-mt-1.5 text-[44px]/[0.98] font-[650] tracking-[-2px] tablet:mt-4 tablet:text-[48px]/[1.02] tablet:tracking-[-2.2px] board:mt-[23px] board:-ml-0.5 board:text-[72px]/[0.98] board:tracking-[-3.6px]">
+              <Words>
+                Back up what matters.
+                <br />
+                Keep it yours.
+              </Words>
+            </h1>
+            <p
+              style={nth(1)}
+              className="intro mt-7.5 text-[14.5px]/[1.5] text-muted tablet:mt-4.5 tablet:max-w-135 tablet:text-[16px]/[1.55] board:mt-11 board:max-w-110 board:text-[17px]"
+            >
+              Syncter is an encrypted backup client for the storage you already trust. Recover a version on native
+              desktop and mobile; web recovery is browser-safe.
+            </p>
+            <div style={nth(2)} className="intro mt-6 flex flex-wrap gap-3 tablet:mt-6.5 board:mt-8 board:gap-4">
+              <SiteButton size="hero" dots />
+              <SiteButton size="hero" dots kind="secondary" label="See how it works" href="#how-it-works" className="max-tablet:hidden" />
+            </div>
+            <p
+              style={nth(3)}
+              className="intro mt-4.5 text-center text-[12px] text-faint tablet:mt-4 tablet:text-left tablet:text-[14px] board:mt-6 board:text-[12.5px]"
+            >
+              Local backups need no account.
+            </p>
+          </div>
+          <div style={nth(4)} className="intro mt-7 max-tablet:hidden board:mt-30">
+            <p className="caps text-[11px] text-muted board:text-[9.5px] board:text-faint">Works with the storage you already use</p>
+            <div className="mt-3 flex board:mt-5">
+              {PROVIDERS.slice(0, 5).map(([key, name]) => (
+                <span key={key} className="w-11">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/icons/providers/${key}.svg`} alt={name} className="h-5.5 w-auto" />
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -214,11 +247,11 @@ function JobPill({ role, icon, title }: { role: LaneProps['role']; icon: LucideI
   );
 }
 
-function Lane({ role, name, art, title, body, job }: LaneProps) {
+function Lane({ index, role, name, art, title, body, job }: LaneProps & { index: number }) {
   return (
     <article
-      style={{ '--pct': job.percent } as CSSProperties}
-      className="lane panel relative isolate flex min-h-102 flex-col overflow-hidden p-6 pb-7.5 tablet:min-h-0 tablet:pb-6 board:h-117.5 board:p-8 board:pb-4"
+      style={{ '--i': index, '--pct': job.percent } as CSSProperties}
+      className="lane rise panel relative isolate flex min-h-102 flex-col overflow-hidden p-6 pb-7.5 tablet:min-h-0 tablet:pb-6 board:h-117.5 board:p-8 board:pb-4"
     >
       <DotGlow role={role} width={342} cx={171} cy={124} radius={170} className="tablet:hidden" />
       <DotGlow role={role} width={628} cx={314} cy={314} radius={220} className="max-tablet:hidden" />
@@ -239,15 +272,17 @@ function Lane({ role, name, art, title, body, job }: LaneProps) {
 
 function Restore() {
   return (
-    <Section id="restore" className="board:pb-17.5">
+    <Section id="restore" room="110vh">
       <H2 className="">A backup is only as good as its restore.</H2>
       <Text className="mt-4 tablet:mt-4.5 tablet:max-w-135 board:mt-2.5 board:max-w-160">
         Pick a version, inspect the files, choose a destination. The overwrite rule is explicit and the dry run is
         one switch away.
       </Text>
       <div className="relative mt-7 grid gap-6 tablet:grid-cols-2 board:mt-11 board:gap-10">
-        {LANES.map((lane) => (
-          <Lane key={lane.name} {...lane} />
+        {LANES.map((lane, i) => (
+          <div key={lane.name} data-scene className="grid">
+            <Lane index={i} {...lane} />
+          </div>
         ))}
         <div className="absolute top-1/2 left-1/2 size-26 -translate-1/2 max-board:hidden">
           <Mark variant="hinge" className="logo-turn size-full" />
@@ -272,30 +307,29 @@ const STEPS: Array<{ role: Role; art: string; title: string; body: string }> = [
 
 function HowItWorks() {
   return (
-    <Section id="how-it-works" className="board:pb-2.5">
+    <Section id="how-it-works" room="130vh">
       <Kicker>How it works</Kicker>
       <H2 className={TITLE_GAP}>A backup you can actually recover.</H2>
       <Text className={TEXT_GAP}>Three steps, no new storage account, no proprietary format.</Text>
-      <div className="mt-7.5 grid gap-5 tablet:mt-7 tablet:grid-cols-2 tablet:gap-6 laptop:grid-cols-3 board:mt-10">
+      <div data-scene="stack" className="mt-7.5 flex flex-col gap-5 tablet:mt-7 laptop:grid laptop:grid-cols-3 laptop:gap-6 board:mt-10">
         {STEPS.map(({ role, art, title, body }, i) => (
           <article
             key={title}
-            data-reveal="card"
             style={nth(i)}
-            className="panel relative isolate min-h-68 overflow-hidden px-6 pt-5.5 pb-6 board:h-140 board:px-8 board:pt-10.5"
+            className="step rise panel relative isolate min-h-68 overflow-hidden px-6 pt-5.5 pb-6 board:h-140 board:px-8 board:pt-10.5"
           >
-            <DotGlow role={role} width={416} cx={208} cy={248} radius={190} className="max-tablet:hidden" />
-            <div className="flex items-start justify-between tablet:block">
+            <DotGlow role={role} width={416} cx={208} cy={248} radius={190} className="max-laptop:hidden" />
+            <div className="flex items-start justify-between laptop:block">
               <p
-                className={`mt-3 text-[48px]/none font-extrabold tracking-[-2px] tablet:mt-0 board:text-[64px] board:tracking-[-3px] ${ROLE_TEXT[role]}`}
+                className={`mt-3 text-[48px]/none font-extrabold tracking-[-2px] laptop:mt-0 board:text-[64px] board:tracking-[-3px] ${ROLE_TEXT[role]}`}
               >
                 0{i + 1}
               </p>
-              <div data-reveal="print" className="w-32.5 tablet:mx-auto tablet:mt-3.5 tablet:w-[62%] board:mt-2.5 board:w-full">
+              <div data-reveal="print" className="w-32.5 laptop:mx-auto laptop:mt-3.5 laptop:w-[62%] board:mt-2.5 board:w-full">
                 <SiteArt subject={art} />
               </div>
             </div>
-            <h3 className="mt-6 text-[17px]/[1.2] font-[650] tracking-[-0.4px] tablet:mt-5 tablet:text-[21px] tablet:tracking-[-0.6px] board:mt-7 board:text-[24px]">
+            <h3 className="mt-6 text-[17px]/[1.2] font-[650] tracking-[-0.4px] tablet:text-[21px] tablet:tracking-[-0.6px] laptop:mt-5 board:mt-7 board:text-[24px]">
               {title}
             </h3>
             <p className="mt-2 text-[12px]/[1.55] text-muted tablet:text-[14px] board:text-[14.5px]">{body}</p>
@@ -312,31 +346,27 @@ function Storage() {
   return (
     <Section id="storage" className="max-tablet:pb-5 board:pb-5">
       <H2 className="">Works with the storage you already use</H2>
-      <div className="mt-5.5 grid grid-cols-3 gap-y-[11px] tablet:mt-6.5 tablet:gap-y-6 laptop:grid-cols-6 board:mt-9.5">
+      <div data-scene className="mt-5.5 grid grid-cols-3 gap-y-[11px] tablet:mt-6.5 tablet:gap-y-6 laptop:grid-cols-6 board:mt-9.5">
         {PROVIDERS.map(([key, name], i) => (
-          <div key={key}>
-            <span
-              data-reveal="pop"
-              style={nth(i)}
-              className="flex size-10 items-center justify-center rounded-[11px] bg-(--tone-provider-tile) inset-ring inset-ring-line tablet:size-14 tablet:rounded-[15.5px]"
-            >
+          <div key={key} style={nth(i)} className="rise origin-[28px_50%] [--far:180px] [--shrink:0.55] [--step:0.08]">
+            <span className="flex size-10 items-center justify-center rounded-[11px] bg-(--tone-provider-tile) inset-ring inset-ring-line tablet:size-14 tablet:rounded-[15.5px]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`/icons/providers/${key}.svg`} alt="" className="h-[48%] w-auto" />
             </span>
-            <p data-reveal="rise" style={nth(i)} className="mt-2.5 text-[10px] tablet:text-[14px] tablet:font-semibold board:mt-4 board:text-[13.5px]">
+            <p className="mt-2.5 text-[10px] tablet:text-[14px] tablet:font-semibold board:mt-4 board:text-[13.5px]">
               {name}
             </p>
           </div>
         ))}
       </div>
-      <div className="mt-10.5 flex items-center gap-4 tablet:mt-7.5 board:mt-4 board:gap-5">
+      <div data-scene className="mt-10.5 flex items-center gap-4 tablet:mt-7.5 board:mt-4 board:gap-5">
         <div className="logo-turn size-10 flex-none tablet:size-14">
           <Mark variant="lane-phone" className="size-full tablet:hidden" />
           <Mark variant="lane" className="size-full max-tablet:hidden" />
         </div>
-        <span aria-hidden data-reveal="rise" className="dotted-line flex-1" />
+        <span aria-hidden data-reveal="text" className="dotted-line flex-1" />
       </div>
-      <p data-reveal="rise" className="mt-6.5 text-[11px] text-faint tablet:mt-4 tablet:text-[14px] board:mt-7 board:text-[13px]">
+      <p data-reveal="text" className="mt-6.5 text-[11px] text-faint tablet:mt-4 tablet:text-[14px] board:mt-7 board:text-[13px]">
         SFTP · SMB · WebDAV · local folders
       </p>
     </Section>
@@ -352,10 +382,13 @@ const BULLETS = [
   ['No lock-in', 'your backups stay readable outside Syncter'],
 ];
 
+/** When a part of the diagram comes, from 0 to 1 of its scene. */
+const at = (moment: number) => ({ '--at': moment }) as CSSProperties;
+
 /** One end of the line in the diagram. It is as wide as its tile; the words reach over the line. */
 function DiagramEnd({ icon, role, title, note, right = false }: { icon: LucideIcon; role: Role; title: string; note: string; right?: boolean }) {
   return (
-    <div className={`flex w-11 flex-none flex-col whitespace-nowrap board:w-14 ${right ? 'items-end' : 'items-start'}`}>
+    <div style={at(right ? 0.3 : 0)} className={`part flex w-11 flex-none flex-col whitespace-nowrap board:w-14 ${right ? 'items-end' : 'items-start'}`}>
       <p className="text-[12px] font-semibold tablet:text-[13px]">{title}</p>
       <Tile icon={icon} role={role} className="mt-1.5 size-11 rounded-xl board:size-14 board:rounded-[15.5px]" />
       <p className="mt-3 font-mono text-[8.5px] text-muted tablet:text-[10px]">{note}</p>
@@ -371,10 +404,10 @@ const Arrow = ({ className = '' }: { className?: string }) => (
 
 function LocalFirstDiagram() {
   return (
-    <div data-reveal="card" className="panel self-start px-6 pt-7 pb-5 board:mt-25 board:px-10 board:pt-10">
+    <div data-scene className="panel self-start px-6 pt-7 pb-5 board:mt-25 board:px-10 board:pt-10">
       <div className="flex">
         <DiagramEnd icon={Laptop} role="device" title="This device" note="backup engine" />
-        <div aria-hidden className="mt-10.5 flex flex-1 items-center self-start board:mt-12.5">
+        <div aria-hidden style={at(0.15)} className="part part-line mt-10.5 flex flex-1 items-center self-start board:mt-12.5">
           <Arrow className="rotate-180" />
           <span className="dotted-line flex-1" />
           <Arrow />
@@ -383,15 +416,16 @@ function LocalFirstDiagram() {
       </div>
       <div
         aria-hidden
-        className="relative mx-auto mt-2 h-21.5 w-px bg-[linear-gradient(to_bottom,var(--tone-faint)_50%,transparent_50%)] bg-size-[1px_8px] board:mt-px board:h-25"
+        style={at(0.45)}
+        className="part part-drop relative mx-auto mt-2 h-21.5 w-px bg-[linear-gradient(to_bottom,var(--tone-faint)_50%,transparent_50%)] bg-size-[1px_8px] board:mt-px board:h-25"
       >
         <span className="absolute top-7.5 left-3 font-mono text-[9px] text-faint board:top-9">optional</span>
       </div>
-      <div className="mx-auto h-21.5 w-55 rounded-[10px] bg-canvas px-5 pt-4.5 inset-ring inset-ring-line tablet:w-62 board:h-22.5 board:w-55">
+      <div style={at(0.6)} className="part mx-auto h-21.5 w-55 rounded-[10px] bg-canvas px-5 pt-4.5 inset-ring inset-ring-line tablet:w-62 board:h-22.5 board:w-55">
         <p className="text-[12px] font-semibold tablet:text-[14px] board:text-[12px]">Syncter sync service</p>
         <p className="mt-1 text-[9px] text-muted tablet:text-[12px] board:text-[9px]">accounts · settings · backup details</p>
       </div>
-      <p className="mt-5.5 text-[11px] text-muted tablet:text-[14px] board:mt-8 board:text-[11px]">Backups never travel through the sync service.</p>
+      <p style={at(0.75)} className="part mt-5.5 text-[11px] text-muted tablet:text-[14px] board:mt-8 board:text-[11px]">Backups never travel through the sync service.</p>
     </div>
   );
 }
@@ -410,10 +444,11 @@ function LocalFirst() {
           locked copies of your keys and settings — it does not run backups or store your backed-up files.
         </Text>
         <ul className="mt-8 flex flex-col gap-4.5 tablet:mt-6 board:mt-14 board:gap-7">
-          {BULLETS.map(([title, body]) => (
+          {BULLETS.map(([title, body], i) => (
             <li
               key={title}
-              data-reveal="rise"
+              data-reveal="text"
+              style={nth(i)}
               className="relative pl-5 before:absolute before:top-1.5 before:left-1 before:size-[5px] before:rounded-full before:bg-ink tablet:before:top-[7px] tablet:before:size-1.5 board:pl-6"
             >
               <p className="text-[12.5px] font-semibold tablet:text-[14px]">{title}</p>
@@ -447,17 +482,18 @@ function OpenByDesign() {
       <div className="mt-7 grid gap-7.5 laptop:grid-cols-[1fr_0.9fr] laptop:items-center laptop:gap-10 board:mt-10 board:grid-cols-[690px_440px] board:items-start board:justify-between">
         <dl className="grid gap-4.5 tablet:grid-cols-2 tablet:gap-x-7 tablet:gap-y-5.5 board:gap-x-7.5 board:gap-y-13.5">
           {SPECS.map(([name, text], i) => (
-            <div key={name} data-reveal="rise" style={nth(i % 2)}>
+            <div key={name} data-reveal="text" style={nth(i % 2)}>
               <dt className="font-mono text-[11px] tracking-[1px] board:text-[12px]">{name}</dt>
               <dd className="mt-0.5 text-[11px] text-muted tablet:mt-2 tablet:text-[14px] board:text-[12.5px]/[1.55]">{text}</dd>
             </div>
           ))}
         </dl>
-        <div
-          data-reveal="print"
-          className="mx-auto w-60 max-tablet:order-first tablet:w-full tablet:max-w-100 board:-mt-2.5 board:max-w-none"
-        >
-          <SiteArt subject="protected" />
+        <div data-scene className="mx-auto w-60 max-tablet:order-first tablet:w-full tablet:max-w-100 board:-mt-2.5 board:max-w-none">
+          <div className="rise [--far:120px] [--shrink:0.45] [--span:1]">
+            <div data-reveal="print">
+              <SiteArt subject="protected" />
+            </div>
+          </div>
         </div>
       </div>
     </Section>
@@ -487,13 +523,12 @@ function Platforms() {
         Full filesystem backup and recovery on native desktop and mobile. Web supports remote backups, browser-upload
         backup and browser-safe recovery.
       </Text>
-      <div className="mt-10 grid grid-cols-2 gap-4 tablet:mt-6.5 laptop:grid-cols-3 board:mt-17 board:gap-6">
+      <div data-scene className="mt-10 grid grid-cols-2 gap-4 tablet:mt-6.5 laptop:grid-cols-3 board:mt-17 board:gap-6">
         {PLATFORMS.map(([name, kind], i) => (
           <div
             key={name}
-            data-reveal="card"
-            style={nth(i % 3)}
-            className="panel flex h-20 flex-col justify-center gap-1 px-4 tablet:h-26 tablet:px-6 board:h-28"
+            style={nth((i % 3) + Math.floor(i / 3))}
+            className="rise panel flex h-20 flex-col justify-center gap-1 px-4 tablet:h-26 tablet:px-6 board:h-28"
           >
             <p className="text-[15px] font-[650] tracking-[-0.4px] tablet:text-[21px] board:text-[22px]">{name}</p>
             <p className="font-mono text-[8.5px] tracking-[0.8px] text-muted tablet:text-[10px] tablet:tracking-[1px]">{kind}</p>
@@ -509,26 +544,25 @@ function Platforms() {
 function EarlyAccess() {
   return (
     <Section id="early-access" className="mb-28 tablet:mb-14 board:mb-35">
-      <div
-        data-reveal="card"
-        className="cta panel relative isolate min-h-93 overflow-hidden px-7 pt-9 pb-7 tablet:min-h-65 tablet:px-10 tablet:py-11 board:h-78 board:pt-16"
-      >
-        <div className="cta-mark absolute -top-12.5 -right-24.5 -z-1 size-75 opacity-16 tablet:-top-5 tablet:right-0 tablet:size-80 board:-top-17.5 board:-right-23.5 board:size-140">
-          <Mark variant="cta" className="size-full" />
+      <div data-scene>
+        <div className="rise panel relative isolate min-h-93 overflow-hidden px-7 pt-9 pb-7 [--far:220px] [--lean:30deg] [--shrink:0.3] [--span:0.9] tablet:min-h-65 tablet:px-10 tablet:py-11 board:h-78 board:pt-16">
+          <div className="cta-mark absolute -top-12.5 -right-24.5 -z-1 size-75 opacity-16 tablet:-top-5 tablet:right-0 tablet:size-80 board:-top-17.5 board:-right-23.5 board:size-140">
+            <Mark variant="cta" className="size-full" />
+          </div>
+          <h2
+            data-reveal="words"
+            className="text-[28px]/[1.12] font-semibold tracking-[-1.1px] tablet:text-[35px] tablet:tracking-[-1.4px] board:text-[40px] board:tracking-[-1.6px]"
+          >
+            <Words>Set up your first backup.</Words>
+          </h2>
+          <p data-reveal="text" className="mt-4 text-[12px]/[1.55] text-muted tablet:text-[15px] board:mt-2">
+            Start with a folder on this device, or connect the storage you already use.
+          </p>
+          <SiteButton size="hero" dots className="mt-11 tablet:mt-5.5 board:mt-11.5" />
+          <p data-reveal="text" className="mt-4 text-[10.5px] text-faint tablet:text-[14px] board:mt-5 board:text-[11px]">
+            No pricing announced.
+          </p>
         </div>
-        <h2
-          data-reveal="print"
-          className="text-[28px]/[1.12] font-semibold tracking-[-1.1px] tablet:text-[35px] tablet:tracking-[-1.4px] board:text-[40px] board:tracking-[-1.6px]"
-        >
-          Set up your first backup.
-        </h2>
-        <p data-reveal="rise" className="mt-4 text-[12px]/[1.55] text-muted tablet:text-[15px] board:mt-2">
-          Start with a folder on this device, or connect the storage you already use.
-        </p>
-        <SiteButton size="hero" dots className="mt-11 tablet:mt-5.5 board:mt-11.5" />
-        <p data-reveal="rise" className="mt-4 text-[10.5px] text-faint tablet:text-[14px] board:mt-5 board:text-[11px]">
-          No pricing announced.
-        </p>
       </div>
     </Section>
   );
@@ -549,7 +583,7 @@ export default function Landing() {
         <EarlyAccess />
       </main>
       <SiteFooter />
-      <Reveal />
+      <Motion />
     </div>
   );
 }
