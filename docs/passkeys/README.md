@@ -11,19 +11,20 @@ account keys. The routes and limits are in [Sync Server](../sync-server.md).
 | Web | Works with the browser's own WebAuthn prompt |
 | Android 9 and newer | The system's prompt. It works once the domain below names the app, and only in an app signed with the release key |
 | iOS 16 and newer | The system's prompt. It works in an app signed by Syncter's Apple team: see [Code signing](../signing.md). Opening the account keys needs iOS 18 |
-| macOS, Windows, Linux | A page of the server in the person's browser |
+| macOS | The system's prompt, in an app signed by Syncter's Apple team. Opening the account keys needs macOS 15. Otherwise the page below |
+| Windows, Linux | A page of the server in the person's browser |
 
 The web prompt is in
 [`passkey_platform_web.dart`](../../frontend/lib/src/features/account/data/passkey_platform_web.dart).
 Passkeys require a secure context: HTTPS or `http://localhost`.
 
-Phones use [`passkey_platform_system.dart`](../../frontend/lib/src/features/account/data/passkey_platform_system.dart)
+Phones and the Mac use [`passkey_platform_system.dart`](../../frontend/lib/src/features/account/data/passkey_platform_system.dart)
 over the channel `org.syncter/passkeys`, with `PasskeyChannel.kt` (Credential
 Manager) and `PasskeyChannel.swift` (AuthenticationServices). There is no plugin
 in between: the ones that exist take one PRF salt for each request, and an unlock
 sends one for each passkey.
 
-Computers use [`passkey_platform_browser.dart`](../../frontend/lib/src/features/account/data/passkey_platform_browser.dart)
+Windows and Linux use [`passkey_platform_browser.dart`](../../frontend/lib/src/features/account/data/passkey_platform_browser.dart)
 with the server's page [`passkey_page.html`](../../go/cmd/server/passkey_page.html):
 
 1. The app listens on `127.0.0.1` and opens an address there in the default browser. It
@@ -33,6 +34,9 @@ with the server's page [`passkey_page.html`](../../go/cmd/server/passkey_page.ht
 3. The answer goes to the app's address, encrypted with a key that the app made for
    this request. It can hold the PRF output, and a browser keeps addresses in its
    history.
+
+The Mac app does the same with a self-hosted server, in a build without the Associated
+Domains line, and after its own prompt closed without a passkey.
 
 The page is on the server, so a self-hosted server needs a version that has it.
 
@@ -75,13 +79,13 @@ bundle/package name, and signing-certificate SHA-256.
 
 The default `Release.entitlements` and the debug entitlements omit Associated
 Domains, so ad-hoc builds need no Apple certificate. `macos/Runner/ReleasePasskeys.entitlements`
-adds `webcredentials:<RP domain>`; it needs an Apple certificate and an App ID
-with the Associated Domains capability. An iPhone build always takes
+adds `webcredentials:<RP domain>`; it needs an Apple certificate, an App ID with the
+Associated Domains capability and a profile. An iPhone build always takes
 `ios/Runner/Runner.entitlements`, with the same line. See [Code signing](../signing.md).
 
 An Apple app accepts passkeys only for the domains in its entitlement. Syncter's
 own app names `syncter.com`, so it has no passkeys with a self-hosted server. For
-that, build the app with your own domain.
+that, build the app with your own domain. On a Mac the browser takes over.
 
 ## What is encrypted
 

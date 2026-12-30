@@ -76,11 +76,11 @@ secure context (HTTPS or `http://localhost`). Web uses the WebAuthn PRF
 extension. The passkey's private key never leaves the authenticator. The PRF output
 goes only to the engine on the same device, which opens the account keys with it.
 
-The phone apps ask the system's own prompt over the channel `org.syncter/passkeys`:
-Credential Manager on Android, AuthenticationServices on an iPhone. Both sides
-exchange the WebAuthn JSON that browsers use.
+The phone and Mac apps ask the system's own prompt over the channel
+`org.syncter/passkeys`: Credential Manager on Android, AuthenticationServices on an
+iPhone and a Mac. Both sides exchange the WebAuthn JSON that browsers use.
 
-The desktop apps open the server's page `/passkey` in the person's browser. The page
+The Windows and Linux apps, and the Mac app with a server of your own, open the server's page `/passkey` in the person's browser. The page
 sends the answer to an address on the same computer, encrypted with a key that the app
 makes for that one request.
 

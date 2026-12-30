@@ -154,4 +154,5 @@ first frame. `index.html` follows the system light/dark preference;
 Every build offers passkeys. A phone needs an app signed with the release key and a
 domain that names it, so a debug build only shows that the app is not linked. A computer
 opens the server's page `/passkey` in the default browser, which works in every build and
-with a server on `http://localhost`. See [Passkeys](passkeys/README.md).
+with a server on `http://localhost`. The Mac's own prompt needs an app signed as in
+[Code signing](signing.md). See [Passkeys](passkeys/README.md).

@@ -185,10 +185,11 @@ jobs:
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           API_KEY: ${{ secrets.APPLE_API_KEY }}
+          PROFILE: ${{ secrets.APPLE_PROFILE_BASE64 }}
         run: |
-          if [ -z "$CERTIFICATE" ] || [ -z "$API_KEY" ]; then
+          if [ -z "$CERTIFICATE" ] || [ -z "$API_KEY" ] || [ -z "$PROFILE" ]; then
             if [ "$GITHUB_REF_TYPE" = tag ]; then
-              echo "::error::The secret APPLE_CERTIFICATE_BASE64 or APPLE_API_KEY is missing."
+              echo "::error::The secret APPLE_CERTIFICATE_BASE64, APPLE_API_KEY or APPLE_PROFILE_BASE64 is missing."
               exit 1
             fi
             exit 0
@@ -205,7 +206,14 @@ jobs:
           # Without this, codesign waits for a person to allow the key.
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          echo "APPLE_TEAM_ID=9LCLYGBRUP" >> "$GITHUB_ENV"
+          # Xcode looks here for profiles. Passkeys need this one.
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          base64 -d <<< "$PROFILE" > "$profiles/syncter.provisionprofile"
+          {
+            echo "APPLE_TEAM_ID=9LCLYGBRUP"
+            echo "APPLE_PROFILE=Syncter Developer ID"
+          } >> "$GITHUB_ENV"
 
       - name: Build the app
         run: ./build_variants.sh macos
@@ -216,6 +224,10 @@ jobs:
           version="${version%+*}" # without the build number
           app=frontend/build/macos/Build/Products/Release/Syncter.app
           codesign --verify --deep --strict "$app"
+          if [ -n "${APPLE_PROFILE:-}" ]; then
+            # Without this line in the signature the app has no passkeys.
+            codesign --display --entitlements - --xml "$app" | grep -q 'webcredentials:syncter.com'
+          fi
           "$app/Contents/Helpers/syncter" version
           mkdir -p dist dmg
           ditto "$app" dmg/Syncter.app
