@@ -145,7 +145,8 @@ Notes:
   [sign in with their own](https://syncter.com/docs/guide/own-storage-app/).
 - Sign in with Apple keeps Apple's token encrypted only to revoke it when an account is
   deleted. Renew `APPLE_CLIENT_SECRET` before it expires (at most six months), or the
-  revocation stays pending.
+  revocation stays pending and nobody can sign in with Apple.
+  [How to make it](../../docs/sync-server.md#sign-in-with-apple).
 - `TRUST_PROXY=true` makes the server read the caller's address from the last
   entry of `X-Forwarded-For`. It does so only when the request comes from a
   loopback or private address. The sign-in and mail limits count per address, so

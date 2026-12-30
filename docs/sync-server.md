@@ -687,7 +687,36 @@ an email that already has an account is refused (409 `account_exists`).
   written in plain text. A later Apple sign-in replaces it. Apple's revoke endpoint
   is `APPLE_REVOKE_ENDPOINT` (default `https://appleid.apple.com/auth/revoke`).
 - `APPLE_CLIENT_SECRET` must be valid when an account is deleted. Apple expires the
-  secret after at most six months; a stale secret leaves the revocation pending.
+  secret after at most six months; a stale secret leaves the revocation pending, and
+  nobody can sign in with Apple.
+
+### Sign in with Apple
+
+The Apple Developer account needs, under **Certificates, Identifiers & Profiles**:
+
+1. an App ID with **Sign in with Apple** on (`org.syncter.app`),
+2. a Services ID that belongs to it, with the server's domain and the return address
+   `<origin>/api/v1/accounts/social/apple/callback`. Its name is `APPLE_CLIENT_ID`,
+3. a key for **Sign in with Apple** that belongs to the App ID. Apple gives the `.p8`
+   file once. Keep it outside of Git, because every new secret needs it.
+
+Under **Services → Sign in with Apple for Email Communication**, add the address that
+the server sends from. Without it, mail to people who hide their address does not arrive.
+
+`APPLE_CLIENT_SECRET` is a token made from that key. A new one, valid for 180 days, for
+the server at `$DEPLOY_HOST`:
+
+```bash
+deploy/api/apple_client_secret.py AuthKey_<key ID>.p8 <key ID> <team ID> <client ID> |
+  ssh "$DEPLOY_HOST" 'cd /opt/syncter-api && read -r secret &&
+    sed -i "s|^APPLE_CLIENT_SECRET=.*|APPLE_CLIENT_SECRET=$secret|" .env &&
+    ./update.sh "$(docker inspect -f "{{.Config.Image}}" syncter-api | cut -d: -f2)"'
+curl https://api.syncter.com/api/v1/accounts/social/providers
+```
+
+`update.sh` starts the running version again, because the server reads `.env` only at its
+start. `.env` needs an `APPLE_CLIENT_SECRET=` line before the first time. The answer of the
+last command names `apple`, but it does not test the secret: sign in once with Apple.
 
 ## File shares
 
@@ -795,7 +824,7 @@ from the share storage folder, sends one security mail to the address, and answe
 | `WorkspaceInvite` (email kind) | Deleted when addressed to the account's confirmed email. Link invites stay. |
 | `WorkspaceKeyCopy`, `WorkspaceAuditKeyCopy` | Deleted for the account. |
 | `WorkspaceRestoreRequest` | Deleted where the account is the requester. |
-| `WorkspaceAuditEntry`, `WorkspaceBundleArchive`, `WorkspaceRemoval`, creator fields | Kept in workspaces that go on. They name the person by id, or by a keyed hash of the address. The person is taken out of the restore approvers. |
+| `WorkspaceAuditEntry`, `WorkspaceBundleArchive`, `WorkspaceRemoval`, creator fields | Kept in workspaces that go on. They name the person by id, or by a keyed hash of the address. The encrypted part of an audit entry also has the address. The person is taken out of the restore approvers. |
 
 A failed Apple revocation never blocks the deletion. The server logs each failed attempt
 and the give-up without the token.
@@ -860,7 +889,8 @@ for `deploy.sh` and `API_IP` for `dns.sh`.
   host port is published.
 - **Secrets:** `/opt/syncter-api/.env` (owner `ubuntu`, `0600`, never in git);
   keys: `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, plus the `GOOGLE_*` / `ONEDRIVE_*` /
-  `DROPBOX_*` managed OAuth credentials. The server refuses to start without
+  `DROPBOX_*` managed OAuth credentials and those of the
+  [social sign-in](#social-sign-in). The server refuses to start without
   `JWT_SECRET` and `DATA_ENCRYPTION_KEY`. For local development only,
   `SYNCTER_INSECURE_DEV_DEFAULTS=1` allows both to be missing, and `APP_ENV=dev` or
   `test` allows a missing `DATA_ENCRYPTION_KEY`.
