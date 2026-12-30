@@ -13,7 +13,7 @@ account keys. The routes and limits are in [Sync Server](../sync-server.md).
 | iOS 16 and newer | The system's prompt. It works in an app signed by Syncter's Apple team: see [Code signing](../signing.md). Opening the account keys needs iOS 18 |
 | macOS | The system's prompt, in an app signed by Syncter's Apple team. Opening the account keys needs macOS 15. Otherwise the page below |
 | Windows | The system's prompt, on a Windows 11 that is up to date (`webauthn.dll` with API version 6). Otherwise the page below |
-| Linux | A page of the server in the person's browser |
+| Linux | The app's own PIN and touch prompt for a USB security key that is plugged in. Otherwise the page below |
 
 The web prompt is in
 [`passkey_platform_web.dart`](../../frontend/lib/src/features/account/data/passkey_platform_web.dart).
@@ -30,7 +30,13 @@ which calls `webauthn.dll` as browsers do. It works with any server and in any b
 No file on the domain is needed. Windows opens the account keys only if it gives the
 key output for that passkey.
 
-Linux uses [`passkey_platform_browser.dart`](../../frontend/lib/src/features/account/data/passkey_platform_browser.dart)
+Linux has no passkey prompt for apps. For a USB security key,
+[`passkey_platform_linux.dart`](../../frontend/lib/src/features/account/data/passkey_platform_linux.dart)
+calls `libfido2.so.1`, and the app asks for the PIN and the touch. It works with any
+server. The packages recommend libfido2 but do not need it. A key that has a PIN always
+asks for it: such a key gives another output without the PIN, and browsers ask too.
+
+Without a key that fits, Linux uses [`passkey_platform_browser.dart`](../../frontend/lib/src/features/account/data/passkey_platform_browser.dart)
 with the server's page [`passkey_page.html`](../../go/cmd/server/passkey_page.html):
 
 1. The app listens on `127.0.0.1` and opens an address there in the default browser. It

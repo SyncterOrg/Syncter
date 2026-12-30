@@ -22,16 +22,43 @@ abstract interface class PasskeyPlatform {
   );
 }
 
+/// What a prompt waits for, when the system does not show it.
+sealed class PasskeyWait {
+  const PasskeyWait();
+}
+
+/// The page in the person's browser. A browser does not say when somebody closes
+/// its page. [reopen] opens it again.
+final class BrowserWait extends PasskeyWait {
+  const BrowserWait(this.reopen);
+
+  final Future<bool> Function() reopen;
+}
+
+/// The PIN of a security key. [triesLeft] is set after a wrong one.
+final class PinWait extends PasskeyWait {
+  const PinWait(this.answer, {this.triesLeft});
+
+  final void Function(String pin) answer;
+  final int? triesLeft;
+}
+
+/// A touch of a security key. A new key needs it [again], to open backups too.
+final class TouchWait extends PasskeyWait {
+  const TouchWait({this.again = false});
+
+  final bool again;
+}
+
 /// Lets a screen cancel a prompt that is open. The prompt listens with
 /// [onAbort]; a listener added after the abort runs at once.
 class PasskeyAbort {
   final List<void Function()> _listeners = [];
   bool _aborted = false;
 
-  /// Set while the prompt waits for the person's browser: opens the page again.
-  /// A browser does not say that its page was closed, so the screen then shows a
-  /// way to cancel.
-  final reopenBrowser = ValueNotifier<Future<bool> Function()?>(null);
+  /// What the app's own screen must show while the prompt waits, with a way to
+  /// cancel. Null while the system shows the prompt.
+  final waiting = ValueNotifier<PasskeyWait?>(null);
 
   bool get aborted => _aborted;
 

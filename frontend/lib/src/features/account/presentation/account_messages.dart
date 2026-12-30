@@ -43,6 +43,9 @@ String accountErrorText(Object error, {required String fallback}) {
     'passkey_not_on_device' => 'No passkey for this account is on this phone.',
     'passkey_no_provider' =>
       'This phone has no app that keeps passkeys. Turn one on in its settings.',
+    'security_key_paused' => 'Too many wrong PINs. Take the security key out, put it back in and try again.',
+    'security_key_blocked' =>
+      'This security key is locked after too many wrong PINs. Use another way.',
     'previous_keys_not_found' => "That key doesn't open any older backups.",
     'session_ended' => 'This session ended. Sign in again.',
     'owns_workspaces' => 'Hand over your workspaces first.',

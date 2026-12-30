@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/features/account/data/passkey_platform_base.dart';
 import 'package:syncter/src/features/account/presentation/add_device_screen.dart';
-import 'package:syncter/src/features/account/presentation/passkey_browser_wait.dart';
+import 'package:syncter/src/features/account/presentation/passkey_wait.dart';
 import 'package:syncter/src/features/account/presentation/second_step_screen.dart';
 
 import '../application/passkey_fakes.dart';
@@ -78,9 +78,9 @@ void main() {
         final platform = FakePasskeyPlatform(
           onPrompt: (abort) {
             final answer = Completer<Map<String, dynamic>?>();
-            abort.reopenBrowser.value = () async => ++opened > 0;
+            abort.waiting.value = BrowserWait(() async => ++opened > 0);
             abort.onAbort(() {
-              abort.reopenBrowser.value = null;
+              abort.waiting.value = null;
               answer.complete();
             });
             return answer.future;
@@ -96,16 +96,69 @@ void main() {
         await settle(tester);
         expect(find.text('Continue in your browser'), findsOneWidget);
 
-        await tester.tap(find.byKey(PasskeyBrowserKeys.again));
+        await tester.tap(find.byKey(PasskeyWaitKeys.again));
         await settle(tester);
         expect(opened, 1);
 
-        await tester.tap(find.byKey(PasskeyBrowserKeys.cancel));
+        await tester.tap(find.byKey(PasskeyWaitKeys.cancel));
         await settle(tester);
         expect(platform.aborts, 1);
         expect(find.text('Continue in your browser'), findsNothing);
         expect(engine.input('AccountSignInPasskeyFinish'), {'cancelled': true});
         expect(find.byKey(SecondStepKeys.verify), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a security key asks for its PIN, again after a wrong one, then '
+      'for a touch',
+      (tester) async {
+        final engine = PasskeyEngine();
+        final pins = <String>[];
+        final touched = Completer<void>();
+        final platform = FakePasskeyPlatform(
+          onPrompt: (abort) async {
+            for (final left in [null, 2, 1]) {
+              final pin = Completer<String>();
+              abort.waiting.value = PinWait(pin.complete, triesLeft: left);
+              pins.add(await pin.future);
+            }
+            abort.waiting.value = const TouchWait();
+            await touched.future;
+            abort.waiting.value = null;
+            return {'id': 'credential', 'type': 'public-key'};
+          },
+        );
+        await pumpPasskeys(
+          tester,
+          engine,
+          platform,
+          _step(['totp', 'passkey']),
+        );
+        await tester.tap(find.byKey(SecondStepKeys.passkey));
+        await settle(tester);
+
+        Future<void> send(String pin) async {
+          await tester.enterText(find.byKey(PasskeyWaitKeys.pin), pin);
+          await tester.tap(find.byKey(PasskeyWaitKeys.sendPin));
+          await settle(tester);
+        }
+
+        // An empty PIN is not sent.
+        await send('');
+        expect(pins, isEmpty);
+        await send('1111');
+        expect(find.text('That PIN is wrong. 2 tries left.'), findsOneWidget);
+        await send('2222');
+        expect(find.text('That PIN is wrong. One try left.'), findsOneWidget);
+        await send('1234');
+        expect(pins, ['1111', '2222', '1234']);
+        expect(find.text('Touch your security key'), findsOneWidget);
+
+        touched.complete();
+        await settle(tester);
+        expect(find.text('Touch your security key'), findsNothing);
+        expect(engine.count('AccountSignInPasskeyFinish'), 1);
       },
     );
 
@@ -118,7 +171,7 @@ void main() {
       final platform = FakePasskeyPlatform(
         onPrompt: (abort) {
           waiting = abort;
-          abort.reopenBrowser.value = () async => true;
+          abort.waiting.value = BrowserWait(() async => true);
           return answer.future;
         },
       );
@@ -126,7 +179,7 @@ void main() {
       await tester.tap(find.byKey(SecondStepKeys.passkey));
       await settle(tester);
 
-      waiting.reopenBrowser.value = null;
+      waiting.waiting.value = null;
       answer.complete({'id': 'credential', 'type': 'public-key'});
       await settle(tester);
 

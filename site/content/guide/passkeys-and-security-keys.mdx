@@ -30,7 +30,11 @@ On Windows 11, Syncter shows the prompt of Windows: your face, fingerprint or PI
 phone, or a security key. Install the updates of Windows first. Some versions of Windows
 save a passkey that signs you in but cannot open your keys. Its row then says so.
 
-On Linux, on an older Windows, and on a Mac with a server of your own, Syncter opens a
+On Linux, plug in a USB security key and Syncter uses it directly. Enter its PIN if it has
+one, and touch it when Syncter asks. This needs the package `libfido2`, which most
+systems install with Syncter. To let your browser ask instead, take the key out first.
+
+On Linux without such a key, on an older Windows, and on a Mac with a server of your own, Syncter opens a
 page of its server in your default browser. Choose **Continue** there and use your
 passkey. Syncter goes on by itself, and you can close the page. The answer goes straight
 from the browser to the app on the same computer, encrypted. If the page does not open,

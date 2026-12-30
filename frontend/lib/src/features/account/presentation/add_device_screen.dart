@@ -16,7 +16,7 @@ import '../data/engine_account.dart';
 import 'account_flow.dart';
 import 'account_messages.dart';
 import 'gate_ui.dart';
-import 'passkey_browser_wait.dart';
+import 'passkey_wait.dart';
 import 'start_over_screen.dart';
 
 abstract final class AddDeviceKeys {
