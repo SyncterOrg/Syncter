@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/features/account/application/two_step_status_provider.dart';
 import 'package:syncter/src/features/settings/presentation/passkeys_screen.dart';
 import 'package:syncter/src/features/settings/presentation/two_step_screen.dart';
 
@@ -107,6 +108,38 @@ void main() {
         'name': 'Pixel 9',
       });
       expect(find.text('Pixel 9'), findsOneWidget);
+    });
+
+    testWidgets('adding and removing a key read the two-step status again', (
+      tester,
+    ) async {
+      final engine = PasskeyEngine();
+      final container = await pumpPasskeys(
+        tester,
+        engine,
+        FakePasskeyPlatform(),
+        const PasskeysScreen(),
+      );
+      // The banner "2FA is off" in Settings, under this screen, watches it.
+      container.listen(accountTwoStepStatusProvider, (_, _) {});
+      await settle(tester);
+      expect(engine.count('AccountTwoStepStatus'), 1);
+
+      await tester.tap(find.byKey(PasskeysKeys.addPasskey));
+      await settle(tester);
+      await tester.tap(find.byKey(PasskeysKeys.nameSave));
+      await settle(tester);
+      expect(engine.count('AccountTwoStepStatus'), 2);
+
+      await tester.tap(find.byKey(PasskeysKeys.remove('new-1')));
+      await settle(tester);
+      await tester.enterText(find.byKey(TwoStepKeys.code), '12345678');
+      await tester.pump();
+      await tester.tap(find.byKey(TwoStepKeys.submit));
+      await settle(tester);
+      expect(engine.count('AccountTwoStepStatus'), 3);
+      await tester.pump(const Duration(seconds: 8));
+      await settle(tester);
     });
 
     testWidgets('another key asks for a code before the prompt', (

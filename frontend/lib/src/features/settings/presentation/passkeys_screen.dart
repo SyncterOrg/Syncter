@@ -19,6 +19,7 @@ import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/application/passkey_flows.dart';
 import '../../account/application/passkey_providers.dart';
+import '../../account/application/two_step_status_provider.dart';
 import '../../account/data/engine_account.dart';
 import '../../account/data/passkey_platform_base.dart';
 import '../../account/presentation/account_messages.dart';
@@ -372,6 +373,7 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
       }
     }
     ref.invalidate(accountPasskeysProvider);
+    ref.invalidate(accountTwoStepStatusProvider);
     if (!mounted) return;
     if (!named) {
       showToneToast(
@@ -429,6 +431,7 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
     );
     if (removed != true) return;
     ref.invalidate(accountPasskeysProvider);
+    ref.invalidate(accountTwoStepStatusProvider);
     if (!mounted) return;
     showToneToast(
       context,
