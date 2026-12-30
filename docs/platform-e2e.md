@@ -155,4 +155,5 @@ Every build offers passkeys. A phone needs an app signed with the release key an
 domain that names it, so a debug build only shows that the app is not linked. A computer
 opens the server's page `/passkey` in the default browser, which works in every build and
 with a server on `http://localhost`. The Mac's own prompt needs an app signed as in
-[Code signing](signing.md). See [Passkeys](passkeys/README.md).
+[Code signing](signing.md). The prompt of Windows works in every build, but not in a
+session over SSH: it needs a desktop. See [Passkeys](passkeys/README.md).

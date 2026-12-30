@@ -386,7 +386,8 @@ open the locked key bundle, when the device registers a PRF secret for it.
   `POST /api/v1/accounts/login/passkey` (`{"challengeToken"}`) then
   `POST /api/v1/accounts/login/passkey/finish` (`{"challengeToken", "credential", "device", "deviceId"?}`).
 - **Page for desktop apps.** `GET /passkey` shows the browser's passkey prompt for a
-  desktop app, because a browser allows a passkey only on this server's own domain. The
+  desktop app that has no prompt of its own for this server. A browser allows a passkey
+  only on this server's own domain. The
   request is behind the `#` of the address, which a browser does not send. The answer
   goes to `http://127.0.0.1:<port>` on the same computer, encrypted with the app's key
   for that one request (X25519, HKDF-SHA256, AES-256-GCM). The server sees neither.
