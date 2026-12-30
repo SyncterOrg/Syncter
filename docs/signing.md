@@ -5,7 +5,7 @@
 `security find-identity -v -p codesigning` lists the signing identities of a
 Mac. With **0 valid identities** it can make **ad-hoc** signatures only, which is
 enough to build and run Syncter. Distribution and App Store signatures need an
-Apple Developer account.
+Apple Developer account. Syncter's team is `9LCLYGBRUP`.
 
 ## macOS
 
@@ -35,11 +35,13 @@ Both are valid ad-hoc signatures; `flutter run -d macos` launches.
 ### Release outside the App Store
 
 A Mac opens a downloaded app without a warning only when Apple has notarized it.
-That needs an Apple Developer account and a "Developer ID Application"
-certificate in the keychain of the build machine.
+`release.yml` does that for each release, with the secrets that
+[packaging](../packaging/README.md#keys) lists. A pull request from a fork has no
+secrets, so its app stays ad-hoc signed. By hand it needs a "Developer ID
+Application" certificate in the keychain of the Mac:
 
 ```bash
-APPLE_TEAM_ID=<team ID> ./build_variants.sh macos
+APPLE_TEAM_ID=9LCLYGBRUP ./build_variants.sh macos
 app=frontend/build/macos/Build/Products/Release/Syncter.app
 codesign --verify --deep --strict --verbose=2 "$app"
 ditto -c -k --keepParent "$app" Syncter.zip
@@ -51,8 +53,7 @@ xcrun stapler staple "$app"
 `APPLE_TEAM_ID` the build signs with that certificate, turns on the hardened
 runtime, asks Apple for a signed time and leaves the debugging entitlement out.
 Without it the app is ad-hoc signed and has no hardened runtime, because it
-could not load the ad-hoc signed engine with it. These steps are not tested yet:
-the project has no certificate.
+could not load the ad-hoc signed engine with it.
 
 The App Store needs more. It refuses a program inside the app without its own
 sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
@@ -65,8 +66,7 @@ sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
   `macos/Runner/ReleasePasskeys.entitlements` as `CODE_SIGN_ENTITLEMENTS` (it
   adds `webcredentials:<RP domain>`), set a Development Team, and sign with an
   Apple Development certificate.
-- The project has no such certificate or team yet, so no distribution-signed
-  release exists.
+- `release.yml` does not use it: the Mac app has no passkey prompt yet.
 
 ## iOS
 

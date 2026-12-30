@@ -45,3 +45,11 @@ packages and installs from them. It needs Linux with Docker.
 
 A lost or changed key stops updates for everybody who has Syncter already. GitHub never
 shows a secret again, so the maintainer keeps a copy outside of GitHub.
+
+The Mac app is signed and notarized with these secrets. They can be replaced without
+harm to anybody who has Syncter:
+
+| Secret | What it is |
+|---|---|
+| `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD` | The "Developer ID Application" certificate of team `9LCLYGBRUP` with its key, as a `.p12` file. It ends on 2028-01-29 |
+| `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | A team key of the App Store Connect API, for `notarytool` |

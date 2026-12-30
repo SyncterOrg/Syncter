@@ -6,8 +6,6 @@ There is no public release yet. A version tag builds a draft release
 ## Before the first public release
 
 - A page in the app with the licences of the bundled Dart and Go libraries.
-- An Apple Developer ID with notarization. Until then the Mac app is ad-hoc signed,
-  and macOS warns about it. See [docs/signing.md](docs/signing.md).
 - The GitHub settings below.
 
 ## For each release
