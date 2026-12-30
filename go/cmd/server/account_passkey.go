@@ -75,6 +75,8 @@ func passkeyWebAuthn() (*webauthn.WebAuthn, error) {
 		RPID:          rpID,
 		RPDisplayName: passkeyRelyingPartyTag,
 		RPOrigins:     append(origins, "https://"+rpID),
+		// Some passkey apps, such as KeePassDX, add "credProps" without being asked.
+		ExtensionsUnsolicitedOutputPolicy: protocol.UnsolicitedOutputPolicyIgnore,
 	})
 }
 

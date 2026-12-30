@@ -186,6 +186,28 @@ func TestPasskeyRegisterRefusesDuplicatesAndBadKinds(t *testing.T) {
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/finish", finishBody, token), http.StatusBadRequest)
 }
 
+func TestPasskeyRegisterIgnoresExtensionsNobodyAskedFor(t *testing.T) {
+	s := newPasskeyTestServer(t)
+	_, _, session := s.keysTestAccount(t, "passkeys-extensions@example.com")
+	token := sessionString(t, session, "accessToken")
+
+	begin := accountTestMap(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/begin",
+		map[string]any{"kind": "passkey", "name": "Phone"}, token))
+	options, _ := json.Marshal(begin["options"])
+	parsed, err := virtualwebauthn.ParseAttestationOptions(string(options))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	key := newPasskeyTestKey()
+	var credential map[string]any
+	if err := json.Unmarshal([]byte(virtualwebauthn.CreateAttestationResponse(passkeyTestRP(), key.auth, key.cred, *parsed)), &credential); err != nil {
+		t.Fatalf("read the response: %v", err)
+	}
+	credential["clientExtensionResults"] = map[string]any{"credProps": map[string]any{"rk": true}}
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/accounts/passkeys/register/finish",
+		map[string]any{"ceremonyId": begin["ceremonyId"], "credential": credential}, token), http.StatusCreated)
+}
+
 // A passkey request from before two-step was on was given without a code, so it cannot
 // add a passkey afterwards.
 func TestPasskeyRequestFromBeforeTheFirstStepIsRefused(t *testing.T) {
