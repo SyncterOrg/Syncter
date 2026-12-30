@@ -108,7 +108,7 @@ final class BrowserPasskeyPlatform implements PasskeyPlatform {
     });
     try {
       if (!abort.aborted) {
-        abort.reopenBrowser.value = open;
+        abort.waiting.value = BrowserWait(open);
         if (!await open()) {
           throw const FfiException(
             "Your browser didn't open. Try again.",
@@ -123,7 +123,7 @@ final class BrowserPasskeyPlatform implements PasskeyPlatform {
       }
       return result?['credential'] as Map<String, dynamic>?;
     } finally {
-      abort.reopenBrowser.value = null;
+      abort.waiting.value = null;
       await loopback.close(force: true);
     }
   }

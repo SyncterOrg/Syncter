@@ -83,7 +83,8 @@ iPhone and a Mac. Both sides exchange the WebAuthn JSON that browsers use.
 The Windows app calls `webauthn.dll` through Dart FFI, as browsers do. It shows Windows
 Hello, a phone or a security key, with any server.
 
-The Linux app opens the server's page `/passkey` in the person's browser. So do the Mac
+The Linux app asks a plugged-in USB security key itself, through `libfido2`. Without one
+it opens the server's page `/passkey` in the person's browser. So do the Mac
 app with a server of your own and the Windows app on an older Windows. The page
 sends the answer to an address on the same computer, encrypted with a key that the app
 makes for that one request.

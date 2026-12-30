@@ -14,7 +14,7 @@ import '../application/passkey_providers.dart';
 import '../data/engine_account.dart';
 import 'account_messages.dart';
 import 'gate_ui.dart';
-import 'passkey_browser_wait.dart';
+import 'passkey_wait.dart';
 
 abstract final class SecondStepKeys {
   static const tapNumber = ValueKey('account.second-step.tap-number');

@@ -251,10 +251,11 @@ The released app has the hash
 An iPhone app accepts passkeys only for the domains it was built with. The released
 app names `syncter.com`, so passkeys on an iPhone need your own build of the app.
 
-The Windows app shows the prompt of Windows with any server. The Mac and Linux apps ask
-for a passkey on the page `/passkey` of your server, in the person's browser. Neither
-needs association files. Update the server before the apps: an older server does not have
-the page.
+The Windows app shows the prompt of Windows with any server, and the Linux app can use a
+plugged-in USB security key with any server. Otherwise the Mac and Linux apps ask for a
+passkey on the page `/passkey` of your server, in the person's browser. None of this
+needs association files. Update the server before the apps: an older server does not
+have the page.
 
 Passkeys belong to one relying party. If you change `WEBAUTHN_RP_ID` later, the
 passkeys that people already have stop working.

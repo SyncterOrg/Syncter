@@ -156,4 +156,5 @@ domain that names it, so a debug build only shows that the app is not linked. A 
 opens the server's page `/passkey` in the default browser, which works in every build and
 with a server on `http://localhost`. The Mac's own prompt needs an app signed as in
 [Code signing](signing.md). The prompt of Windows works in every build, but not in a
-session over SSH: it needs a desktop. See [Passkeys](passkeys/README.md).
+session over SSH: it needs a desktop. On
+Linux a plugged-in security key takes over from the browser. See [Passkeys](passkeys/README.md).

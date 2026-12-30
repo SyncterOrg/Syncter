@@ -22,7 +22,7 @@ import '../../account/application/two_step_status_provider.dart';
 import '../../account/data/engine_account.dart';
 import '../../account/data/passkey_platform_base.dart';
 import '../../account/presentation/account_messages.dart';
-import '../../account/presentation/passkey_browser_wait.dart';
+import '../../account/presentation/passkey_wait.dart';
 import 'tone_form_widgets.dart';
 import 'two_step_screen.dart';
 
@@ -492,10 +492,9 @@ class _SecurityKeyPromptState extends ConsumerState<_SecurityKeyPrompt> {
         if (result == null) _abort.abort();
       },
       child: ValueListenableBuilder(
-        valueListenable: _abort.reopenBrowser,
-        builder: (context, reopen, touch) => reopen == null
-            ? touch!
-            : PasskeyBrowserWait(reopen: reopen, onCancel: _cancel),
+        valueListenable: _abort.waiting,
+        builder: (context, wait, touch) =>
+            wait == null ? touch! : PasskeyWaitView(_abort, onCancel: _cancel),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

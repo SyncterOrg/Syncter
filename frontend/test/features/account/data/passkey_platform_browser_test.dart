@@ -81,7 +81,7 @@ void main() {
   });
 
   Future<void> untilOpen() async {
-    while (abort.reopenBrowser.value == null || browser.opened.isEmpty) {
+    while (abort.waiting.value == null || browser.opened.isEmpty) {
       await Future<void>.delayed(const Duration(milliseconds: 1));
     }
     await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -107,7 +107,7 @@ void main() {
       200,
     );
     expect(await result, {'id': 'key'});
-    expect(abort.reopenBrowser.value, isNull);
+    expect(abort.waiting.value, isNull);
   });
 
   test(
@@ -117,7 +117,7 @@ void main() {
       await untilOpen();
       expect((await _Browser._get(browser.opened.single)).statusCode, 404);
 
-      await abort.reopenBrowser.value!();
+      await (abort.waiting.value! as BrowserWait).reopen();
       expect(browser.opened.toSet(), hasLength(2));
       expect(browser.request['create'], true);
       await browser.answer({
