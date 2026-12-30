@@ -52,7 +52,7 @@ const CLI_NOTE =
   'Bundled with the desktop app. On macOS and Linux, syncter install symlinks the CLI into /usr/local/bin or ~/.local/bin. On Windows, add the bin folder to PATH.';
 
 const CHECK_LINE =
-  'Pre-release builds are not distribution-signed yet: macOS builds are ad-hoc signed, Android release APKs use the debug key until an upload key is configured, and iOS distribution signing is not set up. No checksums are published yet.';
+  'Each release comes with SHA-256 checksums. macOS builds are signed and notarized by Apple, and Android APKs carry Syncter’s release key. The Windows installer is not signed yet, and iOS distribution is not set up.';
 
 const CLI_LINES = ['syncter install', 'syncter status'];
 

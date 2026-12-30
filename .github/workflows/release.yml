@@ -178,8 +178,35 @@ jobs:
       - name: Generate Dart code
         run: *dart
 
-      # Ad-hoc signed until the project has an Apple Developer account
-      # (docs/signing.md).
+      # A pull request from a fork gets no secrets, so its app is ad-hoc signed. A
+      # release must never go out like that: a Mac refuses to open it.
+      - name: Read the Apple certificate
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          if [ -z "$CERTIFICATE" ] || [ -z "$API_KEY" ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::error::The secret APPLE_CERTIFICATE_BASE64 or APPLE_API_KEY is missing."
+              exit 1
+            fi
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$API_KEY" > "$RUNNER_TEMP/apple-api-key.p8"
+          base64 -d <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          keychain_password="$(openssl rand -hex 16)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
+          # Without this, codesign waits for a person to allow the key.
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          echo "APPLE_TEAM_ID=9LCLYGBRUP" >> "$GITHUB_ENV"
+
       - name: Build the app
         run: ./build_variants.sh macos
 
@@ -200,6 +227,28 @@ jobs:
             sleep 15
           done
           tar -C "$app/Contents/Helpers" -czf "dist/syncter-cli-$version-macos.tar.gz" syncter
+
+      # Apple checks everything in the image, so this covers the app and the command.
+      # stapler fails when Apple refused it.
+      - name: Notarize
+        if: env.APPLE_TEAM_ID
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          dmg="$(printf '%s\n' dist/*.dmg)"
+          key=(--key "$RUNNER_TEMP/apple-api-key.p8" --key-id "$KEY_ID" --issuer "$ISSUER")
+          codesign --timestamp --sign "Developer ID Application" "$dmg"
+          xcrun notarytool submit "$dmg" "${key[@]}" --wait --timeout 30m --output-format json | tee "$RUNNER_TEMP/notary.json"
+          xcrun notarytool log "$(jq -r .id "$RUNNER_TEMP/notary.json")" "${key[@]}"
+          xcrun stapler staple "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+
+      - name: Remove the Apple certificate
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/apple-api-key.p8"
 
       - name: Keep the packages
         uses: *upload

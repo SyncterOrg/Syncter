@@ -37,8 +37,9 @@ Both are valid ad-hoc signatures; `flutter run -d macos` launches.
 ### Release outside the App Store
 
 A Mac opens a downloaded app without a warning only when Apple has notarized it.
-That needs an Apple Developer account and a "Developer ID Application"
-certificate in the keychain of the build machine.
+Official releases are signed and notarized by the release workflow. For your own
+build you need an Apple Developer account and a "Developer ID Application"
+certificate in the keychain of the Mac.
 
 ```bash
 APPLE_TEAM_ID=<team ID> ./build_variants.sh macos
@@ -53,8 +54,7 @@ xcrun stapler staple "$app"
 `APPLE_TEAM_ID` the build signs with that certificate, turns on the hardened
 runtime, asks Apple for a signed time and leaves the debugging entitlement out.
 Without it the app is ad-hoc signed and has no hardened runtime, because it
-could not load the ad-hoc signed engine with it. These steps are not tested yet:
-there is no certificate.
+could not load the ad-hoc signed engine with it.
 
 The App Store needs more. It refuses a program inside the app without its own
 sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
