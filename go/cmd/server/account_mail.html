@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{.Subject}}</title>
+<style>
+:root { color-scheme: light dark; supported-color-schemes: light dark; }
+@media (max-width: 480px) {
+  .page { padding: 12px 8px !important; }
+  .in { padding-left: 22px !important; padding-right: 22px !important; }
+  .title { font-size: 24px !important; line-height: 29px !important; }
+  .code { font-size: 30px !important; letter-spacing: 5px !important; }
+}
+@media (prefers-color-scheme: dark) {
+  body, .page { background: #000000 !important; }
+  .card { background: #0C0C0C !important; border-color: #232323 !important; }
+  .ink { color: #F5F5F5 !important; }
+  .muted { color: #9A9A9A !important; }
+  .well { background: #151515 !important; }
+  .line { border-color: #232323 !important; }
+  .link { color: #7DB2FF !important; }
+  .d1 { background-image: radial-gradient(circle, {{.Dark}} 3.2px, transparent 3.7px) !important; }
+  .d2 { background-image: radial-gradient(circle, {{.Dark}} 2.5px, transparent 3px) !important; }
+  .d3 { background-image: radial-gradient(circle, {{.Dark}} 1.8px, transparent 2.3px) !important; }
+  .d4 { background-image: radial-gradient(circle, {{.Dark}} 1.2px, transparent 1.7px) !important; }
+  .d5 { background-image: radial-gradient(circle, {{.Dark}} 0.6px, transparent 1.1px) !important; }
+}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F2F2F2;">
+<div style="display:none;max-height:0;overflow:hidden;">{{range .Lead}}{{.}} {{end}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="page" align="center" style="padding:32px 16px;background:#F2F2F2;">
+<table role="presentation" class="card" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;background:#FFFFFF;border:1px solid #E3E3E3;border-radius:20px;border-collapse:separate;overflow:hidden;">
+<tr><td class="d1" height="10" style="height:10px;font-size:0;line-height:0;border-radius:19px 19px 0 0;background-image:radial-gradient(circle, {{.Light}} 3.2px, transparent 3.7px);background-size:10px 10px;background-position:center top;">&nbsp;</td></tr>
+<tr><td class="d2" height="10" style="height:10px;font-size:0;line-height:0;background-image:radial-gradient(circle, {{.Light}} 2.5px, transparent 3px);background-size:10px 10px;background-position:center top;">&nbsp;</td></tr>
+<tr><td class="d3" height="10" style="height:10px;font-size:0;line-height:0;background-image:radial-gradient(circle, {{.Light}} 1.8px, transparent 2.3px);background-size:10px 10px;background-position:center top;">&nbsp;</td></tr>
+<tr><td class="d4" height="10" style="height:10px;font-size:0;line-height:0;background-image:radial-gradient(circle, {{.Light}} 1.2px, transparent 1.7px);background-size:10px 10px;background-position:center top;">&nbsp;</td></tr>
+<tr><td class="d5" height="10" style="height:10px;font-size:0;line-height:0;background-image:radial-gradient(circle, {{.Light}} 0.6px, transparent 1.1px);background-size:10px 10px;background-position:center top;">&nbsp;</td></tr>
+<tr><td class="in" style="padding:20px 36px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td><img src="cid:logo" width="40" height="40" alt="" style="display:block;width:40px;height:40px;border:0;border-radius:11px;"></td><td class="ink" style="padding-left:14px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:18px;font-weight:500;letter-spacing:4px;color:#0A0A0A;">SYNCTER</td></tr></table></td></tr>
+<tr><td class="in" style="padding:22px 36px 0;"><h1 class="title ink" style="margin:0;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:28px;line-height:33px;font-weight:700;letter-spacing:-0.8px;color:#0A0A0A;">{{.Title}}</h1></td></tr>
+{{- range .Lead}}
+<tr><td class="in muted" style="padding:14px 36px 0;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:23px;color:#5A5A5A;">{{.}}</td></tr>
+{{- end}}
+{{- if .Code}}
+<tr><td class="in" style="padding:22px 36px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="well code ink" align="center" style="padding:22px 8px 22px 15px;background:#F2F2F2;border-radius:14px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:36px;line-height:42px;font-weight:500;letter-spacing:7px;color:#0A0A0A;">{{.Code}}</td></tr></table></td></tr>
+{{- end}}
+{{- if .Link}}
+<tr><td class="in" style="padding:22px 36px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#3468E8" style="border-radius:14px;background:#3468E8;"><a href="{{.Link}}" style="display:inline-block;padding:15px 24px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:16px;font-weight:500;letter-spacing:1.4px;color:#FFFFFF;text-decoration:none;">OPEN THE INVITE</a></td></tr></table></td></tr>
+<tr><td class="in" style="padding:14px 36px 0;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;word-break:break-all;"><a class="link" href="{{.Link}}" style="color:#3468E8;">{{.Link}}</a></td></tr>
+{{- end}}
+{{- if .Facts}}
+<tr><td class="in" style="padding:20px 36px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+{{- range .Facts}}
+<tr><td class="muted line" valign="top" width="38%" style="padding:12px 12px 12px 0;border-top:1px solid #E3E3E3;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;color:#5A5A5A;">{{.Label}}</td><td class="ink line" valign="top" style="padding:12px 0;border-top:1px solid #E3E3E3;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;font-weight:600;color:#0A0A0A;word-break:break-word;">{{.Value}}</td></tr>
+{{- end}}
+</table></td></tr>
+{{- end}}
+{{- if and .Note .Facts}}
+<tr><td class="in" style="padding:20px 36px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="well ink" style="padding:16px 18px;background:#F2F2F2;border-radius:14px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:21px;color:#0A0A0A;">{{range $i, $line := .Note}}{{if $i}}<br>{{end}}{{$line}}{{end}}</td></tr></table></td></tr>
+{{- else if .Note}}
+<tr><td class="in muted" style="padding:18px 36px 0;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:21px;color:#5A5A5A;">{{range $i, $line := .Note}}{{if $i}}<br>{{end}}{{$line}}{{end}}</td></tr>
+{{- end}}
+<tr><td class="in" style="padding:28px 36px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="muted line" style="padding-top:16px;border-top:1px solid #E3E3E3;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;color:#6C6C6C;">Sent to {{.To}}{{if .Server}} by the Syncter server at {{.Server}}{{end}}.</td></tr></table></td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

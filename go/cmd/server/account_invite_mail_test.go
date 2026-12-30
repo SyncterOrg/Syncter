@@ -34,15 +34,15 @@ func TestInviteEmailTextAndLink(t *testing.T) {
 		t.Fatalf("invite link: %v", err)
 	}
 	body := accountInviteBody("Ana", "Studio", link)
-	want := "Ana invited you to join the Studio workspace on Syncter. " +
-		"Open the invite to accept: https://sync.test/invite/TOKEN. " +
+	want := "Ana invited you to join the Studio workspace on Syncter.\n\n" +
+		"Open the invite to accept:\nhttps://sync.test/invite/TOKEN\n\n" +
 		"The invite expires in 7 days. If you weren't expecting it, you can ignore this email."
 	if body != want {
 		t.Fatalf("body = %q", body)
 	}
-	message := string(accountBuildInviteEmail("from@example.com", "to@example.com", "Ana", "Studio", link))
-	if !strings.Contains(message, "Subject: Ana invited you to Studio on Syncter\r\n") || !strings.Contains(message, want) {
-		t.Fatalf("message = %q", message)
+	header, text, page := readMail(t, accountInviteMail("Ana", "Studio", link))
+	if header.Get("Subject") != subject || text != want+"\n" || !strings.Contains(page, `href="`+link+`"`) {
+		t.Fatalf("header = %v, text = %q, page:\n%s", header, text, page)
 	}
 }
 

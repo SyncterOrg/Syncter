@@ -261,23 +261,8 @@ func (s *SyncServer) accountClearFailedSignIns(userID string) {
 }
 
 // accountSendSMTPAlert mails an alert with the SMTP_* settings.
-func accountSendSMTPAlert(to, subject, body string) error {
-	return accountSendSMTPMail(to, func(from string) []byte {
-		return accountBuildAlertEmail(from, to, subject, body)
-	})
-}
-
-func accountBuildAlertEmail(from, to, subject, body string) []byte {
-	return []byte(
-		"From: " + from + "\r\n" +
-			"To: " + to + "\r\n" +
-			"Subject: " + accountMailSubject(subject) + "\r\n" +
-			"MIME-Version: 1.0\r\n" +
-			"Content-Type: text/plain; charset=UTF-8\r\n" +
-			"Content-Transfer-Encoding: 8bit\r\n" +
-			"\r\n" +
-			body + "\r\n",
-	)
+func accountSendSMTPAlert(to, kind, subject, body string) error {
+	return accountSendSMTPMail(to, accountMail{Kind: kind, Subject: subject, Body: body})
 }
 
 type accountAlertView struct {

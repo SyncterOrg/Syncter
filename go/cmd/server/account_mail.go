@@ -23,15 +23,12 @@ const accountSMTPTimeout = 30 * time.Second
 // "ssl"/"implicit" (TLS from connect), or "none"/"false"/"plain".
 // Credentials and OTP values are never logged.
 func accountSendSMTPOTP(to, purpose, code string) error {
-	return accountSendSMTPMail(to, func(from string) []byte {
-		return accountBuildOTPEmail(from, to, purpose, code)
-	})
+	return accountSendSMTPMail(to, accountOTPMail(purpose, code))
 }
 
-// accountSendSMTPMail sends one message built for the configured sender. SMTP_FROM
-// may be a plain address or a name with an address, such as
-// "Syncter <no-reply@example.com>".
-func accountSendSMTPMail(to string, build func(from string) []byte) error {
+// accountSendSMTPMail sends one message from the configured sender. SMTP_FROM may be
+// a plain address or a name with an address, such as "Syncter <no-reply@example.com>".
+func accountSendSMTPMail(to string, m accountMail) error {
 	host := strings.TrimSpace(os.Getenv("SMTP_HOST"))
 	if host == "" {
 		return errors.New("SMTP_HOST is not configured")
@@ -73,7 +70,10 @@ func accountSendSMTPMail(to string, build func(from string) []byte) error {
 	user := strings.TrimSpace(os.Getenv("SMTP_USER"))
 	password := os.Getenv("SMTP_PASS")
 	addr := net.JoinHostPort(host, port)
-	message := build(sender.String())
+	message, err := m.message(sender.String(), to)
+	if err != nil {
+		return fmt.Errorf("build mail: %w", err)
+	}
 
 	switch mode {
 	case "implicit":
@@ -192,22 +192,21 @@ func accountInviteSubject(inviter, workspace string) string {
 
 // accountInviteBody is the text of a workspace invite email.
 func accountInviteBody(inviter, workspace, link string) string {
-	return inviter + " invited you to join the " + workspace + " workspace on Syncter. " +
-		"Open the invite to accept: " + link + ". " +
+	return inviter + " invited you to join the " + workspace + " workspace on Syncter.\n\n" +
+		"Open the invite to accept:\n" + link + "\n\n" +
 		"The invite expires in 7 days. If you weren't expecting it, you can ignore this email."
 }
 
-func accountBuildInviteEmail(from, to, inviter, workspace, link string) []byte {
-	return []byte(
-		"From: " + from + "\r\n" +
-			"To: " + to + "\r\n" +
-			"Subject: " + accountMailSubject(accountInviteSubject(inviter, workspace)) + "\r\n" +
-			"MIME-Version: 1.0\r\n" +
-			"Content-Type: text/plain; charset=UTF-8\r\n" +
-			"Content-Transfer-Encoding: 8bit\r\n" +
-			"\r\n" +
-			accountInviteBody(inviter, workspace, link) + "\r\n",
-	)
+// accountInviteMail is a workspace invite. The names come from people and stay on one line.
+func accountInviteMail(inviter, workspace, link string) accountMail {
+	inviter = strings.Join(strings.Fields(inviter), " ")
+	workspace = strings.Join(strings.Fields(workspace), " ")
+	return accountMail{
+		Kind:    accountOTPPurposeWorkspaceInvite,
+		Subject: accountInviteSubject(inviter, workspace),
+		Body:    accountInviteBody(inviter, workspace, link),
+		Link:    link,
+	}
 }
 
 // accountSendSMTPInvite sends a workspace invite with the SMTP_* settings.
@@ -216,9 +215,7 @@ func accountSendSMTPInvite(to, inviter, workspace, token string) error {
 	if err != nil {
 		return err
 	}
-	return accountSendSMTPMail(to, func(from string) []byte {
-		return accountBuildInviteEmail(from, to, inviter, workspace, link)
-	})
+	return accountSendSMTPMail(to, accountInviteMail(inviter, workspace, link))
 }
 
 func accountOTPIntro(purpose string) string {
@@ -237,20 +234,14 @@ func accountOTPIntro(purpose string) string {
 	}
 }
 
-func accountBuildOTPEmail(from, to, purpose, code string) []byte {
-	subject := accountOTPSubject(purpose)
-	body := accountOTPIntro(purpose) + "\r\n\r\n" +
-		code + "\r\n\r\n" +
-		"This code expires in 10 minutes and can be used once.\r\n" +
-		"If you did not request this, you can ignore this email.\r\n"
-	return []byte(
-		"From: " + from + "\r\n" +
-			"To: " + to + "\r\n" +
-			"Subject: " + accountMailSubject(subject) + "\r\n" +
-			"MIME-Version: 1.0\r\n" +
-			"Content-Type: text/plain; charset=UTF-8\r\n" +
-			"Content-Transfer-Encoding: 8bit\r\n" +
-			"\r\n" +
-			body,
-	)
+func accountOTPMail(purpose, code string) accountMail {
+	return accountMail{
+		Kind:    purpose,
+		Subject: accountOTPSubject(purpose),
+		Body: accountOTPIntro(purpose) + "\n\n" +
+			code + "\n\n" +
+			"This code expires in 10 minutes and can be used once.\n" +
+			"If you did not request this, you can ignore this email.",
+		Code: code,
+	}
 }
