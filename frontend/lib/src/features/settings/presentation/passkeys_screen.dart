@@ -14,7 +14,6 @@ import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_section_header.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
 import '../../../core/widgets/tone/tone_skeleton.dart';
-import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../account/application/passkey_flows.dart';
@@ -23,6 +22,7 @@ import '../../account/application/two_step_status_provider.dart';
 import '../../account/data/engine_account.dart';
 import '../../account/data/passkey_platform_base.dart';
 import '../../account/presentation/account_messages.dart';
+import '../../account/presentation/passkey_browser_wait.dart';
 import 'tone_form_widgets.dart';
 import 'two_step_screen.dart';
 
@@ -31,7 +31,6 @@ abstract final class PasskeysKeys {
   static const addSecurityKey = ValueKey('settings.passkeys.add-security-key');
   static const addPasskeyLink = ValueKey('settings.passkeys.add-passkey-link');
   static const addKeyLink = ValueKey('settings.passkeys.add-key-link');
-  static const webOnly = ValueKey('settings.passkeys.web-only');
   static const retry = ValueKey('settings.passkeys.retry');
   static const promptCancel = ValueKey('settings.passkeys.prompt-cancel');
   static const nameField = ValueKey('settings.passkeys.name');
@@ -74,7 +73,6 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final supported = ref.watch(passkeyPlatformProvider).supported;
     final list = ref.watch(accountPasskeysProvider);
     return QuietPage(
       maxWidth: 760,
@@ -88,11 +86,7 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
           ),
           const SizedBox(height: 20),
           switch (list) {
-            AsyncData(:final value) => _buildList(
-              context,
-              value,
-              supported: supported,
-            ),
+            AsyncData(:final value) => _buildList(context, value),
             AsyncError(:final error) => _buildLoadError(context, error),
             _ => const ToneSkeleton(
               rows: 3,
@@ -105,12 +99,8 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
     );
   }
 
-  Widget _buildList(
-    BuildContext context,
-    List<AccountPasskey> keys, {
-    required bool supported,
-  }) {
-    if (keys.isEmpty) return _buildEmpty(context, supported: supported);
+  Widget _buildList(BuildContext context, List<AccountPasskey> keys) {
+    if (keys.isEmpty) return _buildEmpty(context);
     final passkeys = keys.where((key) => !key.isSecurityKey).toList();
     final securityKeys = keys.where((key) => key.isSecurityKey).toList();
     return Column(
@@ -120,7 +110,6 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
           context,
           title: 'Passkeys',
           items: passkeys,
-          supported: supported,
           addKey: PasskeysKeys.addPasskeyLink,
           onAdd: _addPasskey,
         ),
@@ -128,11 +117,9 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
           context,
           title: 'Security keys',
           items: securityKeys,
-          supported: supported,
           addKey: PasskeysKeys.addKeyLink,
           onAdd: _addSecurityKey,
         ),
-        if (!supported) _webOnlyNote(context),
       ],
     );
   }
@@ -141,7 +128,6 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
     BuildContext context, {
     required String title,
     required List<AccountPasskey> items,
-    required bool supported,
     required ValueKey<String> addKey,
     required VoidCallback onAdd,
   }) {
@@ -151,13 +137,12 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
         Row(
           children: [
             Expanded(child: ToneSectionLabel(title)),
-            if (supported)
-              ToneLink(
-                key: addKey,
-                label: '+ Add',
-                color: ToneRole.device.accent(Theme.of(context).brightness),
-                onTap: _busy ? null : onAdd,
-              ),
+            ToneLink(
+              key: addKey,
+              label: '+ Add',
+              color: ToneRole.device.accent(Theme.of(context).brightness),
+              onTap: _busy ? null : onAdd,
+            ),
           ],
         ),
         if (items.isNotEmpty)
@@ -195,7 +180,7 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
     );
   }
 
-  Widget _buildEmpty(BuildContext context, {required bool supported}) {
+  Widget _buildEmpty(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -213,34 +198,21 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
           style: context.toneBody,
         ),
         const SizedBox(height: 24),
-        if (supported) ...[
-          ToneButton(
-            key: PasskeysKeys.addPasskey,
-            label: 'Add a passkey',
-            expand: true,
-            onPressed: _busy ? null : _addPasskey,
-          ),
-          const SizedBox(height: 12),
-          ToneButton(
-            key: PasskeysKeys.addSecurityKey,
-            label: 'Add a security key',
-            kind: ToneButtonKind.secondary,
-            expand: true,
-            onPressed: _busy ? null : _addSecurityKey,
-          ),
-        ] else
-          _webOnlyNote(context),
+        ToneButton(
+          key: PasskeysKeys.addPasskey,
+          label: 'Add a passkey',
+          expand: true,
+          onPressed: _busy ? null : _addPasskey,
+        ),
+        const SizedBox(height: 12),
+        ToneButton(
+          key: PasskeysKeys.addSecurityKey,
+          label: 'Add a security key',
+          kind: ToneButtonKind.secondary,
+          expand: true,
+          onPressed: _busy ? null : _addSecurityKey,
+        ),
       ],
-    );
-  }
-
-  Widget _webOnlyNote(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: ToneNote(
-        'Adding a passkey needs the web app for now.',
-        key: PasskeysKeys.webOnly,
-      ),
     );
   }
 
@@ -296,11 +268,14 @@ class _PasskeysScreenState extends ConsumerState<PasskeysScreen> {
         title: 'Add a passkey',
       );
       if (options == null || !mounted) return;
-      final added = await addPasskeyFlow(
-        engine: ref.read(engineAccountProvider),
-        platform: ref.read(passkeyPlatformProvider),
-        abort: PasskeyAbort(),
-        options: options,
+      final added = await withPasskeyPrompt(
+        context,
+        (abort) => addPasskeyFlow(
+          engine: ref.read(engineAccountProvider),
+          platform: ref.read(passkeyPlatformProvider),
+          abort: abort,
+          options: options,
+        ),
       );
       if (added == null) return;
       await _finishAdd(added, securityKey: false);
@@ -516,31 +491,37 @@ class _SecurityKeyPromptState extends ConsumerState<_SecurityKeyPrompt> {
       onPopInvokedWithResult: (_, result) {
         if (result == null) _abort.abort();
       },
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(heading, style: context.toneSheetTitle),
-          const SizedBox(height: 4),
-          Text('Step $_step of 2', style: context.toneCaption),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _stepPill(active: true, accent: accent),
-              const SizedBox(width: 6),
-              _stepPill(active: _step == 2, accent: accent),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Center(
-            child: ToneLink(
-              key: PasskeysKeys.promptCancel,
-              label: 'Cancel',
-              onTap: _cancel,
+      child: ValueListenableBuilder(
+        valueListenable: _abort.reopenBrowser,
+        builder: (context, reopen, touch) => reopen == null
+            ? touch!
+            : PasskeyBrowserWait(reopen: reopen, onCancel: _cancel),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(heading, style: context.toneSheetTitle),
+            const SizedBox(height: 4),
+            Text('Step $_step of 2', style: context.toneCaption),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                _stepPill(active: true, accent: accent),
+                const SizedBox(width: 6),
+                _stepPill(active: _step == 2, accent: accent),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-        ],
+            const SizedBox(height: 24),
+            Center(
+              child: ToneLink(
+                key: PasskeysKeys.promptCancel,
+                label: 'Cancel',
+                onTap: _cancel,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
       ),
     );
   }

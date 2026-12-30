@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncter/src/features/account/data/passkey_platform_base.dart';
 import 'package:syncter/src/features/account/presentation/add_device_screen.dart';
+import 'package:syncter/src/features/account/presentation/passkey_browser_wait.dart';
 import 'package:syncter/src/features/account/presentation/second_step_screen.dart';
 
 import '../application/passkey_fakes.dart';
@@ -40,6 +44,95 @@ void main() {
       // The choices are still there: the code field and the passkey link.
       expect(find.byKey(SecondStepKeys.code), findsOneWidget);
       expect(find.byKey(SecondStepKeys.passkey), findsOneWidget);
+    });
+
+    testWidgets('after a closed system prompt the browser can finish it', (
+      tester,
+    ) async {
+      final engine = PasskeyEngine();
+      final browser = FakePasskeyPlatform();
+      await pumpPasskeys(
+        tester,
+        engine,
+        FakePasskeyPlatform(browser: browser, onPrompt: (_) async => null),
+        _step(['totp', 'passkey']),
+      );
+      expect(find.byKey(SecondStepKeys.passkeyInBrowser), findsNothing);
+
+      await tester.tap(find.byKey(SecondStepKeys.passkey));
+      await settle(tester);
+      await tester.tap(find.byKey(SecondStepKeys.passkeyInBrowser));
+      await settle(tester);
+
+      expect(browser.prompts, 1);
+      expect(engine.input('AccountSignInPasskeyFinish'), {
+        'credential': {'id': 'credential', 'type': 'public-key'},
+      });
+    });
+
+    testWidgets(
+      'while the browser has the prompt, Cancel gives the choices back',
+      (tester) async {
+        final engine = PasskeyEngine();
+        var opened = 0;
+        final platform = FakePasskeyPlatform(
+          onPrompt: (abort) {
+            final answer = Completer<Map<String, dynamic>?>();
+            abort.reopenBrowser.value = () async => ++opened > 0;
+            abort.onAbort(() {
+              abort.reopenBrowser.value = null;
+              answer.complete();
+            });
+            return answer.future;
+          },
+        );
+        await pumpPasskeys(
+          tester,
+          engine,
+          platform,
+          _step(['totp', 'passkey']),
+        );
+        await tester.tap(find.byKey(SecondStepKeys.passkey));
+        await settle(tester);
+        expect(find.text('Continue in your browser'), findsOneWidget);
+
+        await tester.tap(find.byKey(PasskeyBrowserKeys.again));
+        await settle(tester);
+        expect(opened, 1);
+
+        await tester.tap(find.byKey(PasskeyBrowserKeys.cancel));
+        await settle(tester);
+        expect(platform.aborts, 1);
+        expect(find.text('Continue in your browser'), findsNothing);
+        expect(engine.input('AccountSignInPasskeyFinish'), {'cancelled': true});
+        expect(find.byKey(SecondStepKeys.verify), findsOneWidget);
+      },
+    );
+
+    testWidgets('the sheet closes itself when the browser answered', (
+      tester,
+    ) async {
+      final engine = PasskeyEngine();
+      final answer = Completer<Map<String, dynamic>?>();
+      late PasskeyAbort waiting;
+      final platform = FakePasskeyPlatform(
+        onPrompt: (abort) {
+          waiting = abort;
+          abort.reopenBrowser.value = () async => true;
+          return answer.future;
+        },
+      );
+      await pumpPasskeys(tester, engine, platform, _step(['totp', 'passkey']));
+      await tester.tap(find.byKey(SecondStepKeys.passkey));
+      await settle(tester);
+
+      waiting.reopenBrowser.value = null;
+      answer.complete({'id': 'credential', 'type': 'public-key'});
+      await settle(tester);
+
+      expect(platform.aborts, 0);
+      expect(find.text('Continue in your browser'), findsNothing);
+      expect(engine.count('AccountSignInPasskeyFinish'), 1);
     });
 
     testWidgets('the passkey link is hidden when the step does not offer it', (
@@ -95,22 +188,32 @@ void main() {
       expect(find.byKey(AddDeviceKeys.passkey), findsNothing);
     });
 
-    testWidgets('a phone or desktop build hides the passkey way', (
+    testWidgets('a closed system prompt offers the browser, which opens them', (
       tester,
     ) async {
       final engine = PasskeyEngine(
         passkeys: [passkeyJson(id: 'p1', name: 'Synced passkey')],
       );
+      final browser = FakePasskeyPlatform();
       await pumpPasskeys(
         tester,
         engine,
-        FakePasskeyPlatform(supported: false),
+        FakePasskeyPlatform(browser: browser, onPrompt: (_) async => null),
         const AddDeviceScreen(),
       );
-
       await tester.tap(find.text('Use another way'));
       await settle(tester);
-      expect(find.byKey(AddDeviceKeys.passkey), findsNothing);
+      expect(find.byKey(AddDeviceKeys.passkeyInBrowser), findsNothing);
+
+      await tester.tap(find.byKey(AddDeviceKeys.passkey));
+      await settle(tester);
+      await tester.tap(find.byKey(AddDeviceKeys.passkeyInBrowser));
+      await settle(tester);
+
+      expect(browser.prompts, 1);
+      expect(engine.input('AccountPasskeyUnlockFinish'), {
+        'credential': {'id': 'credential', 'type': 'public-key'},
+      });
     });
   });
 }

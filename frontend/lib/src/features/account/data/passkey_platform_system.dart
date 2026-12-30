@@ -9,13 +9,14 @@ import 'passkey_platform_base.dart';
 
 /// The passkey prompt of Android and iOS. PasskeyChannel.kt and
 /// PasskeyChannel.swift take and answer the same JSON as the server.
-final class PhonePasskeyPlatform implements PasskeyPlatform {
-  const PhonePasskeyPlatform();
+final class SystemPasskeyPlatform implements PasskeyPlatform {
+  const SystemPasskeyPlatform({this.browser});
+
+  /// Takes over where the system refuses this app or this server.
+  @override
+  final PasskeyPlatform? browser;
 
   static const _channel = MethodChannel('org.syncter/passkeys');
-
-  @override
-  bool get supported => true;
 
   @override
   Future<Map<String, dynamic>?> register(
@@ -52,6 +53,12 @@ final class PhonePasskeyPlatform implements PasskeyPlatform {
       return json == null ? null : jsonDecode(json) as Map<String, dynamic>;
     } on PlatformException catch (error) {
       if (error.code == 'cancelled') return null;
+      if (browser case final browser?
+          when error.code == 'passkey_app_not_linked') {
+        return method == 'register'
+            ? browser.register(options, abort)
+            : browser.authenticate(options, abort);
+      }
       debugPrint('[Passkey] $method: ${error.code} ${error.message}');
       throw FfiException('The passkey prompt failed.', code: error.code);
     }

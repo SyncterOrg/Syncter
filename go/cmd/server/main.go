@@ -247,6 +247,7 @@ func (s *SyncServer) registerRoutes(mux *http.ServeMux) {
 	// Health check
 	mux.HandleFunc("GET /api/v1/health", s.corsMiddleware(s.handleHealth))
 	registerAppLinkRoutes(mux)
+	registerPasskeyPage(mux)
 	s.registerEmbeddedWebHandlers(mux)
 }
 

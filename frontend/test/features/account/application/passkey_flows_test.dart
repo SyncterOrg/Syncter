@@ -17,7 +17,7 @@ class _Platform implements PasskeyPlatform {
   bool cancelled = false;
 
   @override
-  bool get supported => true;
+  PasskeyPlatform? get browser => null;
 
   @override
   Future<Map<String, dynamic>?> register(

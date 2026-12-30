@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Passkey for Syncter</title>
+<style>
+:root { color-scheme: light dark; --ground: #fff; --ink: #0a0a0a; --muted: #666; }
+@media (prefers-color-scheme: dark) { :root { --ground: #000; --ink: #f5f5f5; --muted: #9a9a9a; } }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--ground); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+main { width: min(360px, calc(100vw - 48px)); }
+h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; }
+p { margin: 0 0 24px; color: var(--muted); }
+button { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--ink); color: var(--ground); font: 600 16px system-ui, sans-serif; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Passkey for Syncter</h1>
+<p id="text" role="status">Open this page from the Syncter app.</p>
+<button id="go" hidden>Continue</button>
+</main>
+<script>
+// The Syncter app on this computer opens this page with a request after the "#",
+// which a browser never sends to the server. The answer goes to the app and only to
+// the app: to an address on this computer, locked with the app's key for this request.
+'use strict';
+const go = document.getElementById('go');
+const say = (text, button) => {
+  document.getElementById('text').textContent = text;
+  go.hidden = !button;
+  go.disabled = false;
+  if (button) { go.textContent = button; go.focus(); }
+};
+const bytes = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const text = (buffer) => btoa(Array.from(new Uint8Array(buffer), (b) => String.fromCharCode(b)).join(''))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+
+function read() {
+  const request = JSON.parse(new TextDecoder().decode(bytes(location.hash.slice(1))));
+  history.replaceState(null, '', location.pathname);
+  if (!Number.isInteger(request.port) || request.port < 1 || request.port > 65535) throw new Error('port');
+  if (!/^[\w-]+$/.test(request.path) || bytes(request.key).length !== 32) throw new Error('address');
+  return request;
+}
+
+/** The options as the browser takes them: bytes where the JSON has base64url. */
+function options(json) {
+  const salt = (value) => ({ first: bytes(value.first) });
+  const keys = (list) => (list || []).map((key) => ({ ...key, id: bytes(key.id) }));
+  const out = { ...json, challenge: bytes(json.challenge) };
+  if (json.user) out.user = { ...json.user, id: bytes(json.user.id) };
+  if (json.excludeCredentials) out.excludeCredentials = keys(json.excludeCredentials);
+  if (json.allowCredentials) out.allowCredentials = keys(json.allowCredentials);
+  const prf = json.extensions && json.extensions.prf;
+  if (prf) {
+    out.extensions = { ...json.extensions, prf: {} };
+    if (prf.eval) out.extensions.prf.eval = salt(prf.eval);
+    if (prf.evalByCredential) {
+      out.extensions.prf.evalByCredential = Object.fromEntries(
+        Object.entries(prf.evalByCredential).map(([id, value]) => [id, salt(value)]));
+    }
+  }
+  return out;
+}
+
+function answerOf(credential) {
+  const response = {};
+  for (const name of ['clientDataJSON', 'attestationObject', 'authenticatorData', 'signature', 'userHandle']) {
+    if (credential.response[name]) response[name] = text(credential.response[name]);
+  }
+  const results = {};
+  const prf = credential.getClientExtensionResults().prf;
+  if (prf) {
+    results.prf = { enabled: prf.enabled || !!prf.results };
+    if (prf.results && prf.results.first) results.prf.results = { first: text(prf.results.first) };
+  }
+  return { id: credential.id, rawId: text(credential.rawId), type: credential.type, response, clientExtensionResults: results };
+}
+
+async function send(request, answer) {
+  const pair = await crypto.subtle.generateKey({ name: 'X25519' }, false, ['deriveBits']);
+  const mine = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const theirs = bytes(request.key);
+  const app = await crypto.subtle.importKey('raw', theirs, { name: 'X25519' }, false, []);
+  const shared = await crypto.subtle.deriveBits({ name: 'X25519', public: app }, pair.privateKey, 256);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array([...mine, ...theirs]), info: new TextEncoder().encode('syncter passkey answer') },
+    await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']),
+    { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const locked = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, new TextEncoder().encode(JSON.stringify(answer))));
+  say('Done. Go back to Syncter.');
+  location.replace(`http://127.0.0.1:${request.port}/${request.path}?key=${text(mine)}&answer=${text([...nonce, ...locked])}`);
+}
+
+async function run(request) {
+  const publicKey = request.publicKey;
+  let made = null;
+  // Many passkeys give the output that opens backups only when they are used.
+  async function useOnce() {
+    try {
+      const used = await navigator.credentials.get({ publicKey: options({
+        challenge: text(crypto.getRandomValues(new Uint8Array(32))),
+        rpId: publicKey.rp.id,
+        allowCredentials: [{ type: 'public-key', id: made.id }],
+        userVerification: 'preferred',
+        extensions: publicKey.extensions,
+      }) });
+      made.clientExtensionResults.prf = answerOf(used).clientExtensionResults.prf || { enabled: false };
+    } catch {
+      // It stays a second step for signing in. The app says so.
+      made.clientExtensionResults.prf = { enabled: false };
+    }
+    await send(request, { credential: made });
+  }
+  async function ask() {
+    try {
+      const credential = request.create
+        ? await navigator.credentials.create({ publicKey: options(publicKey) })
+        : await navigator.credentials.get({ publicKey: options(publicKey) });
+      const answer = answerOf(credential);
+      const prf = answer.clientExtensionResults.prf;
+      if (request.create && prf && prf.enabled && !prf.results) {
+        made = answer;
+        say('Your passkey is saved. Use it once now, so it can also open your backups.', 'Use it once');
+        return;
+      }
+      await send(request, { credential: answer });
+    } catch (error) {
+      if (error.name === 'NotAllowedError' || error.name === 'AbortError') {
+        say('No passkey was used. Try again, or go back to Syncter.', 'Try again');
+        return;
+      }
+      await send(request, { error: request.create && error.name === 'InvalidStateError' ? 'passkey_exists' : 'passkey_prompt_failed' });
+    }
+  }
+  go.addEventListener('click', () => {
+    go.disabled = true;
+    (made ? useOnce() : ask()).catch(() => say('That did not work. Go back to Syncter and try again.'));
+  });
+  say(request.create
+    ? 'The Syncter app on this computer wants to add a passkey. Continue only if you just asked for that.'
+    : 'The Syncter app on this computer asks for your passkey. Continue only if you just asked for that.', 'Continue');
+}
+
+(async () => {
+  if (!location.hash) return;
+  let request;
+  try { request = read(); } catch { return; }
+  try {
+    if (!window.PublicKeyCredential) throw new Error('passkeys');
+    await crypto.subtle.generateKey({ name: 'X25519' }, false, ['deriveBits']);
+  } catch {
+    say('This browser cannot do this. Update it, or make another browser your default. Then try again from Syncter.');
+    return;
+  }
+  run(request);
+})();
+</script>
+</body>
+</html>

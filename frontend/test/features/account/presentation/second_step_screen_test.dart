@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
-import 'package:syncter/src/features/account/application/passkey_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
-import 'package:syncter/src/features/account/data/passkey_platform_base.dart';
 import 'package:syncter/src/features/account/presentation/second_step_screen.dart';
 
 /// Answers each export with the next entry of its list; the last one repeats.
@@ -44,7 +42,6 @@ Future<List<AccountSignInStep>> _pump(
   List<String> methods, {
   Size size = const Size(390, 844),
   double textScale = 1,
-  bool passkeys = true,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -62,10 +59,6 @@ Future<List<AccountSignInStep>> _pump(
             call: engine.call,
           ),
         ),
-        if (!passkeys)
-          passkeyPlatformProvider.overrideWithValue(
-            const UnsupportedPasskeyPlatform(),
-          ),
       ],
       child: MaterialApp(
         theme: AppThemeBuilder.build(
@@ -172,16 +165,6 @@ void main() {
     await tester.pump();
     expect(engine.count('AccountSignInRequestTap'), 2);
     await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('a passkey this device cannot use is not the first step', (
-    tester,
-  ) async {
-    final engine = _Engine({});
-    await _pump(tester, engine, const ['passkey', 'email'], passkeys: false);
-    expect(find.text('Enter the code we emailed you.'), findsOneWidget);
-    expect(engine.count('AccountSignInSendEmailCode'), 1);
-    expect(find.byKey(SecondStepKeys.passkey), findsNothing);
   });
 
   testWidgets('every method fits a small screen with large text', (
