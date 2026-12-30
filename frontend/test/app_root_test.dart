@@ -15,8 +15,10 @@ import 'package:syncter/src/core/vault/engine_vault.dart';
 import 'package:syncter/src/core/vault/vault_providers.dart';
 import 'package:syncter/src/core/widgets/three_tab_shell.dart';
 import 'package:syncter/src/features/account/application/account_status_provider.dart';
+import 'package:syncter/src/features/account/application/opened_invites.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/first_run_screen.dart';
+import 'package:syncter/src/features/account/presentation/team_join_screens.dart';
 import 'package:syncter/src/features/app_lock/application/app_lock_controller.dart';
 import 'package:syncter/src/features/app_lock/data/app_lock_store.dart';
 import 'package:syncter/src/features/app_lock/presentation/app_lock_screens.dart';
@@ -110,6 +112,7 @@ Future<_Transfers> _pump(
   String lease = 'held',
   _Sharing? sharing,
   Future<void>? foldersOpen,
+  Stream<String> invites = const Stream.empty(),
   Future<void> Function(ProviderContainer container)? prepare,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
@@ -143,6 +146,7 @@ Future<_Transfers> _pump(
       schedulerTransportProvider.overrideWithValue(_Scheduler(lease)),
       transfersServiceProvider.overrideWithValue(transfers),
       sharingServiceProvider.overrideWithValue(sharing ?? _Sharing(0)),
+      openedInvitesProvider.overrideWithValue(invites),
       if (foldersOpen != null)
         folderPermissionServiceProvider.overrideWithValue(
           _Folders(database, foldersOpen),
@@ -186,6 +190,27 @@ void main() {
   ) async {
     await _pump(tester, _Engine(recoveryKeyWorks: true));
     expect(find.byType(WelcomeScreen), findsOneWidget);
+  });
+
+  testWidgets('an invite link opens the join screen, also a second time', (
+    tester,
+  ) async {
+    final invites = StreamController<String>();
+    addTearDown(invites.close);
+    await _pump(tester, _Engine(), invites: invites.stream);
+    expect(find.byType(JoinInviteScreen), findsNothing);
+    for (var opened = 1; opened <= 2; opened++) {
+      invites.add('tok-1');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final screens = tester.widgetList<JoinInviteScreen>(
+        find.byType(JoinInviteScreen, skipOffstage: false),
+      );
+      expect(
+        screens.map((screen) => screen.token),
+        List.filled(opened, 'tok-1'),
+      );
+    }
   });
 
   testWidgets('a signed-in device sends its sharing key at start', (

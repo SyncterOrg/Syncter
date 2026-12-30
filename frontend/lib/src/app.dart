@@ -34,6 +34,7 @@ import 'features/account/presentation/new_backup_palette.dart';
 import 'features/account/application/account_pass_runner.dart';
 import 'features/account/application/account_session_ended.dart';
 import 'features/account/application/account_status_provider.dart';
+import 'features/account/application/opened_invites.dart';
 import 'features/account/application/used_without_account.dart';
 import 'features/account/data/engine_account.dart';
 import 'features/account/presentation/account_flow.dart';
@@ -637,6 +638,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   ProviderSubscription<AsyncValue<List<RepositoryConfig>>>?
   _repositoriesSubscription;
   ProviderSubscription<AsyncValue<EngineAccountStatus>>? _accountSubscription;
+  StreamSubscription<String>? _inviteSubscription;
   bool _servicesStarted = false;
   bool _syncInFlight = false;
   bool _askedToSignInAgain = false;
@@ -649,17 +651,12 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _configureSyncListeners();
-    final inviteToken = kIsWeb ? inviteTokenOf(Uri.base) : null;
-    if (inviteToken != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => JoinInviteScreen(token: inviteToken),
-          ),
-        );
-      });
-    }
+    _inviteSubscription = ref.read(openedInvitesProvider).listen((token) {
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => JoinInviteScreen(token: token)),
+      );
+    });
     _repositoriesSubscription = ref.listenManual(repositoriesProvider, (
       previous,
       next,
@@ -827,6 +824,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     _vaultGateSubscription?.close();
     _repositoriesSubscription?.close();
     _accountSubscription?.close();
+    unawaited(_inviteSubscription?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

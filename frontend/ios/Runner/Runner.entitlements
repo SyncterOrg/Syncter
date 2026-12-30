@@ -5,6 +5,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:syncter.com</string>
+		<string>applinks:api.syncter.com</string>
 	</array>
 </dict>
 </plist>

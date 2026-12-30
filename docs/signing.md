@@ -73,7 +73,9 @@ sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
 - `flutter build ios --release --no-codesign` succeeds (105 MB).
 - Physical-device installation requires an Apple Team, bundle identifier,
   provisioning profile, and signing.
-- Native passkeys also require the Associated Domains entitlement plus AASA.
+- Each build claims `syncter.com` for passkeys and `api.syncter.com` for invite links
+  (`Runner/Runner.entitlements`). Only Syncter's team can sign that for
+  `org.syncter.app`. For your own build, change the bundle ID and both domains.
 - The Simulator build is signed/installed automatically by Xcode; E2E passed.
 
 ## Android
@@ -105,31 +107,19 @@ not contain made-up values.
 | File | State |
 |---|---|
 | Android: `assetlinks.json` | In `site/public/.well-known/`, with the certificate of the release key. It counts after the site is deployed |
-| Apple: `apple-app-site-association` | Not made: it needs an Apple Team ID |
+| Apple: `apple-app-site-association` | In the same folder, with Syncter's Team ID. It counts after the site is deployed |
 
 The server also needs `WEBAUTHN_RP_ID=syncter.com` and, for Android, the
 `WEBAUTHN_ORIGINS` value in [Passkey setup](passkeys/README.md).
 
 ### Apple: `site/public/.well-known/apple-app-site-association`
 
-```json
-{
-  "webcredentials": {
-    "apps": [
-      "<APPLE_TEAM_ID>.org.syncter.app"
-    ]
-  }
-}
-```
+It names the app as `<Team ID>.<bundle ID>`, `9LCLYGBRUP.org.syncter.app`. The file
+has no `.json` ending, so `_headers` says that it is `application/json`. The App ID
+has the Associated Domains capability.
 
-`<APPLE_TEAM_ID>` is the Apple Developer Team ID. The project has no
-Apple Developer account yet. Replace the placeholder with the real team ID,
-keep the file at that path with no `.json` suffix and serve it as
-`application/json`. The signed Apple build also needs the Associated Domains
-capability with `webcredentials:syncter.com`
-(`macos/Runner/ReleasePasskeys.entitlements` already carries that value; use
-it for a passkey-signed macOS release, and `ios/Runner/ReleasePasskeys.entitlements`
-for an iPhone release). Do not publish the file with a placeholder.
+Invite links open the phone apps too. For them `api.syncter.com` names the same apps, in
+`go/cmd/server/app_links.go`. A new key or team changes both places; a test compares them.
 
 ### Android: `site/public/.well-known/assetlinks.json`
 

@@ -36,6 +36,10 @@ HEADERS = """# Long cache for content-hashed Next.js assets.
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Apple wants JSON here, and the file has no ending that says so.
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

@@ -17,14 +17,6 @@ import 'gate_ui.dart';
 import 'sign_in_screen.dart';
 import 'space_sheets.dart';
 
-/// The invite token of a `<server>/invite/<token>` page address, or null.
-String? inviteTokenOf(Uri uri) {
-  final segments = uri.pathSegments;
-  if (segments.length != 2 || segments.first != 'invite') return null;
-  final token = segments.last.trim();
-  return token.isEmpty ? null : token;
-}
-
 abstract final class JoinKeys {
   static const open = ValueKey('account.join.open');
   static const signIn = ValueKey('account.join.sign-in');
