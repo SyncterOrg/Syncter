@@ -1,10 +1,16 @@
 import AuthenticationServices
 import CryptoKit
-import Flutter
-import UIKit
 
-/// The system's passkey prompt. It takes and answers the WebAuthn JSON that
-/// browsers and Android use.
+#if os(macOS)
+  import Cocoa
+  import FlutterMacOS
+#else
+  import Flutter
+  import UIKit
+#endif
+
+/// The system's passkey prompt on iOS and macOS. It takes and answers the
+/// WebAuthn JSON that browsers and Android use.
 final class PasskeyChannel: NSObject {
   static let shared = PasskeyChannel()
 
@@ -36,9 +42,34 @@ final class PasskeyChannel: NSObject {
         result(FlutterMethodNotImplemented)
         return
       }
+      #if os(macOS)
+        if !self.canAnswer(options) {
+          result(
+            FlutterError(
+              code: "passkey_app_not_linked", message: "Not in this app or macOS", details: nil))
+          return
+        }
+      #endif
       self.show(requests, result)
     }
   }
+
+  #if os(macOS)
+    /// Whether this app and this macOS can answer. An app that you build yourself
+    /// has no domain in its signature, and only macOS 15 gives the key output that
+    /// an unlock needs.
+    private func canAnswer(_ options: [String: Any]) -> Bool {
+      let prf = (options["extensions"] as? [String: Any])?["prf"] as? [String: Any]
+      if prf?["evalByCredential"] != nil, #unavailable(macOS 15.0) { return false }
+      let domain = options["rpId"] ?? (options["rp"] as? [String: Any])?["id"]
+      guard let domain = domain as? String, let task = SecTaskCreateFromSelf(nil) else {
+        return false
+      }
+      let claimed = SecTaskCopyValueForEntitlement(
+        task, "com.apple.developer.associated-domains" as CFString, nil)
+      return (claimed as? [String])?.contains("webcredentials:\(domain)") ?? false
+    }
+  #endif
 
   @available(iOS 16.0, *)
   private func show(_ requests: [ASAuthorizationRequest], _ result: @escaping FlutterResult) {
@@ -97,18 +128,20 @@ final class PasskeyChannel: NSObject {
         ASAuthorizationPublicKeyCredentialParameters(algorithm: ASCOSEAlgorithmIdentifier($0))
       }
       request.residentKeyPreference = .discouraged
-      if #available(iOS 17.4, *) { request.excludedCredentials = known.map(securityKey) }
+      if #available(iOS 17.4, macOS 14.4, *) {
+        request.excludedCredentials = known.map(securityKey)
+      }
       return request
     }
     let request = ASAuthorizationPlatformPublicKeyCredentialProvider(
       relyingPartyIdentifier: domain
     ).createCredentialRegistrationRequest(challenge: challenge, name: name, userID: userID)
-    if #available(iOS 17.4, *) {
+    if #available(iOS 17.4, macOS 14.4, *) {
       request.excludedCredentials = known.map {
         ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0)
       }
     }
-    if #available(iOS 18.0, *), let salt = salt(prf?["eval"]) {
+    if #available(iOS 18.0, macOS 15.0, *), let salt = salt(prf?["eval"]) {
       request.prf = .inputValues(salt)
     }
     return request
@@ -127,7 +160,7 @@ final class PasskeyChannel: NSObject {
     passkey.allowedCredentials = allowed.map {
       ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0)
     }
-    if #available(iOS 18.0, *) {
+    if #available(iOS 18.0, macOS 15.0, *) {
       // An unlock sends the salt of each passkey.
       var salts: [Data: ASAuthorizationPublicKeyCredentialPRFAssertionInput.InputValues] = [:]
       for (id, value) in prf?["evalByCredential"] as? [String: Any] ?? [:] {
@@ -154,7 +187,7 @@ final class PasskeyChannel: NSObject {
       transports: ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor.Transport.allSupported)
   }
 
-  @available(iOS 18.0, *)
+  @available(iOS 18.0, macOS 15.0, *)
   private func salt(_ value: Any?) -> ASAuthorizationPublicKeyCredentialPRFAssertionInput
     .InputValues?
   {
@@ -180,10 +213,14 @@ extension PasskeyChannel: ASAuthorizationControllerDelegate,
   ASAuthorizationControllerPresentationContextProviding
 {
   func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    return scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
-      ?? ASPresentationAnchor()
+    #if os(macOS)
+      return NSApp.keyWindow ?? NSApp.mainWindow ?? ASPresentationAnchor()
+    #else
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+      return scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
+        ?? ASPresentationAnchor()
+    #endif
   }
 
   func authorizationController(
@@ -199,7 +236,7 @@ extension PasskeyChannel: ASAuthorizationControllerDelegate,
       id = made.credentialID
       response["clientDataJSON"] = text(made.rawClientDataJSON)
       response["attestationObject"] = made.rawAttestationObject.map(text)
-      if #available(iOS 18.0, *),
+      if #available(iOS 18.0, macOS 15.0, *),
         let prf = (made as? ASAuthorizationPlatformPublicKeyCredentialRegistration)?.prf
       {
         results["prf"] = output(prf.first, enabled: prf.isSupported)
@@ -210,7 +247,7 @@ extension PasskeyChannel: ASAuthorizationControllerDelegate,
       response["authenticatorData"] = text(used.rawAuthenticatorData)
       response["signature"] = text(used.signature)
       response["userHandle"] = (used.userID as Data?).map(text)
-      if #available(iOS 18.0, *),
+      if #available(iOS 18.0, macOS 15.0, *),
         let prf = (used as? ASAuthorizationPlatformPublicKeyCredentialAssertion)?.prf
       {
         results["prf"] = output(prf.first, enabled: true)
@@ -240,7 +277,7 @@ extension PasskeyChannel: ASAuthorizationControllerDelegate,
       code = "passkey_app_not_linked"
     } else if let error = error as? ASAuthorizationError {
       if error.code == .canceled { code = "cancelled" }
-      if #available(iOS 18.0, *), error.code == .matchedExcludedCredential {
+      if #available(iOS 18.0, macOS 15.0, *), error.code == .matchedExcludedCredential {
         code = "passkey_exists"
       }
     }

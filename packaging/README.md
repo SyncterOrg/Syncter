@@ -52,4 +52,5 @@ harm to anybody who has Syncter:
 | Secret | What it is |
 |---|---|
 | `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD` | The "Developer ID Application" certificate of team `9LCLYGBRUP` with its key, as a `.p12` file. It ends on 2028-01-29 |
+| `APPLE_PROFILE_BASE64` | The Developer ID profile "Syncter Developer ID" for `org.syncter.app`. It allows Associated Domains, which passkeys need. A new certificate needs a new profile |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | A team key of the App Store Connect API, for `notarytool` |

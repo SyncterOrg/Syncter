@@ -18,6 +18,7 @@ class MainFlutterWindow: NSWindow {
     FolderAccessChannel.register(with: flutterViewController.engine.binaryMessenger)
     DeviceNameChannel.register(with: flutterViewController.engine.binaryMessenger)
     ClipboardChannel.register(with: flutterViewController.engine.binaryMessenger)
+    PasskeyChannel.shared.register(with: flutterViewController.engine.binaryMessenger)
 
     // tool/perf/app_perf.sh sets this for a run: Flutter draws no frames for
     // a covered window, and a UI test waits on frames, so the window stays

@@ -58,15 +58,20 @@ could not load the ad-hoc signed engine with it.
 The App Store needs more. It refuses a program inside the app without its own
 sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
 
-### Passkey release
+### Passkeys
 
-- Default `macos/Runner/Release.entitlements` deliberately omits Associated
-  Domains so ad-hoc release builds work without a certificate.
-- For a signed passkey release, use
-  `macos/Runner/ReleasePasskeys.entitlements` as `CODE_SIGN_ENTITLEMENTS` (it
-  adds `webcredentials:<RP domain>`), set a Development Team, and sign with an
-  Apple Development certificate.
-- `release.yml` does not use it: the Mac app has no passkey prompt yet.
+- The default `macos/Runner/Release.entitlements` leaves out Associated Domains, so an
+  ad-hoc build works without a certificate. Its passkey prompt is in the browser.
+- For the Mac's own prompt, also set `APPLE_PROFILE` to the name of an installed
+  Developer ID profile for the App ID, with Associated Domains on:
+
+  ```bash
+  APPLE_TEAM_ID=9LCLYGBRUP APPLE_PROFILE="Syncter Developer ID" ./build_variants.sh macos
+  ```
+
+  The build then signs with `macos/Runner/ReleasePasskeys.entitlements`, which names
+  `syncter.com`, and puts the profile into the app.
+- `release.yml` does this with the secret `APPLE_PROFILE_BASE64`.
 
 ## iOS
 

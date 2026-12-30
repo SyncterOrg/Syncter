@@ -92,6 +92,12 @@ build_macos() {
     export FLUTTER_XCODE_CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
     export FLUTTER_XCODE_ENABLE_HARDENED_RUNTIME=YES
     export FLUTTER_XCODE_OTHER_CODE_SIGN_FLAGS=--timestamp
+    # Passkeys need the domain in the signature, and Apple's profile allows it.
+    # Both are for the app only, so the Runner target reads them, not the pods.
+    if [ -n "${APPLE_PROFILE:-}" ]; then
+      export FLUTTER_XCODE_SYNCTER_ENTITLEMENTS=Runner/ReleasePasskeys.entitlements
+      export FLUTTER_XCODE_SYNCTER_PROFILE="$APPLE_PROFILE"
+    fi
   fi
   "$SCRIPT_DIR/build_ffi.sh" macos
   (cd "$FRONTEND_DIR" && flutter build macos --dart-define=APP_VARIANT=native)
@@ -199,6 +205,8 @@ Targets:
 Environment:
   APPLE_TEAM_ID       macos: sign with this team's Developer ID, ready to
                       notarize (docs/signing.md)
+  APPLE_PROFILE       macos: the name of an installed Developer ID profile. It
+                      turns on passkeys in the Mac app
   Copy go/.env.server.example to your deployment environment and set
   JWT_SECRET, DATA_ENCRYPTION_KEY, and any server-managed OAuth app credentials.
 EOF

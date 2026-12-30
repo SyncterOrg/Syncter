@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import '../../../core/ffi/repository.dart' show FfiException;
 import 'passkey_platform_base.dart';
 
-/// The passkey prompt of Android and iOS. PasskeyChannel.kt and
+/// The passkey prompt of Android, iOS and macOS. PasskeyChannel.kt and
 /// PasskeyChannel.swift take and answer the same JSON as the server.
 final class SystemPasskeyPlatform implements PasskeyPlatform {
   const SystemPasskeyPlatform({this.browser});

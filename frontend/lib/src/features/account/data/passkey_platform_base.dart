@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 /// The platform's passkey prompt. The screens call this interface; the web
-/// build answers through the browser's WebAuthn API, phones through their system
-/// prompt, and computers through a page in the browser.
+/// build answers through the browser's WebAuthn API, phones and the Mac through
+/// their system prompt, and other computers through a page in the browser.
 abstract interface class PasskeyPlatform {
   /// The prompt in the person's browser, when this one is another. A passkey
   /// that only the browser keeps works there.
