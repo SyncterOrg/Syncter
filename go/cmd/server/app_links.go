@@ -1,6 +1,10 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+	"time"
+)
 
 // The phone apps open https://api.syncter.com/invite/<token> themselves. Before Android
 // and iOS allow that, they ask the host which apps may do it. The answers name Syncter's
@@ -16,9 +20,9 @@ func registerAppLinkRoutes(mux *http.ServeMux) {
 		"GET /.well-known/assetlinks.json":            androidAppLinks,
 		"GET /.well-known/apple-app-site-association": appleAppLinks,
 	} {
-		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(answer))
+			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(answer))
 		})
 	}
 }
