@@ -13,6 +13,8 @@ There is no public release yet.
 
 - **Passkeys on phones.** Android and iPhone ask their own passkey prompt to add a passkey, to confirm a sign-in and to open your keys. It works after the server's domain names the app.
 - **Invite links open the app on phones.** A link to a workspace on api.syncter.com opens Syncter instead of the browser, when Syncter is installed.
+- **Delete your account without the app.** [syncter.com/delete-account](https://syncter.com/delete-account/) says how, and what is deleted.
+- Settings, **About & help**, opens the privacy policy. It replaces the short text that was there.
 - **The Mac app is signed and notarized.** macOS opens a downloaded Syncter without a warning.
 - **Long jobs go on when you leave the app on Android.** A backup, a restore or a transfer keeps running while you use other apps, with its progress in a notification. An iPhone keeps its screen on while a job runs.
 - Settings on Android says when the phone would stop the backups of an app that nobody opens, and opens the page to turn that off.
@@ -33,6 +35,8 @@ There is no public release yet.
 
 ### Changed
 
+- The sign-in screen shows Google, Apple, Microsoft and GitHub as a row of logos. On a phone, it and the page for a new account open without the keyboard, so the row can be seen.
+- On an iPhone, signing in with a provider or to a storage opens a sheet over Syncter instead of the browser.
 - Emails from the server (codes, invites and security alerts) show the Syncter logo and have a clear layout in light and dark. They load nothing from other servers and still carry a plain text version.
 - Deleting your account, a workspace or a file on a storage without a trash, and **Recover and delete**, now need a press and hold. A single tap no longer does it, because none of them has an Undo.
 - On a phone you can drag through a backup's versions. Before, each older version took one tap.

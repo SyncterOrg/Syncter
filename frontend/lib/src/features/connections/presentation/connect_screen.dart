@@ -87,7 +87,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (webReturn == null) return _startOAuthReconnect();
+      if (webReturn == null) {
+        unawaited(_startOAuthReconnect());
+        return;
+      }
       unawaited(
         ref
             .read(connectControllerProvider.notifier)
@@ -99,16 +102,16 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     });
   }
 
-  void _startOAuthReconnect() {
-    unawaited(
-      ref
-          .read(connectControllerProvider.notifier)
-          .startOAuth(
-            provider: _reconnectProvider!,
-            sameApp: true,
-            reconnect: widget.reconnectRepository,
-          ),
-    );
+  Future<void> _startOAuthReconnect() async {
+    final open = await ref
+        .read(connectControllerProvider.notifier)
+        .startOAuth(
+          provider: _reconnectProvider!,
+          sameApp: true,
+          reconnect: widget.reconnectRepository,
+        );
+    // This page has nothing to show without the sign-in.
+    if (!open && mounted) await Navigator.of(context).maybePop();
   }
 
   /// Signs a backup in once more. When the person's own app was refused, the
@@ -127,7 +130,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     if (own) {
       setState(() => _correctOwnApp = true);
     } else {
-      _startOAuthReconnect();
+      await _startOAuthReconnect();
     }
   }
 

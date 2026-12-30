@@ -9,6 +9,8 @@ import 'package:syncter/src/core/theme/app_theme.dart';
 import 'package:syncter/src/features/auth/data/sync_client_service.dart';
 import 'package:syncter/src/features/settings/data/backup_defaults_service.dart';
 import 'package:syncter/src/features/settings/presentation/settings_screen.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import '../../support/text_fit.dart';
 import '../auth/auth_test_environment.dart';
@@ -84,6 +86,16 @@ void main() {
       tester.getTopLeft(find.text('Default backup compression')).dy,
       greaterThan(tester.getTopLeft(find.text('APPEARANCE')).dy),
     );
+
+    // Apple and Google want the privacy policy in the app.
+    final previous = UrlLauncherPlatform.instance;
+    final launcher = _FakeLauncher();
+    UrlLauncherPlatform.instance = launcher;
+    addTearDown(() => UrlLauncherPlatform.instance = previous);
+    await tester.ensureVisible(find.text('Privacy policy'));
+    await tester.tap(find.text('Privacy policy'));
+    await tester.pump();
+    expect(launcher.launched, 'https://syncter.com/privacy/');
     expect(tester.takeException(), isNull);
   });
 
@@ -134,4 +146,17 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+}
+
+class _FakeLauncher extends UrlLauncherPlatform {
+  String? launched;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    launched = url;
+    return true;
+  }
+
+  @override
+  LinkDelegate? get linkDelegate => null;
 }

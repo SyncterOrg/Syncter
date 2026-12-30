@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/config/app_links.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../../core/platform_detection.dart';
 import '../../../core/theme/app_theme.dart';
@@ -98,7 +100,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _showHowItWorks = false;
-  bool _showPrivacy = false;
   final Map<_SettingsSection, GlobalKey> _sectionKeys = {};
   _SettingsSection _section = _SettingsSection.recovery;
 
@@ -964,6 +965,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  Future<void> _openPrivacyPolicy() async {
+    try {
+      await launchUrl(
+        Uri.parse(AppLinks.privacyPolicy),
+        mode: LaunchMode.externalApplication,
+      );
+    } on Object catch (error) {
+      debugPrint('[Settings] privacy policy link failed: $error');
+    }
+  }
+
   Widget _aboutSection(BuildContext context) {
     const entries = [
       ('Backup', 'A copy of your files saved at a specific time.'),
@@ -1015,23 +1027,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         ToneListRow(
-          title: 'Privacy',
+          title: 'Privacy policy',
           trailingChevron: false,
           minHeight: rowH,
           trailing: QuietGlyph('chevron-right', size: 16, color: mono.faint),
-          onTap: () => setState(() => _showPrivacy = !_showPrivacy),
+          onTap: () => unawaited(_openPrivacyPolicy()),
         ),
-        if (_showPrivacy)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            child: Text(
-              'Your backups go only to the backup location you choose. '
-              "Syncter's sync service handles sign-in and mirrors the settings "
-              'and backup location details you choose to sync between your '
-              'devices. It does not run backups or store your backed-up files.',
-              style: context.toneBody,
-            ),
-          ),
       ],
     );
   }

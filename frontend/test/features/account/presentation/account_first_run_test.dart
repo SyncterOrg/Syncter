@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -628,6 +629,33 @@ void main() {
       expect(container.read(accountKeysMissingProvider), isTrue);
     });
   });
+
+  testWidgets(
+    'sign-in and create account open the keyboard on a computer only',
+    (tester) async {
+      final container = _container(_FakeEngine());
+      addTearDown(container.dispose);
+      await _pumpApp(tester, container);
+      final onComputer = defaultTargetPlatform == TargetPlatform.macOS;
+      for (final screen in const [
+        SignInScreen(),
+        SignInScreen(email: _email),
+        SignUpScreen(),
+      ]) {
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator))
+          ..push<void>(accountFlowRoute((_) => screen));
+        await tester.pumpAndSettle();
+        expect(tester.testTextInput.isVisible, onComputer, reason: '$screen');
+        navigator.pop();
+        await tester.pumpAndSettle();
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+    }),
+  );
 
   testWidgets('a sign-in goes back to the page that opened it', (tester) async {
     final engine = _FakeEngine(vaultExists: true);
