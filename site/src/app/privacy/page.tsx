@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image', images: ['/og/security.png'] },
 };
 
-const UPDATED = '23 December 2026';
+const UPDATED = '30 December 2026';
 
 type Section = { id: string; title: string; text?: string[]; list?: string[]; after?: string[] };
 
@@ -73,8 +73,8 @@ const SECTIONS: Section[] = [
     title: 'Who else handles data',
     list: [
       'Oracle Cloud, in India, runs the account server.',
-      'Cloudflare delivers this website and forwards mail sent to us. It sees the internet address of visitors.',
-      'Resend sends our emails: sign-in codes, security alerts and invites. It sees the address and the text of each mail.',
+      'Cloudflare delivers this website. It sees the internet address of visitors.',
+      'Purelymail, in the United States, sends our emails (sign-in codes, security alerts and invites) and takes in mail sent to us. It sees the addresses and the text of each mail.',
       'The storage you connect holds your encrypted backups under your own contract with it.',
       'Apple or Google, if your phone backs itself up: Syncter adds a small copy of its settings to that backup, without your files. Folder and connection names in it are readable to them, depending on your phone’s backup settings.',
     ],

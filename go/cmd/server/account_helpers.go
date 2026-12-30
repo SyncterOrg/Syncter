@@ -551,7 +551,7 @@ func (s *SyncServer) accountSendAlert(to, kind, subject, body string) error {
 		fmt.Fprintf(os.Stderr, "[account-mail] to=%s purpose=alert:%s\n", to, kind)
 		return nil
 	}
-	return accountSendSMTPAlert(to, subject, body)
+	return accountSendSMTPAlert(to, kind, subject, body)
 }
 
 // accountSendInvite delivers a workspace invite email.

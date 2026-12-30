@@ -3,10 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
+	"html"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/mail"
+	"net/textproto"
 	"strings"
 	"testing"
 	"time"
@@ -106,28 +110,117 @@ func TestSenderMayHaveAName(t *testing.T) {
 	}
 }
 
-// Names come from people. They must not add headers or a body of their own.
-func TestNamesCannotChangeAMail(t *testing.T) {
-	const name = "Hi\r\nContent-Type: text/html\r\n\r\n<a href=//e.example>Pay now</a>"
-	invite := accountBuildInviteEmail("noreply@example.com", "person@example.com", "Ana", name, "https://sync.test/invite/TOKEN")
-	head, _, _ := bytes.Cut(invite, []byte("\r\n\r\n"))
-	parsed, err := mail.ReadMessage(bytes.NewReader(invite))
+// readParts returns the parts of a multipart body of the given kind.
+func readParts(t *testing.T, contentType, kind string, body io.Reader) (headers []textproto.MIMEHeader, bodies []string) {
+	t.Helper()
+	got, params, err := mime.ParseMediaType(contentType)
+	if err != nil || got != kind {
+		t.Fatalf("content type = %q, %v, want %s", got, err, kind)
+	}
+	for parts := multipart.NewReader(body, params["boundary"]); ; {
+		part, err := parts.NextPart()
+		if err == io.EOF {
+			return headers, bodies
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		headers = append(headers, part.Header)
+		bodies = append(bodies, string(content))
+	}
+}
+
+// readMail builds m and returns its headers, its plain text and its HTML part. The logo
+// must be in the mail.
+func readMail(t *testing.T, m accountMail) (mail.Header, string, string) {
+	t.Helper()
+	raw, err := m.message("noreply@example.com", "person@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := parsed.Header.Get("Content-Type"); got != "text/plain; charset=UTF-8" || bytes.Contains(head, []byte("text/html\r\n")) {
-		t.Fatalf("content type = %q, headers:\n%s", got, head)
+	parsed, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer, bodies := readParts(t, parsed.Header.Get("Content-Type"), "multipart/alternative", parsed.Body)
+	if len(outer) != 2 || outer[0].Get("Content-Type") != "text/plain; charset=UTF-8" {
+		t.Fatalf("parts = %v", outer)
+	}
+	inner, related := readParts(t, outer[1].Get("Content-Type"), "multipart/related", strings.NewReader(bodies[1]))
+	if len(inner) != 2 || inner[0].Get("Content-Type") != "text/html; charset=UTF-8" || inner[1].Get("Content-ID") != "<logo>" {
+		t.Fatalf("parts of the page = %v", inner)
+	}
+	logo, err := base64.StdEncoding.DecodeString(related[1])
+	if err != nil || !bytes.Equal(logo, accountMailLogo) {
+		t.Fatalf("the logo has %d bytes, want %d, err = %v", len(logo), len(accountMailLogo), err)
+	}
+	return parsed.Header, strings.ReplaceAll(bodies[0], "\r\n", "\n"), strings.ReplaceAll(related[0], "\r\n", "\n")
+}
+
+// Names come from people. They must not add headers, parts or markup of their own.
+func TestNamesCannotChangeAMail(t *testing.T) {
+	const name = "Hi\r\nContent-Type: text/html\r\n\r\n<a href=//e.example>Pay now</a>"
+	header, _, page := readMail(t, accountInviteMail("Ana", name, "https://sync.test/invite/TOKEN"))
+	if len(header["Content-Type"]) != 1 || strings.Contains(page, "<a href=//e.example>") {
+		t.Fatalf("headers = %v, page:\n%s", header, page)
+	}
+	_, _, page = readMail(t, accountMail{Kind: alertNewShare, Subject: "s", Body: "Device: <img src=//e.example/x>"})
+	if strings.Contains(page, "<img src=//") || !strings.Contains(page, "&lt;img src=//") {
+		t.Fatalf("a device name is markup in:\n%s", page)
 	}
 
 	// Names in other scripts arrive readable.
-	invite = accountBuildInviteEmail("noreply@example.com", "person@example.com", "José", "東京 & Söhne", "https://sync.test/invite/TOKEN")
-	parsed, err = mail.ReadMessage(bytes.NewReader(invite))
-	if err != nil {
-		t.Fatal(err)
-	}
-	subject, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject"))
+	header, text, _ := readMail(t, accountInviteMail("José", "東京 & Söhne", "https://sync.test/invite/TOKEN"))
+	subject, err := new(mime.WordDecoder).DecodeHeader(header.Get("Subject"))
 	if err != nil || subject != "José invited you to 東京 & Söhne on Syncter" {
 		t.Fatalf("subject = %q, err = %v", subject, err)
+	}
+	if !strings.Contains(text, "東京 & Söhne") {
+		t.Fatalf("text = %q", text)
+	}
+}
+
+// Every mail the server sends has a headline of its own, and its HTML part carries what
+// the text says. No mail loads anything from another server.
+func TestEveryMailHasBothParts(t *testing.T) {
+	t.Setenv("SYNC_SERVER_PUBLIC_URL", "https://sync.test")
+	mails := []accountMail{accountInviteMail("Ana", "Studio", "https://sync.test/invite/TOKEN")}
+	for _, purpose := range []string{accountOTPPurposeSignupVerify, accountOTPPurposeMFAEmail, accountOTPPurposePasswordReset, accountOTPPurposeStartOver} {
+		mails = append(mails, accountOTPMail(purpose, "12345678"))
+	}
+	for kind, text := range accountAlertTexts {
+		mails = append(mails, accountMail{Kind: kind, Subject: text.Subject, Body: strings.ReplaceAll(text.Body, "\n", "\r\n")})
+	}
+	mails = append(mails, accountMail{Kind: accountDeleteAlertKind, Subject: "Deleted", Body: "Gone.\n\nDevice: Phone"})
+	if len(mails) != len(accountMailLooks) {
+		t.Errorf("%d mails, %d looks", len(mails), len(accountMailLooks))
+	}
+	for _, m := range mails {
+		look, ok := accountMailLooks[m.Kind]
+		if !ok {
+			t.Errorf("%s has no headline", m.Kind)
+			continue
+		}
+		header, text, page := readMail(t, m)
+		if header.Get("Date") == "" || !strings.HasSuffix(header.Get("Message-ID"), "@example.com>") {
+			t.Errorf("%s: headers = %v", m.Kind, header)
+		}
+		if want := strings.ReplaceAll(m.Body, "\r\n", "\n") + "\n"; text != want {
+			t.Errorf("%s: text = %q", m.Kind, text)
+		}
+		shown := html.UnescapeString(page)
+		for _, want := range append(strings.Fields(m.Body), look.Title, "sync.test", "person@example.com") {
+			if !strings.Contains(shown, strings.TrimSuffix(want, ":")) {
+				t.Errorf("%s: the page lacks %q", m.Kind, want)
+			}
+		}
+		if strings.Contains(page, "ZgotmplZ") || strings.Count(page, "src=") != 1 || !strings.Contains(page, `src="cid:logo"`) || strings.Contains(page, "url(") {
+			t.Errorf("%s: the page has a blocked value or loads something", m.Kind)
+		}
 	}
 }
 

@@ -31,6 +31,7 @@ There is no public release yet.
 
 ### Changed
 
+- Emails from the server (codes, invites and security alerts) show the Syncter logo and have a clear layout in light and dark. They load nothing from other servers and still carry a plain text version.
 - Deleting your account, a workspace or a file on a storage without a trash, and **Recover and delete**, now need a press and hold. A single tap no longer does it, because none of them has an Undo.
 - On a phone you can drag through a backup's versions. Before, each older version took one tap.
 - **Columns** works on a phone when you look inside a backup. The folders beside the open one are tabs: tap one, or swipe the list sideways. A tap on a file shows it first, and it downloads only when you choose **Open**. There you can also recover that one file.
