@@ -26,7 +26,7 @@ final class PasskeyPlatformProvider
         argument: null,
         retry: null,
         name: r'passkeyPlatformProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -53,7 +53,7 @@ final class PasskeyPlatformProvider
   }
 }
 
-String _$passkeyPlatformHash() => r'8bba1474fdc9f2ff20c8adbcfd5c46eb8bbc1b6d';
+String _$passkeyPlatformHash() => r'908667c78a9c2cb19aaeba0cc1180076b9f12492';
 
 /// The account's passkeys and security keys. Screens invalidate it after a
 /// change.

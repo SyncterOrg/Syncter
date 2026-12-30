@@ -12,6 +12,7 @@ There is no public release yet.
 ### Added
 
 - **Passkeys on phones.** Android and iPhone ask their own passkey prompt to add a passkey, to confirm a sign-in and to open your keys. It works after the server's domain names the app.
+- **Passkeys on computers.** The desktop apps ask for a passkey or a security key in your browser: to add one, to confirm a sign-in and to open your keys. A self-hosted server must be updated first.
 - **Invite links open the app on phones.** A link to a workspace on api.syncter.com opens Syncter instead of the browser, when Syncter is installed.
 - **The Mac app is signed and notarized.** macOS opens a downloaded Syncter without a warning.
 - **Long jobs go on when you leave the app on Android.** A backup, a restore or a transfer keeps running while you use other apps, with its progress in a notification. An iPhone keeps its screen on while a job runs.

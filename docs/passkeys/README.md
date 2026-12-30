@@ -11,17 +11,30 @@ account keys. The routes and limits are in [Sync Server](../sync-server.md).
 | Web | Works with the browser's own WebAuthn prompt |
 | Android 9 and newer | The system's prompt. It works once the domain below names the app, and only in an app signed with the release key |
 | iOS 16 and newer | The system's prompt. It works in an app signed by Syncter's Apple team: see [Code signing](../signing.md). Opening the account keys needs iOS 18 |
-| macOS, Windows, Linux | Not offered: these builds have no passkey prompt (`UnsupportedPasskeyPlatform`) |
+| macOS, Windows, Linux | A page of the server in the person's browser |
 
 The web prompt is in
 [`passkey_platform_web.dart`](../../frontend/lib/src/features/account/data/passkey_platform_web.dart).
 Passkeys require a secure context: HTTPS or `http://localhost`.
 
-Phones use [`passkey_platform_phone.dart`](../../frontend/lib/src/features/account/data/passkey_platform_phone.dart)
+Phones use [`passkey_platform_system.dart`](../../frontend/lib/src/features/account/data/passkey_platform_system.dart)
 over the channel `org.syncter/passkeys`, with `PasskeyChannel.kt` (Credential
 Manager) and `PasskeyChannel.swift` (AuthenticationServices). There is no plugin
 in between: the ones that exist take one PRF salt for each request, and an unlock
 sends one for each passkey.
+
+Computers use [`passkey_platform_browser.dart`](../../frontend/lib/src/features/account/data/passkey_platform_browser.dart)
+with the server's page [`passkey_page.html`](../../go/cmd/server/passkey_page.html):
+
+1. The app listens on `127.0.0.1` and opens an address there in the default browser. It
+   works once and leads to `<server>/passkey#<request>`. A command line shows only the
+   short address, and a browser does not send what is behind the `#`.
+2. The page asks for a click and shows the browser's passkey prompt.
+3. The answer goes to the app's address, encrypted with a key that the app made for
+   this request. It can hold the PRF output, and a browser keeps addresses in its
+   history.
+
+The page is on the server, so a self-hosted server needs a version that has it.
 
 While the domain does not name the app, the prompt answers
 `passkey_app_not_linked`, and the app says so. The password and the other second

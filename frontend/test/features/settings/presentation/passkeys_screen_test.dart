@@ -400,33 +400,5 @@ void main() {
       expect(platform.aborts, 1);
       expect(find.text('Insert your security key'), findsNothing);
     });
-
-    testWidgets('phone and desktop hide Add and say adding needs the web app', (
-      tester,
-    ) async {
-      final engine = PasskeyEngine(
-        passkeys: [passkeyJson(id: 'p1', name: 'Synced passkey')],
-      );
-      final platform = FakePasskeyPlatform(supported: false);
-      await _pumpScreen(tester, engine, platform);
-
-      expect(find.byKey(PasskeysKeys.addPasskeyLink), findsNothing);
-      expect(find.byKey(PasskeysKeys.addKeyLink), findsNothing);
-      expect(find.byKey(PasskeysKeys.webOnly), findsOneWidget);
-      expect(
-        find.text('Adding a passkey needs the web app for now.'),
-        findsOneWidget,
-      );
-      // Rename and remove still work.
-      expect(find.byKey(PasskeysKeys.remove('p1')), findsOneWidget);
-
-      await _pumpScreen(tester, PasskeyEngine(), platform);
-      expect(find.byKey(PasskeysKeys.addPasskey), findsNothing);
-      expect(find.byKey(PasskeysKeys.addSecurityKey), findsNothing);
-      expect(
-        find.text('Adding a passkey needs the web app for now.'),
-        findsOneWidget,
-      );
-    });
   });
 }
