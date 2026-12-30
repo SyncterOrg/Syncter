@@ -12,7 +12,8 @@ account keys. The routes and limits are in [Sync Server](../sync-server.md).
 | Android 9 and newer | The system's prompt. It works once the domain below names the app, and only in an app signed with the release key |
 | iOS 16 and newer | The system's prompt. It works in an app signed by Syncter's Apple team: see [Code signing](../signing.md). Opening the account keys needs iOS 18 |
 | macOS | The system's prompt, in an app signed by Syncter's Apple team. Opening the account keys needs macOS 15. Otherwise the page below |
-| Windows, Linux | A page of the server in the person's browser |
+| Windows | The system's prompt, on a Windows 11 that is up to date (`webauthn.dll` with API version 6). Otherwise the page below |
+| Linux | A page of the server in the person's browser |
 
 The web prompt is in
 [`passkey_platform_web.dart`](../../frontend/lib/src/features/account/data/passkey_platform_web.dart).
@@ -24,7 +25,12 @@ Manager) and `PasskeyChannel.swift` (AuthenticationServices). There is no plugin
 in between: the ones that exist take one PRF salt for each request, and an unlock
 sends one for each passkey.
 
-Windows and Linux use [`passkey_platform_browser.dart`](../../frontend/lib/src/features/account/data/passkey_platform_browser.dart)
+Windows uses [`passkey_platform_windows.dart`](../../frontend/lib/src/features/account/data/passkey_platform_windows.dart),
+which calls `webauthn.dll` as browsers do. It works with any server and in any build.
+No file on the domain is needed. Windows opens the account keys only if it gives the
+key output for that passkey.
+
+Linux uses [`passkey_platform_browser.dart`](../../frontend/lib/src/features/account/data/passkey_platform_browser.dart)
 with the server's page [`passkey_page.html`](../../go/cmd/server/passkey_page.html):
 
 1. The app listens on `127.0.0.1` and opens an address there in the default browser. It
@@ -36,7 +42,8 @@ with the server's page [`passkey_page.html`](../../go/cmd/server/passkey_page.ht
    history.
 
 The Mac app does the same with a self-hosted server, in a build without the Associated
-Domains line, and after its own prompt closed without a passkey.
+Domains line, and after its own prompt closed without a passkey. So does Windows when it
+is too old, and after its prompt closed without a passkey.
 
 The page is on the server, so a self-hosted server needs a version that has it.
 
@@ -50,8 +57,8 @@ The server sends the RP ID with each request: the host of
 `SYNC_SERVER_PUBLIC_URL`, or `WEBAUTHN_RP_ID`. It must be a domain, not an IP
 address. `WEBAUTHN_ORIGINS` adds origins.
 
-A browser answers with the address of the page. An iPhone answers with
-`https://<RP ID>`, which the server always allows. Android answers with
+A browser answers with the address of the page. An iPhone, a Mac and Windows answer
+with `https://<RP ID>`, which the server always allows. Android answers with
 the hash of the app's signing certificate:
 
 ```
