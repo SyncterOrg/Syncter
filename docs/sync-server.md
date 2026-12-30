@@ -452,6 +452,9 @@ gets the same 404 `workspace_not_found` as an unknown id.
   name, and the link is `https://<public address>/invite/<token>`, where the
   public address is `SYNC_SERVER_PUBLIC_URL` (https, or http for localhost).
   Email clients block custom app schemes, so the link is never `syncter://`.
+  On `api.syncter.com` it opens the phone app: the server names the app in
+  `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association`
+  (`app_links.go`). On any other server it opens the web app.
   Without that variable, invite emails cannot be sent with a link. When the address already has an account,
   the member entry exists at once (status `invited`) and the response carries
   that account's public key. `POST .../invite-links` makes a link and returns

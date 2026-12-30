@@ -10,7 +10,7 @@ account keys. The routes and limits are in [Sync Server](../sync-server.md).
 |---|---|
 | Web | Works with the browser's own WebAuthn prompt |
 | Android 9 and newer | The system's prompt. It works once the domain below names the app, and only in an app signed with the release key |
-| iOS 16 and newer | The system's prompt. It waits for an Apple Team ID: see [Code signing](../signing.md). Opening the account keys needs iOS 18 |
+| iOS 16 and newer | The system's prompt. It works in an app signed by Syncter's Apple team: see [Code signing](../signing.md). Opening the account keys needs iOS 18 |
 | macOS, Windows, Linux | Not offered: these builds have no passkey prompt (`UnsupportedPasskeyPlatform`) |
 
 The web prompt is in
@@ -54,17 +54,17 @@ For native builds the same domain must serve:
 - `https://<domain>/.well-known/apple-app-site-association` for Apple
 - `https://<domain>/.well-known/assetlinks.json` for Android
 
-`syncter.com` serves the Android file from `site/public/.well-known/`. Examples for
+`syncter.com` serves both files from `site/public/.well-known/`. Examples for
 your own domain are in `deploy/selfhost/well-known/`. Replace the Team ID,
 bundle/package name, and signing-certificate SHA-256.
 
 ## Apple
 
 The default `Release.entitlements` and the debug entitlements omit Associated
-Domains, so ad-hoc builds need no Apple certificate. `Runner/ReleasePasskeys.entitlements`
+Domains, so ad-hoc builds need no Apple certificate. `macos/Runner/ReleasePasskeys.entitlements`
 adds `webcredentials:<RP domain>`; it needs an Apple certificate and an App ID
-with the Associated Domains capability. `ios/Runner/ReleasePasskeys.entitlements`
-is the same for iPhones. See [Code signing](../signing.md).
+with the Associated Domains capability. An iPhone build always takes
+`ios/Runner/Runner.entitlements`, with the same line. See [Code signing](../signing.md).
 
 An Apple app accepts passkeys only for the domains in its entitlement. Syncter's
 own app names `syncter.com`, so it has no passkeys with a self-hosted server. For

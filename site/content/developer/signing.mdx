@@ -75,8 +75,9 @@ sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
 - `flutter build ios --release --no-codesign` succeeds (105 MB).
 - Physical-device installation requires an Apple Team, bundle identifier,
   provisioning profile, and signing. No valid identity is present here.
-- Native passkeys also require the Associated Domains entitlement plus a
-  hosted AASA file.
+- Each build claims `syncter.com` for passkeys and `api.syncter.com` for invite
+  links (`Runner/Runner.entitlements`). Only Syncter's team can sign that for
+  `org.syncter.app`. For your own build, change the bundle ID and both domains.
 
 The Simulator build is signed/installed automatically by Xcode; E2E passed.
 
