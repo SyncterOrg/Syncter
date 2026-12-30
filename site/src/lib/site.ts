@@ -5,6 +5,9 @@ export const REPO_URL = 'https://github.com/SyncterOrg/Syncter';
 
 export const CONTACT_PRIVACY = 'privacy@syncter.com';
 
+/** The web app, for a person without the app. */
+export const WEB_APP_URL = 'https://api.syncter.com/';
+
 /** Where "Get early access" goes. Use REPO_URL once the repository is public. */
 export const EARLY_ACCESS_URL = 'mailto:hello@syncter.com?subject=Early%20access%20to%20Syncter';
 
@@ -42,6 +45,7 @@ export const FOOTER_COLS: Array<{ head: string; items: FooterLink[] }> = [
       { label: 'Encryption', href: '/security/#encryption' },
       { label: 'Cloud Recovery', href: '/docs/guide/cloud-recovery/' },
       { label: 'Privacy policy', href: '/privacy/' },
+      { label: 'Delete account', href: '/delete-account/' },
     ],
   },
   {

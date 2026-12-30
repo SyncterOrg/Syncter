@@ -54,3 +54,26 @@ export function SectionHead({ id, kicker, wide = false, children }: { id: string
     </>
   );
 }
+
+export const TEXT_LINK = 'text-cloud underline underline-offset-3';
+
+/** One headed part of a page of plain text. */
+export function TextSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-title`} className="mt-11 text-[15px]/[1.65] text-muted">
+      <h2 id={`${id}-title`} className="mb-3 text-[21px]/[1.25] font-semibold tracking-[-0.4px] text-ink">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** The title of a page of plain text. */
+export function TextTitle({ children }: { children: ReactNode }) {
+  return (
+    <h1 className="mt-3 text-[60px]/none font-[650] tracking-[-3px] max-tablet:text-[38px] max-tablet:tracking-[-1.9px]">
+      {children}
+    </h1>
+  );
+}
