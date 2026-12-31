@@ -22,7 +22,7 @@ The `class` fills in the original `amazon-s3.svg` are inlined, because
 ## UI icons
 
 `ui/*.svg` are from [Lucide](https://lucide.dev) (`lucide-static` v1.61.0),
-licensed under the ISC License. They are tinted with `ColorFilter.mode(...,
+licensed under the ISC License (`LICENSE-lucide.txt`). They are tinted with `ColorFilter.mode(...,
 BlendMode.srcIn)` at use sites and cover chrome only: controls and navigation
 glyphs such as arrows, chevrons, folder, eye, search, refresh, play, pause,
 and the tab-bar icons folder-open, hard-drive-upload, and settings.

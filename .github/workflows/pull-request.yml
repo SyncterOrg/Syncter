@@ -65,7 +65,7 @@ jobs:
           }
           {
             part app '^(frontend/|\.flutter-version$|\.github/workflows/pull-request\.yml$)'
-            part engine '^(go/|restic-fork$|\.gitmodules$|\.github/workflows/pull-request\.yml$)'
+            part engine '^(go/|tool/licenses\.py$|frontend/assets/licenses\.json$|restic-fork$|\.gitmodules$|\.github/workflows/pull-request\.yml$)'
             part site '^(site/|\.github/workflows/(site|pull-request)\.yml$)'
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -210,6 +210,9 @@ jobs:
           CGO_ENABLED=0 GOOS=windows go vet "${packages[@]}"
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet "${packages[@]}"
           GOOS=js GOARCH=wasm go vet ./cmd/wasm
+
+      - name: Check the list of licences in the app
+        run: python3 tool/licenses.py --check
 
       - name: Lint the new lines
         working-directory: go

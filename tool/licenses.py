@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Collects the licences of everything the app ships that Flutter does not know: the Go
-engine, the bundled CLI, the fonts and Syncter itself.
+engine, the bundled CLI, the Android libraries, the fonts, the icons and Syncter itself.
 
     python3 tool/licenses.py          writes frontend/assets/licenses.json
     python3 tool/licenses.py --check  fails when that file is out of date
@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "frontend/assets/licenses.json"
 PROGRAMS = ["./cmd/ffi", "./cmd/syncter"]
 SYSTEMS = ["darwin/arm64", "ios/arm64", "android/arm64", "linux/amd64", "windows/amd64"]
+# What Gradle puts into the Android app, all under the Apache License 2.0. The packages of
+# Google Play services have terms of their own, not an open-source licence.
+ANDROID = ["AndroidX", "Error Prone annotations", "Gson", "Guava", "JSpecify", "JSR 305",
+           "Kotlin", "ReLinker", "Tink"]
 NAMES = re.compile(r"^(licen[sc]e|copying|copyright|notice|patents|unlicense)", re.I)
 
 
@@ -50,12 +54,17 @@ def texts(folder):
 
 def main():
     goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip())
+    linked = modules()
+    apache = texts(linked["google.golang.org/grpc"])[:1]
     packages = {
         "Syncter": [(ROOT / "LICENSE").read_text().strip()],
-        "Go": texts(goroot),
+        # Homebrew keeps the licence of Go beside GOROOT, not in it.
+        "Go": texts(goroot) if (goroot / "LICENSE").exists() else texts(goroot.parent) + texts(goroot),
         "Inter": texts(ROOT / "frontend/assets/fonts/inter"),
         "JetBrains Mono": texts(ROOT / "frontend/assets/fonts/jetbrainsmono"),
-        **{path: texts(folder) for path, folder in modules().items()},
+        "Lucide icons": texts(ROOT / "frontend/assets/icons"),
+        **{name: apache for name in ANDROID},
+        **{path: texts(folder) for path, folder in linked.items()},
     }
     missing = [name for name, found in packages.items() if not found]
     if missing:
