@@ -303,6 +303,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             loading: _busy,
             onPressed: _busy ? null : _create,
           ),
+          const SizedBox(height: 14),
+          const TermsLine(),
           BrowserSignInButtons(onPick: _browserSignUp),
           if (_browserWaiting) _browserWaitingRow(),
           ServerAddressLink(enabled: !_busy),

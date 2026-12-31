@@ -33,6 +33,10 @@ type User struct {
 	KDFSalt       string `json:"-"`
 	KDFParams     string `json:"-"`
 	SignInKeyHash string `json:"-"`
+	// ShareTermsAt is when the account agreed to the rules for shares, and
+	// SharingStoppedAt when the operator turned its sharing off.
+	ShareTermsAt     *time.Time `json:"-"`
+	SharingStoppedAt *time.Time `json:"-"`
 }
 
 type AccessLog struct {
@@ -116,6 +120,10 @@ func main() {
 
 	if err := createTables(db); err != nil {
 		log.Fatalf("Failed to create tables: %v", err)
+	}
+
+	if len(os.Args) > 1 {
+		os.Exit(runSharingCommand(db, os.Args[1:]))
 	}
 
 	// Create server

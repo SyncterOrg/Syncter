@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Container, Kicker, Lede, TEXT_LINK, TextSection, TextTitle } from '@/components/SiteParts';
 import { SiteShell } from '@/components/SiteShell';
-import { CONTACT_PRIVACY } from '@/lib/site';
+import { CONTACT_PRIVACY, LEGAL_NAME } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Privacy policy',
@@ -51,11 +51,12 @@ const SECTIONS: Section[] = [
       'Security alerts, the ways of two-step sign-in you turned on, and the public half of your passkeys.',
       'Encrypted copies of your keys, storage logins and settings. Only your devices can open them.',
       'Workspaces: names, members, roles, policies, invited email addresses, restore requests, the audit log, and a scrambled form of the email address of people who were removed.',
-      'Shares: the recipient’s email address, the file’s path and size, and the encrypted content.',
+      'Shares: the recipient’s email address, the file’s name and size, and the encrypted content. The recipient sees your email address.',
+      'When you agreed to the terms of use for shares, the people you blocked, the shares you reported with your reason, and whether we turned off your sharing.',
     ],
     after: [
       'You type in your email address and the names of workspaces. The provider you sign in with, or your app, sends the rest.',
-      'We use all of this only to run your account: to sign you in, to keep your devices and workspaces up to date, to deliver shares and to warn you about sign-ins.',
+      'We use all of this only to run your account: to sign you in, to keep your devices and workspaces up to date, to deliver shares, to act on reports of abuse and to warn you about sign-ins.',
       'We use your internet address to find the city and to stop abuse. We do not store it.',
       'Every connection to our server is encrypted.',
     ],
@@ -76,7 +77,7 @@ const SECTIONS: Section[] = [
     list: [
       'Oracle Cloud, in India, runs the account server.',
       'Cloudflare delivers this website. It sees the internet address of visitors.',
-      'Purelymail, in the United States, sends our emails (sign-in codes, security alerts and invites) and takes in mail sent to us. It sees the addresses and the text of each mail.',
+      'Purelymail, in the United States, sends our emails (sign-in codes, security alerts, invites and reports about shares, which come to us) and takes in mail sent to us. It sees the addresses and the text of each mail.',
       'The storage you connect holds your encrypted backups under your own contract with it.',
       'Apple or Google, if your phone backs itself up: Syncter adds a small copy of its settings to that backup, without your files. Folder and connection names in it are readable to them, depending on your phone’s backup settings.',
     ],
@@ -92,6 +93,7 @@ const SECTIONS: Section[] = [
       'Account data: until you delete the account. Deleting it in the app removes it from the database at once.',
       'Activity records of an account: 90 days.',
       'A share that ended: 24 hours.',
+      'A report about a share: one year in the database. We also get it by email and keep that for as long as the case needs.',
       'After an account is deleted, a scrambled form of its random device IDs stays for 180 days, so that those devices still learn to wipe their keys.',
       'The audit log of a workspace that goes on without you keeps its entries about you, with your email address. They are encrypted, and only the people there who may read the log can open them.',
       'If a workspace removed you: a scrambled form of your email address stays for as long as that workspace exists, or until you accept a new invite, so that an old invite link does not bring you back.',
@@ -148,7 +150,7 @@ export default function PrivacyPage() {
         </TextSection>
         <TextSection id="contact" title="Contact and changes">
           <p className="mb-3">
-            Syncter is a project of SyncterOrg. Write to{' '}
+            Syncter is made by {LEGAL_NAME}, in India, who decides how the data on this page is used. Write to{' '}
             <a href={`mailto:${CONTACT_PRIVACY}`} className={TEXT_LINK}>
               {CONTACT_PRIVACY}
             </a>

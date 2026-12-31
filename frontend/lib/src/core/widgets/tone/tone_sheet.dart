@@ -101,26 +101,30 @@ Future<T?> showToneSheet<T>(
             // The ink of focus and hover is painted above the panel's colour.
             child: Material(
               type: MaterialType.transparency,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _ToneSheetHeader(
-                    title: title,
-                    subtitle: subtitle,
-                    onClose: () => Navigator.of(sheetContext).pop(),
-                  ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        32,
-                        subtitle == null ? 26 : 20,
-                        32,
-                        32,
-                      ),
-                      child: builder(sheetContext),
+              // Clear of a tablet's status bar and a sideways phone's camera.
+              child: SafeArea(
+                left: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _ToneSheetHeader(
+                      title: title,
+                      subtitle: subtitle,
+                      onClose: () => Navigator.of(sheetContext).pop(),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          32,
+                          subtitle == null ? 26 : 20,
+                          32,
+                          32,
+                        ),
+                        child: builder(sheetContext),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

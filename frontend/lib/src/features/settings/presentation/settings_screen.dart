@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/app_links.dart';
 import '../../../core/notifications/local_notification_service.dart';
@@ -65,6 +64,7 @@ import '../data/backup_defaults_service.dart';
 import '../data/sync_preferences_service.dart';
 import 'command_line_row.dart';
 import 'desktop_background_section.dart';
+import 'licences_screen.dart';
 import 'security_screen.dart';
 import 'tone_form_widgets.dart';
 
@@ -222,7 +222,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       (
         _SettingsSection.about,
         'About & help',
-        'Syncter · How Syncter works · Privacy',
+        'Syncter · How Syncter works · Privacy · Terms',
       ),
       if (hasAccount) (_SettingsSection.session, 'Session', 'Sign out'),
     ];
@@ -965,17 +965,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Future<void> _openPrivacyPolicy() async {
-    try {
-      await launchUrl(
-        Uri.parse(AppLinks.privacyPolicy),
-        mode: LaunchMode.externalApplication,
-      );
-    } on Object catch (error) {
-      debugPrint('[Settings] privacy policy link failed: $error');
-    }
-  }
-
   Widget _aboutSection(BuildContext context) {
     const entries = [
       ('Backup', 'A copy of your files saved at a specific time.'),
@@ -1026,13 +1015,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
           ),
-        ToneListRow(
-          title: 'Privacy policy',
-          trailingChevron: false,
-          minHeight: rowH,
-          trailing: QuietGlyph('chevron-right', size: 16, color: mono.faint),
-          onTap: () => unawaited(_openPrivacyPolicy()),
-        ),
+        for (final (title, open) in [
+          ('Privacy policy', () => AppLinks.open(AppLinks.privacyPolicy)),
+          ('Terms of use', () => AppLinks.open(AppLinks.terms)),
+          (
+            'Open-source licences',
+            () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const LicencesScreen()),
+            ),
+          ),
+        ])
+          ToneListRow(
+            title: title,
+            trailingChevron: false,
+            minHeight: rowH,
+            trailing: QuietGlyph('chevron-right', size: 16, color: mono.faint),
+            onTap: () => unawaited(open()),
+          ),
       ],
     );
   }

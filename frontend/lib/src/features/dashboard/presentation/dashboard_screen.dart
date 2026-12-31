@@ -436,7 +436,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             onAction: refresh,
           )
         : repositories.isEmpty
-        ? (wide
+        ? (MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint
               ? Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

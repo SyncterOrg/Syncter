@@ -70,22 +70,168 @@ void main() {
     await pumpShares(
       tester,
       rows: [
-        {'id': 'a', 'kind': 'account', 'owner': false, 'ready': true},
+        {
+          'id': 'a',
+          'kind': 'account',
+          'owner': false,
+          'ready': true,
+          'owner_email': 'sam@example.com',
+        },
+        {
+          'id': 'd',
+          'kind': 'account',
+          'owner': true,
+          'ready': true,
+          'recipient_email': 'lee@example.com',
+          'revoked_at': past.toUtc().toIso8601String(),
+        },
         {'id': 'b', 'kind': 'public', 'owner': true, 'ready': false},
         {
           'id': 'c',
           'kind': 'account',
           'owner': false,
           'ready': true,
+          'owner_email': 'sam@example.com',
           'expires_at': past.toUtc().toIso8601String(),
         },
       ],
     );
-    expect(find.text('account · active'), findsOneWidget);
-    expect(find.text('public · not uploaded'), findsOneWidget);
-    expect(find.text('account · expired'), findsOneWidget);
+    expect(find.text('From sam@example.com'), findsOneWidget);
+    expect(find.text('Anyone with the link · not uploaded'), findsOneWidget);
+    expect(find.text('From sam@example.com · expired'), findsOneWidget);
+    expect(find.text('To lee@example.com · revoked'), findsOneWidget);
     expect(find.text('Download'), findsOneWidget);
     expect(find.text('Revoke'), findsOneWidget);
+  });
+
+  const received = {
+    'id': 'r1',
+    'kind': 'account',
+    'owner': false,
+    'ready': true,
+    'file_path': 'prize.zip',
+    'owner_email': 'sam@example.com',
+  };
+
+  Future<void> openMenu(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+  }
+
+  /// Without waiting for the toast that follows to end.
+  Future<void> closeSheet(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('a report names a reason and can block the sender too', (
+    tester,
+  ) async {
+    final service = await pumpShares(tester, rows: const [received]);
+    await openMenu(tester);
+    await tester.tap(find.text('Report'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('SEND REPORT'));
+    await tester.pumpAndSettle();
+    expect(service.calls, isEmpty, reason: 'no reason was chosen');
+
+    await tester.tap(find.text('A virus or a scam'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SEND REPORT'));
+    await closeSheet(tester);
+    expect(service.calls, ['report r1 malware', 'block r1']);
+    expect(find.text('Report sent. Blocked sam@example.com.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a block can be undone, and ended from Blocked people', (
+    tester,
+  ) async {
+    final service = await pumpShares(tester, rows: const [received]);
+    expect(find.text('Blocked people'), findsNothing);
+    await openMenu(tester);
+    await tester.tap(find.text('Block sam@example.com'));
+    await closeSheet(tester);
+    await tester.tap(find.text('UNDO'));
+    await tester.pumpAndSettle();
+    expect(service.calls, ['block r1', 'unblock sam']);
+
+    await openMenu(tester);
+    await tester.tap(find.text('Block sam@example.com'));
+    await closeSheet(tester);
+    await tester.tap(find.text('Blocked people'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unblock'));
+    await tester.pumpAndSettle();
+    expect(service.calls.last, 'unblock sam');
+    expect(find.text('Blocked people'), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('an Undo that fails after leaving the screen says so', (
+    tester,
+  ) async {
+    final service = _FakeSharingService(database, rows: const [received]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharingServiceProvider.overrideWithValue(service)],
+        child: MaterialApp(
+          home: Scaffold(key: rootToastAnchorKey, body: const Text('home')),
+        ),
+      ),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator
+        .push<void>(MaterialPageRoute(builder: (_) => const SharesScreen()))
+        .ignore();
+    await tester.pumpAndSettle();
+    await openMenu(tester);
+    await tester.tap(find.text('Block sam@example.com'));
+    await closeSheet(tester);
+    navigator.pop();
+    await closeSheet(tester);
+    expect(find.byType(SharesScreen), findsNothing);
+    service.unblockError = const SharingException('offline');
+    await tester.tap(find.text('UNDO'));
+    await closeSheet(tester);
+    expect(find.text('Could not unblock sam@example.com'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
+  testWidgets('a pasted link can be reported', (tester) async {
+    final service = await pumpShares(tester, rows: const []);
+    expect(find.text('Report this link'), findsNothing);
+    Future<void> report(String link) async {
+      await tester.enterText(find.byType(EditableText), link);
+      await tester.pump();
+      await tester.tap(find.text('Report this link'));
+      await tester.pumpAndSettle();
+    }
+
+    await report('https://share.example/api/v1/shares/p1/download#key=abc');
+    // A link does not say who made it, so nobody can be blocked.
+    expect(find.textContaining('Block '), findsNothing);
+    await tester.tap(find.text('Spam or unwanted'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SEND REPORT'));
+    await tester.pumpAndSettle();
+    expect(service.calls, ['report p1 spam']);
+
+    await report('https://elsewhere.example/api/v1/shares/p2/download#key=abc');
+    await tester.tap(find.text('Spam or unwanted'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SEND REPORT'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This link is on another server.'), findsOne);
+
+    service.account = false;
+    await report('https://share.example/api/v1/shares/p1/download#key=abc');
+    expect(find.textContaining('Sign in to report a link'), findsOne);
+    expect(service.calls, ['report p1 spam']);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('opening Shares lets others share with this device', (
@@ -367,15 +513,51 @@ void main() {
   });
 }
 
+class _Sync extends SyncClientService {
+  _Sync(AppDatabase database) : super(database: database);
+
+  @override
+  String get serverUrl => 'https://share.example';
+}
+
 class _FakeSharingService extends SharingService {
   _FakeSharingService(
     AppDatabase database, {
     required List<Map<String, dynamic>> rows,
     this.error,
   }) : _rows = [...rows],
-       super(SyncClientService(database: database));
+       super(_Sync(database));
 
   List<Map<String, dynamic>> _rows;
+  final List<String> calls = [];
+  List<BlockedPerson> blocked = const [];
+  bool account = true;
+  Object? unblockError;
+
+  @override
+  Future<bool> signedIn() async => account;
+
+  @override
+  Future<void> reportShare(String id, ShareReportReason reason) async =>
+      calls.add('report $id ${reason.name}');
+
+  @override
+  Future<String> blockSender(String shareId) async {
+    calls.add('block $shareId');
+    blocked = const [(id: 'sam', email: 'sam@example.com')];
+    return 'sam';
+  }
+
+  @override
+  Future<void> unblock(String personId) async {
+    if (unblockError != null) throw unblockError!;
+    calls.add('unblock $personId');
+    blocked = const [];
+  }
+
+  @override
+  Future<List<BlockedPerson>> blockedPeople() async => blocked;
+
   final Object? error;
   final List<String> revokedIds = [];
   int published = 0;

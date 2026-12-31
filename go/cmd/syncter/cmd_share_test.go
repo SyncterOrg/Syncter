@@ -87,6 +87,7 @@ type fakeShares struct {
 	mu       sync.Mutex
 	keys     []string // the recipient's devices
 	refuse   bool     // no room for the content
+	noTerms  bool     // the account did not agree yet
 	made     map[string]map[string]any
 	contents map[string][]byte
 	calls    []string
@@ -128,6 +129,11 @@ func (f *fakeShares) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out = map[string]any{"public_keys": f.keys}
+	case method == "PUT" && id == "terms":
+		f.noTerms = false
+	case method == "POST" && f.noTerms:
+		fail(http.StatusForbidden, "Agree to the terms of use before you share")
+		return
 	case method == "POST":
 		in := map[string]any{}
 		_ = json.Unmarshal(body, &in)
@@ -241,6 +247,20 @@ func TestShareWithAnAccount(t *testing.T) {
 			}
 		}
 	}
+	if len(f.made) != 1 {
+		t.Errorf("%d shares made", len(f.made))
+	}
+}
+
+func TestTheFirstShareNeedsTheTerms(t *testing.T) {
+	f := newFakeShares(t)
+	f.noTerms = true
+	file := filepath.Join(t.TempDir(), "report.txt")
+	writeTestFile(t, file, "text")
+	if _, _, err := runCLICapture(t, "share", "create", file); err == nil || !strings.Contains(err.Error(), "--agree-terms") {
+		t.Errorf("a share before the terms: %v", err)
+	}
+	mustRunCLI(t, "share", "create", file, "--agree-terms")
 	if len(f.made) != 1 {
 		t.Errorf("%d shares made", len(f.made))
 	}

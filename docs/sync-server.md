@@ -141,7 +141,7 @@ id; a token without one is refused as `Invalid token`.
   proxy in front, leave it `false`.
 - **Clean-up.** At start and every hour the server removes `access_logs` entries
   older than 90 days, `DeletedDevice` rows older than 180 days, alerts older than a
-  year, emailed codes a day after they expired, shares that ended, unfinished uploads,
+  year, reports about shares older than a year, emailed codes a day after they expired, shares that ended, unfinished uploads,
   and storage sign-ins that were never finished.
 - **Request bodies.** A JSON body has at most 8 MiB and 2 minutes to arrive. The content
   of a share has its own limit.
@@ -728,6 +728,9 @@ make and receive shares.
   of the calling device. `GET /api/v1/shares/key?email=` returns `public_keys`, one for
   each signed-in device of that person, newest first. 404
   `not_found` or `no_key` when there is none.
+- **Terms.** An account agrees to the terms of use once, with `PUT
+  /api/v1/shares/terms`. Before that a new share answers 403 `terms_required`, and the
+  app shows the rules.
 - **Create.** `POST /api/v1/shares` with `kind` (`account` or `public`),
   `recipient_email`, `wrapped_key`, `file_path` and `expires_at` (Unix
   seconds). `wrapped_key` is returned as it was sent. Then `PUT
@@ -735,7 +738,27 @@ make and receive shares.
   not active: `ready` is `false` in the owner's list, recipients do not see it, and a
   download answers 404 `not_uploaded`.
 - **List.** `GET /api/v1/shares` returns the shares made and received, with
-  `expires_at`, `revoked_at` and `ready`.
+  `expires_at`, `revoked_at` and `ready`. A received share names its sender in
+  `owner_email`.
+- **Block.** `POST /api/v1/shares/{id}/block` hides every share of the sender from the
+  person who got this one. The sender is not told, and new shares stay hidden too.
+  `GET /api/v1/shares/blocks` lists blocked people as `{id, email}`, and `DELETE
+  /api/v1/shares/blocks/{id}` ends a block, which shows their shares again. A public
+  link names no sender, so it cannot be used to block (400 `invalid_kind`).
+- **Report.** `POST /api/v1/shares/{id}/report` with `reason` (`spam`, `malware`,
+  `illegal` or `other`), for the recipient of a share and for any account that has a
+  public link. The same share again from the same person is one report. The server mails
+  the file name, the size, both addresses and the reason to `ABUSE_EMAIL`. Without that
+  setting it only keeps the report in `share_reports` and logs its ID. 20 reports an hour
+  for each account, and 60 mails an hour for all together.
+- **Stop an abuser.** On the server, `syncter-server stop-sharing <account>` turns off the
+  sharing of an account and ends its shares at once; new ones answer 403
+  `sharing_stopped`. `syncter-server allow-sharing <account>` turns it on again.
+  `<account>` is an email address or an account ID; the mail about a report has the
+  ID, because a stranger chose the address. In a container of the self-host setup:
+  `docker compose exec syncter syncter-server stop-sharing <account>`. On
+  api.syncter.com: `docker exec syncter-api syncter-server stop-sharing <account>`. An
+  account that is deleted and made again starts without this block.
 - **End.** `DELETE /api/v1/shares/{id}` turns a share off and deletes its file. A share
   that was turned off or has expired answers 410 to a download, stays in the list for a
   day, and is then removed. An upload that never finished is removed after a day.
@@ -818,6 +841,7 @@ from the share storage folder, sends one security mail to the address, and answe
 | `SocialIdentity` Apple token | Moved to `AppleRevocation` in the deletion's transaction when Apple sign-in is configured, then revoked at Apple. |
 | `AppleRevocation` (new, names no account) | Created by the deletion. The server tries the revoke at once. A failure is retried by the hourly cleanup with backoff (1 hour, then 2, 4, 8, 16 and 24 hours), and the row is dropped after 7 days. |
 | `DeviceShareKey`, `AccessLog` | Deleted for the account. |
+| `ShareBlock`, `ShareReport` | Deleted where the account is on either side. |
 | `Share` | Deleted where the account owns it, is the recipient, or confirmed the recipient's email. Its share file is removed. |
 | `WorkspaceMember` (other workspaces) | Membership ends, with the usual key-change flags. |
 | `Workspace` and its rows (owned alone) | Deleted with all workspace tables: invites, removals, key copies, audit copies and entries, bundles and their archive, policies, roles, members, SSO config, domains, SSO flows, restore requests. |
@@ -890,7 +914,8 @@ for `deploy.sh` and `API_IP` for `dns.sh`.
 - **Secrets:** `/opt/syncter-api/.env` (owner `ubuntu`, `0600`, never in git);
   keys: `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, plus the `GOOGLE_*` / `ONEDRIVE_*` /
   `DROPBOX_*` managed OAuth credentials and those of the
-  [social sign-in](#social-sign-in). The server refuses to start without
+  [social sign-in](#social-sign-in), and `ABUSE_EMAIL`, which gets the
+  [reports about shares](#file-shares). The server refuses to start without
   `JWT_SECRET` and `DATA_ENCRYPTION_KEY`. For local development only,
   `SYNCTER_INSECURE_DEV_DEFAULTS=1` allows both to be missing, and `APP_ENV=dev` or
   `test` allows a missing `DATA_ENCRYPTION_KEY`.

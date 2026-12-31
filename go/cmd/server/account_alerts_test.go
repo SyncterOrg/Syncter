@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // listAlerts returns the alerts one device lists.
@@ -36,6 +37,9 @@ func (a passwordTestAccount) shareFromDevice(t *testing.T, deviceID string) {
 	user, err := a.s.accountFindUserByEmail(a.email)
 	if err != nil {
 		t.Fatalf("find account: %v", err)
+	}
+	if err := a.s.db.Model(user).Update("share_terms_at", time.Now()).Error; err != nil {
+		t.Fatalf("agree to the terms: %v", err)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/shares", strings.NewReader(`{"kind":"public"}`))
 	ctx := context.WithValue(req.Context(), "userID", user.ID)

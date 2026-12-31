@@ -282,6 +282,8 @@ class _ThreeTabShellState extends ConsumerState<ThreeTabShell> {
         final wide = MediaQuery.sizeOf(context).width >= 760;
         final safeBottom = MediaQuery.paddingOf(context).bottom;
         if (wide) {
+          // A phone on its side has its camera beside the rail.
+          final railWidth = 72 + MediaQuery.paddingOf(context).left;
           return ToneToastScope(
             tabBar: true,
             pillVisible: jobs.isNotEmpty,
@@ -297,14 +299,19 @@ class _ThreeTabShellState extends ConsumerState<ThreeTabShell> {
                     children: [
                       Positioned.fill(
                         child: Padding(
-                          padding: const EdgeInsets.only(left: 72),
-                          child: body,
+                          padding: EdgeInsets.only(left: railWidth),
+                          child: MediaQuery.removePadding(
+                            context: context,
+                            removeLeft: true,
+                            child: body,
+                          ),
                         ),
                       ),
                       Positioned(
                         left: 0,
                         top: 0,
                         bottom: 0,
+                        width: railWidth,
                         child: _DesktopRail(
                           selected: index,
                           onSelected: onSelected,
@@ -561,7 +568,6 @@ class _DesktopRail extends StatelessWidget {
     // dot spot under it and a sideways T6 dot field rising from the rail's
     // inner edge beside it.
     return Container(
-      width: 72,
       decoration: BoxDecoration(
         color: mono.canvas,
         border: Border(right: BorderSide(color: mono.line)),

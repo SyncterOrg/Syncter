@@ -19,6 +19,7 @@ import '../../connections/presentation/connect_screen.dart';
 import '../application/files_preferences.dart';
 import '../application/files_providers.dart';
 import '../application/files_view_options.dart';
+import '../application/files_workspace.dart';
 import '../application/folder_entries.dart';
 import '../application/place_sections.dart';
 import '../application/transfer_queue.dart';
@@ -170,13 +171,21 @@ List<PlaceItem> _itemsOf(List<PlaceSection> sections, PlaceGroup group) => [
 /// Pushes a folder page and records it under Recent.
 void openFolderOnPhone(BuildContext context, WidgetRef ref, FolderPath path) {
   unawaited(ref.read(filesPreferencesProvider.notifier).recordRecent(path));
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => PhoneFolderScreen(path: path)),
-  );
+  Navigator.of(context).push(_folderPage(path));
 }
+
+const _folderPageName = 'phone-folder';
+
+Route<void> _folderPage(FolderPath path) => MaterialPageRoute<void>(
+  settings: const RouteSettings(name: _folderPageName),
+  builder: (_) => PhoneFolderScreen(path: path),
+);
 
 /// Phone folder page: back arrow, title, "place · parent" subtitle, rows.
 /// New folder sits in the header where the place takes new items.
+///
+/// A window that gets wide, as a phone that unfolds, shows the folder in the
+/// desktop layout below.
 class PhoneFolderScreen extends ConsumerStatefulWidget {
   const PhoneFolderScreen({super.key, required this.path});
 
@@ -190,6 +199,30 @@ class _PhoneFolderScreenState extends ConsumerState<PhoneFolderScreen> {
   /// The open folder. A tab changes it in place, so Back still goes up.
   late FolderPath _path = widget.path;
   final _sorted = VisibleEntriesCache();
+  bool? _wide;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    if (_wide == false && wide) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _leaveToDesktop());
+    }
+    _wide = wide;
+  }
+
+  void _leaveToDesktop() {
+    if (!mounted || !_wide! || !(ModalRoute.isCurrentOf(context) ?? false)) {
+      return;
+    }
+    final files = ref.read(filesWorkspaceControllerProvider);
+    final open = files.activeTab.pane.current.locationId;
+    if (locationKey(open) != locationKey(_path.locationId)) {
+      ref.read(filesWorkspaceControllerProvider.notifier).open(_path);
+    }
+    Navigator.of(context)
+        .popUntil((route) => route.settings.name != _folderPageName);
+  }
 
   /// Columns on a phone: this folder and the ones beside it. Null in another
   /// view, for a place itself, and while there is nothing to choose from.
@@ -311,12 +344,8 @@ class _PhoneFolderScreenState extends ConsumerState<PhoneFolderScreen> {
                   desktop: false,
                   onOpenFolder: (child) =>
                       openFolderOnPhone(context, ref, child),
-                  onReplaceFolder: (other) => Navigator.of(context)
-                      .pushReplacement(
-                        MaterialPageRoute<void>(
-                          builder: (_) => PhoneFolderScreen(path: other),
-                        ),
-                      ),
+                  onReplaceFolder: (other) =>
+                      Navigator.of(context).pushReplacement(_folderPage(other)),
                 ),
               ),
             ),

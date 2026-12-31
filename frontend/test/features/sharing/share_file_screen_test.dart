@@ -21,6 +21,23 @@ class _FakeSyncClientService extends SyncClientService {
 class _FakeSharingService extends SharingService {
   _FakeSharingService(AppDatabase database, {String? token})
     : super(_FakeSyncClientService(database, token));
+
+  bool agreed = false;
+
+  @override
+  Future<void> acceptTerms() async => agreed = true;
+
+  @override
+  Future<String?> shareFile(
+    ShareSource file, {
+    String? recipientEmail,
+    required DateTime expiresAt,
+  }) async {
+    if (!agreed) {
+      throw const SharingException('Agree first', code: 'terms_required');
+    }
+    return 'https://share.example/api/v1/shares/s1/download#key=abc';
+  }
 }
 
 void main() {
@@ -135,5 +152,33 @@ void main() {
       find.text("Enter the other person's email address."),
       findsOneWidget,
     );
+  });
+
+  testWidgets('the first share asks for the terms, once', (tester) async {
+    // The button keeps turning behind the sheet, so nothing settles.
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await pumpShare(
+      tester,
+      token: 'token',
+      initialName: 'IMG_2041.HEIC',
+      initialPath: '/photos/IMG_2041.HEIC',
+    );
+    await tap('CREATE SHARE');
+    expect(find.text('Before you share'), findsOneWidget);
+    await tap('NOT NOW');
+    expect(find.textContaining('/shares/s1/'), findsNothing);
+
+    await tap('CREATE SHARE');
+    await tap('AGREE AND SHARE');
+    expect(find.textContaining('/shares/s1/'), findsOneWidget);
+
+    await tap('CREATE SHARE');
+    expect(find.text('Before you share'), findsNothing);
   });
 }

@@ -5,11 +5,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_links.dart';
 import '../../../core/widgets/quiet_ui.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_field.dart';
+import '../../../core/widgets/tone/tone_icon_button.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_pushed_header.dart';
@@ -20,6 +22,7 @@ import '../../../core/widgets/tone/tone_toast.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../activity/application/job_results.dart';
 import '../data/sharing_service.dart';
+import 'share_sheets.dart';
 import '../../../core/widgets/tone/tone_progress.dart';
 
 class SharesScreen extends ConsumerStatefulWidget {
@@ -32,16 +35,19 @@ class SharesScreen extends ConsumerStatefulWidget {
 class _SharesScreenState extends ConsumerState<SharesScreen> {
   final _link = TextEditingController();
   List<Map<String, dynamic>> _shares = const [];
+  List<BlockedPerson> _blocked = const [];
   bool _busy = false;
   bool _loading = true;
   String? _loadError;
   String? _actionError;
   String? _busyShareId;
   final Set<String> _pendingRevokeIds = <String>{};
+  late final JobResults _results;
 
   @override
   void initState() {
     super.initState();
+    _results = ref.read(jobResultsProvider.notifier);
     unawaited(_publishKey());
     _load();
   }
@@ -67,6 +73,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
       _loading = true;
       _loadError = null;
     });
+    unawaited(_loadBlocked());
     try {
       final shares = await ref.read(sharingServiceProvider).listShares();
       if (mounted) {
@@ -86,6 +93,136 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// The list works without it: only the way to unblock somebody is missing.
+  Future<void> _loadBlocked() async {
+    try {
+      final people = await ref.read(sharingServiceProvider).blockedPeople();
+      if (mounted) setState(() => _blocked = people);
+    } on Object catch (error) {
+      debugPrint('[Shares] blocked people not listed: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _openMenu(Map<String, dynamic> share) async {
+    final service = ref.read(sharingServiceProvider);
+    final id = share['id'] as String;
+    final sender = _senderOf(share);
+    final action = await showReceivedShareMenu(
+      context,
+      file: _titleOf(share),
+      sender: sender,
+      otherServer: service.otherServer,
+    );
+    if (!mounted) return;
+    switch (action) {
+      case ShareAction.report:
+        await _report(service, () => id, sender: sender);
+      case ShareAction.block:
+        await _change(
+          () => _block(service, id, sender),
+          failed: 'Could not block $sender',
+        );
+      case null:
+    }
+  }
+
+  /// Reports the share with the ID that [shareId] finds.
+  Future<void> _report(
+    SharingService service,
+    String Function() shareId, {
+    String? sender,
+  }) async {
+    final answer = await showShareReportSheet(
+      context,
+      sender: sender,
+      otherServer: service.otherServer,
+    );
+    if (answer == null || !mounted) return;
+    await _change(() async {
+      final id = shareId();
+      await service.reportShare(id, answer.reason);
+      if (answer.block) {
+        return _block(service, id, sender!, before: 'Report sent. ');
+      }
+      if (mounted) {
+        showToneToast(
+          context,
+          message: 'Report sent.',
+          type: ToneToastType.success,
+        );
+      }
+    }, failed: 'Could not report or block');
+  }
+
+  Future<void> _block(
+    SharingService service,
+    String id,
+    String sender, {
+    String before = '',
+  }) async {
+    final person = await service.blockSender(id);
+    if (!mounted) return;
+    showToneToast(
+      context,
+      message: '${before}Blocked $sender.',
+      type: ToneToastType.success,
+      actionLabel: 'Undo',
+      onAction: () => _change(
+        () => service.unblock(person),
+        failed: 'Could not unblock $sender',
+      ),
+    );
+  }
+
+  Future<void> _showBlocked() async {
+    final service = ref.read(sharingServiceProvider);
+    final person = await showBlockedPeopleSheet(context, _blocked);
+    if (person == null) return;
+    await _change(
+      () => service.unblock(person.id),
+      failed: 'Could not unblock ${person.email}',
+    );
+  }
+
+  /// Runs one change on the server, then reads the list again. An Undo can
+  /// come after the person left the screen, and [failed] tells them there.
+  Future<void> _change(
+    Future<void> Function() change, {
+    required String failed,
+  }) async {
+    if (mounted) setState(() => _actionError = null);
+    try {
+      await change();
+      if (mounted) await _load();
+    } on Object catch (error) {
+      debugPrint('[Shares] change failed: ${error.runtimeType}');
+      if (mounted) {
+        setState(() => _actionError = sharingErrorMessage(error));
+        return;
+      }
+      await _results.report(
+        message: failed,
+        sub: 'Open Shares and try again.',
+        type: ToneToastType.error,
+      );
+    }
+  }
+
+  Future<void> _reportLink() async {
+    final link = _link.text.trim();
+    final service = ref.read(sharingServiceProvider);
+    if (!await service.signedIn()) {
+      if (mounted) {
+        setState(
+          () => _actionError =
+              'Sign in to report a link, or write to $supportEmail.',
+        );
+      }
+      return;
+    }
+    if (mounted) await _report(service, () => service.shareIdOfLink(link));
   }
 
   Future<void> _save(String name, Uint8List bytes) async {
@@ -147,7 +284,6 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     final index = _shares.indexWhere((item) => item['id'] == id);
     if (index < 0) return;
     final service = ref.read(sharingServiceProvider);
-    final results = ref.read(jobResultsProvider.notifier);
     _pendingRevokeIds.add(id);
     setState(() {
       _shares = [..._shares]..removeAt(index);
@@ -158,7 +294,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         context,
         message: 'Share revoked.',
         icon: 'trash',
-        onCommit: () => _commitRevoke(service, results, id, share, index),
+        onCommit: () => _commitRevoke(service, id, share, index),
         onUndo: () => _restoreShare(share, index),
         duration: const Duration(seconds: 5),
       ),
@@ -182,7 +318,6 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
 
   Future<void> _commitRevoke(
     SharingService service,
-    JobResults results,
     String id,
     Map<String, dynamic> share,
     int index,
@@ -199,7 +334,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         return;
       }
       // The person read "Share revoked." and left.
-      await results.report(
+      await _results.report(
         message: 'Could not revoke the share',
         sub: 'It still works. Try again.',
         type: ToneToastType.error,
@@ -251,6 +386,16 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
             const SizedBox(height: 12),
             openButton,
           ],
+          if (_link.text.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ToneLink(
+                label: 'Report this link',
+                onTap: _busy ? null : () => unawaited(_reportLink()),
+              ),
+            ),
+          ],
           // Any other failure keeps its own text.
           if (_actionError != null) ...[
             SizedBox(height: wide ? 16 : 12),
@@ -288,11 +433,29 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
             ToneGroupCard(
               children: [for (final share in _shares) _buildShareRow(share)],
             ),
+          if (!_loading && _blocked.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ToneLink(
+                label: 'Blocked people',
+                onTap: () => unawaited(_showBlocked()),
+              ),
+            ),
+          ],
           SizedBox(height: wide ? 24 : 88),
         ],
       ),
     );
   }
+
+  static String _titleOf(Map<String, dynamic> share) {
+    final name = '${share['file_path'] ?? ''}';
+    return name.isEmpty ? 'Shared version' : name;
+  }
+
+  static String _senderOf(Map<String, dynamic> share) =>
+      '${share['owner_email'] ?? 'somebody'}';
 
   Widget _buildShareRow(Map<String, dynamic> share) {
     final brightness = Theme.of(context).brightness;
@@ -301,17 +464,17 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     final open = state == ShareState.active || state == ShareState.unfinished;
     final shareId = share['id'];
     final busyThisRow = _busyShareId != null && _busyShareId == shareId;
-    final Widget? trailing;
+    final Widget? action;
     if (!open) {
-      trailing = null;
+      action = null;
     } else if (busyThisRow) {
-      trailing = ToneLoader(
+      action = ToneLoader(
         size: 18,
         color: ToneRole.device.accent(brightness),
         semanticLabel: 'Downloading',
       );
     } else if (isOwner) {
-      trailing = ToneLink(
+      action = ToneLink(
         label: 'Revoke',
         color: ToneRole.rose.accent(brightness),
         fontSize: 13.5,
@@ -322,7 +485,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         },
       );
     } else {
-      trailing = ToneLink(
+      action = ToneLink(
         label: 'Download',
         color: ToneRole.device.accent(brightness),
         fontSize: 13.5,
@@ -333,13 +496,32 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         },
       );
     }
+    final person = !isOwner
+        ? 'From ${_senderOf(share)}'
+        : share['kind'] == 'account'
+        ? 'To ${share['recipient_email']}'
+        : 'Anyone with the link';
     return ToneListRow(
-      title: share['file_path']?.toString().isNotEmpty == true
-          ? share['file_path'].toString()
-          : 'Shared version',
-      subtitle: '${share['kind']} · ${state.label}',
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-      trailing: trailing,
+      title: _titleOf(share),
+      subtitle: [
+        person,
+        if (state != ShareState.active) state.label,
+      ].join(' · '),
+      padding: EdgeInsets.fromLTRB(20, 11, isOwner ? 20 : 12, 11),
+      trailing: isOwner
+          ? action
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (action != null) ...[action, const SizedBox(width: 10)],
+                ToneIconButton(
+                  icon: 'ellipsis',
+                  tooltip: 'More',
+                  semanticLabel: 'More for ${_titleOf(share)}',
+                  onPressed: () => unawaited(_openMenu(share)),
+                ),
+              ],
+            ),
     );
   }
 }

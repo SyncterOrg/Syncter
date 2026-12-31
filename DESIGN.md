@@ -165,7 +165,8 @@ radius 24; toasts use radius 18; banners use radius 14.
   described under Desktop layout.
 - Compact pages centre a column (common max width 560 or 760). Wide screens
   use wider columns (for example 1200 for Sync home and Activity) with a
-  400 px sidebar column where the boards draw one.
+  400 px sidebar column where the boards draw one. That column needs a window
+  of 1100 px or more (`toneTwoColumnBreakpoint`).
 
 ---
 
@@ -281,7 +282,8 @@ Files: `tone_row.dart`, `tone_card.dart`, `tone_section_header.dart`,
   right-aligned back arrow sits on its own row above the title. On desktop
   (width ≥ 760) the back arrow and trailing action sit at the title's right
   edge; `wideBackAbove` moves the back arrow above the title and
-  `wideEdgeOutset` shifts the actions past the content column.
+  `wideEdgeOutset` shifts the actions past the content column, as far as the
+  window has room (`toneEdgeOutset`).
   `TonePushedActionHeader`
   (`features/dashboard/presentation/tone_pushed_action_header.dart`) adds a
   trailing action and drops it below the title when the width is too tight.
@@ -459,6 +461,7 @@ Files: `frontend/lib/src/core/widgets/three_tab_shell.dart` (shell and rail),
   hairline right edge, three 40 px icon buttons with tooltips, an I3 dot spot
   and a sideways RL1 dot field beside the active icon. The tab content gets
   72 px left padding. The rail draws no logo; the title bar owns the wordmark.
+  On a phone on its side the rail also clears the camera.
 - Desktop title bar: 45 px high (constant `kDesktopTitleBarHeight`), canvas
   fill, one bottom hairline, the Syncter mark and tracked wordmark, the
   `⌘P` / `Ctrl+P` palette hint, drag-to-move, double-tap maximize, macOS
@@ -469,6 +472,13 @@ Files: `frontend/lib/src/core/widgets/three_tab_shell.dart` (shell and rail),
 - The desktop breakpoint is 760 px, shared by the shell, `QuietPage`,
   `TonePushedHeader` wide layout, sheets (`toneSheetBreakpoint`) and toast
   placement. `ActivityScreen` switches to its two-column layout at 900 px.
+- The 400 px sidebar and the two-column gate start at 1100 px
+  (`toneTwoColumnBreakpoint`). Between 760 and 1100 px, which is most tablets,
+  an unfolded phone and a phone on its side, a page has the rail and one column.
+- A window can change size at any time: a phone folds, a tablet turns, a split
+  moves. Typed text, focus, the scroll position and the open folder must stay.
+  `frontend/test/site_media_capture_test.dart` checks this, and that every main
+  screen fits these sizes.
 - The command palette (Ctrl/Cmd+P) is a route above the navigator
   (`frontend/lib/src/core/widgets/command_palette.dart`, opened by
   `_CommandPaletteHost` in `frontend/lib/src/app.dart`). Shortcuts: `+P` palette,

@@ -96,7 +96,7 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
         otherBackup != null &&
         loadError is FfiException &&
         loadError.code == 'LOGIN_NOT_FOUND';
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
 
     void browse(SnapshotSummary snapshot) {
       Navigator.of(context).push(
@@ -140,6 +140,8 @@ class _VersionHistoryScreenState extends ConsumerState<VersionHistoryScreen> {
             ),
           )
         : ListView(
+            // Keeps its place when a fold or a resize changes the layout.
+            key: const PageStorageKey('versions'),
             padding: const EdgeInsets.only(bottom: 32),
             children: [
               ToneGroupCard(

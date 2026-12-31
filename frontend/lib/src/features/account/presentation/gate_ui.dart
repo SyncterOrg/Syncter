@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/config/app_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/surface_card.dart';
@@ -18,11 +20,11 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 ///
 /// Phone: a 24 px gutter column with an optional wordmark/back row, an
 /// optional art beside the title, and the form below.
-/// Desktop (≥ 760 px): art in the left column and the title plus form in a
+/// Desktop (≥ 1100 px): art in the left column and the title plus form in a
 /// 560 px right column.
 
 /// Breakpoint at which gate screens switch to the two-column desktop layout.
-const double toneGateBreakpoint = 760;
+const double toneGateBreakpoint = toneTwoColumnBreakpoint;
 
 class ToneGateScaffold extends StatelessWidget {
   const ToneGateScaffold({
@@ -73,6 +75,8 @@ class ToneGateScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= toneGateBreakpoint;
+    // Typed text and focus stay when a fold or a resize changes the layout.
+    final form = KeyedSubtree(key: GlobalObjectKey(context), child: child);
     return Scaffold(
       backgroundColor: context.mono.canvas,
       body: SafeArea(
@@ -84,7 +88,7 @@ class ToneGateScaffold extends StatelessWidget {
                 wordmark: wordmark,
                 art: art,
                 titleSize: desktopTitleSize,
-                child: child,
+                child: form,
               )
             : _PhoneGate(
                 title: title,
@@ -96,7 +100,7 @@ class ToneGateScaffold extends StatelessWidget {
                 titleSize: titleSize,
                 maxWidth: maxPhoneWidth,
                 topPadding: phoneTopPadding,
-                child: child,
+                child: form,
               ),
       ),
     );
@@ -224,6 +228,48 @@ class ToneGateLink extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "By creating an account you agree to …" under the sign-up button.
+class TermsLine extends StatefulWidget {
+  const TermsLine({super.key});
+
+  @override
+  State<TermsLine> createState() => _TermsLineState();
+}
+
+class _TermsLineState extends State<TermsLine> {
+  final _terms = TapGestureRecognizer()
+    ..onTap = () => AppLinks.open(AppLinks.terms);
+  final _privacy = TapGestureRecognizer()
+    ..onTap = () => AppLinks.open(AppLinks.privacyPolicy);
+
+  @override
+  void dispose() {
+    _terms.dispose();
+    _privacy.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final link = TextStyle(
+      color: context.mono.ink,
+      fontWeight: FontWeight.w500,
+    );
+    return Text.rich(
+      TextSpan(
+        children: [
+          const TextSpan(text: 'By creating an account you agree to the '),
+          TextSpan(text: 'Terms of use', style: link, recognizer: _terms),
+          const TextSpan(text: ' and the '),
+          TextSpan(text: 'Privacy policy', style: link, recognizer: _privacy),
+          const TextSpan(text: '.'),
+        ],
+      ),
+      style: context.toneBody.copyWith(fontSize: 12.5),
     );
   }
 }

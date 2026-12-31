@@ -9,6 +9,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/config/app_links.dart';
+import '../../../core/config/runtime_config.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/vault/secure_storage.dart';
 import '../../auth/data/sync_client_service.dart';
@@ -16,13 +18,21 @@ import '../../auth/data/sync_client_service.dart';
 part 'sharing_service.g.dart';
 
 class SharingException implements Exception {
-  const SharingException(this.message) : forPeople = false;
+  const SharingException(this.message, {this.code}) : forPeople = false;
 
   /// [message] is written for people and shown as it is.
-  const SharingException.forPeople(this.message) : forPeople = true;
+  const SharingException.forPeople(this.message)
+    : forPeople = true,
+      code = null;
 
   final String message;
   final bool forPeople;
+
+  /// The server's name for the failure.
+  final String? code;
+
+  /// The account has to agree to the terms before it can share.
+  bool get needsTerms => code == 'terms_required';
   @override
   String toString() => message;
 }
@@ -33,6 +43,21 @@ typedef ShareSource = ({String name, String? path, Uint8List? bytes});
 
 /// A share that was opened.
 typedef OpenedShare = ({String name, Uint8List bytes});
+
+/// Why somebody reports a share. The names are the server's.
+enum ShareReportReason {
+  spam('Spam or unwanted'),
+  malware('A virus or a scam'),
+  illegal('Illegal or abusive content'),
+  other('Something else');
+
+  const ShareReportReason(this.label);
+
+  final String label;
+}
+
+/// Somebody whose shares are hidden from this account.
+typedef BlockedPerson = ({String id, String email});
 
 /// Where a share in the list stands.
 enum ShareState {
@@ -264,7 +289,7 @@ class SharingService {
     final wrapped = recipientEmail == null
         ? ''
         : await wrapForRecipient(key, await fetchRecipientKeys(recipientEmail));
-    final payload = await sealFile(file, key);
+    // The server refuses a share before the work of locking the file.
     final id = await createShare(
       kind: recipientEmail == null ? 'public' : 'account',
       filePath: file.name,
@@ -273,7 +298,7 @@ class SharingService {
       expiresAt: expiresAt,
     );
     try {
-      await uploadShare(id, payload);
+      await uploadShare(id, await sealFile(file, key));
     } on Object {
       // Without its content the share only fills the list.
       try {
@@ -385,9 +410,8 @@ class SharingService {
     return response.bodyBytes;
   }
 
-  /// Opens a link made by [shareFile]. The file is on the server the link
-  /// names, which need not be the one this device uses.
-  Future<OpenedShare> importPublicLink(String link) async {
+  /// The address of the share behind a link made by [shareFile].
+  static Uri _shareOfLink(String link) {
     final uri = Uri.tryParse(link);
     final segments = uri?.pathSegments ?? const [];
     final shareIndex = segments.indexOf('shares');
@@ -398,6 +422,34 @@ class SharingService {
         shareIndex + 1 >= segments.length) {
       throw const SharingException('Invalid share link');
     }
+    return uri.replace(pathSegments: segments.take(shareIndex + 2));
+  }
+
+  /// The share behind [link], for [reportShare].
+  String shareIdOfLink(String link) {
+    final share = _shareOfLink(link);
+    if (share.origin != Uri.parse(sync.serverUrl).origin) {
+      throw const SharingException.forPeople(
+        'This link is on another server. '
+        'Tell the person who runs that server about it.',
+      );
+    }
+    // A stranger wrote the link, and the ID becomes a part of the address of a
+    // signed-in request. It must not lead to another one.
+    final id = share.pathSegments.last;
+    if (!RegExp(r'^[\w-]+$').hasMatch(id)) {
+      throw const SharingException('Invalid share link');
+    }
+    return id;
+  }
+
+  /// Somebody else than the makers of Syncter runs the server.
+  bool get otherServer => sync.serverUrl != RuntimeConfig.syncServerUrl;
+
+  /// Opens a link made by [shareFile]. The file is on the server the link
+  /// names, which need not be the one this device uses.
+  Future<OpenedShare> importPublicLink(String link) async {
+    final uri = _shareOfLink(link);
     final key = uri.fragment.startsWith('key=')
         ? uri.fragment.substring(4)
         : '';
@@ -409,7 +461,7 @@ class SharingService {
           scheme: uri.scheme,
           host: uri.host,
           port: uri.port,
-          pathSegments: [...segments.take(shareIndex + 2), 'download'],
+          pathSegments: [...uri.pathSegments, 'download'],
         ),
       ),
     );
@@ -434,6 +486,65 @@ class SharingService {
         'Could not revoke share. Check your connection and try again.',
       );
     }
+  }
+
+  Future<bool> signedIn() async => (await sync.getAuthToken() ?? '').isNotEmpty;
+
+  /// Agrees to the terms of use, once for the account.
+  Future<void> acceptTerms() => _change(
+    'PUT',
+    '/api/v1/shares/terms',
+    'Could not save your answer. Check your connection and try again.',
+  );
+
+  /// Tells the people who run the server about a share. Its content is not
+  /// sent.
+  Future<void> reportShare(String id, ShareReportReason reason) => _change(
+    'POST',
+    '/api/v1/shares/$id/report',
+    'Could not send the report. Check your connection and try again.',
+    body: jsonEncode({'reason': reason.name}),
+  );
+
+  /// Hides every share of the person who made this one. Returns their ID for
+  /// [unblock].
+  Future<String> blockSender(String shareId) async {
+    final answer = await _change(
+      'POST',
+      '/api/v1/shares/$shareId/block',
+      'Could not block this person. Check your connection and try again.',
+    );
+    return answer['id'] as String;
+  }
+
+  Future<void> unblock(String personId) => _change(
+    'DELETE',
+    '/api/v1/shares/blocks/$personId',
+    'Could not unblock this person. Check your connection and try again.',
+  );
+
+  Future<List<BlockedPerson>> blockedPeople() async {
+    final answer = await _change(
+      'GET',
+      '/api/v1/shares/blocks',
+      'Could not list blocked people. Check your connection and try again.',
+    );
+    return [
+      for (final person
+          in (answer['blocks'] as List).cast<Map<String, dynamic>>())
+        (id: person['id'] as String, email: person['email'] as String),
+    ];
+  }
+
+  Future<Map<String, dynamic>> _change(
+    String method,
+    String path,
+    String failure, {
+    String? body,
+  }) async {
+    final response = await _request(method, path, body: body);
+    if (response.statusCode != 200) _fail(response, failure);
+    return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
   Future<http.Response> _request(
@@ -485,13 +596,19 @@ class SharingService {
 
   Never _fail(http.Response response, String fallback) {
     var message = fallback;
+    String? code;
     try {
-      message =
-          ((jsonDecode(response.body) as Map<String, dynamic>)['error'] ??
-                  fallback)
-              .toString();
+      final answer = jsonDecode(response.body) as Map<String, dynamic>;
+      message = (answer['error'] ?? fallback).toString();
+      code = answer['code'] as String?;
     } catch (_) {}
-    throw SharingException(message);
+    if (code == 'sharing_stopped' && otherServer) {
+      throw const SharingException.forPeople(
+        'Sharing is turned off for this account. '
+        'Ask the person who runs your server.',
+      );
+    }
+    throw SharingException(message, code: code);
   }
 }
 
@@ -590,6 +707,10 @@ String sharingErrorMessage(
       'File is empty.',
     };
     if (known.contains(error.message)) return error.message;
+    if (error.code == 'sharing_stopped') {
+      return 'Sharing is turned off for this account, because it broke the '
+          'terms of use. Write to $supportEmail if you disagree.';
+    }
     switch (error.message) {
       case 'No such account' || 'Recipient account not found':
         return 'No Syncter account uses this email address.';

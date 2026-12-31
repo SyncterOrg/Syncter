@@ -48,7 +48,9 @@ class _DesktopFilesViewState extends ConsumerState<DesktopFilesView> {
   @override
   void initState() {
     super.initState();
-    // Restores the last tabs once, when the saved state has loaded.
+    // Restores the last tabs once, when the saved state loads. The workspace
+    // starts with them when it has loaded before.
+    _restored = ref.read(filesPreferencesProvider).hasValue;
     _restoreSubscription = ref.listenManual<AsyncValue<FilesSavedState>>(
       filesPreferencesProvider,
       (_, next) {
@@ -58,7 +60,6 @@ class _DesktopFilesViewState extends ConsumerState<DesktopFilesView> {
             .read(filesWorkspaceControllerProvider.notifier)
             .restore(next.requireValue.workspace);
       },
-      fireImmediately: true,
     );
   }
 
@@ -93,77 +94,82 @@ class _DesktopFilesViewState extends ConsumerState<DesktopFilesView> {
           autofocus: true,
           child: Material(
             color: context.quietCanvas,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 232,
-                  child: _PlacesSidebar(
-                    sections: sections,
-                    focused: currentFolder,
-                    onOpenFolder: _openFolder,
-                    onAddFolder: () => addFolderOnDevice(context, ref),
-                    transfersActive: _showTransfers,
-                    transferLine: TransferCounts.of(transferJobs).placeLine,
-                    onTransfers: () => setState(() => _showTransfers = true),
+            child: SafeArea(
+              left: false,
+              bottom: false,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 232,
+                    child: _PlacesSidebar(
+                      sections: sections,
+                      focused: currentFolder,
+                      onOpenFolder: _openFolder,
+                      onAddFolder: () => addFolderOnDevice(context, ref),
+                      transfersActive: _showTransfers,
+                      transferLine: TransferCounts.of(transferJobs).placeLine,
+                      onTransfers: () => setState(() => _showTransfers = true),
+                    ),
                   ),
-                ),
-                VerticalDivider(width: 1, color: context.quietHair),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!_showTransfers && workspace.tabs.length > 1)
-                        _TabStrip(
-                          workspace: workspace,
-                          controller: controller,
-                          onDropOn: (index, drag) => dropEntry(
-                            context,
-                            ref,
-                            drag,
-                            workspace.tabs[index].pane.current,
-                            dropEffectFor(
+                  VerticalDivider(width: 1, color: context.quietHair),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!_showTransfers && workspace.tabs.length > 1)
+                          _TabStrip(
+                            workspace: workspace,
+                            controller: controller,
+                            onDropOn: (index, drag) => dropEntry(
+                              context,
+                              ref,
                               drag,
                               workspace.tabs[index].pane.current,
+                              dropEffectFor(
+                                drag,
+                                workspace.tabs[index].pane.current,
+                              ),
                             ),
                           ),
-                        ),
-                      if (!_showTransfers)
-                        _Toolbar(
-                          canBack: tab.pane.canGoBack,
-                          canForward: tab.pane.canGoForward,
-                          split: tab.split,
-                          folder: currentFolder,
-                          onBack: controller.back,
-                          onForward: controller.forward,
-                          onRefresh: () => _refresh(currentFolder),
-                          onToggleSplit: controller.toggleSplit,
-                          onView: () => showFilesViewSheet(
-                            context,
-                            placeId: currentFolder.place.id,
+                        if (!_showTransfers)
+                          _Toolbar(
+                            canBack: tab.pane.canGoBack,
+                            canForward: tab.pane.canGoForward,
+                            split: tab.split,
+                            folder: currentFolder,
+                            onBack: controller.back,
+                            onForward: controller.forward,
+                            onRefresh: () => _refresh(currentFolder),
+                            onToggleSplit: controller.toggleSplit,
+                            onView: () => showFilesViewSheet(
+                              context,
+                              placeId: currentFolder.place.id,
+                            ),
                           ),
+                        Expanded(
+                          child: _showTransfers
+                              ? const TransfersView(desktop: true)
+                              : tab.split
+                              ? Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(child: _pane(tab, 0, controller)),
+                                    VerticalDivider(
+                                      width: 1,
+                                      color: context.quietHair,
+                                    ),
+                                    Expanded(child: _pane(tab, 1, controller)),
+                                  ],
+                                )
+                              : _pane(tab, 0, controller),
                         ),
-                      Expanded(
-                        child: _showTransfers
-                            ? const TransfersView(desktop: true)
-                            : tab.split
-                            ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(child: _pane(tab, 0, controller)),
-                                  VerticalDivider(
-                                    width: 1,
-                                    color: context.quietHair,
-                                  ),
-                                  Expanded(child: _pane(tab, 1, controller)),
-                                ],
-                              )
-                            : _pane(tab, 0, controller),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -698,7 +698,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     final versionCount = _versions.length;
     final versionLabel = versionCount == 1 ? 'version' : 'versions';
     final deletedAny = versionCount < _initialVersionCount;
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
 
     final cancelButton = _running == null
         ? null
@@ -841,7 +841,7 @@ class _SnapshotManageScreenState extends ConsumerState<SnapshotManageScreen> {
     );
 
     return QuietPage(
-      maxWidth: 1200,
+      maxWidth: wide ? 1200 : 760,
       vertical: 40,
       scrollable: false,
       child: SingleChildScrollView(

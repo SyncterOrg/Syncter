@@ -42,6 +42,9 @@ jobs:
           go vet ./cmd/... ./internal/... ./tests/accounts
           go test -timeout 40m ./cmd/... ./internal/... ./tests/accounts
 
+      - name: Check the list of licences in the app
+        run: python3 tool/licenses.py --check
+
   linux:
     name: Test the app and run it on Linux
     runs-on: ubuntu-latest

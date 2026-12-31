@@ -21,6 +21,7 @@ import '../../account/presentation/account_flow.dart';
 import '../../account/presentation/sign_in_screen.dart';
 import '../../snapshot_browser/presentation/tone_controls.dart';
 import '../data/sharing_service.dart';
+import 'share_sheets.dart';
 
 class ShareFileScreen extends ConsumerStatefulWidget {
   const ShareFileScreen({super.key, this.initialName, this.initialPath});
@@ -122,13 +123,26 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
       _sharedEmail = null;
     });
     try {
-      final link = await ref
-          .read(sharingServiceProvider)
-          .shareFile(
-            file,
-            recipientEmail: recipientEmail,
-            expiresAt: DateTime.now().add(Duration(days: _days)),
-          );
+      final service = ref.read(sharingServiceProvider);
+      Future<String?> share() => service.shareFile(
+        file,
+        recipientEmail: recipientEmail,
+        expiresAt: DateTime.now().add(Duration(days: _days)),
+      );
+      String? link;
+      try {
+        link = await share();
+      } on SharingException catch (error) {
+        if (!error.needsTerms || !mounted) rethrow;
+        if (!await showShareTermsSheet(
+          context,
+          otherServer: service.otherServer,
+        )) {
+          return;
+        }
+        await service.acceptTerms();
+        link = await share();
+      }
       if (!mounted) return;
       setState(() {
         _resultKind = recipientEmail == null ? 'public' : 'account';

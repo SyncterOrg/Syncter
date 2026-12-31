@@ -13,6 +13,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: '/security/', priority: 0.9 },
     { path: '/changelog/', priority: 0.8 },
     { path: '/privacy/', priority: 0.3 },
+    { path: '/terms/', priority: 0.3 },
     { path: '/delete-account/', priority: 0.3 },
     ...entries.map((entry) => ({ path: entry.url, priority: 0.6 })),
     ...allDocEntries().map((entry) => ({

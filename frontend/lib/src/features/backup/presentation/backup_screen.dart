@@ -1088,7 +1088,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   Widget _buildTagsSection(bool isLoading) {
     final mono = context.mono;
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1585,7 +1585,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             : uiErrorMessage(operationError, fallback: 'Try again.'));
     final failedJob = latestFailedJob;
 
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
     final mainChildren = <Widget>[
       if (isDone) ...[
         ToneEmptyState(

@@ -1579,7 +1579,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
       wideSubtitleGap: 4,
     );
 
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
     final sidebar = wide
         ? SizedBox(
             width: 400,

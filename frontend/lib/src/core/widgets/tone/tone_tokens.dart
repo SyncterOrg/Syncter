@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 
+/// Window width from which a page has room for a 400 px column beside its main
+/// one. Tablets held upright, unfolded phones and small windows stack instead.
+const double toneTwoColumnBreakpoint = 1100;
+
 /// The seven Screen tone roles, as start→end gradients.
 ///
 /// Roles carry meaning, not decoration: a colour always says the same thing on

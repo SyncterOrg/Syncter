@@ -62,7 +62,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
     final statsAsync = availability.isAvailable
         ? ref.watch(repositoryStatsProvider(repository))
         : null;
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
     final hasQueue = ref
         .watch(backupQueueControllerProvider)
         .jobs
@@ -252,7 +252,7 @@ class RepositoryDetailScreen extends ConsumerWidget {
     );
 
     return QuietPage(
-      maxWidth: 1200,
+      maxWidth: wide ? 1200 : 760,
       scrollable: false,
       child: RefreshIndicator(
         onRefresh: () => _refresh(ref),
