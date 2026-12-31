@@ -80,6 +80,10 @@ The phone apps ask the system's own prompt over the channel `org.syncter/passkey
 Credential Manager on Android, AuthenticationServices on an iPhone. Both sides
 exchange the WebAuthn JSON that browsers use.
 
+The desktop apps open the server's page `/passkey` in the person's browser. The page
+sends the answer to an address on the same computer, encrypted with a key that the app
+makes for that one request.
+
 ## OAuth and remote registration
 
 Google Drive, OneDrive, and Dropbox use a browser sign-in that the sync server

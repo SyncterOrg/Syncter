@@ -123,10 +123,10 @@ class PasskeyEngine {
 /// A fake platform prompt. [onPrompt] decides each answer: a credential, or
 /// null for a cancel. The abort is recorded.
 class FakePasskeyPlatform implements PasskeyPlatform {
-  FakePasskeyPlatform({this.supported = true, this.onPrompt});
+  FakePasskeyPlatform({this.browser, this.onPrompt});
 
   @override
-  final bool supported;
+  final PasskeyPlatform? browser;
 
   final Future<Map<String, dynamic>?> Function(PasskeyAbort abort)? onPrompt;
   int prompts = 0;

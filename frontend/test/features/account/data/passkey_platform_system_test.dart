@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
 import 'package:syncter/src/features/account/data/passkey_platform_base.dart';
-import 'package:syncter/src/features/account/data/passkey_platform_phone.dart';
+import 'package:syncter/src/features/account/data/passkey_platform_system.dart';
+
+import '../application/passkey_fakes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('org.syncter/passkeys');
-  const platform = PhonePasskeyPlatform();
+  const platform = SystemPasskeyPlatform();
   final calls = <MethodCall>[];
 
   void answer(Future<Object?> Function(MethodCall call) handler) {
@@ -47,6 +49,23 @@ void main() {
       throwsA(
         isA<FfiException>().having((e) => e.code, 'code', 'passkey_exists'),
       ),
+    );
+  });
+
+  test('where the system refuses the app, the browser takes over', () async {
+    answer(
+      (_) async => throw PlatformException(code: 'passkey_app_not_linked'),
+    );
+    final browser = FakePasskeyPlatform();
+    final platform = SystemPasskeyPlatform(browser: browser);
+
+    expect(await platform.register(const {}, PasskeyAbort()), isNotNull);
+    expect(await platform.authenticate(const {}, PasskeyAbort()), isNotNull);
+    expect(browser.prompts, 2);
+    // Phones have no such way.
+    await expectLater(
+      const SystemPasskeyPlatform().register(const {}, PasskeyAbort()),
+      throwsA(isA<FfiException>()),
     );
   });
 

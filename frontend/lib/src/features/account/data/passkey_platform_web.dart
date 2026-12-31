@@ -7,13 +7,14 @@ import 'passkey_platform_base.dart';
 
 /// The browser's WebAuthn API. Binary fields travel as base64url text, as the
 /// engine sends and takes them; the browser needs them as bytes.
-PasskeyPlatform createPasskeyPlatform() => const _WebPasskeyPlatform();
+PasskeyPlatform createPasskeyPlatform(Future<String> Function() server) =>
+    const _WebPasskeyPlatform();
 
 final class _WebPasskeyPlatform implements PasskeyPlatform {
   const _WebPasskeyPlatform();
 
   @override
-  bool get supported => true;
+  PasskeyPlatform? get browser => null;
 
   @override
   Future<Map<String, dynamic>?> register(

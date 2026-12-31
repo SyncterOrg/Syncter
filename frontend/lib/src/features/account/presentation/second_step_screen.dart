@@ -12,15 +12,18 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 import '../application/passkey_flows.dart';
 import '../application/passkey_providers.dart';
 import '../data/engine_account.dart';
-import '../data/passkey_platform_base.dart';
 import 'account_messages.dart';
 import 'gate_ui.dart';
+import 'passkey_browser_wait.dart';
 
 abstract final class SecondStepKeys {
   static const tapNumber = ValueKey('account.second-step.tap-number');
   static const code = ValueKey('account.second-step.code');
   static const verify = ValueKey('account.second-step.verify');
   static const passkey = ValueKey('account.second-step.passkey');
+  static const passkeyInBrowser = ValueKey(
+    'account.second-step.passkey-in-browser',
+  );
 }
 
 /// The number of digits of a two-step code: 6 from an authenticator app, 8 from
@@ -68,17 +71,17 @@ class _SecondStepScreenState extends ConsumerState<SecondStepScreen> {
 
   EngineAccount get _account => ref.read(engineAccountProvider);
 
-  bool _offers(String method) =>
-      widget.methods.contains(method) &&
-      (method != 'passkey' || ref.read(passkeyPlatformProvider).supported);
+  /// The system's prompt closed without a passkey. The browser may have one.
+  bool _offerBrowser = false;
 
-  /// The authenticator first, else the first method this device can use. Without
-  /// one it stays on the passkey, which says where it works.
+  bool _offers(String method) => widget.methods.contains(method);
+
+  /// The authenticator first, else the first method.
   String _firstMethod() {
     if (widget.methods.isEmpty || widget.methods.contains('totp')) {
       return 'totp';
     }
-    return widget.methods.where(_offers).firstOrNull ?? 'passkey';
+    return widget.methods.first;
   }
 
   @override
@@ -213,14 +216,21 @@ class _SecondStepScreenState extends ConsumerState<SecondStepScreen> {
 
   /// The second step with a passkey. A closed prompt leaves the choices as they
   /// were.
-  Future<void> _usePasskey() => _finish(
-    () => signInWithPasskeyFlow(
-      engine: _account,
-      platform: ref.read(passkeyPlatformProvider),
-      abort: PasskeyAbort(),
-    ),
-    "Couldn't sign you in with a passkey. Try again.",
-  );
+  Future<void> _usePasskey({bool inBrowser = false}) async {
+    final platform = ref.read(passkeyPlatformProvider);
+    await _finish(
+      () => withPasskeyPrompt(
+        context,
+        (abort) => signInWithPasskeyFlow(
+          engine: _account,
+          platform: inBrowser ? platform.browser! : platform,
+          abort: abort,
+        ),
+      ),
+      "Couldn't sign you in with a passkey. Try again.",
+    );
+    if (mounted) setState(() => _offerBrowser = platform.browser != null);
+  }
 
   Future<void> _verify() async {
     final code = _code.text.trim();
@@ -270,8 +280,7 @@ class _SecondStepScreenState extends ConsumerState<SecondStepScreen> {
         'device' => 'Approve this sign-in on your other device.',
         'email' => 'Enter the code we emailed you.',
         'recovery_code' => 'Enter one of your backup codes.',
-        'passkey' =>
-          _offers('passkey') ? 'Use your passkey to finish signing in.' : 'This account asks for a passkey, which works in the web app for now.',
+        'passkey' => 'Use your passkey to finish signing in.',
         _ => 'Enter the 6-digit code from your authenticator app.',
       },
       onBack: widget.onBack,
@@ -334,7 +343,7 @@ class _SecondStepScreenState extends ConsumerState<SecondStepScreen> {
         const SizedBox(height: 12),
         ToneErrorNote(_error!),
       ],
-      if (_method == 'passkey' && _offers('passkey')) ...[
+      if (_method == 'passkey') ...[
         const SizedBox(height: 12),
         ToneButton(
           key: SecondStepKeys.passkey,
@@ -358,6 +367,12 @@ class _SecondStepScreenState extends ConsumerState<SecondStepScreen> {
           'Use a passkey',
           () => unawaited(_usePasskey()),
           key: SecondStepKeys.passkey,
+        ),
+      if (_offerBrowser)
+        _link(
+          'Use a passkey in your browser',
+          () => unawaited(_usePasskey(inBrowser: true)),
+          key: SecondStepKeys.passkeyInBrowser,
         ),
       if (_method != 'totp' && _offers('totp'))
         _link('Use your authenticator app', () => _choose('totp')),

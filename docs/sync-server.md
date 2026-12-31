@@ -385,6 +385,11 @@ open the locked key bundle, when the device registers a PRF secret for it.
   `.../passkeys/unlock/begin` and `.../passkeys/unlock/finish`. Sign-in:
   `POST /api/v1/accounts/login/passkey` (`{"challengeToken"}`) then
   `POST /api/v1/accounts/login/passkey/finish` (`{"challengeToken", "credential", "device", "deviceId"?}`).
+- **Page for desktop apps.** `GET /passkey` shows the browser's passkey prompt for a
+  desktop app, because a browser allows a passkey only on this server's own domain. The
+  request is behind the `#` of the address, which a browser does not send. The answer
+  goes to `http://127.0.0.1:<port>` on the same computer, encrypted with the app's key
+  for that one request (X25519, HKDF-SHA256, AES-256-GCM). The server sees neither.
 - **Method.** `passkey` is offered in the second-step list (`methods`) at sign-in.
   Recovery codes are offered as a step only while another second step is on.
 - **Stored.** The credential (public key and WebAuthn metadata as JSON), AAGUID, kind, name

@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
+
 /// The platform's passkey prompt. The screens call this interface; the web
-/// build answers through the browser's WebAuthn API and phones through their
-/// system prompt. Computers have none yet.
+/// build answers through the browser's WebAuthn API, phones through their system
+/// prompt, and computers through a page in the browser.
 abstract interface class PasskeyPlatform {
-  /// Whether this build can show the prompt.
-  bool get supported;
+  /// The prompt in the person's browser, when this one is another. A passkey
+  /// that only the browser keeps works there.
+  PasskeyPlatform? get browser;
 
   /// Shows the prompt that makes a passkey. Answers the WebAuthn credential as
   /// JSON for the engine, or null when [abort] fired or the person cancelled.
@@ -25,6 +28,11 @@ class PasskeyAbort {
   final List<void Function()> _listeners = [];
   bool _aborted = false;
 
+  /// Set while the prompt waits for the person's browser: opens the page again.
+  /// A browser does not say that its page was closed, so the screen then shows a
+  /// way to cancel.
+  final reopenBrowser = ValueNotifier<Future<bool> Function()?>(null);
+
   bool get aborted => _aborted;
 
   void abort() {
@@ -42,29 +50,5 @@ class PasskeyAbort {
       return;
     }
     _listeners.add(listener);
-  }
-}
-
-/// Used where no prompt exists. The screens hide the add and use actions there.
-final class UnsupportedPasskeyPlatform implements PasskeyPlatform {
-  const UnsupportedPasskeyPlatform();
-
-  @override
-  bool get supported => false;
-
-  @override
-  Future<Map<String, dynamic>?> register(
-    Map<String, dynamic> options,
-    PasskeyAbort abort,
-  ) {
-    throw UnsupportedError('No passkey prompt on this platform.');
-  }
-
-  @override
-  Future<Map<String, dynamic>?> authenticate(
-    Map<String, dynamic> options,
-    PasskeyAbort abort,
-  ) {
-    throw UnsupportedError('No passkey prompt on this platform.');
   }
 }

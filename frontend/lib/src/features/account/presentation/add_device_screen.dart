@@ -13,10 +13,10 @@ import '../application/account_status_provider.dart';
 import '../application/passkey_flows.dart';
 import '../application/passkey_providers.dart';
 import '../data/engine_account.dart';
-import '../data/passkey_platform_base.dart';
 import 'account_flow.dart';
 import 'account_messages.dart';
 import 'gate_ui.dart';
+import 'passkey_browser_wait.dart';
 import 'start_over_screen.dart';
 
 abstract final class AddDeviceKeys {
@@ -26,6 +26,9 @@ abstract final class AddDeviceKeys {
   static const open = ValueKey('account.add-device.open');
   static const startOver = ValueKey('account.add-device.start-over');
   static const passkey = ValueKey('account.add-device.passkey');
+  static const passkeyInBrowser = ValueKey(
+    'account.add-device.passkey-in-browser',
+  );
 }
 
 enum _DeviceStage { waiting, failed, expired, options, recoveryKey, password }
@@ -51,6 +54,9 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
   Timer? _timer;
   bool _polling = false;
   bool _busy = false;
+
+  /// The system's prompt was tried. The browser may have another passkey.
+  bool _offerBrowser = false;
   bool _finished = false;
   bool _leaving = false;
 
@@ -262,17 +268,22 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
   }
 
   /// Opens the keys with a passkey that has a key copy. A cancel stays here.
-  Future<void> _openWithPasskey() async {
+  Future<void> _openWithPasskey({bool inBrowser = false}) async {
     if (_busy) return;
+    final platform = ref.read(passkeyPlatformProvider);
     setState(() {
       _busy = true;
       _error = null;
+      _offerBrowser = platform.browser != null;
     });
     try {
-      final opened = await unlockWithPasskeyFlow(
-        engine: ref.read(engineAccountProvider),
-        platform: ref.read(passkeyPlatformProvider),
-        abort: PasskeyAbort(),
+      final opened = await withPasskeyPrompt(
+        context,
+        (abort) => unlockWithPasskeyFlow(
+          engine: ref.read(engineAccountProvider),
+          platform: inBrowser ? platform.browser! : platform,
+          abort: abort,
+        ),
       );
       if (!mounted) return;
       if (opened) {
@@ -460,13 +471,12 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
         true;
     // A passkey opens the keys only when it has a key copy.
     final hasKeyPasskey =
-        ref.watch(passkeyPlatformProvider).supported &&
-        (ref
-                .watch(accountPasskeysProvider)
-                .asData
-                ?.value
-                .any((key) => key.prfCopy) ??
-            false);
+        ref
+            .watch(accountPasskeysProvider)
+            .asData
+            ?.value
+            .any((key) => key.prfCopy) ??
+        false;
     return ToneGateScaffold(
       title: 'Open your backups',
       subtitle: 'Use one of these if no other device can approve this one.',
@@ -484,6 +494,18 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
               onPressed: _busy ? null : _openWithPasskey,
             ),
             const SizedBox(height: 12),
+            if (_offerBrowser) ...[
+              ToneButton(
+                key: AddDeviceKeys.passkeyInBrowser,
+                label: 'Use a passkey in your browser',
+                kind: ToneButtonKind.secondary,
+                expand: true,
+                onPressed: _busy
+                    ? null
+                    : () => unawaited(_openWithPasskey(inBrowser: true)),
+              ),
+              const SizedBox(height: 12),
+            ],
           ],
           ToneButton(
             label: 'Enter recovery key',

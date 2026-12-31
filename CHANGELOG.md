@@ -12,6 +12,7 @@ There is no public release yet.
 ### Added
 
 - **Passkeys on phones.** Android and iPhone ask their own passkey prompt to add a passkey, to confirm a sign-in and to open your keys. It works after the server's domain names the app.
+- **Passkeys on computers.** The desktop apps ask for a passkey or a security key in your browser: to add one, to confirm a sign-in and to open your keys. A self-hosted server must be updated first.
 - **Invite links open the app on phones.** A link to a workspace on api.syncter.com opens Syncter instead of the browser, when Syncter is installed.
 - **Delete your account without the app.** [syncter.com/delete-account](https://syncter.com/delete-account/) says how, and what is deleted.
 - Settings, **About & help**, opens the privacy policy. It replaces the short text that was there.
