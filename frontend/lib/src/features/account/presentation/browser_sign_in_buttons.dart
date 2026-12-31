@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../application/account_browser_providers.dart';
@@ -56,33 +58,68 @@ class BrowserSignInButtons extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 16),
-        for (var i = 0; i < social.length; i += 2) ...[
-          Row(
+        if (social.isNotEmpty) ...[
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 16,
+            runSpacing: 16,
             children: [
-              Expanded(child: _button(social[i])),
-              const SizedBox(width: 8),
-              Expanded(
-                child: i + 1 < social.length
-                    ? _button(social[i + 1])
-                    : const SizedBox.shrink(),
-              ),
+              for (final method in social)
+                _LogoButton(
+                  key: BrowserSignInKeys.method(method),
+                  method: method,
+                  onPressed: () => onPick(method),
+                ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 16),
         ],
-        if (hasCompany) _button('company'),
+        if (hasCompany)
+          ToneButton(
+            key: BrowserSignInKeys.method('company'),
+            label: browserMethodLabel('company'),
+            kind: ToneButtonKind.secondary,
+            expand: true,
+            semanticsLabel: 'Continue with ${browserMethodLabel('company')}',
+            onPressed: () => onPick('company'),
+          ),
       ],
     );
   }
+}
 
-  Widget _button(String method) {
-    return ToneButton(
-      key: BrowserSignInKeys.method(method),
-      label: browserMethodLabel(method),
-      kind: ToneButtonKind.secondary,
-      expand: true,
-      semanticsLabel: 'Continue with ${browserMethodLabel(method)}',
-      onPressed: () => onPick(method),
+/// A square with the logo of one provider. Apple's rules for its button: only
+/// the logo in black or white, no smaller than the other buttons.
+class _LogoButton extends StatelessWidget {
+  const _LogoButton({super.key, required this.method, required this.onPressed});
+
+  final String method;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = context.mono;
+    return Semantics(
+      button: true,
+      label: 'Continue with ${browserMethodLabel(method)}',
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          fixedSize: const Size.square(56),
+          padding: EdgeInsets.zero,
+          side: BorderSide(color: mono.line),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ToneRadius.control),
+          ),
+        ),
+        child: ProviderBrand(
+          method,
+          size: 24,
+          color: method == 'apple' || method == 'github' ? mono.ink : null,
+        ),
+      ),
     );
   }
 }

@@ -94,7 +94,8 @@ amber's accent on the light canvas is `#A84E08`, and buttons use
 | `teal` | `#5EEAD4` | `#0D9488` | Recovery and restore work |
 
 Provider marks ship as official SVGs in `frontend/assets/icons/providers/` and
-are never recoloured. Provider tiles sit on a neutral raised tile (dark) or
+are never recoloured, apart from the one-colour marks (Apple, GitHub), which take
+the ink colour. Provider tiles sit on a neutral raised tile (dark) or
 white tile (light) with a hairline border. Monochrome chrome icons come from
 Lucide in `frontend/assets/icons/ui/` and are tinted at the use site.
 
@@ -237,6 +238,9 @@ File: `frontend/lib/src/core/widgets/tone/tone_icon.dart`.
   highlight in the top-left corner and a white glyph. Its radius is 28% of its
   size. A provider tile is neutral with a hairline border and the official
   provider SVG.
+- The sign-in row under **or continue with** has one 56 px square for each provider:
+  the 24 px mark, a hairline border and 16 px between them. Apple wants its mark at the
+  same size as the others.
 - `ToneBadge` is a count disc in ink with a 2 px canvas ring.
 - Icons in `QuietGlyph` / `QuietIcon` come from `assets/icons/ui/`; role icons
   in `assets/icons/ui-color/` use the same role colours.

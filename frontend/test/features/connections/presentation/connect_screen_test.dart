@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,8 +94,11 @@ class _TestConnectController extends ConnectController {
     );
   }
 
+  /// Whether the person closes the sign-in sheet.
+  bool closesSheet = false;
+
   @override
-  Future<void> startOAuth({
+  Future<bool> startOAuth({
     required String provider,
     ({String clientId, String clientSecret})? ownApp,
     bool sameApp = false,
@@ -104,6 +109,7 @@ class _TestConnectController extends ConnectController {
     if (sameApp) this.sameApp++;
     reconnects.add(reconnect);
     if (startError != null) state = AsyncError(startError!, StackTrace.current);
+    return !closesSheet;
   }
 }
 
@@ -128,7 +134,7 @@ EngineAccountStatus _account({required bool signedIn}) => EngineAccountStatus(
 Future<ProviderContainer> _pumpConnect(
   WidgetTester tester,
   _TestConnectController Function() create, {
-  ConnectScreen screen = const ConnectScreen(),
+  Widget screen = const ConnectScreen(),
   bool signedIn = false,
 }) async {
   final container = ProviderContainer(
@@ -567,6 +573,35 @@ void main() {
     expect(controller.reconnects, [backup]);
     // Another app may not see the files of the backup.
     expect(controller.sameApp, 1);
+  });
+
+  testWidgets('closing the sign-in sheet of a reconnect goes back', (
+    tester,
+  ) async {
+    const backup = RepositoryConfig(
+      id: 'b1',
+      name: 'Photos',
+      path: 'restic-backups',
+      type: 'rclone',
+      remoteName: 'drive-1',
+      rcloneConfig: '{"type":"drive"}',
+    );
+    await _pumpConnect(
+      tester,
+      () => _TestConnectController()..closesSheet = true,
+      screen: const Text('the page before'),
+    );
+    unawaited(
+      rootNavigatorKey.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const ConnectScreen(reconnectRepository: backup),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ConnectScreen), findsNothing);
+    expect(find.text('the page before'), findsOneWidget);
   });
 
   testWidgets('a refused own app can be corrected when a backup reconnects', (

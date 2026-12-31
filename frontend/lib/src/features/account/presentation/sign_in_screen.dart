@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ffi/repository.dart' show FfiException;
+import '../../../core/platform_detection.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
@@ -250,7 +251,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               hint: 'you@example.com',
               keyboardType: TextInputType.emailAddress,
               autocorrect: false,
-              autofocus: widget.email.isEmpty,
+              // On a phone the keyboard would cover the logos, and Apple wants
+              // its own seen at once.
+              autofocus: widget.email.isEmpty && !isPhonePlatform(),
               autofillHints: const [AutofillHints.email],
               textInputAction: TextInputAction.next,
             ),
@@ -259,7 +262,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               fieldKey: SignInKeys.password,
               controller: _password,
               label: 'Password',
-              autofocus: widget.email.isNotEmpty,
+              autofocus: widget.email.isNotEmpty && !isPhonePlatform(),
               obscureText: true,
               autofillHints: const [AutofillHints.password],
               textInputAction: TextInputAction.done,

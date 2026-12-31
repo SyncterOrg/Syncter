@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/theme/app_theme.dart';
+import 'package:syncter/src/core/widgets/app_icons.dart';
 import 'package:syncter/src/features/account/application/account_browser_providers.dart';
 import 'package:syncter/src/features/account/data/engine_account.dart';
 import 'package:syncter/src/features/account/presentation/browser_sign_in_buttons.dart';
@@ -50,6 +51,29 @@ void main() {
     }
     await tester.tap(find.byKey(BrowserSignInKeys.method('google')));
     expect(picked, ['google']);
+  });
+
+  testWidgets('Apple has its logo, a name and the size of the others', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      accountBrowserProvidersProvider.overrideWith(
+        (ref) async => ['google', 'apple', 'microsoft', 'github', 'company'],
+      ),
+    ], (_) {});
+
+    final apple = find.byKey(BrowserSignInKeys.method('apple'));
+    expect(
+      find.descendant(of: apple, matching: find.byType(ProviderBrand)),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('Continue with Apple'), findsOneWidget);
+    for (final other in ['google', 'microsoft', 'github']) {
+      expect(
+        tester.getSize(find.byKey(BrowserSignInKeys.method(other))),
+        tester.getSize(apple),
+      );
+    }
   });
 
   testWidgets('a provider the server does not list gets no button', (

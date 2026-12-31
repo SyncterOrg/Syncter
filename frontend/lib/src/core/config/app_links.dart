@@ -9,4 +9,7 @@ class AppLinks {
   /// "How to make one" beside "My own app" of a cloud storage.
   static const ownStorageApp =
       'https://syncter.com/docs/guide/own-storage-app/';
+
+  /// "Privacy policy" in Settings. Apple and Google want it in the app.
+  static const privacyPolicy = 'https://syncter.com/privacy/';
 }

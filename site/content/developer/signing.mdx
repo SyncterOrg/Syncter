@@ -72,7 +72,10 @@ sandbox entitlement, and the `syncter` CLI in `Contents/Helpers` has none.
 
 ## iOS
 
-- `flutter build ios --release --no-codesign` succeeds (105 MB).
+- `./build_variants.sh ios` makes an unsigned `Runner.app` for a check. With a team it
+  makes the `.ipa` for the App Store: `APPLE_TEAM_ID=<team ID> ./build_variants.sh ios`.
+  It leaves out the plugins that only tests need, which a plain `flutter build ios`
+  puts into the app.
 - Physical-device installation requires an Apple Team, bundle identifier,
   provisioning profile, and signing. No valid identity is present here.
 - Each build claims `syncter.com` for passkeys and `api.syncter.com` for invite

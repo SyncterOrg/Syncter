@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncter/src/core/ffi/repository.dart' show FfiException;
 import 'package:syncter/src/core/oauth/oauth_constants.dart';
@@ -108,7 +110,10 @@ class _Transport implements BrowserSignInTransport {
   void send(String query) => onAnswer!(Uri(query: query));
 }
 
-BrowserSignInController _controller(_Engine engine, _Transport transport) {
+BrowserSignInController _controller(
+  _Engine engine,
+  BrowserSignInTransport transport,
+) {
   final account = EngineAccount(
     serverUrl: () async => 'https://server.test',
     platform: 'macos',
@@ -118,6 +123,8 @@ BrowserSignInController _controller(_Engine engine, _Transport transport) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('browser sign-in controller', () {
     test(
       'a code answer finishes the sign-in and returns its outcome',
@@ -381,6 +388,54 @@ void main() {
       transport.send('code=c');
       final outcome = await pending;
       expect(outcome!.emailCodeNeeded, isTrue);
+    });
+  });
+
+  group('the sign-in sheet of an iPhone', () {
+    const channel = MethodChannel('org.syncter/sign_in_sheet');
+
+    /// Signs in with a sheet that ends with [answer].
+    Future<(BrowserSignInOutcome?, _Engine)> signIn(
+      String? answer, {
+      String? fails,
+    }) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'open' ? answer : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final engine = _Engine();
+      if (fails != null) {
+        engine.finish = {'success': false, 'code': fails, 'error': 'x'};
+      }
+      final controller = _controller(engine, createBrowserSignInTransport());
+      final outcome = await controller.start(method: 'apple');
+      expect(controller.phase, BrowserSignInPhase.idle);
+      return (outcome, engine);
+    }
+
+    test('its answer finishes the sign-in', () async {
+      final (outcome, engine) = await signIn('syncter://oauth/account?code=c');
+      expect(outcome!.step.bundleOpen, isTrue);
+      expect(engine.input('AccountBrowserSignInFinish'), {'code': 'c'});
+    });
+
+    test('a refused answer ends the sign-in with its text', () async {
+      // The sheet is gone, so there is nothing left to wait for.
+      await expectLater(
+        signIn('syncter://oauth/account?code=c', fails: 'network_error'),
+        throwsA(isA<FfiException>()),
+      );
+    });
+
+    test('closing it cancels the sign-in and shows no error', () async {
+      final (outcome, engine) = await signIn(null);
+      expect(outcome, isNull);
+      expect(engine.count('AccountBrowserSignInCancel'), 1);
     });
   });
 

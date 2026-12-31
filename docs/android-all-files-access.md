@@ -38,7 +38,8 @@ does. Submit the declaration before the release that contains the permission.
 ## Demonstration video shot list
 
 Record a short, unedited screen capture on a device or emulator with a clean
-install of Syncter. Keep the text readable and show the full flow in one take:
+install of Syncter. Keep the text readable and show the full flow in one take.
+The declaration of the `dataSync` service can use the same video:
 
 1. **Open Syncter.** Launch the app and show the start screen.
 2. **Add a phone folder.** Go to "What should we back up?" and tap "Add a
@@ -52,8 +53,10 @@ install of Syncter. Keep the text readable and show the full flow in one take:
 5. **Grant access on the system page.** Turn on "Allow access to all files" for
    Syncter, then return to the app. Show that the notice disappears and the
    chosen folder is listed.
-6. **Back up.** Start the backup and let it finish. Show the result and a
-   version with the backed-up files from the chosen folder.
+6. **Back up.** Start the backup with a tap, not from a schedule. Leave the app
+   while it runs and show the notification with its progress. Go back and let it
+   finish. Show the result and a version with the backed-up files from the chosen
+   folder.
 
 The same flow must work from Settings if access is turned off later: the
 "File access is still off" notice offers Settings and returning to Syncter

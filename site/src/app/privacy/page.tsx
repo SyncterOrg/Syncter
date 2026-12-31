@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
-import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { Container, Kicker, Lede } from '@/components/SiteParts';
+import { Container, Kicker, Lede, TEXT_LINK, TextSection, TextTitle } from '@/components/SiteParts';
 import { SiteShell } from '@/components/SiteShell';
 import { CONTACT_PRIVACY } from '@/lib/site';
 
@@ -19,7 +18,7 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image', images: ['/og/security.png'] },
 };
 
-const UPDATED = '30 December 2026';
+const UPDATED = '31 December 2026';
 
 type Section = { id: string; title: string; text?: string[]; list?: string[]; after?: string[] };
 
@@ -47,15 +46,18 @@ const SECTIONS: Section[] = [
     list: [
       'Your email address, whether it is confirmed, and when the account was made and last used.',
       'A sign-in key that your device makes from your password. We never receive the password.',
-      'If you sign in with Google, Microsoft, GitHub, Apple or your company: that provider’s ID for you and the email address it gave us.',
+      'If you sign in with Google, Microsoft, GitHub, Apple or your company: that provider’s ID for you and the email address it gave us. Apple also gives us a token. We keep it encrypted, only to end the connection at Apple when you delete your account.',
       'Your devices: name, system, public keys, the city of the last sign-in, and when they were last active.',
       'Security alerts, the ways of two-step sign-in you turned on, and the public half of your passkeys.',
       'Encrypted copies of your keys, storage logins and settings. Only your devices can open them.',
-      'Workspaces: names, members, roles, policies, invited email addresses, restore requests and the audit log.',
+      'Workspaces: names, members, roles, policies, invited email addresses, restore requests, the audit log, and a scrambled form of the email address of people who were removed.',
       'Shares: the recipient’s email address, the file’s path and size, and the encrypted content.',
     ],
     after: [
+      'You type in your email address and the names of workspaces. The provider you sign in with, or your app, sends the rest.',
+      'We use all of this only to run your account: to sign you in, to keep your devices and workspaces up to date, to deliver shares and to warn you about sign-ins.',
       'We use your internet address to find the city and to stop abuse. We do not store it.',
+      'Every connection to our server is encrypted.',
     ],
   },
   {
@@ -78,7 +80,10 @@ const SECTIONS: Section[] = [
       'The storage you connect holds your encrypted backups under your own contract with it.',
       'Apple or Google, if your phone backs itself up: Syncter adds a small copy of its settings to that backup, without your files. Folder and connection names in it are readable to them, depending on your phone’s backup settings.',
     ],
-    after: ['We give data to authorities only when the law makes us. We can hand over only what is listed on this page.'],
+    after: [
+      'The companies that work for us must protect this data at least as well as this page says, and use it only for that work.',
+      'We give data to authorities only when the law makes us. We can hand over only what is listed on this page.',
+    ],
   },
   {
     id: 'how-long',
@@ -88,14 +93,10 @@ const SECTIONS: Section[] = [
       'Activity records of an account: 90 days.',
       'A share that ended: 24 hours.',
       'After an account is deleted, a scrambled form of its random device IDs stays for 180 days, so that those devices still learn to wipe their keys.',
+      'The audit log of a workspace that goes on without you keeps its entries about you, with your email address. They are encrypted, and only the people there who may read the log can open them.',
+      'If a workspace removed you: a scrambled form of your email address stays for as long as that workspace exists, or until you accept a new invite, so that an old invite link does not bring you back.',
+      'If Apple does not answer when you delete your account: the token to end the connection there, for 7 days at most.',
       'Before each update we copy the database, in case the update fails. We keep the last ten copies, and deleted data leaves them as new copies replace old ones.',
-    ],
-  },
-  {
-    id: 'rights',
-    title: 'Your choices',
-    text: [
-      'Delete your account in Settings → Sync across devices → Account security → Delete account. To see, correct or move the data we hold, or to object to its use, write to us. You can also complain to the data protection authority where you live.',
     ],
   },
   {
@@ -106,19 +107,6 @@ const SECTIONS: Section[] = [
     ],
   },
 ];
-
-const LINK = 'text-cloud underline underline-offset-3';
-
-function PolicySection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section id={id} aria-labelledby={`${id}-title`} className="mt-11 text-[15px]/[1.65] text-muted">
-      <h2 id={`${id}-title`} className="mb-3 text-[21px]/[1.25] font-semibold tracking-[-0.4px] text-ink">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
 
 const paragraph = (line: string) => (
   <p key={line} className="mb-3">
@@ -131,12 +119,10 @@ export default function PrivacyPage() {
     <SiteShell>
       <Container as="article" narrow className="pt-9 pb-17.5 max-tablet:pt-4 max-tablet:pb-13.5">
         <Kicker>Privacy policy</Kicker>
-        <h1 className="mt-3 text-[60px]/none font-[650] tracking-[-3px] max-tablet:text-[38px] max-tablet:tracking-[-1.9px]">
-          What we know, and what we can’t.
-        </h1>
+        <TextTitle>What we know, and what we can’t.</TextTitle>
         <Lede className="mt-5">Last changed on {UPDATED}.</Lede>
         {SECTIONS.map(({ id, title, text, list, after }) => (
-          <PolicySection key={id} id={id} title={title}>
+          <TextSection key={id} id={id} title={title}>
             {text?.map(paragraph)}
             {list ? (
               <ul className="mb-3 list-disc pl-5">
@@ -148,24 +134,34 @@ export default function PrivacyPage() {
               </ul>
             ) : null}
             {after?.map(paragraph)}
-          </PolicySection>
+          </TextSection>
         ))}
-        <PolicySection id="contact" title="Contact and changes">
+        <TextSection id="rights" title="Your choices">
+          <p className="mb-3">
+            You can{' '}
+            <Link href="/delete-account/" className={TEXT_LINK}>
+              delete your account
+            </Link>{' '}
+            in the app or in your browser. To see, correct or move the data we hold, or to object to its use, write to
+            us. You can also complain to the data protection authority where you live.
+          </p>
+        </TextSection>
+        <TextSection id="contact" title="Contact and changes">
           <p className="mb-3">
             Syncter is a project of SyncterOrg. Write to{' '}
-            <a href={`mailto:${CONTACT_PRIVACY}`} className={LINK}>
+            <a href={`mailto:${CONTACT_PRIVACY}`} className={TEXT_LINK}>
               {CONTACT_PRIVACY}
             </a>
             .
           </p>
           <p className="mb-3">
             When this page changes, the date at the top changes too. What is encrypted and how is on the{' '}
-            <Link href="/security/" className={LINK}>
+            <Link href="/security/" className={TEXT_LINK}>
               security page
             </Link>
             .
           </p>
-        </PolicySection>
+        </TextSection>
       </Container>
     </SiteShell>
   );

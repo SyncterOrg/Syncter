@@ -11,6 +11,7 @@ import '../../../core/ffi/selected_repository_session.dart';
 import '../../../core/ffi/storage_login.dart';
 import '../../../core/oauth/oauth_constants.dart';
 import '../../../core/oauth/oauth_loopback_server.dart';
+import '../../../core/platform/sign_in_sheet.dart';
 import '../../account/application/workspace_providers.dart';
 import '../../dashboard/data/repository_config_service.dart';
 import '../../dashboard/domain/repository_config.dart';
@@ -72,6 +73,7 @@ class ConnectProgressState {
 class ConnectController extends _$ConnectController {
   StreamSubscription<Uri>? _linkSub;
   OAuthLoopbackServer? _loopbackServer;
+  bool _sheetOpen = false;
 
   /// Counts the attempts. Every step carries the number of its own attempt and
   /// stops when another one is current: the person cancelled, started again or
@@ -89,6 +91,7 @@ class ConnectController extends _$ConnectController {
       _attempt++;
       _linkSub?.cancel();
       _loopbackServer?.close();
+      _closeSheet();
     });
     return const AsyncData(ConnectProgressState.idle());
   }
@@ -116,7 +119,9 @@ class ConnectController extends _$ConnectController {
   /// Signs in with [ownApp], whose empty client ID means the saved one, else with
   /// Syncter's app. [sameApp] keeps the kind of app [reconnect] signed in with:
   /// another one may not see the files of the backup.
-  Future<void> startOAuth({
+  ///
+  /// False when the person closed the sign-in sheet of an iPhone.
+  Future<bool> startOAuth({
     required String provider,
     ({String clientId, String clientSecret})? ownApp,
     bool sameApp = false,
@@ -158,7 +163,7 @@ class ConnectController extends _$ConnectController {
       OwnStorageApp? app;
       if (ownApp != null || sameApp) {
         final saved = await this.ownApp(provider, reconnect: reconnect);
-        if (attempt != _attempt) return;
+        if (attempt != _attempt) return true;
         if (ownApp != null || saved.used) {
           app = (
             clientId: ownApp?.clientId ?? '',
@@ -169,6 +174,7 @@ class ConnectController extends _$ConnectController {
       }
 
       int? loopbackPort;
+      var answered = false;
       if (loopback) {
         final server = await startOAuthLoopbackServer(
           callbackPath: OAuthConstants.localhostCallbackPath,
@@ -176,6 +182,8 @@ class ConnectController extends _$ConnectController {
             // The query holds the authorization code: log the path only.
             _log('Loopback callback received path=${answer.path}');
             _closeLoopbackServer();
+            answered = true;
+            _closeSheet();
             unawaited(onAnswer(answer));
           },
           preferredPorts: OAuthConstants.loopbackPortsForProvider(provider),
@@ -186,7 +194,7 @@ class ConnectController extends _$ConnectController {
         );
         if (attempt != _attempt) {
           unawaited(server.close());
-          return;
+          return true;
         }
         _loopbackServer = server;
         loopbackPort = server.port;
@@ -197,7 +205,7 @@ class ConnectController extends _$ConnectController {
         loopbackPort: loopbackPort,
         ownApp: app,
       );
-      if (attempt != _attempt) return;
+      if (attempt != _attempt) return true;
       sentState = auth.state;
       own = auth.own;
 
@@ -213,12 +221,16 @@ class ConnectController extends _$ConnectController {
         );
       }
 
-      final launched = await launchUrl(
-        Uri.parse(auth.url),
-        mode: LaunchMode.externalApplication,
-      );
-      if (!launched) throw Exception('Could not open browser');
-      if (attempt != _attempt) return;
+      _sheetOpen = hasSignInSheet;
+      final sheet = _sheetOpen ? openSignInSheet(auth.url) : null;
+      if (sheet == null &&
+          !await launchUrl(
+            Uri.parse(auth.url),
+            mode: LaunchMode.externalApplication,
+          )) {
+        throw Exception('Could not open browser');
+      }
+      if (attempt != _attempt) return true;
 
       _show(
         attempt,
@@ -228,11 +240,25 @@ class ConnectController extends _$ConnectController {
             : 'Waiting for browser re-authorization',
         detail: 'Finish authorizing $name in your browser.',
       );
+      if (sheet != null) {
+        final answer = await sheet;
+        // A sheet that closes with no answer was closed by the person, or here
+        // after the answer came to the port.
+        if (attempt != _attempt || answered) return true;
+        _sheetOpen = false;
+        if (answer == null) {
+          cancel();
+          return false;
+        }
+        await onAnswer(answer);
+        return true;
+      }
       if (!loopback && !kIsWeb) _listenForDeepLink(attempt, onAnswer);
     } catch (error, stackTrace) {
       _log('startOAuth failed for provider=$provider error=$error');
       _fail(attempt, error, stackTrace);
     }
+    return true;
   }
 
   /// Finishes a sign-in that left the page: [answer] is the address the
@@ -331,6 +357,12 @@ class ConnectController extends _$ConnectController {
       onError: (Object error, StackTrace stackTrace) =>
           _fail(attempt, error, stackTrace),
     );
+  }
+
+  void _closeSheet() {
+    if (!_sheetOpen) return;
+    _sheetOpen = false;
+    unawaited(closeSignInSheet());
   }
 
   void _closeLoopbackServer() {
@@ -603,6 +635,7 @@ class ConnectController extends _$ConnectController {
     _linkSub?.cancel();
     _linkSub = null;
     _closeLoopbackServer();
+    _closeSheet();
     _provider = provider;
     return ++_attempt;
   }

@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +38,10 @@ class _OAuth extends Fake implements OAuthService {
   Completer<void>? hold;
   final codes = <String>[];
 
+  /// The page to open, or null to stop before it.
+  String? page;
+  int? port;
+
   /// The own app each sign-in started with, and the one each code came with.
   final started = <OwnStorageApp?>[];
   final finished = <OwnAppSignIn?>[];
@@ -47,6 +54,9 @@ class _OAuth extends Fake implements OAuthService {
     OwnStorageApp? ownApp,
   }) async {
     started.add(ownApp);
+    port = loopbackPort;
+    final page = this.page;
+    if (page != null) return (url: page, state: 's1', own: null);
     // No browser opens in a test: what was started is all it needs.
     throw const FfiException('stop here');
   }
@@ -359,6 +369,81 @@ void main() {
       ]);
     },
   );
+
+  group('the sign-in sheet of an iPhone', () {
+    const channel = MethodChannel('org.syncter/sign_in_sheet');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      oauth.page = 'https://provider.test/auth';
+    });
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    test('its answer connects the storage', () async {
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => 'syncter://oauth/callback?state=s1&code=c1',
+      );
+      await controller().startOAuth(provider: 'onedrive');
+      expect(oauth.codes, ['c1']);
+      expect(await savedConnections(), hasLength(1));
+    });
+
+    test('closing it goes back with no error', () async {
+      messenger.setMockMethodCallHandler(channel, (call) async => null);
+      expect(await controller().startOAuth(provider: 'onedrive'), isFalse);
+      expect(container.read(connectControllerProvider).hasError, isFalse);
+      expect(step(), ConnectStep.idle);
+    });
+
+    test('it closes when the screen goes away', () async {
+      final sheet = Completer<String?>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'open') return sheet.future;
+        sheet.complete(null);
+        return null;
+      });
+      final own = open();
+      final started = own
+          .read(connectControllerProvider.notifier)
+          .startOAuth(provider: 'onedrive');
+      await pumpEventQueue();
+      expect(sheet.isCompleted, isFalse);
+      own.dispose();
+      expect(await started, isTrue);
+      expect(sheet.isCompleted, isTrue);
+    });
+
+    test('an answer on the port closes it and connects', () async {
+      final sheet = Completer<String?>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'open') return sheet.future;
+        sheet.complete(null);
+        return null;
+      });
+      final started = controller().startOAuth(provider: 'dropbox');
+      while (step() != ConnectStep.waitingForBrowser) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      final browser = await Socket.connect('127.0.0.1', oauth.port!);
+      browser.write(
+        'GET /oauth/callback?state=s1&code=c2 HTTP/1.1\r\n'
+        'Host: localhost\r\n\r\n',
+      );
+      await started;
+      expect(sheet.isCompleted, isTrue);
+      while (step() != ConnectStep.done) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      browser.destroy();
+      expect(oauth.codes, ['c2']);
+    });
+  });
 
   group('a new login for a backup', () {
     const backup = RepositoryConfig(

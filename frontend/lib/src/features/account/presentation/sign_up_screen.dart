@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform_detection.dart';
 import '../../../core/vault/vault_providers.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_field.dart';
@@ -275,7 +276,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             hint: 'you@example.com',
             keyboardType: TextInputType.emailAddress,
             autocorrect: false,
-            autofocus: true,
+            // On a phone the keyboard would cover the logos.
+            autofocus: !isPhonePlatform(),
             textInputAction: TextInputAction.next,
           ),
           const SizedBox(height: 16),

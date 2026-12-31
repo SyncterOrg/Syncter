@@ -28,6 +28,11 @@ There is no public release yet. A version tag builds a draft release
    release, set the new packages `syncter-server` and `charts/syncter` to public in
    their settings on GitHub.
 
+The stores get no draft from GitHub. For Google Play, take
+`syncter-<version>-google-play.aab` from "Artifacts" of the `Release` run. For the App
+Store, build the `.ipa` on a Mac ([signing](docs/signing.md#ios)). Until 1.0.0 both go
+to testers only, because Apple refuses a beta in the store.
+
 A pull request that changes the packaging builds the same packages. They are under
 "Artifacts" of its `Release` run for 7 days.
 

@@ -137,7 +137,34 @@ build_ios() {
   fi
   ensure_flutter
   "$SCRIPT_DIR/build_ios_ffi.sh"
-  (cd "$FRONTEND_DIR" && flutter build ios --dart-define=APP_VARIANT=native --no-codesign)
+  drop_dev_plugins
+  if [ -n "${APPLE_TEAM_ID:-}" ]; then
+    info "Signing for the App Store with team $APPLE_TEAM_ID"
+    export FLUTTER_XCODE_DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+    (cd "$FRONTEND_DIR" && flutter build ipa --dart-define=APP_VARIANT=native)
+  else
+    (cd "$FRONTEND_DIR" && flutter build ios --dart-define=APP_VARIANT=native --no-codesign)
+  fi
+}
+
+# Flutter leaves the plugins of dev_dependencies out of a release for Android, but
+# not for Apple (flutter/flutter#163874). The test server brings a photo picker and
+# a camera check, and App Store Connect refuses an app with those that does not say
+# why it needs them. So they leave pubspec.yaml for the time of the build.
+drop_dev_plugins() {
+  local files=(pubspec.yaml pubspec.lock ios/Podfile.lock ios/Runner.xcodeproj/project.pbxproj)
+  SAVED_FILES="$(mktemp -d)"
+  (cd "$FRONTEND_DIR" && tar -cf "$SAVED_FILES/files.tar" "${files[@]}")
+  trap 'tar -xf "$SAVED_FILES/files.tar" -C "$FRONTEND_DIR" && (cd "$FRONTEND_DIR" && flutter pub get >/dev/null)' EXIT
+  (
+    cd "$FRONTEND_DIR"
+    sed -i '' -e '/^  appium_flutter_server:/d' -e '/^  integration_test:/{N;d;}' pubspec.yaml
+    flutter pub get
+    if grep -q '"dev_dependency":true' .flutter-plugins-dependencies; then
+      error "A plugin that only tests need is still in the app. Add it to drop_dev_plugins."
+      exit 1
+    fi
+  )
 }
 
 TARGET="${1:-help}"
@@ -193,12 +220,13 @@ Targets:
   windows             Build the native Windows desktop app
   android-apk         Build the native Android APK
   android-appbundle   Build the native Android App Bundle
-  ios                 Build the native iOS app without codesigning
+  ios                 Build the native iOS app without codesigning, or the App
+                      Store package with APPLE_TEAM_ID
   all-web             Build standalone web, embedded web, and the Go server
 
 Environment:
   APPLE_TEAM_ID       macos: sign with this team's Developer ID, ready to
-                      notarize (docs/signing.md)
+                      notarize. ios: sign for the App Store (docs/signing.md)
   Copy go/.env.server.example to your deployment environment and set
   JWT_SECRET, DATA_ENCRYPTION_KEY, and any server-managed OAuth app credentials.
 EOF

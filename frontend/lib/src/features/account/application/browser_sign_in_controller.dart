@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/ffi/repository.dart' show FfiException;
+import '../../../core/platform/sign_in_sheet.dart';
 import '../data/engine_account.dart';
 
 /// How the browser's answer reaches the app and how the provider page opens.
@@ -17,11 +18,17 @@ abstract interface class BrowserSignInTransport {
   Future<String> listen(void Function(Uri answer) onAnswer);
 
   /// Opens [url] in [handle] (web) or the system browser. False when the
-  /// browser blocked the window.
+  /// browser blocked the window. Throws [BrowserSignInClosed] when the person
+  /// closed the page.
   Future<bool> open(String url, Object? handle);
 
   /// Stops listening and closes what [listen] and [open] started.
   Future<void> close();
+}
+
+/// The person closed the sign-in page, which counts as Cancel.
+class BrowserSignInClosed implements Exception {
+  const BrowserSignInClosed();
 }
 
 enum BrowserSignInPhase { idle, waiting, finishing }
@@ -113,6 +120,8 @@ class BrowserSignInController {
           'Your browser blocked the sign-in window. Allow it and try again.',
         );
       }
+    } on BrowserSignInClosed {
+      if (attempt == _attempt) await cancel();
     } on Object catch (error) {
       debugPrint('[BrowserSignInController] start failed: $error');
       if (attempt != _attempt) return;
@@ -174,9 +183,13 @@ class BrowserSignInController {
       debugPrint('[BrowserSignInController] status failed: $statusError');
     }
     if (error is FfiException && _keptOpen.contains(error.code)) {
-      _phase = BrowserSignInPhase.waiting;
-      notice.value = error.message;
-      return;
+      if (!hasSignInSheet) {
+        _phase = BrowserSignInPhase.waiting;
+        notice.value = error.message;
+        return;
+      }
+      // The sheet is gone, so no second answer can come.
+      await _forget();
     }
     await _end();
     _fail(error);
