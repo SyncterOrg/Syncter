@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Container, Kicker, Lede, TEXT_LINK, TextSection, TextTitle } from '@/components/SiteParts';
 import { SiteShell } from '@/components/SiteShell';
-import { CONTACT_PRIVACY, WEB_APP_URL } from '@/lib/site';
+import { CONTACT_PRIVACY, LEGAL_NAME, WEB_APP_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Delete your account',
@@ -14,7 +14,7 @@ const DELETED = [
   'Your email address, your sign-in key and the link to Google, Microsoft, GitHub, Apple or your company.',
   'Your devices, passkeys, ways of two-step sign-in, security alerts and activity records.',
   'The encrypted copies of your keys, storage logins and settings.',
-  'Files you shared, and files shared with your confirmed email address.',
+  'Files you shared, and files shared with your confirmed email address, with the people you blocked and the reports about shares.',
   'Workspaces that only you are in. You leave the others.',
 ];
 
@@ -45,7 +45,7 @@ export default function DeleteAccountPage() {
         <Kicker>Syncter account</Kicker>
         <TextTitle>Delete your account.</TextTitle>
         <Lede className="mt-5">
-          This deletes your account of the Syncter app, by SyncterOrg, and its data at once. There is no undo.
+          This deletes your account of the Syncter app, by {LEGAL_NAME}, and its data at once. There is no undo.
         </Lede>
         <TextSection id="how" title="How to delete it">
           <ol className="mb-3 list-decimal pl-5">
