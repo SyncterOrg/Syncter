@@ -96,6 +96,10 @@ void main() {
     await tester.tap(find.text('Privacy policy'));
     await tester.pump();
     expect(launcher.launched, 'https://syncter.com/privacy/');
+    await tester.ensureVisible(find.text('Terms of use'));
+    await tester.tap(find.text('Terms of use'));
+    await tester.pump();
+    expect(launcher.launched, 'https://syncter.com/terms/');
     expect(tester.takeException(), isNull);
   });
 
