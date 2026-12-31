@@ -27,60 +27,65 @@ class ToneSkeleton extends StatelessWidget {
         border: Border.all(color: mono.line),
         borderRadius: BorderRadius.circular(ToneRadius.card),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < rows; i++)
-            SizedBox(
-              height: rowHeight,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: mono.raised,
-                        borderRadius: BorderRadius.circular(11),
+      // On a short screen the last rows are cut, as the list they stand for.
+      child: SingleChildScrollView(
+        primary: false,
+        physics: const NeverScrollableScrollPhysics(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < rows; i++)
+              SizedBox(
+                height: rowHeight,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: mono.raised,
+                          borderRadius: BorderRadius.circular(11),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          FractionallySizedBox(
-                            widthFactor: i.isEven ? 0.5 : 0.42,
-                            child: Container(
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: mono.raised,
-                                borderRadius: BorderRadius.circular(6),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            FractionallySizedBox(
+                              widthFactor: i.isEven ? 0.5 : 0.42,
+                              child: Container(
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  color: mono.raised,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          FractionallySizedBox(
-                            widthFactor: 0.3,
-                            child: Container(
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: mono.raised,
-                                borderRadius: BorderRadius.circular(5),
+                            const SizedBox(height: 8),
+                            FractionallySizedBox(
+                              widthFactor: 0.3,
+                              child: Container(
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: mono.raised,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 64),
-                  ],
+                      const SizedBox(width: 64),
+                    ],
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
     if (semanticsLabel == null) return card;

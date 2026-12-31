@@ -25,7 +25,7 @@ class FolderSyncScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repository = this.repository;
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
     // On desktop with a repository the header spans the page, so "New pair"
     // lands on the page's right edge above the sidebar, as the design draws it.
     final pageHeader = wide && repository != null;

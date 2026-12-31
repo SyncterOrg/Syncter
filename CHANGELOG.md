@@ -11,6 +11,7 @@ There is no public release yet.
 
 ### Added
 
+- **Layouts for tablets, foldables and split windows.** Every main screen fits these sizes, with its back arrow and actions in view. Typed text, the scroll position and the open folder stay when a phone folds, a tablet turns or a window changes size.
 - **Passkeys on phones.** Android and iPhone ask their own passkey prompt to add a passkey, to confirm a sign-in and to open your keys. It works after the server's domain names the app.
 - **Invite links open the app on phones.** A link to a workspace on api.syncter.com opens Syncter instead of the browser, when Syncter is installed.
 - **Delete your account without the app.** [syncter.com/delete-account](https://syncter.com/delete-account/) says how, and what is deleted.

@@ -7,6 +7,11 @@ import '../quiet_ui.dart';
 import 'tone_link.dart';
 import 'tone_tokens.dart';
 
+/// How far a header action may move past the 1200 px page: [outset], or less in
+/// a window that ends before that. The page starts at 120 px and keeps 24 px free.
+double toneEdgeOutset(BuildContext context, double outset) =>
+    (MediaQuery.sizeOf(context).width - 1344).clamp(0.0, outset);
+
 /// Pushed-screen header: right-aligned back affordance above the title, one
 /// optional muted line, optional trailing actions.
 class TonePushedHeader extends StatelessWidget {
@@ -28,7 +33,8 @@ class TonePushedHeader extends StatelessWidget {
   final Widget? trailing;
 
   /// On desktop, push the trailing actions further right than the content
-  /// column where the design draws them on the window edge.
+  /// column where the design draws them on the window edge, as far as the
+  /// window has room.
   final double wideEdgeOutset;
 
   /// On desktop, draw the back arrow above the title (the Account/security
@@ -104,7 +110,7 @@ class TonePushedHeader extends StatelessWidget {
           );
           if (wideEdgeOutset != 0) {
             right = Transform.translate(
-              offset: Offset(wideEdgeOutset, 0),
+              offset: Offset(toneEdgeOutset(context, wideEdgeOutset), 0),
               child: right,
             );
           }

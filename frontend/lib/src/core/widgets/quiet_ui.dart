@@ -68,10 +68,16 @@ class QuietPage extends StatelessWidget {
                 ],
               ),
             );
-            if (!desktop) return Center(child: column);
+            // The same widgets at every width: a phone that is unfolded or
+            // turned keeps the scroll position and everything typed.
             return Padding(
-              padding: const EdgeInsets.only(left: 48, right: 24),
-              child: Align(alignment: Alignment.topLeft, child: column),
+              padding: desktop
+                  ? const EdgeInsets.only(left: 48, right: 24)
+                  : EdgeInsets.zero,
+              child: Align(
+                alignment: desktop ? Alignment.topLeft : Alignment.center,
+                child: column,
+              ),
             );
           },
         ),

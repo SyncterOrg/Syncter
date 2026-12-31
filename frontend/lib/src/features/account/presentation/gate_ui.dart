@@ -18,11 +18,11 @@ import '../../../core/widgets/tone/tone_tokens.dart';
 ///
 /// Phone: a 24 px gutter column with an optional wordmark/back row, an
 /// optional art beside the title, and the form below.
-/// Desktop (≥ 760 px): art in the left column and the title plus form in a
+/// Desktop (≥ 1100 px): art in the left column and the title plus form in a
 /// 560 px right column.
 
 /// Breakpoint at which gate screens switch to the two-column desktop layout.
-const double toneGateBreakpoint = 760;
+const double toneGateBreakpoint = toneTwoColumnBreakpoint;
 
 class ToneGateScaffold extends StatelessWidget {
   const ToneGateScaffold({
@@ -73,6 +73,8 @@ class ToneGateScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= toneGateBreakpoint;
+    // Typed text and focus stay when a fold or a resize changes the layout.
+    final form = KeyedSubtree(key: GlobalObjectKey(context), child: child);
     return Scaffold(
       backgroundColor: context.mono.canvas,
       body: SafeArea(
@@ -84,7 +86,7 @@ class ToneGateScaffold extends StatelessWidget {
                 wordmark: wordmark,
                 art: art,
                 titleSize: desktopTitleSize,
-                child: child,
+                child: form,
               )
             : _PhoneGate(
                 title: title,
@@ -96,7 +98,7 @@ class ToneGateScaffold extends StatelessWidget {
                 titleSize: titleSize,
                 maxWidth: maxPhoneWidth,
                 topPadding: phoneTopPadding,
-                child: child,
+                child: form,
               ),
       ),
     );

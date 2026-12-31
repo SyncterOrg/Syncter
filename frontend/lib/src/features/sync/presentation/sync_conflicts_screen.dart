@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/accessible_modal.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
 import '../../../core/widgets/tone/tone_link.dart';
@@ -26,7 +27,7 @@ class SyncConflictsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final groupsAsync = ref.watch(unresolvedConflictGroupsProvider);
 
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
     final repository = wide ? sidebarSelectedRepository(ref) : null;
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.start,

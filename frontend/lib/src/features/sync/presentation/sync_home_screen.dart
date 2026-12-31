@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_icon.dart';
 import '../../../core/widgets/tone/tone_row.dart';
@@ -26,7 +27,7 @@ class SyncHomeScreen extends ConsumerWidget {
     final repository = this.repository;
     final conflictCount =
         ref.watch(totalSyncConflictCountProvider).asData?.value ?? 0;
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
 
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.start,

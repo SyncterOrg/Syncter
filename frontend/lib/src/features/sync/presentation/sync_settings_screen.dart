@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_tokens.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_illustration.dart';
@@ -44,7 +45,7 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
   Widget build(BuildContext context) {
     final jobsAsync = ref.watch(syncJobHistoryProvider);
     final limit = ref.watch(historyLimitProvider(syncActivityList));
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
     final repository = wide ? sidebarSelectedRepository(ref) : null;
     final hasJobs = jobsAsync.asData?.value.isNotEmpty ?? false;
 

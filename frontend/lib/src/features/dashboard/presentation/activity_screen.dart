@@ -16,6 +16,7 @@ import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/async_open_container.dart';
 import '../../../core/widgets/quiet_ui.dart';
+import '../../../core/widgets/tone/tone_pushed_header.dart';
 import '../../../core/widgets/tone/tone_banner.dart';
 import '../../../core/widgets/tone/tone_button.dart';
 import '../../../core/widgets/tone/tone_card.dart';
@@ -922,7 +923,7 @@ class _ActivityHeader extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Transform.translate(
-              offset: Offset(wide ? 80 : 0, 0),
+              offset: Offset(toneEdgeOutset(context, 80), 0),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,

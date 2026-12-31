@@ -44,7 +44,7 @@ class SnapshotDiffScreen extends ConsumerWidget {
         snapshotId2: snapshotNew.id,
       ),
     );
-    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final wide = MediaQuery.sizeOf(context).width >= toneTwoColumnBreakpoint;
 
     final content = diffAsync.when(
       data: (diff) => _DiffContent(diff: diff),
@@ -56,11 +56,11 @@ class SnapshotDiffScreen extends ConsumerWidget {
                 child: _CompareRing(size: 56),
               ),
             )
-          : Padding(
-              padding: const EdgeInsets.only(top: 13),
+          : const SingleChildScrollView(
+              padding: EdgeInsets.only(top: 13),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: const [
+                children: [
                   ToneIllustration(ToneIllustrationSubject.files, size: 220),
                   SizedBox(height: 34),
                   _CompareRing(size: 44),
@@ -83,7 +83,7 @@ class SnapshotDiffScreen extends ConsumerWidget {
     );
 
     return QuietPage(
-      maxWidth: 1200,
+      maxWidth: wide ? 1200 : 760,
       vertical: 40,
       scrollable: false,
       child: Column(

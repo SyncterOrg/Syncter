@@ -38,6 +38,7 @@ import 'package:syncter/src/features/files/data/files_preferences_store.dart';
 import 'package:syncter/src/features/files/data/locations_service.dart';
 import 'package:syncter/src/features/files/domain/folder_path.dart';
 import 'package:syncter/src/features/files/domain/places.dart';
+import 'package:syncter/src/features/files/presentation/phone_files_view.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_enums.dart' as fs;
@@ -52,8 +53,9 @@ import 'package:syncter/src/features/sync/domain/sync_types.dart' hide SyncMode;
 import 'features/files/files_test_support.dart';
 import 'support/text_fit.dart';
 
-/// Draws the website's screens and tutorial frames from the app's own code,
-/// with sample data. Nothing is written without a target folder:
+/// Checks the main screens at tablet, foldable and split window sizes, and draws
+/// the website's screens and tutorial frames from the app's own code, with
+/// sample data. Nothing is written without a target folder:
 ///
 ///     flutter test test/site_media_capture_test.dart \
 ///       --dart-define=SITE_MEDIA_DIR=<absolute folder>
@@ -552,19 +554,23 @@ class _Film {
     int tab = 1,
     double? running,
     bool empty = false,
+    FakeViewPadding? padding,
   }) async {
     final library = _Library();
     if (empty) library.clear();
     final view = _View(size);
     final queue = _Queue(start: running);
     final navigator = GlobalKey<NavigatorState>();
-    final wide = size.width >= 760;
+    // [padding] is a phone's or a tablet's, which have no title bar.
+    final wide = padding == null && size.width >= 760;
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = size
-      ..padding = wide
-          ? FakeViewPadding.zero
-          : const FakeViewPadding(top: 47, bottom: 22);
+      ..padding =
+          padding ??
+          (wide
+              ? FakeViewPadding.zero
+              : const FakeViewPadding(top: 47, bottom: 22));
     addTearDown(tester.view.reset);
 
     final overrides = <Override>[
@@ -832,11 +838,6 @@ class _Film {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  if (_outDir.isEmpty) {
-    test('website media needs --dart-define=SITE_MEDIA_DIR', () {});
-    return;
-  }
-
   setUpAll(loadToneTestFonts);
   late AppDatabase database;
   setUp(() => database = AppDatabase.test(NativeDatabase.memory()));
@@ -873,6 +874,133 @@ void main() {
   }
 
   final versions = SnapshotGroup.groupSnapshots(_snapshots());
+
+  Future<void> resize(WidgetTester tester, _Film film, Size size) async {
+    tester.view.physicalSize = size;
+    await film.settle();
+  }
+
+  // An overflow fails the test by itself.
+  for (final (device, size, padding) in const [
+    ('folded phone', Size(344, 640), FakeViewPadding(top: 40, bottom: 20)),
+    ('square foldable', Size(700, 720), FakeViewPadding(top: 32, bottom: 20)),
+    ('foldable on its side', Size(842, 674), FakeViewPadding(top: 32)),
+    ('tablet', Size(820, 1180), FakeViewPadding(top: 24, bottom: 20)),
+    ('phone on its side', Size(844, 390), FakeViewPadding(left: 47, right: 47)),
+  ]) {
+    scene('every screen fits a $device', platform: TargetPlatform.iOS, (
+      tester,
+    ) async {
+      for (final (tab, page) in <(int, Widget?)>[
+        (0, null),
+        (1, null),
+        (2, null),
+        (1, const RepositoryDetailScreen(repository: _mac)),
+        (1, VersionHistoryScreen(repository: _mac, group: versions.first)),
+        (1, const SetupScreen()),
+        (1, const RestoreScreen(repository: _mac)),
+        (
+          1,
+          SnapshotDiffScreen(
+            repository: _mac,
+            snapshotOld: versions.first.versions[1],
+            snapshotNew: versions.first.versions[0],
+          ),
+        ),
+        (1, const FolderSyncPairEditScreen(repository: _mac)),
+        (1, const FolderSyncScreen(repository: _mac)),
+        (1, const ConnectScreen()),
+      ]) {
+        await _Film.open(
+          tester,
+          size: size,
+          brightness: Brightness.dark,
+          database: database,
+          page: page,
+          tab: tab,
+          padding: padding,
+        );
+        if (page == null) continue;
+        final back = tester.getRect(find.byTooltip('Back').last);
+        expect(
+          back.left >= padding.left && back.right <= size.width - padding.right,
+          isTrue,
+          reason: 'the back arrow of $page is off the screen: $back',
+        );
+      }
+    });
+  }
+
+  scene('typed text stays when a phone unfolds', platform: TargetPlatform.iOS, (
+    tester,
+  ) async {
+    final film = await _Film.open(
+      tester,
+      size: const Size(674, 842),
+      brightness: Brightness.dark,
+      database: database,
+      home: const SignUpScreen(email: 'alex@example.com'),
+      padding: FakeViewPadding.zero,
+    );
+    final password = find.byType(EditableText).last;
+    await tester.enterText(password, 'correct horse battery');
+    await resize(tester, film, const Size(1180, 820));
+    expect(
+      tester.widget<EditableText>(password).controller.text,
+      'correct horse battery',
+    );
+    expect(tester.widget<EditableText>(password).focusNode.hasFocus, isTrue);
+  });
+
+  scene('a list keeps its place when a tablet turns', (tester) async {
+    final film = await _Film.open(
+      tester,
+      size: const Size(820, 600),
+      brightness: Brightness.dark,
+      database: database,
+      page: VersionHistoryScreen(repository: _mac, group: versions.first),
+      padding: FakeViewPadding.zero,
+    );
+    ScrollPosition position() => tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byKey(const PageStorageKey('versions')),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    position().jumpTo(200);
+    await tester.pump();
+    await resize(tester, film, const Size(1180, 600));
+    expect(position().pixels, 200);
+  });
+
+  scene('the open folder stays when a phone folds', (tester) async {
+    final film = await _Film.open(
+      tester,
+      size: const Size(842, 674),
+      brightness: Brightness.dark,
+      database: database,
+      tab: 0,
+      padding: FakeViewPadding.zero,
+    );
+    await tester.tap(find.text('Home').last);
+    await film.settle();
+    await resize(tester, film, const Size(400, 674));
+    expect(
+      tester
+          .widget<PhoneFolderScreen>(find.byType(PhoneFolderScreen))
+          .path
+          .current
+          .title,
+      'Home',
+    );
+  });
+
+  if (_outDir.isEmpty) {
+    test('website media needs --dart-define=SITE_MEDIA_DIR', () {});
+    return;
+  }
 
   for (final brightness in Brightness.values) {
     final theme = brightness.name;
