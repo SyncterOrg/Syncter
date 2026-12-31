@@ -48,7 +48,9 @@ class _DesktopFilesViewState extends ConsumerState<DesktopFilesView> {
   @override
   void initState() {
     super.initState();
-    // Restores the last tabs once, when the saved state has loaded.
+    // Restores the last tabs once, when the saved state loads. The workspace
+    // starts with them when it has loaded before.
+    _restored = ref.read(filesPreferencesProvider).hasValue;
     _restoreSubscription = ref.listenManual<AsyncValue<FilesSavedState>>(
       filesPreferencesProvider,
       (_, next) {
@@ -58,7 +60,6 @@ class _DesktopFilesViewState extends ConsumerState<DesktopFilesView> {
             .read(filesWorkspaceControllerProvider.notifier)
             .restore(next.requireValue.workspace);
       },
-      fireImmediately: true,
     );
   }
 

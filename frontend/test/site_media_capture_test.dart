@@ -38,6 +38,7 @@ import 'package:syncter/src/features/files/data/files_preferences_store.dart';
 import 'package:syncter/src/features/files/data/locations_service.dart';
 import 'package:syncter/src/features/files/domain/folder_path.dart';
 import 'package:syncter/src/features/files/domain/places.dart';
+import 'package:syncter/src/features/files/presentation/desktop_files_view.dart';
 import 'package:syncter/src/features/files/presentation/phone_files_view.dart';
 import 'package:syncter/src/features/folder_sync/data/sync_pair_service.dart';
 import 'package:syncter/src/features/folder_sync/domain/sync_endpoint.dart';
@@ -995,6 +996,11 @@ void main() {
           .title,
       'Home',
     );
+
+    // Unfolded again, the page makes room for the desktop layout.
+    await resize(tester, film, const Size(842, 674));
+    expect(find.byType(PhoneFolderScreen), findsNothing);
+    expect(find.byType(DesktopFilesView), findsOneWidget);
   });
 
   if (_outDir.isEmpty) {

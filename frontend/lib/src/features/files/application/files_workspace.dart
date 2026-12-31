@@ -12,10 +12,12 @@ part 'files_workspace.g.dart';
 @riverpod
 class FilesWorkspaceController extends _$FilesWorkspaceController {
   @override
-  FilesWorkspace build() => FilesWorkspace.initial();
+  FilesWorkspace build() =>
+      ref.read(filesPreferencesProvider).value?.workspace ??
+      FilesWorkspace.initial();
 
   /// Applies the tabs saved at the last run. Called once, when the saved
-  /// state has loaded.
+  /// state loads after [build].
   void restore(FilesWorkspace? saved) {
     if (saved == null) return;
     state = saved;
