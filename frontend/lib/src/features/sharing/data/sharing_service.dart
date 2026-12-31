@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/config/app_links.dart';
+import '../../../core/config/runtime_config.dart';
 import '../../../core/utils/user_facing_errors.dart';
 import '../../../core/vault/secure_storage.dart';
 import '../../auth/data/sync_client_service.dart';
@@ -433,8 +434,17 @@ class SharingService {
         'Tell the person who runs that server about it.',
       );
     }
-    return share.pathSegments.last;
+    // A stranger wrote the link, and the ID becomes a part of the address of a
+    // signed-in request. It must not lead to another one.
+    final id = share.pathSegments.last;
+    if (!RegExp(r'^[\w-]+$').hasMatch(id)) {
+      throw const SharingException('Invalid share link');
+    }
+    return id;
   }
+
+  /// Somebody else than the makers of Syncter runs the server.
+  bool get otherServer => sync.serverUrl != RuntimeConfig.syncServerUrl;
 
   /// Opens a link made by [shareFile]. The file is on the server the link
   /// names, which need not be the one this device uses.
@@ -520,7 +530,8 @@ class SharingService {
       'Could not list blocked people. Check your connection and try again.',
     );
     return [
-      for (final person in (answer['blocks'] as List).cast<Map>())
+      for (final person
+          in (answer['blocks'] as List).cast<Map<String, dynamic>>())
         (id: person['id'] as String, email: person['email'] as String),
     ];
   }
@@ -591,6 +602,12 @@ class SharingService {
       message = (answer['error'] ?? fallback).toString();
       code = answer['code'] as String?;
     } catch (_) {}
+    if (code == 'sharing_stopped' && otherServer) {
+      throw const SharingException.forPeople(
+        'Sharing is turned off for this account. '
+        'Ask the person who runs your server.',
+      );
+    }
     throw SharingException(message, code: code);
   }
 }

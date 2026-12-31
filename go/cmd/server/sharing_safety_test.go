@@ -112,6 +112,10 @@ func TestAReportGoesToTheOperatorOnce(t *testing.T) {
 			t.Errorf("the mail does not say %q: %s", want, mail.Body)
 		}
 	}
+	// Nobody pastes an address that a stranger chose into a shell.
+	if !strings.Contains(mail.Body, "stop-sharing "+sender.userID) {
+		t.Errorf("the command does not use the account's ID: %s", mail.Body)
+	}
 	var count int64
 	s.db.Model(&ShareReport{}).Count(&count)
 	if count != 1 {
@@ -136,12 +140,19 @@ func TestStopSharingEndsTheSharesOfAnAccount(t *testing.T) {
 		t.Fatalf("a share while sharing is off: %s", refused.Body.String())
 	}
 
-	if code := runSharingCommand(s.db, []string{"allow-sharing", sender.email}); code != 0 {
+	// A share that was created in the same moment gets no content.
+	late := Share{ID: "late", OwnerID: sender.userID, Kind: "public", FilePath: "late.zip", ObjectName: "late.bin"}
+	if err := s.db.Create(&late).Error; err != nil {
+		t.Fatal(err)
+	}
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, "/api/v1/shares/late/content", map[string]any{"a": 1}, sender.token), http.StatusForbidden)
+
+	if code := runSharingCommand(s.db, []string{"allow-sharing", sender.userID}); code != 0 {
 		t.Fatalf("allow-sharing exit code = %d", code)
 	}
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPost, "/api/v1/shares", body, sender.token), http.StatusCreated)
 
-	for _, args := range [][]string{{"serve"}, {"stop-sharing"}, {"stop-sharing", "nobody@example.com"}} {
+	for _, args := range [][]string{{"serve"}, {"stop-sharing"}, {"stop-sharing", "nobody@example.com"}, {"stop-sharing", "nobody"}} {
 		if runSharingCommand(s.db, args) == 0 {
 			t.Errorf("%v did not fail", args)
 		}

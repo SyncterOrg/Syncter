@@ -42,10 +42,12 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
   String? _actionError;
   String? _busyShareId;
   final Set<String> _pendingRevokeIds = <String>{};
+  late final JobResults _results;
 
   @override
   void initState() {
     super.initState();
+    _results = ref.read(jobResultsProvider.notifier);
     unawaited(_publishKey());
     _load();
   }
@@ -111,13 +113,17 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
       context,
       file: _titleOf(share),
       sender: sender,
+      otherServer: service.otherServer,
     );
     if (!mounted) return;
     switch (action) {
       case ShareAction.report:
         await _report(service, () => id, sender: sender);
       case ShareAction.block:
-        await _change(() => _block(service, id, sender));
+        await _change(
+          () => _block(service, id, sender),
+          failed: 'Could not block $sender',
+        );
       case null:
     }
   }
@@ -128,12 +134,18 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     String Function() shareId, {
     String? sender,
   }) async {
-    final answer = await showShareReportSheet(context, sender: sender);
+    final answer = await showShareReportSheet(
+      context,
+      sender: sender,
+      otherServer: service.otherServer,
+    );
     if (answer == null || !mounted) return;
     await _change(() async {
       final id = shareId();
       await service.reportShare(id, answer.reason);
-      if (answer.block) return _block(service, id, sender!);
+      if (answer.block) {
+        return _block(service, id, sender!, before: 'Report sent. ');
+      }
       if (mounted) {
         showToneToast(
           context,
@@ -141,37 +153,60 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
           type: ToneToastType.success,
         );
       }
-    });
+    }, failed: 'Could not report or block');
   }
 
-  Future<void> _block(SharingService service, String id, String sender) async {
+  Future<void> _block(
+    SharingService service,
+    String id,
+    String sender, {
+    String before = '',
+  }) async {
     final person = await service.blockSender(id);
     if (!mounted) return;
     showToneToast(
       context,
-      message: 'Blocked $sender.',
+      message: '${before}Blocked $sender.',
       type: ToneToastType.success,
       actionLabel: 'Undo',
-      onAction: () => _change(() => service.unblock(person)),
+      onAction: () => _change(
+        () => service.unblock(person),
+        failed: 'Could not unblock $sender',
+      ),
     );
   }
 
   Future<void> _showBlocked() async {
     final service = ref.read(sharingServiceProvider);
     final person = await showBlockedPeopleSheet(context, _blocked);
-    if (person != null) await _change(() => service.unblock(person.id));
+    if (person == null) return;
+    await _change(
+      () => service.unblock(person.id),
+      failed: 'Could not unblock ${person.email}',
+    );
   }
 
   /// Runs one change on the server, then reads the list again. An Undo can
-  /// come after the person left the screen.
-  Future<void> _change(Future<void> Function() change) async {
+  /// come after the person left the screen, and [failed] tells them there.
+  Future<void> _change(
+    Future<void> Function() change, {
+    required String failed,
+  }) async {
     if (mounted) setState(() => _actionError = null);
     try {
       await change();
       if (mounted) await _load();
     } on Object catch (error) {
       debugPrint('[Shares] change failed: ${error.runtimeType}');
-      if (mounted) setState(() => _actionError = sharingErrorMessage(error));
+      if (mounted) {
+        setState(() => _actionError = sharingErrorMessage(error));
+        return;
+      }
+      await _results.report(
+        message: failed,
+        sub: 'Open Shares and try again.',
+        type: ToneToastType.error,
+      );
     }
   }
 
@@ -249,7 +284,6 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
     final index = _shares.indexWhere((item) => item['id'] == id);
     if (index < 0) return;
     final service = ref.read(sharingServiceProvider);
-    final results = ref.read(jobResultsProvider.notifier);
     _pendingRevokeIds.add(id);
     setState(() {
       _shares = [..._shares]..removeAt(index);
@@ -260,7 +294,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         context,
         message: 'Share revoked.',
         icon: 'trash',
-        onCommit: () => _commitRevoke(service, results, id, share, index),
+        onCommit: () => _commitRevoke(service, id, share, index),
         onUndo: () => _restoreShare(share, index),
         duration: const Duration(seconds: 5),
       ),
@@ -284,7 +318,6 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
 
   Future<void> _commitRevoke(
     SharingService service,
-    JobResults results,
     String id,
     Map<String, dynamic> share,
     int index,
@@ -301,7 +334,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
         return;
       }
       // The person read "Share revoked." and left.
-      await results.report(
+      await _results.report(
         message: 'Could not revoke the share',
         sub: 'It still works. Try again.',
         type: ToneToastType.error,
@@ -484,6 +517,7 @@ class _SharesScreenState extends ConsumerState<SharesScreen> {
                 ToneIconButton(
                   icon: 'ellipsis',
                   tooltip: 'More',
+                  semanticLabel: 'More for ${_titleOf(share)}',
                   onPressed: () => unawaited(_openMenu(share)),
                 ),
               ],

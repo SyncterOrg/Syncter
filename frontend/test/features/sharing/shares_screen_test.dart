@@ -142,7 +142,7 @@ void main() {
     await tester.tap(find.text('SEND REPORT'));
     await closeSheet(tester);
     expect(service.calls, ['report r1 malware', 'block r1']);
-    expect(find.text('Blocked sam@example.com.'), findsOneWidget);
+    expect(find.text('Report sent. Blocked sam@example.com.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
   });
 
@@ -168,6 +168,37 @@ void main() {
     expect(service.calls.last, 'unblock sam');
     expect(find.text('Blocked people'), findsNothing);
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('an Undo that fails after leaving the screen says so', (
+    tester,
+  ) async {
+    final service = _FakeSharingService(database, rows: const [received]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharingServiceProvider.overrideWithValue(service)],
+        child: MaterialApp(
+          home: Scaffold(key: rootToastAnchorKey, body: const Text('home')),
+        ),
+      ),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator
+        .push<void>(MaterialPageRoute(builder: (_) => const SharesScreen()))
+        .ignore();
+    await tester.pumpAndSettle();
+    await openMenu(tester);
+    await tester.tap(find.text('Block sam@example.com'));
+    await closeSheet(tester);
+    navigator.pop();
+    await closeSheet(tester);
+    expect(find.byType(SharesScreen), findsNothing);
+    service.unblockError = const SharingException('offline');
+    await tester.tap(find.text('UNDO'));
+    await closeSheet(tester);
+    expect(find.text('Could not unblock sam@example.com'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
   });
 
   testWidgets('a pasted link can be reported', (tester) async {
@@ -501,6 +532,7 @@ class _FakeSharingService extends SharingService {
   final List<String> calls = [];
   List<BlockedPerson> blocked = const [];
   bool account = true;
+  Object? unblockError;
 
   @override
   Future<bool> signedIn() async => account;
@@ -518,6 +550,7 @@ class _FakeSharingService extends SharingService {
 
   @override
   Future<void> unblock(String personId) async {
+    if (unblockError != null) throw unblockError!;
     calls.add('unblock $personId');
     blocked = const [];
   }

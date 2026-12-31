@@ -98,7 +98,7 @@ const CAN_SEE = [
   'Workspace names, members, roles and policies, and the email addresses of invited people',
   'Restore requests in a workspace: who asked, for which backup, and who approved. For each audit entry: who made it, when, and its kind',
   'Google Drive, OneDrive and Dropbox sign-ins. They pass through the server when you connect and when they renew; it does not store them',
-  'Share details you upload: the recipient email, file path and snapshot ID are stored readable; shared file contents are encrypted on your device before upload',
+  'Share details you upload: the recipient email, file name and size are stored readable, and the recipient sees your email; shared file contents are encrypted on your device before upload',
 ];
 
 const CANNOT_SEE = [

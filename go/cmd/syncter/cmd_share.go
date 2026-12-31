@@ -71,7 +71,7 @@ var shareErrors = map[string]string{
 	"Share storage quota exceeded":               "There is no room left for this file. Stop a share you no longer need, then try again.",
 	"Share exceeds the size limit":               "There is no room left for this file. Stop a share you no longer need, then try again.",
 	"Agree to the terms of use before you share": "Sharing needs your agreement to the terms of use, once. Read https://syncter.com/terms/, then run the command again with --agree-terms.",
-	"Sharing is turned off for this account":     "Sharing is turned off for this account, because it broke the terms of use. Write to hello@syncter.com if you disagree.",
+	"Sharing is turned off for this account":     "Sharing is turned off for this account, because it broke the terms of use. If you disagree, write to hello@syncter.com, or ask the person who runs your server.",
 }
 
 func shareError(err error) error {

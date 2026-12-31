@@ -23,6 +23,7 @@ const KEPT = [
   'A scrambled form of your random device IDs, for 180 days, so that those devices still learn to wipe their keys.',
   'Entries about you in the audit log of a workspace that goes on without you, with your email address. They are encrypted, and only the people there who may read the log can open them.',
   'If a workspace removed you before: a scrambled form of your email address, for as long as that workspace exists, so that an old invite link does not bring you back.',
+  'If somebody reported a file: the email we got about it, with the file name and both email addresses, for as long as the case needs.',
   'If you signed in with Apple and Apple does not answer at once: the token that ends the connection there, for 7 days at most.',
   'Database copies that we make before an update, until ten newer ones replace them.',
 ];

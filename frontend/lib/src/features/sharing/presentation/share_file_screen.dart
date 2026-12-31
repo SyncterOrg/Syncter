@@ -134,7 +134,12 @@ class _ShareFileScreenState extends ConsumerState<ShareFileScreen> {
         link = await share();
       } on SharingException catch (error) {
         if (!error.needsTerms || !mounted) rethrow;
-        if (!await showShareTermsSheet(context)) return;
+        if (!await showShareTermsSheet(
+          context,
+          otherServer: service.otherServer,
+        )) {
+          return;
+        }
         await service.acceptTerms();
         link = await share();
       }

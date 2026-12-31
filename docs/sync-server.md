@@ -750,11 +750,15 @@ make and receive shares.
   public link. The same share again from the same person is one report. The server mails
   the file name, the size, both addresses and the reason to `ABUSE_EMAIL`. Without that
   setting it only keeps the report in `share_reports` and logs its ID. 20 reports an hour
-  for each account.
-- **Stop an abuser.** On the server, `syncter-server stop-sharing <email>` turns off the
+  for each account, and 60 mails an hour for all together.
+- **Stop an abuser.** On the server, `syncter-server stop-sharing <account>` turns off the
   sharing of an account and ends its shares at once; new ones answer 403
-  `sharing_stopped`. `syncter-server allow-sharing <email>` turns it on again. In a
-  self-hosted container: `docker compose exec syncter syncter-server stop-sharing <email>`.
+  `sharing_stopped`. `syncter-server allow-sharing <account>` turns it on again.
+  `<account>` is an email address or an account ID; the mail about a report has the
+  ID, because a stranger chose the address. In a container of the self-host setup:
+  `docker compose exec syncter syncter-server stop-sharing <account>`. On
+  api.syncter.com: `docker exec syncter-api syncter-server stop-sharing <account>`. An
+  account that is deleted and made again starts without this block.
 - **End.** `DELETE /api/v1/shares/{id}` turns a share off and deletes its file. A share
   that was turned off or has expired answers 410 to a download, stays in the list for a
   day, and is then removed. An upload that never finished is removed after a day.
@@ -910,7 +914,8 @@ for `deploy.sh` and `API_IP` for `dns.sh`.
 - **Secrets:** `/opt/syncter-api/.env` (owner `ubuntu`, `0600`, never in git);
   keys: `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, plus the `GOOGLE_*` / `ONEDRIVE_*` /
   `DROPBOX_*` managed OAuth credentials and those of the
-  [social sign-in](#social-sign-in). The server refuses to start without
+  [social sign-in](#social-sign-in), and `ABUSE_EMAIL`, which gets the
+  [reports about shares](#file-shares). The server refuses to start without
   `JWT_SECRET` and `DATA_ENCRYPTION_KEY`. For local development only,
   `SYNCTER_INSECURE_DEV_DEFAULTS=1` allows both to be missing, and `APP_ENV=dev` or
   `test` allows a missing `DATA_ENCRYPTION_KEY`.

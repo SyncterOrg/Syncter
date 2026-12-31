@@ -52,7 +52,7 @@ const SECTIONS: Section[] = [
       'Encrypted copies of your keys, storage logins and settings. Only your devices can open them.',
       'Workspaces: names, members, roles, policies, invited email addresses, restore requests, the audit log, and a scrambled form of the email address of people who were removed.',
       'Shares: the recipient’s email address, the file’s name and size, and the encrypted content. The recipient sees your email address.',
-      'When you agreed to the terms of use for shares, the people you blocked, and the shares you reported with your reason.',
+      'When you agreed to the terms of use for shares, the people you blocked, the shares you reported with your reason, and whether we turned off your sharing.',
     ],
     after: [
       'You type in your email address and the names of workspaces. The provider you sign in with, or your app, sends the rest.',
@@ -77,7 +77,7 @@ const SECTIONS: Section[] = [
     list: [
       'Oracle Cloud, in India, runs the account server.',
       'Cloudflare delivers this website. It sees the internet address of visitors.',
-      'Purelymail, in the United States, sends our emails (sign-in codes, security alerts and invites) and takes in mail sent to us. It sees the addresses and the text of each mail.',
+      'Purelymail, in the United States, sends our emails (sign-in codes, security alerts, invites and reports about shares, which come to us) and takes in mail sent to us. It sees the addresses and the text of each mail.',
       'The storage you connect holds your encrypted backups under your own contract with it.',
       'Apple or Google, if your phone backs itself up: Syncter adds a small copy of its settings to that backup, without your files. Folder and connection names in it are readable to them, depending on your phone’s backup settings.',
     ],

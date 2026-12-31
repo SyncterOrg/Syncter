@@ -9,13 +9,19 @@ import '../../../core/widgets/tone/tone_card.dart';
 import '../../../core/widgets/tone/tone_link.dart';
 import '../../../core/widgets/tone/tone_row.dart';
 import '../../../core/widgets/tone/tone_sheet.dart';
-import '../../../core/widgets/tone/tone_text.dart';
 import '../../../core/widgets/tone/tone_toggle_row.dart';
 import '../../../core/widgets/tone/tone_tokens.dart';
 import '../data/sharing_service.dart';
 
+/// Who acts on a report: "Syncter", unless the server is somebody else's.
+String _operator({required bool otherServer}) =>
+    otherServer ? 'the people who run your server' : 'Syncter';
+
 /// Shows the rules for shares, once for an account. True when the person agrees.
-Future<bool> showShareTermsSheet(BuildContext context) async {
+Future<bool> showShareTermsSheet(
+  BuildContext context, {
+  required bool otherServer,
+}) async {
   final agreed = await showToneSheet<bool>(
     context,
     title: 'Before you share',
@@ -30,8 +36,8 @@ Future<bool> showShareTermsSheet(BuildContext context) async {
         ),
         const SizedBox(height: 10),
         Text(
-          'Syncter can stop the sharing of an account that breaks these '
-          'rules.',
+          '${otherServer ? 'The people who run your server' : 'Syncter'} can '
+          'stop the sharing of an account that breaks these rules.',
           style: sheetContext.toneBody,
         ),
         const SizedBox(height: 10),
@@ -69,6 +75,7 @@ Future<ShareAction?> showReceivedShareMenu(
   BuildContext context, {
   required String file,
   required String sender,
+  required bool otherServer,
 }) => showToneSheet<ShareAction>(
   context,
   title: file,
@@ -77,7 +84,9 @@ Future<ShareAction?> showReceivedShareMenu(
     children: [
       ToneListRow(
         title: 'Report',
-        subtitle: 'Tell Syncter about a harmful or unwanted file',
+        subtitle:
+            'Tell ${_operator(otherServer: otherServer)} about a harmful or '
+            'unwanted file',
         leading: const ToneRowGlyph('circle-alert'),
         trailingChevron: false,
         onTap: () => Navigator.of(sheetContext).pop(ShareAction.report),
@@ -100,18 +109,20 @@ typedef ShareReportAnswer = ({ShareReportReason reason, bool block});
 /// public link names no sender, so there is nobody to block.
 Future<ShareReportAnswer?> showShareReportSheet(
   BuildContext context, {
+  required bool otherServer,
   String? sender,
 }) => showToneSheet<ShareReportAnswer>(
   context,
   title: 'Report this file',
   subtitle: sender == null ? null : 'From $sender',
-  builder: (_) => _ShareReportForm(sender: sender),
+  builder: (_) => _ShareReportForm(sender: sender, otherServer: otherServer),
 );
 
 class _ShareReportForm extends StatefulWidget {
-  const _ShareReportForm({required this.sender});
+  const _ShareReportForm({required this.sender, required this.otherServer});
 
   final String? sender;
+  final bool otherServer;
 
   @override
   State<_ShareReportForm> createState() => _ShareReportFormState();
@@ -162,8 +173,9 @@ class _ShareReportFormState extends State<_ShareReportForm> {
         ],
         const SizedBox(height: 12),
         Text(
-          "Syncter gets the file's name, both email addresses and your "
-          'reason. The file stays encrypted, so its content is not sent.',
+          "${widget.otherServer ? 'The people who run your server get' : 'Syncter gets'} "
+          "the file's name, both email addresses and your reason. The file "
+          'stays encrypted, so its content is not sent.',
           style: context.toneBody.copyWith(fontSize: 12.5),
         ),
         const SizedBox(height: 16),

@@ -35,8 +35,13 @@ type ShareReport struct {
 	CreatedAt  time.Time `gorm:"index"`
 }
 
-// shareReportLimit is how many reports one account can send in an hour.
-const shareReportLimit = 20
+const (
+	// shareReportLimit is how many reports one account can send in an hour.
+	shareReportLimit = 20
+	// shareReportMailLimit is how many reports are mailed in an hour, from everybody
+	// together: sign-in codes use the same mail account.
+	shareReportMailLimit = 60
+)
 
 // shareReportReasons are the reasons a report can name, with their text in the mail.
 var shareReportReasons = map[string]string{
@@ -205,12 +210,17 @@ func (s *SyncServer) mailShareReport(report ShareReport, share *Share, reporter 
 		log.Printf("[shares] report %s saved; set ABUSE_EMAIL to get reports by email", report.ID)
 		return
 	}
+	if !s.accountCheckRateLimit("share-report-mail", shareReportMailLimit, time.Hour) {
+		log.Printf("[shares] report %s saved, not mailed: too many reports in an hour", report.ID)
+		return
+	}
 	var owner User
 	if err := s.db.Select("email").First(&owner, "id = ?", share.OwnerID).Error; err != nil {
 		log.Printf("[shares] read the owner for report %s failed: %v", report.ID, err)
 		return
 	}
-	// The sender chose the file name, so it is quoted and stays on one line.
+	// The sender chose the file name, so it is quoted and stays on one line. The command
+	// has the account's ID: an address can hold characters that a shell would run.
 	body := strings.Join([]string{
 		"Somebody reported a share.",
 		"Reason: " + shareReportReasons[report.Reason],
@@ -218,7 +228,7 @@ func (s *SyncServer) mailShareReport(report ShareReport, share *Share, reporter 
 		"Shared by: " + owner.Email,
 		"Reported by: " + reporter,
 		"Share: " + share.ID,
-		"To turn off sharing for this account and end its shares, run on the server: syncter-server stop-sharing " + owner.Email,
+		"To turn off sharing for this account and end its shares, run on the server: syncter-server stop-sharing " + share.OwnerID,
 	}, "\r\n\r\n")
 	s.inBackground(func() {
 		if err := s.accountSendAlert(to, "share_report", "Syncter: a share was reported", body); err != nil {
@@ -228,14 +238,19 @@ func (s *SyncServer) mailShareReport(report ShareReport, share *Share, reporter 
 }
 
 // runSharingCommand runs the operator's commands: stop-sharing and allow-sharing, each
-// with the address of an account. It returns the exit code.
+// with the address or the ID of an account. It returns the exit code.
 func runSharingCommand(db *gorm.DB, args []string) int {
 	if len(args) != 2 || (args[0] != "stop-sharing" && args[0] != "allow-sharing") {
-		fmt.Fprintln(os.Stderr, "usage: syncter-server stop-sharing <email> | allow-sharing <email>")
+		fmt.Fprintln(os.Stderr, "usage: syncter-server stop-sharing <email or account ID> | allow-sharing <email or account ID>")
 		return 2
 	}
-	server := &SyncServer{db: db}
-	user, err := server.accountFindUserByEmail(args[1])
+	user := &User{}
+	var err error
+	if strings.Contains(args[1], "@") {
+		user, err = (&SyncServer{db: db}).accountFindUserByEmail(args[1])
+	} else {
+		err = db.First(user, "id = ?", args[1]).Error
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "find the account: %v\n", err)
 		return 1
@@ -254,7 +269,7 @@ func runSharingCommand(db *gorm.DB, args []string) int {
 }
 
 // setSharingStopped turns the sharing of an account off, which ends its shares, or on
-// again. The hourly clean-up removes the files. It returns how many shares ended.
+// again. The clean-up removes the files a day later. It returns how many shares ended.
 func setSharingStopped(db *gorm.DB, userID string, stopped bool) (int64, error) {
 	if !stopped {
 		return 0, db.Model(&User{}).Where("id = ?", userID).Update("sharing_stopped_at", nil).Error

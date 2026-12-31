@@ -420,6 +420,15 @@ func (s *SyncServer) handleUploadShare(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusGone, "revoked", "Share was revoked")
 		return
 	}
+	// A share made in the moment its owner's sharing was turned off gets no content.
+	var owner User
+	if err := s.db.First(&owner, "id = ?", share.OwnerID).Error; err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not read account")
+		return
+	}
+	if !shareAllowed(w, &owner) {
+		return
+	}
 	if r.ContentLength == 0 {
 		accountWriteError(w, http.StatusBadRequest, "empty_content", "The share has no content")
 		return

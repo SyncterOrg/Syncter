@@ -85,8 +85,8 @@ own: when the disk is full, the database cannot be written either.
 
 A person can report a file somebody shared with them. Set `ABUSE_EMAIL` to get these
 reports by email. To turn off the sharing of an account and end its shares, run
-`docker compose exec syncter syncter-server stop-sharing <email>`; `allow-sharing`
-turns it on again.
+`docker compose exec syncter syncter-server stop-sharing <account>`, with the email
+address or the account ID from the report. `allow-sharing` turns it on again.
 
 ## Reverse proxy and TLS
 

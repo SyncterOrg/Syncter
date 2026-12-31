@@ -314,6 +314,15 @@ void main() {
     ]);
     await service.unblock('sam');
     expect(server.requests.last, 'DELETE /api/v1/shares/blocks/sam');
+
+    // A link must not send the report, with this account's token, elsewhere.
+    for (final id in ['x%2F..%2F..%2Fsession%2Fsign-out%3F', '..', 'a%23b']) {
+      expect(
+        () => service.shareIdOfLink('${server.url}/api/v1/shares/$id/download'),
+        throwsA(isA<SharingException>()),
+        reason: id,
+      );
+    }
   });
 
   test('the state of a share', () {
