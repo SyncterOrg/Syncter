@@ -31,6 +31,8 @@ class _Server {
   final keys = <String>[];
 
   bool refuseUploads = false;
+  bool agreed = true;
+  final reports = <String>[];
   final shares = <String, Map<String, dynamic>>{};
   final contents = <String, Uint8List>{};
   final requests = <String>[];
@@ -60,6 +62,25 @@ class _Server {
         answer = {'success': true};
       case ('GET', ['key']):
         answer = {'email': 'sam@example.com', 'public_keys': keys};
+      case ('PUT', ['terms']):
+        agreed = true;
+        answer = {'accepted': true};
+      case ('POST', []) when !agreed:
+        response.statusCode = 403;
+        answer = {'code': 'terms_required', 'error': 'Agree to the terms'};
+      case ('POST', [_, 'report']):
+        reports.add(utf8.decode(body.takeBytes()));
+        answer = {'reported': true};
+      case ('POST', [_, 'block']):
+        answer = {'id': 'sam'};
+      case ('GET', ['blocks']):
+        answer = {
+          'blocks': [
+            {'id': 'sam', 'email': 'sam@example.com'},
+          ],
+        };
+      case ('DELETE', ['blocks', 'sam']):
+        answer = {'success': true};
       case ('POST', []):
         final id = 'share-${shares.length + 1}';
         shares[id] = {
@@ -265,6 +286,34 @@ void main() {
     );
     expect(server.requests.last, 'DELETE /api/v1/shares/share-1');
     expect(server.shares, isEmpty);
+  });
+
+  test('the terms, a report and a block reach the server', () async {
+    final service = device('sender');
+    server.agreed = false;
+    Future<String?> share() =>
+        service.shareFile(source('a.txt', [1]), expiresAt: expiresAt);
+    await expectLater(
+      share(),
+      throwsA(
+        isA<SharingException>().having((e) => e.needsTerms, 'terms', isTrue),
+      ),
+    );
+    await service.acceptTerms();
+    final link = await share();
+
+    await service.reportShare(
+      service.shareIdOfLink(link!),
+      ShareReportReason.malware,
+    );
+    expect(server.requests.last, 'POST /api/v1/shares/share-1/report');
+    expect(server.reports, ['{"reason":"malware"}']);
+    expect(await service.blockSender('share-1'), 'sam');
+    expect(await service.blockedPeople(), [
+      (id: 'sam', email: 'sam@example.com'),
+    ]);
+    await service.unblock('sam');
+    expect(server.requests.last, 'DELETE /api/v1/shares/blocks/sam');
   });
 
   test('the state of a share', () {

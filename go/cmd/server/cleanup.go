@@ -24,6 +24,8 @@ const (
 	// shareEndedMaxAge is how long the list still shows a share that was turned off or
 	// has expired.
 	shareEndedMaxAge = 24 * time.Hour
+	// shareReportMaxAge is how long a report about a share stays.
+	shareReportMaxAge = 365 * 24 * time.Hour
 	// deletedDeviceMaxAge is how long the devices of a deleted account are still told to
 	// wipe. A session lasts 30 days after its last use, but a computer that was off for
 	// longer still asks when it is on again.
@@ -106,6 +108,9 @@ func (s *SyncServer) sweepShares(now time.Time) {
 		if err := s.db.Delete(&share).Error; err != nil {
 			log.Printf("[cleanup] remove share failed: %v", err)
 		}
+	}
+	if err := s.db.Where("created_at < ?", now.Add(-shareReportMaxAge)).Delete(&ShareReport{}).Error; err != nil {
+		log.Printf("[cleanup] remove old share reports failed: %v", err)
 	}
 	// Uploads that a stopped server left behind have no row.
 	left, _ := filepath.Glob(filepath.Join(shareStorageDir(), "share-*.upload"))

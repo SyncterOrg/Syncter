@@ -12,6 +12,10 @@ There is no public release yet.
 ### Added
 
 - **Layouts for tablets, foldables and split windows.** Every main screen fits these sizes, with its back arrow and actions in view. Typed text, the scroll position and the open folder stay when a phone folds, a tablet turns or a window changes size.
+- **Report and block in Shares.** The … beside a file somebody sent you reports the file or blocks its sender. A pasted link can be reported too. Each share now names who sent it, so the person you share with sees your email address.
+- **[Terms of use](https://syncter.com/terms/).** Sign-up links to them, and Syncter shows the rules once before your first share. In the CLI, the first `syncter share create` needs `--agree-terms`.
+- Settings, **About & help**, opens the terms of use and lists the licences of the software Syncter is made with.
+- **For people who run a server:** `ABUSE_EMAIL` gets reports about shared files, and `syncter-server stop-sharing <email>` turns off the sharing of an account.
 - **Passkeys on phones.** Android and iPhone ask their own passkey prompt to add a passkey, to confirm a sign-in and to open your keys. It works after the server's domain names the app.
 - **Invite links open the app on phones.** A link to a workspace on api.syncter.com opens Syncter instead of the browser, when Syncter is installed.
 - **Delete your account without the app.** [syncter.com/delete-account](https://syncter.com/delete-account/) says how, and what is deleted.

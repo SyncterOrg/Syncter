@@ -35,6 +35,7 @@ var (
 	shareYes       bool
 	shareForce     bool
 	shareLinkStdin bool
+	shareAgree     bool
 )
 
 var shareCmd = &cobra.Command{
@@ -64,11 +65,13 @@ var shareServer = func() (server, accessToken string, err error) {
 
 // shareErrors say what to do for some answers of the server, as the app does.
 var shareErrors = map[string]string{
-	"No such account":                           "No Syncter account uses this email address.",
-	"Recipient account not found":               "No Syncter account uses this email address.",
-	"Recipient has not published a sharing key": "This person can't receive shares yet. Ask them to open Shares in Syncter once.",
-	"Share storage quota exceeded":              "There is no room left for this file. Stop a share you no longer need, then try again.",
-	"Share exceeds the size limit":              "There is no room left for this file. Stop a share you no longer need, then try again.",
+	"No such account":                            "No Syncter account uses this email address.",
+	"Recipient account not found":                "No Syncter account uses this email address.",
+	"Recipient has not published a sharing key":  "This person can't receive shares yet. Ask them to open Shares in Syncter once.",
+	"Share storage quota exceeded":               "There is no room left for this file. Stop a share you no longer need, then try again.",
+	"Share exceeds the size limit":               "There is no room left for this file. Stop a share you no longer need, then try again.",
+	"Agree to the terms of use before you share": "Sharing needs your agreement to the terms of use, once. Read https://syncter.com/terms/, then run the command again with --agree-terms.",
+	"Sharing is turned off for this account":     "Sharing is turned off for this account, because it broke the terms of use. Write to hello@syncter.com if you disagree.",
 }
 
 func shareError(err error) error {
@@ -94,7 +97,11 @@ var shareCreateCmd = &cobra.Command{
 	Long: `Encrypt a file on this computer and put it on the Syncter server. The server
 sees only the file's name. The command prints a link that opens the file; whoever
 has the link can open it. With --with, only the account with that email address
-can open the file, in the Syncter app, and there is no link.`,
+can open the file, in the Syncter app, and there is no link. That person sees your
+email address.
+
+The first share of an account needs --agree-terms: you agree to the terms of use at
+https://syncter.com/terms/.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := checkShareDays(); err != nil {
@@ -109,6 +116,11 @@ can open the file, in the Syncter app, and there is no link.`,
 		server, token, err := shareServer()
 		if err != nil {
 			return err
+		}
+		if shareAgree {
+			if err := callServer(server, token, http.MethodPut, "/api/v1/shares/terms", nil, nil); err != nil {
+				return shareError(err)
+			}
 		}
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
@@ -227,6 +239,7 @@ type share struct {
 	File      string     `json:"file_path"`
 	Size      int64      `json:"size"`
 	With      string     `json:"recipient_email"`
+	From      string     `json:"owner_email"`
 	ExpiresAt *time.Time `json:"expires_at"`
 	RevokedAt *time.Time `json:"revoked_at"`
 	CreatedAt time.Time  `json:"created_at"`
@@ -277,7 +290,7 @@ var shareListCmd = &cobra.Command{
 				with = s.With
 			}
 			if !s.Owner {
-				with = "you"
+				with = "you, from " + printableName(s.From)
 			}
 			expires := "-"
 			if s.ExpiresAt != nil {
@@ -547,6 +560,7 @@ func init() {
 	for _, c := range []*cobra.Command{shareCreateCmd, shareLinkCmd} {
 		c.Flags().IntVar(&shareDays, "days", 7, "days until the share ends")
 	}
+	shareCreateCmd.Flags().BoolVar(&shareAgree, "agree-terms", false, "agree to https://syncter.com/terms/, needed once for an account")
 	shareStopCmd.Flags().BoolVar(&shareYes, "yes", false, "stop without asking")
 	shareOpenCmd.Flags().BoolVar(&shareForce, "force", false, "overwrite an existing file")
 	shareOpenCmd.Flags().BoolVar(&shareLinkStdin, "link-stdin", false, "read the link from stdin")

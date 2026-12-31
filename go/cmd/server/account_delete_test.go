@@ -40,7 +40,7 @@ func deviceIDForUser(t *testing.T, s *accountTestServer, userID string) string {
 func deleteTestServer(t *testing.T) *accountTestServer {
 	t.Helper()
 	s := newAccountTestServer(t)
-	if err := s.db.AutoMigrate(&Share{}, &DeviceShareKey{}); err != nil {
+	if err := s.db.AutoMigrate(&Share{}, &DeviceShareKey{}, &ShareBlock{}, &ShareReport{}); err != nil {
 		t.Fatalf("migrate share tables: %v", err)
 	}
 	return s
@@ -67,6 +67,10 @@ func (s *accountTestServer) seedAccountRows(t *testing.T, user *User, deviceID s
 		&AccountSignInFailure{ID: "sf-" + userID, UserID: userID, CreatedAt: now},
 		&SessionChallenge{ID: "sc-" + userID, DeviceID: deviceID, ExpiresAt: later, CreatedAt: now},
 		&DeviceShareKey{DeviceID: "share-key-" + userID, UserID: userID, PublicKey: "pk"},
+		&ShareBlock{UserID: userID, BlockedID: "someone-else"},
+		&ShareBlock{UserID: "someone-else", BlockedID: userID},
+		&ShareReport{ID: "report-by-" + userID, ShareID: "share-recipient-" + userID, ReporterID: userID, OwnerID: "someone-else", Reason: "spam"},
+		&ShareReport{ID: "report-about-" + userID, ShareID: "share-" + userID, ReporterID: "someone-else", OwnerID: userID, Reason: "spam"},
 		&AccessLog{ID: "log-" + userID, UserID: userID, Action: "login"},
 		&WorkspaceInvite{ID: "wi-" + userID, WorkspaceID: otherWorkspace, Kind: "email", Email: user.Email, Role: workspaceRoleMember, TokenHash: "th-" + userID, Status: "pending", ExpiresAt: later, InvitedBy: "someone-else"},
 		&WorkspaceRestoreRequest{ID: "rr-" + userID, WorkspaceID: otherWorkspace, RequesterID: userID, BackupID: "b", Kind: "restore", Status: "pending"},
@@ -116,6 +120,8 @@ func (s *accountTestServer) accountRowCounts(t *testing.T, user *User, deviceIDs
 	count("AccountAlert", &AccountAlert{}, "user_id = ?", userID)
 	count("AccountSignInFailure", &AccountSignInFailure{}, "user_id = ?", userID)
 	count("DeviceShareKey", &DeviceShareKey{}, "user_id = ?", userID)
+	count("ShareBlock", &ShareBlock{}, "user_id = ? OR blocked_id = ?", userID, userID)
+	count("ShareReport", &ShareReport{}, "reporter_id = ? OR owner_id = ?", userID, userID)
 	count("AccessLog", &AccessLog{}, "user_id = ?", userID)
 	count("WorkspaceMember", &WorkspaceMember{}, "user_id = ?", userID)
 	count("WorkspaceKeyCopy", &WorkspaceKeyCopy{}, "user_id = ?", userID)

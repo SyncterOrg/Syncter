@@ -60,6 +60,8 @@ config:
   SMTP_USER: ""
   SMTP_TLS: starttls
   SMTP_FROM: "Syncter <noreply@example.com>"
+  # Where reports about shared files go by email.
+  ABUSE_EMAIL: ""
 
   # Social login (authentication only). Leave blank to disable a provider. The client
   # secrets belong in secrets.providerSecrets below.

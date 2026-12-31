@@ -3168,15 +3168,20 @@ Global Flags:
 Encrypt a file on this computer and put it on the Syncter server. The server
 sees only the file's name. The command prints a link that opens the file; whoever
 has the link can open it. With --with, only the account with that email address
-can open the file, in the Syncter app, and there is no link.
+can open the file, in the Syncter app, and there is no link. That person sees your
+email address.
+
+The first share of an account needs --agree-terms: you agree to the terms of use at
+https://syncter.com/terms/.
 
 Usage:
   syncter share create <file> [flags]
 
 Flags:
-      --days int            days until the share ends (default 7)
-  -h, --help[=true|false]   help for create
-      --with string         share only with the Syncter account of this email address
+      --agree-terms[=true|false]   agree to https://syncter.com/terms/, needed once for an account
+      --days int                   days until the share ends (default 7)
+  -h, --help[=true|false]          help for create
+      --with string                share only with the Syncter account of this email address
 
 Global Flags:
       --data-dir string     Syncter data directory (default: the desktop app's)

@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/config/app_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/surface_card.dart';
@@ -226,6 +228,48 @@ class ToneGateLink extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "By creating an account you agree to …" under the sign-up button.
+class TermsLine extends StatefulWidget {
+  const TermsLine({super.key});
+
+  @override
+  State<TermsLine> createState() => _TermsLineState();
+}
+
+class _TermsLineState extends State<TermsLine> {
+  final _terms = TapGestureRecognizer()
+    ..onTap = () => AppLinks.open(AppLinks.terms);
+  final _privacy = TapGestureRecognizer()
+    ..onTap = () => AppLinks.open(AppLinks.privacyPolicy);
+
+  @override
+  void dispose() {
+    _terms.dispose();
+    _privacy.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final link = TextStyle(
+      color: context.mono.ink,
+      fontWeight: FontWeight.w500,
+    );
+    return Text.rich(
+      TextSpan(
+        children: [
+          const TextSpan(text: 'By creating an account you agree to the '),
+          TextSpan(text: 'Terms of use', style: link, recognizer: _terms),
+          const TextSpan(text: ' and the '),
+          TextSpan(text: 'Privacy policy', style: link, recognizer: _privacy),
+          const TextSpan(text: '.'),
+        ],
+      ),
+      style: context.toneBody.copyWith(fontSize: 12.5),
     );
   }
 }

@@ -40,7 +40,8 @@ func shareTestServer(t *testing.T) (*httptest.Server, *SyncServer) {
 // confirmed. Every bearer token carries a device id, so the test creates the rows.
 func shareToken(t *testing.T, server *SyncServer, userID string) string {
 	t.Helper()
-	user := User{ID: userID, Email: userID + "@example.test", EmailVerified: true}
+	agreed := time.Now()
+	user := User{ID: userID, Email: userID + "@example.test", EmailVerified: true, ShareTermsAt: &agreed}
 	if err := server.db.FirstOrCreate(&user, "id = ?", userID).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +140,15 @@ func (s *accountTestServer) publishShareKeyForTest(t *testing.T, token, key stri
 
 func (s *accountTestServer) createShareForTest(t *testing.T, token string, body map[string]any) string {
 	t.Helper()
+	s.agreeToShareTermsForTest(t, token)
 	recorder := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/shares", body, token)
 	accountTestExpectStatus(t, recorder, http.StatusCreated)
 	return accountTestMap(t, recorder)["id"].(string)
+}
+
+func (s *accountTestServer) agreeToShareTermsForTest(t *testing.T, token string) {
+	t.Helper()
+	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodPut, "/api/v1/shares/terms", nil, token), http.StatusOK)
 }
 
 func (s *accountTestServer) uploadShareForTest(t *testing.T, token, id string, body io.Reader) *httptest.ResponseRecorder {
@@ -178,6 +185,7 @@ func TestSharesGoOnlyToConfirmedAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	accountTestExpectStatus(t, accountTestDo(t, s.mux, http.MethodGet, "/api/v1/shares/key?email=friend@example.com", nil, owner.token), http.StatusNotFound)
+	s.agreeToShareTermsForTest(t, owner.token)
 	refused := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/shares", map[string]any{
 		"kind": "account", "file_path": "tax.pdf", "recipient_email": "friend@example.com", "wrapped_key": "sealed"}, owner.token)
 	accountTestExpectStatus(t, refused, http.StatusNotFound)
@@ -432,6 +440,7 @@ func TestActiveSharesWithOnePersonHaveALimit(t *testing.T) {
 		return map[string]any{"kind": "account", "file_path": "a.pdf", "recipient_email": email, "wrapped_key": "sealed"}
 	}
 
+	s.agreeToShareTermsForTest(t, owner.token)
 	refused := accountTestDo(t, s.mux, http.MethodPost, "/api/v1/shares", body(friend.email), owner.token)
 	accountTestExpectStatus(t, refused, http.StatusConflict)
 	if accountTestMap(t, refused)["code"] != "share_limit" {

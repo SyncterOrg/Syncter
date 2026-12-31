@@ -83,6 +83,11 @@ account can store in all its shares (10 GiB by default). There is no limit for
 all accounts together, so give `/data` room or move the folder to a volume of its
 own: when the disk is full, the database cannot be written either.
 
+A person can report a file somebody shared with them. Set `ABUSE_EMAIL` to get these
+reports by email. To turn off the sharing of an account and end its shares, run
+`docker compose exec syncter syncter-server stop-sharing <email>`; `allow-sharing`
+turns it on again.
+
 ## Reverse proxy and TLS
 
 Run Caddy, Nginx, or Traefik on the host and proxy to `127.0.0.1:8080`.

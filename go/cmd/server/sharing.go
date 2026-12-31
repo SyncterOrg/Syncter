@@ -46,7 +46,7 @@ const (
 )
 
 // shareRecipientLimit is how many active shares one account can have with one other
-// person, who cannot remove them from their list.
+// person, whose list shows them all.
 const shareRecipientLimit = 200
 
 // Size limits for the text of a share. The recipient's list carries all of it. The
@@ -107,6 +107,11 @@ func (s *SyncServer) registerShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/shares", s.corsMiddleware(s.requireAuth(s.handleListShares)))
 	mux.HandleFunc("DELETE /api/v1/shares/{id}", s.corsMiddleware(s.requireAuth(s.handleRevokeShare)))
 	mux.HandleFunc("PUT /api/v1/shares/{id}/content", s.corsMiddleware(s.requireAuth(s.handleUploadShare)))
+	mux.HandleFunc("PUT /api/v1/shares/terms", s.corsMiddleware(s.requireAuth(s.handleAcceptShareTerms)))
+	mux.HandleFunc("GET /api/v1/shares/blocks", s.corsMiddleware(s.requireAuth(s.handleListShareBlocks)))
+	mux.HandleFunc("DELETE /api/v1/shares/blocks/{id}", s.corsMiddleware(s.requireAuth(s.handleRemoveShareBlock)))
+	mux.HandleFunc("POST /api/v1/shares/{id}/block", s.corsMiddleware(s.requireAuth(s.handleBlockSharer)))
+	mux.HandleFunc("POST /api/v1/shares/{id}/report", s.corsMiddleware(s.requireAuth(s.handleReportShare)))
 	mux.HandleFunc("GET /api/v1/shares/{id}/download", s.corsMiddleware(s.optionalAuth(s.handleDownloadShare)))
 }
 
@@ -206,6 +211,9 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !shareAllowed(w, owner) {
+		return
+	}
 	if !s.accountCheckRateLimit("share-create:"+owner.ID, shareCreateLimit, time.Hour) {
 		accountWriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests")
 		return
@@ -286,7 +294,8 @@ func (s *SyncServer) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 
 // handleListShares lists the shares the account made and received. The app tells an
 // expired or revoked share by expires_at and revoked_at; ready is false until the
-// content is uploaded. Only the owner sees a share that is not ready.
+// content is uploaded. Only the owner sees a share that is not ready. The shares of a
+// blocked person are left out; that person is not told.
 func (s *SyncServer) handleListShares(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.keysAccount(w, r)
 	if !ok {
@@ -298,14 +307,20 @@ func (s *SyncServer) handleListShares(w http.ResponseWriter, r *http.Request) {
 		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not list shares")
 		return
 	}
+	owners, blocked, err := s.sharersOf(user.ID)
+	if err != nil {
+		accountWriteError(w, http.StatusInternalServerError, "db_error", "Could not list shares")
+		return
+	}
 	result := make([]map[string]any, 0, len(shares))
 	for _, share := range shares {
 		owner := share.OwnerID == user.ID
-		if !owner && !share.ready() {
+		if !owner && (!share.ready() || blocked[share.OwnerID]) {
 			continue
 		}
 		result = append(result, map[string]any{
-			"id": share.ID, "kind": share.Kind,
+			"owner_email": owners[share.OwnerID],
+			"id":          share.ID, "kind": share.Kind,
 			"file_path": share.FilePath, "size": share.Size,
 			"recipient_email": share.RecipientEmail,
 			"expires_at":      share.ExpiresAt, "revoked_at": share.RevokedAt,

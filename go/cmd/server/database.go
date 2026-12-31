@@ -68,6 +68,8 @@ func createTables(db *gorm.DB) error {
 		&AccessLog{},
 		&Share{},
 		&DeviceShareKey{},
+		&ShareBlock{},
+		&ShareReport{},
 		&MFAFactor{},
 		&MFARecoveryCode{},
 		&AccountOTP{},
